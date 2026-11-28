@@ -202,3 +202,28 @@ func realPath(t *testing.T, dir string) string {
 	}
 	return real
 }
+
+// A runner whose git knows no one still signs: the proof is written as
+// Graft, not by whatever identity the runner's host happens to carry.
+func TestALandingOnARunnerWithNoGitIdentityStillCarriesAProof(t *testing.T) {
+	fx, r := approvedFeature(t)
+	realReleaseDamnit(t, fx)
+	key, allowed := landingKey(t)
+	fx.d.cfg.SigningKeyFile = key
+	fx.rt.build = func(dir, _ string) error { return fx.commitTwo(dir) }
+	home := t.TempDir()
+	write(t, home, ".gitconfig", "[user]\n\tuseConfigOnly = true\n")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	if r = fx.work(r); r.State != store.StateReleased {
+		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		t.Fatalf("state %s: %s\n%s", r.State, r.Error, log)
+	}
+	ci := filepath.Join(t.TempDir(), "ci")
+	run(t, "", "git", "clone", "-q", fx.remote, ci)
+	if out := run(t, ci, "release-damnit", "verify", "--allowed-signers", allowed); !strings.Contains(out, "passed") {
+		t.Errorf("verify: %s", out)
+	}
+}

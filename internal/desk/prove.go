@@ -97,8 +97,14 @@ func (d *Desk) proveLanding(ctx context.Context, r *store.Request, log io.Writer
 	if _, err := d.box(r).WS.Run(ctx, log, shell.Cmd{Dir: dir, Args: []string{"sh", "-c", check}}); err != nil {
 		return &backToAgent{why: "the repository's check failed on the tree that lands", prompt: landCheckBrief(check, err.Error())}
 	}
+	// The proof is a note git writes, so it names Graft as its author.
 	repo := d.repoDir(r)
-	for _, kv := range [][2]string{{"gpg.format", "ssh"}, {"user.signingkey", d.cfg.SigningKeyFile}} {
+	for _, kv := range [][2]string{
+		{"gpg.format", "ssh"},
+		{"user.signingkey", d.cfg.SigningKeyFile},
+		{"user.name", d.prog.Committer.Name},
+		{"user.email", d.prog.Committer.Email},
+	} {
 		if _, err := d.git(ctx, repo, log, "config", kv[0], kv[1]); err != nil {
 			return err
 		}
