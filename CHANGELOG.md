@@ -1,5 +1,11 @@
 # Changelog
 
+## [7.2.0](https://github.com/orchard-suite/graft/compare/v7.1.2...v7.2.0) (2026-11-28)
+
+### Features
+
+* **graft:** lanes decide who approves and retries ([31f73d5](https://github.com/orchard-suite/graft/commit/31f73d5d5c1380d5894b39531bb624a4fcb11aa6))
+
 ## [7.1.2](https://github.com/orchard-suite/graft/compare/v7.1.1...v7.1.2) (2026-11-28)
 
 ### Bug Fixes
