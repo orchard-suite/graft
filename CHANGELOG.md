@@ -1,5 +1,11 @@
 # Changelog
 
+## [7.1.2](https://github.com/orchard-suite/graft/compare/v7.1.1...v7.1.2) (2026-11-28)
+
+### Bug Fixes
+
+* **graft:** sign landing proofs as graft ([4187094](https://github.com/orchard-suite/graft/commit/4187094c88556a86062bb5d3eaa62ac697e46162))
+
 ## [7.1.1](https://github.com/orchard-suite/graft/compare/v7.1.0...v7.1.1) (2026-11-28)
 
 ### Bug Fixes
