@@ -83,7 +83,7 @@ func (fx *fixture) buildsWithShots() {
 	}
 }
 
-func TestEachRunKeepsOneCommentWrittenOnceThenEdited(t *testing.T) {
+func TestEachRunWritesOneNoteOnTheItemAsItEnds(t *testing.T) {
 	readers(t)
 	fx := newFixture(t)
 	fx.findings(defect(), uiPlan("a.txt", "tests/two.sh"))
@@ -106,15 +106,15 @@ func TestEachRunKeepsOneCommentWrittenOnceThenEdited(t *testing.T) {
 	if got := strings.Join(kinds, " "); got != "investigate build land release" {
 		t.Fatalf("runs: %s", got)
 	}
-	// One comment a run, each written once and edited after, and no other.
-	if len(fx.forge.comments) != len(runs) || fx.forge.edits == 0 {
-		t.Fatalf("%d comments and %d edits for %d runs:\n%s", len(fx.forge.comments), fx.forge.edits, len(runs), strings.Join(fx.forge.comments, "\n----\n"))
+	// One note a run, written as it ends, and no other; nothing on the forge.
+	if len(fx.notes()) != len(runs) || len(fx.forge.comments) != 0 || len(fx.forge.issues) != 0 {
+		t.Fatalf("%d notes, %d forge comments for %d runs:\n%s", len(fx.notes()), len(fx.forge.comments), len(runs), strings.Join(fx.notes(), "\n----\n"))
 	}
-	investigation, build, landing, release := fx.forge.comments[0], fx.forge.comments[1], fx.forge.comments[2], fx.forge.comments[3]
+	investigation, build, landing, release := fx.notes()[0], fx.notes()[1], fx.notes()[2], fx.notes()[3]
 	for comment, want := range map[string][]string{
 		investigation: {"### Round 1 of the plan: the investigation", "**Done**", "Cloned main at", "Verdict: defect."},
 		build: {"### The build, before anyone is asked", "#### Done when", "- [x] The file holds two lines. (screenshot: The orders page, after)",
-			"#### Screenshots", "| Before | After |", "![orders-before.png](/uploads/0123456789abcdef0123456789abcdef/" + r.ID + "-orders-before.png)",
+			"#### Screenshots", "| Before | After |", "![orders-before.png](https://vantage.example.com/w/work/work/WORK-1/files/" + r.ID + "-orders-before.png)",
 			"They show the e2e fixture orders, in the sandbox; never production.", "agent: Started the e2e server", "agent: passed: tests/two.sh",
 			"passed: The gate, after builder round 1", "fix: add the second line"},
 		landing: {"### Landing", "Landing on main with `git push origin HEAD:main`.", "fix: add the second line ([link](https://gitlab.example.com/acme/api/-/commit/"},
@@ -126,13 +126,13 @@ func TestEachRunKeepsOneCommentWrittenOnceThenEdited(t *testing.T) {
 			}
 		}
 	}
-	if len(fx.forge.attached) != 2 {
-		t.Errorf("attached %d screenshots", len(fx.forge.attached))
+	if len(fx.item(r).Files) != 2 {
+		t.Errorf("attached %d screenshots", len(fx.item(r).Files))
 	}
 	if len(r.Runs) != 4 || r.Runs[3].URL == "" || r.Runs[3].Outcome != store.RunDone {
 		t.Errorf("the request lists its runs: %+v", r.Runs)
 	}
-	if rec := fx.hub.records[r.ID]; !strings.Contains(rec.Runs, "- [The release](https://gitlab.example.com/acme/api/-/issues/1#note_") || strings.Count(rec.Runs, "\n") != 4 {
+	if rec := fx.hub.records[r.ID]; !strings.Contains(rec.Runs, "- [The release](https://vantage.example.com/w/work/work/WORK-1)") || strings.Count(rec.Runs, "\n") != 4 {
 		t.Errorf("the catalog lists the runs:\n%s", rec.Runs)
 	}
 }
@@ -143,7 +143,7 @@ func TestARunsCommentIsEditedAtMostOnceAWindowAndAtOnceAtItsEdges(t *testing.T) 
 	clock := time.Date(2026, 11, 19, 14, 0, 0, 0, time.UTC)
 	fx.d.now = func() time.Time { return clock }
 	fx.forge.CreateIssue(ctx, "acme/api", "t", "b")
-	lv := &live{request: "r1", repo: "acme/api", ticket: 1, run: store.Run{N: 1, Kind: store.RunBuild, Round: 1, Started: clock}, stop: make(chan struct{})}
+	lv := &live{request: "r1", repo: "acme/api", ticket: &store.Ticket{Number: 1}, run: store.Run{N: 1, Kind: store.RunBuild, Round: 1, Started: clock}, stop: make(chan struct{})}
 	at := func(d time.Duration, force bool) bool {
 		clock = clock.Add(d)
 		return fx.d.flushLive(ctx, lv, force)
@@ -203,15 +203,15 @@ func TestAFailedBuildIsWrittenIntoItsRunsCommentAndItsRetryIsToldWhatItHit(t *te
 			Entry{Kind: store.StepStuck, Text: "The e2e server will not start: port 4200 is taken; tried --port 4300"})
 		return nil
 	}
-	before := len(fx.forge.comments)
+	before := len(fx.notes())
 	r = fx.work(r)
 	if r.State != store.StateStalled {
 		t.Fatalf("state %s", r.State)
 	}
 	// The failure is the build run's own comment, written once and edited:
 	// no comment of its own.
-	if len(fx.forge.comments) != before+1 {
-		t.Fatalf("%d comments for one run:\n%s", len(fx.forge.comments)-before, strings.Join(fx.forge.comments[before:], "\n----\n"))
+	if len(fx.notes()) != before+1 {
+		t.Fatalf("%d comments for one run:\n%s", len(fx.notes())-before, strings.Join(fx.notes()[before:], "\n----\n"))
 	}
 	said := fx.lastComment()
 	for _, want := range []string{"### The build of round 1", "**Stopped**", "#### Why it stopped", "The build is not finished: the build did not pass the gate after 2 rounds.",
@@ -259,7 +259,7 @@ func TestAFailedBuildIsWrittenIntoItsRunsCommentAndItsRetryIsToldWhatItHit(t *te
 		}
 	}
 	var retried string
-	for _, c := range fx.forge.comments {
+	for _, c := range fx.notes() {
 		if strings.HasPrefix(c, "### The build of round 1 · attempt 2") {
 			retried = c
 		}
@@ -306,14 +306,14 @@ func TestAScreenshotThatDoesNotPassIsLeftOffTheTicket(t *testing.T) {
 	if r.State != store.StateReleased {
 		t.Fatalf("state %s: %s", r.State, r.Error)
 	}
-	if len(fx.forge.attached) != 4 || fx.forge.attached[r.ID+"-good.png"] == nil || fx.forge.attached[r.ID+"-more-2.png"] == nil {
+	if len(fx.item(r).Files) != 4 || fx.item(r).Files[r.ID+"-good.png"] == nil || fx.item(r).Files[r.ID+"-more-2.png"] == nil {
 		var names []string
-		for n := range fx.forge.attached {
+		for n := range fx.item(r).Files {
 			names = append(names, n)
 		}
 		t.Fatalf("attached %v", names)
 	}
-	build := fx.forge.comments[1]
+	build := fx.notes()[1]
 	for _, want := range []string{"page.svg: its bytes are not a PNG, JPEG, GIF, or WebP picture", "big.png: it is over 5 MB",
 		"token.png: it looked like it showed a secret (gitlab-token)", "blur.png: it could not be read for text", "&quot;../../escape.png&quot; is not a file name",
 		"missing.png: it is not in the screenshots folder", "odd.png: its state is before or after", "good.png: it is named twice", "more-3.png: a run shows at most 12 screenshots",
@@ -376,12 +376,12 @@ func TestAChangePeopleSeeLandsOnlyWithAScreenshotAfterItOrAWaiver(t *testing.T) 
 	// A waiver from the person who asked counts for nothing; an approver's
 	// stands, and the retry lands the kept work, proven, building nothing.
 	fx.forge.emails["asker"] = "a@example.com"
-	fx.forge.say(r.Ticket.Number, "asker", "/graft waive screenshots I trust it")
+	fx.say(r, "asker", "/graft waive screenshots I trust it")
 	if r = fx.listen(r); len(r.Waived) != 0 {
 		t.Fatalf("the asker waived: %+v", r.Waived)
 	}
-	fx.forge.say(r.Ticket.Number, "lead", "/graft waive screenshots the page needs a live sign-in; the test shows it")
-	fx.forge.say(r.Ticket.Number, "lead", "/graft retry")
+	fx.say(r, "lead", "/graft waive screenshots the page needs a live sign-in; the test shows it")
+	fx.say(r, "lead", "/graft retry")
 	r = fx.listen(r)
 	if len(r.Waived) != 1 || r.Waived[0].Criterion != store.WaiveShots || r.Waived[0].By != "lead@example.com" {
 		t.Fatalf("waived: %+v", r.Waived)
@@ -394,7 +394,7 @@ func TestAChangePeopleSeeLandsOnlyWithAScreenshotAfterItOrAWaiver(t *testing.T) 
 		t.Errorf("the waived retry built %d and proved %d times; the kept work needs neither again", len(builds), len(proves))
 	}
 	var build string
-	for _, c := range fx.forge.comments {
+	for _, c := range fx.notes() {
 		if strings.HasPrefix(c, "### The build") && strings.Contains(firstLine(c), "attempt 2") {
 			build = c
 		}
@@ -405,11 +405,11 @@ func TestAChangePeopleSeeLandsOnlyWithAScreenshotAfterItOrAWaiver(t *testing.T) 
 }
 
 func TestAProgramThatTurnsRunsOffWritesTheCommentsItDidBefore(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram+"ticket: { runs: false }\n")
+	fx := newFixtureOf(t, testProgram+"ticket: { runs: false }\n")
 	fx.rt.investigate = func(string, string) error { return io.ErrUnexpectedEOF }
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
-	if r.State != store.StateStalled || len(fx.forge.comments) != 1 || fx.forge.edits != 0 || len(r.Runs) != 0 {
-		t.Fatalf("state %s, %d comments, %d edits, runs %+v", r.State, len(fx.forge.comments), fx.forge.edits, r.Runs)
+	if r.State != store.StateStalled || len(fx.notes()) != 1 || fx.forge.edits != 0 || len(r.Runs) != 0 {
+		t.Fatalf("state %s, %d comments, %d edits, runs %+v", r.State, len(fx.notes()), fx.forge.edits, r.Runs)
 	}
 	if !strings.HasPrefix(fx.lastComment(), "**Graft stopped while investigating.**") {
 		t.Errorf("the stall's own comment: %s", fx.lastComment())
@@ -474,7 +474,7 @@ func TestTheAgentNeverSeesTheForgeToken(t *testing.T) {
 	cfg := fx.d.cfg
 	ws := httptest.NewServer((&workspace.Server{Root: cfg.WorkDir}).Handler())
 	t.Cleanup(ws.Close)
-	fx.d = New(cfg, Deps{Store: fx.st, Forge: fg, Sandboxes: &Shared{Workspace: workspace.NewClient(ws.URL), Runtime: fx.rt}, Hub: fx.hub, Incidents: fx.inc,
+	fx.d = New(cfg, Deps{Store: fx.st, Forge: fg, Vantage: fx.vantage, Sandboxes: &Shared{Workspace: workspace.NewClient(ws.URL), Runtime: fx.rt}, Hub: fx.hub, Incidents: fx.inc,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 
 	// Whatever an agent can read: its prompt, every file it can reach, and
@@ -519,22 +519,17 @@ func TestTheAgentNeverSeesTheForgeToken(t *testing.T) {
 	if len(seen) > 0 {
 		t.Errorf("the agent could read the forge token in %v", seen)
 	}
-	// Graft made every write the ticket got, with the token.
-	var notes, edits, uploads int
+	// Every call to the forge carried Graft's token, and none wrote a
+	// ticket there: the ticket is an item, which Graft writes itself.
 	for _, c := range gl.calls {
 		if !strings.HasSuffix(c, "with the token") {
 			t.Errorf("a call went to the forge without Graft's token: %s", c)
 		}
-		switch {
-		case strings.HasPrefix(c, "POST ") && strings.Contains(c, "/issues/1/notes "):
-			notes++
-		case strings.HasPrefix(c, "PUT ") && strings.Contains(c, "/issues/1/notes/77 "):
-			edits++
-		case strings.Contains(c, "/uploads "):
-			uploads++
+		if strings.Contains(c, "/issues") || strings.Contains(c, "/uploads ") {
+			t.Errorf("a ticket was written on the forge: %s", c)
 		}
 	}
-	if notes != 4 || edits == 0 || uploads != 2 {
-		t.Errorf("%d comments, %d edits, %d uploads:\n%s", notes, edits, uploads, strings.Join(gl.calls, "\n"))
+	if it := fx.item(r); len(it.Notes) != 4 || len(it.Files) != 2 {
+		t.Errorf("%d notes and %d files on the item", len(it.Notes), len(it.Files))
 	}
 }

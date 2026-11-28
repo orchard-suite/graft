@@ -27,6 +27,16 @@ func (d *Desk) mirror(repo *program.Repository) string {
 // readRepoFile fetches the repository's main branch and reads graft.yaml
 // from it. A repository without the file declares nothing.
 func (d *Desk) readRepoFile(ctx context.Context, repo *program.Repository) (*program.RepoFile, error) {
+	raw, err := d.mainFile(ctx, repo, program.RepoFileName)
+	if err != nil || raw == nil {
+		return &program.RepoFile{}, err
+	}
+	return d.prog.ParseRepoFile(raw)
+}
+
+// mainFile fetches the repository's main branch into its mirror and reads
+// one file from it, or nil when main has no such file.
+func (d *Desk) mainFile(ctx context.Context, repo *program.Repository, name string) ([]byte, error) {
 	dir, remote := d.mirror(repo), d.forge.CloneURL(repo.Path)
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
@@ -39,14 +49,38 @@ func (d *Desk) readRepoFile(ctx context.Context, repo *program.Repository) (*pro
 	if _, err := d.git(ctx, dir, io.Discard, "fetch", "--quiet", "--depth", "1", remote, "+refs/heads/main:refs/heads/main"); err != nil {
 		return nil, err
 	}
-	if _, err := d.git(ctx, dir, io.Discard, "cat-file", "-e", "refs/heads/main:"+program.RepoFileName); err != nil {
-		return &program.RepoFile{}, nil
+	if _, err := d.git(ctx, dir, io.Discard, "cat-file", "-e", "refs/heads/main:"+name); err != nil {
+		return nil, nil
 	}
-	res, err := d.git(ctx, dir, io.Discard, "show", "refs/heads/main:"+program.RepoFileName)
+	res, err := d.git(ctx, dir, io.Discard, "show", "refs/heads/main:"+name)
 	if err != nil {
 		return nil, err
 	}
-	return d.prog.ParseRepoFile([]byte(res.Output))
+	return []byte(res.Output), nil
+}
+
+// workKind is the kind a repository's requests file their items in
+// (GRF-5007): the work kind its vantage.yaml names on main, else the one
+// the program file names for it.
+func (d *Desk) workKind(ctx context.Context, repo *program.Repository) (string, error) {
+	d.mu.Lock()
+	kind, ok := d.work[repo.Path]
+	d.mu.Unlock()
+	if ok {
+		return kind, nil
+	}
+	raw, err := d.mainFile(ctx, repo, program.VantageFileName)
+	if err != nil {
+		return "", fmt.Errorf("%s: %s: %w", repo.Path, program.VantageFileName, err)
+	}
+	kind, err = program.WorkKind(raw, repo)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", repo.Path, err)
+	}
+	d.mu.Lock()
+	d.work[repo.Path] = kind
+	d.mu.Unlock()
+	return kind, nil
 }
 
 // SyncTools reads the repository file from main and makes the hub's tool
@@ -70,6 +104,8 @@ func (d *Desk) SyncTools(ctx context.Context, repo *program.Repository) error {
 	}
 	d.mu.Lock()
 	d.files[repo.Path] = file
+	// The work kind is read from main again when it is next asked.
+	delete(d.work, repo.Path)
 	d.mu.Unlock()
 	return nil
 }

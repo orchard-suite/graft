@@ -17,10 +17,6 @@ import (
 	"github.com/orchard-suite/graft/internal/store"
 )
 
-// roundsProgram is the test program with the forge's usernames read as
-// sign-in addresses, so a comment's author is known.
-var roundsProgram = strings.Replace(testProgram, "forge: { kind: gitlab, url: https://gitlab.example.com }", `forge: { kind: gitlab, url: https://gitlab.example.com, person: "{username}@example.com" }`, 1)
-
 // requestOf is the request whose handle the agent in dir holds.
 func (fx *fixture) requestOf(dir string) (*store.Request, error) {
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(dir), HandleFile))
@@ -44,7 +40,7 @@ func feature() store.Verdict {
 // round 1.
 func waitingFeature(t *testing.T) (*fixture, *store.Request) {
 	t.Helper()
-	return waitingFeatureOf(t, roundsProgram)
+	return waitingFeatureOf(t, testProgram)
 }
 
 // waitingFeatureOf is waitingFeature under another program file.
@@ -78,7 +74,7 @@ func TestThePlanIsABriefForItsApproversAndABuildPlanForItsBuilder(t *testing.T) 
 	if !strings.Contains(build, "**Steps.**\n\n1. Add the second line.") || !strings.Contains(build, "- `a.txt`: add the line") || !strings.Contains(build, "**Tests that fail first.**") {
 		t.Errorf("the build plan:\n%s", build)
 	}
-	body := fx.forge.bodies[r.Ticket.Number]
+	body := fx.item(r).Body
 	asked, folded := strings.Index(body, "## What was asked"), strings.Index(body, "<details><summary>The build plan</summary>")
 	if !strings.HasPrefix(body, "**Round 1 of the plan.**") || asked < 0 || folded < asked || !strings.Contains(body, "[Decide it in the hub](https://hub.example.com/actions/runs/run1)") {
 		t.Errorf("the ticket leads with the brief and folds the build plan:\n%s", body)
@@ -86,7 +82,7 @@ func TestThePlanIsABriefForItsApproversAndABuildPlanForItsBuilder(t *testing.T) 
 }
 
 func TestAClaimInTheRequestIsCheckedAgainstTheRepositorysHistory(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	// The logo lived in the portal's first version, which a later commit removed.
 	write(t, fx.seed, "portal/v1/wwwroot/logo-navbar.png", "\x89PNG the company logo")
 	run(t, fx.seed, "git", "add", "-A")
@@ -131,7 +127,7 @@ func TestAClaimInTheRequestIsCheckedAgainstTheRepositorysHistory(t *testing.T) {
 		t.Errorf("the brief does not send the investigator to the history:\n%s", prompt)
 	}
 	check := fmt.Sprintf("- \"Our designer can provide it\": the logo must come from a person **Not so.** The company logo is in the repository's history, in the portal's first version, removed with it in %s. The plan restores it from there. (evidence 2: %s^:portal/v1/wwwroot/logo-navbar.png)", removed, removed)
-	for where, text := range map[string]string{"the run": fx.hub.asks[0].Inputs["brief"].(string), "the ticket": fx.forge.bodies[r.Ticket.Number]} {
+	for where, text := range map[string]string{"the run": fx.hub.asks[0].Inputs["brief"].(string), "the ticket": fx.item(r).Body} {
 		if !strings.Contains(text, "## What we checked\n\n"+check) {
 			t.Errorf("%s does not record the check:\n%s", where, text)
 		}
@@ -214,20 +210,22 @@ func TestAFeatureOrAChangeInBehaviourAlwaysWaitsForADecision(t *testing.T) {
 	// platform's own lane ships every plan unasked (TestThePlatformLaneShipsWithNoGate).
 }
 
-func TestAnApproversCommentOnTheTicketPlansTheNextRound(t *testing.T) {
+func TestAnApproversNoteOnTheItemPlansTheNextRoundAndAnyoneElsesChangesNothing(t *testing.T) {
 	fx, r := waitingFeature(t)
 	ctx := context.Background()
-	ticket := r.Ticket.Number
-	// Someone who is not an approver, a bot, and Graft itself: nothing changes.
-	fx.forge.say(ticket, "stranger", "Please make it purple too.")
+	key := fx.item(r).Key
+	// Someone the approvers leave out, an agent acting for an approver, and
+	// Graft itself: nothing changes.
+	fx.say(r, "stranger", "Please make it purple too.")
+	fx.vantage.SayAsAgent(key, "lead@example.com", "Make it purple, says the agent.")
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := fx.st.Get(ctx, r.ID); got.State != store.StateAwaitingPlan || len(got.Thread) != 0 || got.Seen == 0 {
-		t.Fatalf("a stranger's comment moved the plan: state %s thread %+v seen %d", got.State, got.Thread, got.Seen)
+		t.Fatalf("a stranger's note moved the plan: state %s thread %+v seen %d", got.State, got.Thread, got.Seen)
 	}
-	// An approver's comment is the next round.
-	fx.forge.say(ticket, "lead", "Keep the old line, and add the new one under it.")
+	// An approver's note is the next round: the hub names them by their sign-in.
+	fx.say(r, "lead", "Keep the old line, and add the new one under it.")
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -240,16 +238,16 @@ func TestAnApproversCommentOnTheTicketPlansTheNextRound(t *testing.T) {
 		t.Errorf("the second investigation:\n%s", prompt)
 	}
 	brief := fx.hub.asks[1].Inputs["brief"].(string)
-	if !strings.HasPrefix(brief, "## What changed since round 1\n\n> Keep the old line, and add the new one under it.\nSaid by lead@example.com, [on the ticket](https://gitlab.example.com/acme/api/-/issues/1#note_2001).\n\n- Answers the approvers' note.") {
+	if !strings.HasPrefix(brief, "## What changed since round 1\n\n> Keep the old line, and add the new one under it.\nSaid by lead@example.com, [on the ticket](https://vantage.example.com/w/work/work/WORK-1).\n\n- Answers the approvers' note.") {
 		t.Errorf("round 2 leads with what changed, quoting the comment:\n%s", brief)
 	}
 	if fx.hub.asks[1].Inputs["round"] != 2 {
 		t.Errorf("round input %v", fx.hub.asks[1].Inputs["round"])
 	}
-	if body := fx.forge.bodies[ticket]; !strings.HasPrefix(body, "**Round 2 of the plan.**") || !strings.Contains(body, "## What changed since round 1") {
+	if body := fx.item(r).Body; !strings.HasPrefix(body, "**Round 2 of the plan.**") || !strings.Contains(body, "## What changed since round 1") {
 		t.Errorf("the ticket is round 2 now:\n%s", body)
 	}
-	said := fx.forge.comments[len(fx.forge.comments)-1]
+	said := last(fx.notes())
 	if !strings.HasPrefix(said, "### Round 2 of the plan: a revision") || !strings.Contains(said, "**Round 2 of the plan is ready for a decision.** [Decide it in the hub](https://hub.example.com/actions/runs/run2).") ||
 		!strings.Contains(said, "> Keep the old line") || !strings.Contains(said, "<details><summary>Round 1, as it was</summary>") {
 		t.Errorf("the reply on the ticket:\n%s", said)
@@ -257,7 +255,11 @@ func TestAnApproversCommentOnTheTicketPlansTheNextRound(t *testing.T) {
 	if len(r.Thread) != 1 || r.Thread[0].Answered != 2 || r.Thread[0].By != "lead@example.com" || len(r.Earlier) != 1 || r.Earlier[0].N != 1 {
 		t.Errorf("thread %+v earlier %+v", r.Thread, r.Earlier)
 	}
-	// Graft's own reply on the ticket is no comment of an approver's.
+	// The item waits on the approvers again, asked where to decide the round.
+	if it := fx.item(r); it.State != "waiting" || it.Claimed || len(it.Asked) != 2 || !strings.Contains(last(it.Asked), "Round 2 of the plan waits for its decision. Decide it in the hub: https://hub.example.com/actions/runs/run2.") {
+		t.Errorf("the item: state %s claimed %v asked %q", it.State, it.Claimed, it.Asked)
+	}
+	// Graft's own reply on the ticket is no note of an approver's.
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -280,9 +282,9 @@ func TestASendBackInTheHubPlansTheNextRoundTheSameWay(t *testing.T) {
 }
 
 func TestOnlyOneApprovalWaitsHoweverManyRoundsAPlanTakes(t *testing.T) {
-	fx, r := waitingFeatureOf(t, strings.Replace(roundsProgram, "plan_rounds: 2", "plan_rounds: 3", 1))
+	fx, r := waitingFeatureOf(t, strings.Replace(testProgram, "plan_rounds: 2", "plan_rounds: 3", 1))
 	ctx := context.Background()
-	fx.forge.say(r.Ticket.Number, "lead", "Keep the old line.")
+	fx.say(r, "lead", "Keep the old line.")
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +318,7 @@ func TestAQuestionOnTheTicketIsAnsweredThereAndTheRoundStands(t *testing.T) {
 		write(t, dir, outDir+"/reply.json", `{"reply": "The old line stays: the plan only adds one."}`)
 		return nil
 	}
-	fx.forge.say(r.Ticket.Number, "lead", "Does the old line stay?")
+	fx.say(r, "lead", "Does the old line stay?")
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +326,12 @@ func TestAQuestionOnTheTicketIsAnsweredThereAndTheRoundStands(t *testing.T) {
 	if r.State != store.StateAwaitingPlan || r.PlanRound != 1 || len(fx.hub.asks) != 1 || r.Run != "run1" {
 		t.Fatalf("a question moved the round: state %s round %d asks %d", r.State, r.PlanRound, len(fx.hub.asks))
 	}
-	said := fx.forge.comments[len(fx.forge.comments)-1]
+	said := ""
+	for _, n := range fx.notes() {
+		if strings.Contains(n, "The old line stays") {
+			said = n
+		}
+	}
 	if !strings.Contains(said, "> Does the old line stay?") || !strings.Contains(said, "The old line stays: the plan only adds one.") || !strings.Contains(said, "Round 1 of the plan stands as it was") {
 		t.Errorf("the reply:\n%s", said)
 	}
@@ -338,7 +345,7 @@ func TestAnApprovalOfARoundBeingRevisedDoesNotCount(t *testing.T) {
 	ctx := context.Background()
 	built := 0
 	fx.rt.build = func(string, string) error { built++; return nil }
-	fx.forge.say(r.Ticket.Number, "lead", "Keep the old line.")
+	fx.say(r, "lead", "Keep the old line.")
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +362,7 @@ func TestAnApprovalOfARoundBeingRevisedDoesNotCount(t *testing.T) {
 
 func TestTheBuilderGetsTheRequestItsFilesTheApprovedPlanAndTheThread(t *testing.T) {
 	readers(t)
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.hub.members = map[string]bool{"lead@example.com": true}
 	fx.findings(feature(), featurePlan("a.txt"))
 	var prompt string
@@ -394,7 +401,7 @@ func TestTheBuilderGetsTheRequestItsFilesTheApprovedPlanAndTheThread(t *testing.
 }
 
 func TestADeclineTellsThePersonWhy(t *testing.T) {
-	fx := newFixtureOf(t, strings.Replace(roundsProgram, "program: acme", "program: acme\nnotices: hold", 1))
+	fx := newFixtureOf(t, strings.Replace(testProgram, "program: acme", "program: acme\nnotices: hold", 1))
 	fx.hub.members = map[string]bool{"lead@example.com": true}
 	fx.findings(feature(), featurePlan("a.txt"))
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))

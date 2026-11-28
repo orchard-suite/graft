@@ -1,8 +1,8 @@
-// Package web serves Graft's four ports. The page's port trusts the
+// Package web serves Graft's three ports. The page's port trusts the
 // front door's headers. The token port trusts an intake app's token alone.
 // The handle port, on loopback, trusts only the secret of a request an
-// agent is working on. The forge's port trusts only the secret its webhook
-// carries. No port reads another's credential.
+// agent is working on. No port reads another's credential. Nothing calls
+// Graft to say a ticket changed: the sweep reads it (GRF-5007).
 package web
 
 import (
@@ -46,7 +46,6 @@ type Desk interface {
 	AddEvidence(ctx context.Context, r *store.Request, ref, note string) (int, error)
 	LogPath(id string) string
 	Attachment(r *store.Request, id string) (attach.File, []byte, error)
-	Heard(ctx context.Context, repo string, number int) bool
 	Retry(ctx context.Context, id, by string) (*store.Request, error)
 	MayRetry(ctx context.Context, r *store.Request, person string) (bool, error)
 	Withdraw(ctx context.Context, id, by, via string) (*store.Request, error)
@@ -62,9 +61,6 @@ type Server struct {
 	// origin is the page's own origin; a change on the page's port must
 	// come from it. Empty checks nothing, as in local development.
 	origin string
-	// hookSecret is the file that holds the secret the forge's webhook
-	// carries.
-	hookSecret string
 }
 
 func New(st *store.Store, d Desk, prog *program.Program, log *slog.Logger, version, publicURL string) *Server {

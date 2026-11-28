@@ -121,6 +121,7 @@ func (d *Desk) ending(ctx context.Context, r *store.Request, state string, step 
 		d.log.Error("request not saved", "request", r.ID, "error", err)
 	}
 	d.show(ctx, r)
+	d.settleItem(ctx, r)
 	d.log.Info("request ended", "request", r.ID, "repo", r.Repo, "state", state, "lane", r.Lane)
 
 	switch state {

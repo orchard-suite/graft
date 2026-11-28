@@ -32,11 +32,6 @@ type Config struct {
 	APIListen    string
 	HandleListen string
 	HandleURL    string
-	// HookListen is the forge's port, where the forge says an issue was
-	// commented on. HookSecretFile holds the secret the forge must send;
-	// empty serves no forge port.
-	HookListen     string
-	HookSecretFile string
 	// AuthMode says how the page's person is known.
 	AuthMode auth.Mode
 	// IntakeTokenDir holds one file per intake app, named for the app,
@@ -93,6 +88,12 @@ type Config struct {
 	OrreryPushToken string
 	OrreryPublicURL string
 
+	// VantageURL is the Vantage hub where a request's ticket is kept as
+	// an item; VantageToken is Graft's own automation token there, pinned
+	// to the workspace its work kinds live in, signing in Graft's agent
+	// (GRF-5007).
+	VantageURL   string
+	VantageToken string
 	// DispatchURL is the incident desk's API port and DispatchToken a token
 	// it issued. Either empty, Graft checks no incident and tells nobody.
 	DispatchURL   string
@@ -120,8 +121,6 @@ func FromEnv() (Config, error) {
 		APIListen:        env("GRAFT_API_LISTEN", ":8081"),
 		HandleListen:     env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
 		IntakeTokenDir:   os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
-		HookListen:       env("GRAFT_HOOK_LISTEN", ":8083"),
-		HookSecretFile:   os.Getenv("GRAFT_HOOK_SECRET_FILE"),
 		DataDir:          env("GRAFT_DATA_DIR", "data"),
 		RepoDir:          env("GRAFT_REPO_DIR", "repos"),
 		WorkDir:          env("GRAFT_WORK_DIR", "work"),
@@ -140,6 +139,8 @@ func FromEnv() (Config, error) {
 		OrreryToken:      os.Getenv("GRAFT_ORRERY_TOKEN"),
 		OrreryPushToken:  os.Getenv("ORRERY_PUSH_TOKEN"),
 		OrreryPublicURL:  strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
+		VantageURL:       strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
+		VantageToken:     os.Getenv("GRAFT_VANTAGE_TOKEN"),
 		DispatchURL:      strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
 		DispatchToken:    os.Getenv("GRAFT_DISPATCH_TOKEN"),
 		AnnalsURL:        os.Getenv("GRAFT_ANNALS_URL"),
@@ -200,6 +201,8 @@ func (c Config) check() error {
 	need("GRAFT_ORRERY_URL", c.OrreryURL)
 	need("GRAFT_ORRERY_TOKEN", c.OrreryToken)
 	need("ORRERY_PUSH_TOKEN", c.OrreryPushToken)
+	need("GRAFT_VANTAGE_URL", c.VantageURL)
+	need("GRAFT_VANTAGE_TOKEN", c.VantageToken)
 	app := c.GitHubAppID != "" && c.GitHubAppKeyFile != ""
 	switch {
 	case app && c.ForgeTokenFile != "":
@@ -208,9 +211,6 @@ func (c Config) check() error {
 		return fmt.Errorf("a GitHub App signs in to github only; the program's forge is %s: set GRAFT_FORGE_TOKEN_FILE", c.Program.Forge.Kind)
 	case !app && c.ForgeTokenFile == "":
 		missing = append(missing, "GRAFT_FORGE_TOKEN_FILE (or GRAFT_GITHUB_APP_ID and GRAFT_GITHUB_APP_KEY_FILE)")
-	}
-	if c.HookSecretFile != "" && c.Program.Forge.Kind != "gitlab" {
-		return fmt.Errorf("GRAFT_HOOK_SECRET_FILE serves the forge's port, which takes GitLab's webhooks; the program's forge is %s, whose comments the sweep reads", c.Program.Forge.Kind)
 	}
 	if c.Program.Hours.Schedule != "" && (c.DispatchURL == "" || c.DispatchToken == "") {
 		return fmt.Errorf("hours.schedule names an on-call schedule, so GRAFT_DISPATCH_URL and GRAFT_DISPATCH_TOKEN are required")

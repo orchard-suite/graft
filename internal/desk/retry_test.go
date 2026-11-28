@@ -17,10 +17,10 @@ import (
 
 // retriesProgram gives the user lane's agents one attempt on their own and
 // two more they may ask for, each waiting two days for an answer.
-var retriesProgram = strings.Replace(roundsProgram, "- id: user\n  outside: true\n  fallback: true\n", "- id: user\n  outside: true\n  fallback: true\n  retries: { unasked: 1, asked: 2, waits: 2d }\n", 1)
+var retriesProgram = strings.Replace(testProgram, "- id: user\n  outside: true\n  fallback: true\n", "- id: user\n  outside: true\n  fallback: true\n  retries: { unasked: 1, asked: 2, waits: 2d }\n", 1)
 
 // selfProgram lets the user lane's requester decide their own plan.
-var selfProgram = strings.Replace(roundsProgram, "- id: user\n  outside: true\n  fallback: true\n", "- id: user\n  outside: true\n  fallback: true\n  self_approve: true\n", 1)
+var selfProgram = strings.Replace(testProgram, "- id: user\n  outside: true\n  fallback: true\n", "- id: user\n  outside: true\n  fallback: true\n  self_approve: true\n", 1)
 
 // failingInvestigator fails every investigation, saying what it would do
 // differently next time, and counts its attempts.
@@ -48,7 +48,7 @@ func (fx *fixture) later(d time.Duration) {
 }
 
 func TestAPersonRetriesTheirOwnStalledRequestInALaneWithNoRetries(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
 	if r.State != store.StateStalled {
@@ -59,7 +59,7 @@ func TestAPersonRetriesTheirOwnStalledRequestInALaneWithNoRetries(t *testing.T) 
 	}
 	// From the ticket, though the approvers do not let them in.
 	fx.findings(feature(), featurePlan("a.txt"))
-	fx.forge.say(r.Ticket.Number, "a", "/graft retry")
+	fx.say(r, "a", "/graft retry")
 	r = fx.work(fx.listen(r))
 	if r.State != store.StateAwaitingPlan || r.Stall != nil {
 		t.Fatalf("a retry by the person who asked: state %s stall %+v", r.State, r.Stall)
@@ -72,7 +72,7 @@ func TestASelfApproveLaneLetsTheRequesterDecideTheirOwnPlanAndALaneWithoutRefuse
 		builds        bool
 	}{
 		{"self_approve", selfProgram, true},
-		{"without", roundsProgram, false},
+		{"without", testProgram, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fx, r := waitingFeatureOf(t, c.program)
@@ -146,7 +146,7 @@ func TestADeclinedRetryRunEndsTheRequestDeclined(t *testing.T) {
 }
 
 func TestALaneWithNoRetriesGivesTheAgentNone(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	tries := fx.failingInvestigator("Try the other engine")
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
 	if r.State != store.StateStalled || *tries != 1 || len(fx.hub.retries) != 0 || r.AgentRetries != (store.AgentRetries{}) {
@@ -173,14 +173,14 @@ func TestARetryRunNobodyAnswersEndsTheRequestAfterItsWait(t *testing.T) {
 	}
 	// A person may still retry it.
 	fx.findings(feature(), featurePlan("a.txt"))
-	fx.forge.say(r.Ticket.Number, "a", "/graft retry")
+	fx.say(r, "a", "/graft retry")
 	if r = fx.work(fx.listen(r)); r.State != store.StateAwaitingPlan {
 		t.Errorf("a retry after it ended: %s", r.State)
 	}
 }
 
 func TestAStallNobodyAnswersEndsAfterSevenDaysWhereTheLaneNamesNoWait(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
 	fx.later(6 * 24 * time.Hour)
@@ -198,7 +198,7 @@ func TestTheRequesterWithdrawsAWaitingRequestAndItsHubRunIsWithdrawn(t *testing.
 	if _, err := fx.d.Withdraw(context.Background(), r.ID, "lead@example.com", "the page"); !errors.Is(err, ErrMayNotWithdraw) {
 		t.Errorf("an approver withdraws someone else's request: %v", err)
 	}
-	fx.forge.say(r.Ticket.Number, "a", "/graft withdraw")
+	fx.say(r, "a", "/graft withdraw")
 	r = fx.listen(r)
 	if r.State != store.StateDeclined || len(fx.hub.withdrawn) != 1 || fx.hub.withdrawn[0] != "run1" {
 		t.Fatalf("state %s withdrawn %v", r.State, fx.hub.withdrawn)
@@ -222,5 +222,52 @@ func TestTheRequesterWithdrawsAStallWithItsRetryRun(t *testing.T) {
 	}
 	if got.State != store.StateDeclined || fx.hub.runs[run].State != orrery.RunCancelled {
 		t.Fatalf("state %s run %s", got.State, fx.hub.runs[run].State)
+	}
+}
+
+// A person's retry and withdraw are written on the item, read by the
+// items' sweep alone, and act as the page's buttons do: on a stall, on a
+// request that ended because nobody answered its stall, and on a plan
+// that waits (GRF-5007, GRF-2008).
+func TestAPersonsRetryAndWithdrawOnTheItemActAsOnThePage(t *testing.T) {
+	fx := newFixtureOf(t, testProgram)
+	ctx := context.Background()
+	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
+	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
+	it := fx.item(r)
+	if r.State != store.StateStalled || it.State != "waiting" || it.Claimed || !strings.Contains(last(it.Asked), "Note `/graft retry` here to try again") {
+		t.Fatalf("a stall asks on its item: state %s, item %s claimed %v asked %q", r.State, it.State, it.Claimed, it.Asked)
+	}
+	// Nobody answers; the request ends, and may still be tried again.
+	fx.later(7*24*time.Hour + time.Minute)
+	if r = fx.poll(r); r.State != store.StateDeclined || !r.Stall.Expired {
+		t.Fatalf("after seven days: %s %+v", r.State, r.Stall)
+	}
+	fx.findings(feature(), featurePlan("a.txt"))
+	fx.say(r, "a", "/graft retry")
+	fx.d.SweepItems(ctx)
+	if r = fx.work(r); r.State != store.StateAwaitingPlan || r.Stall != nil {
+		t.Fatalf("a retry on the item of a request that ended: state %s stall %+v", r.State, r.Stall)
+	}
+	if it = fx.item(r); it.State != "waiting" || !strings.Contains(last(it.Asked), "Round 1 of the plan waits for its decision") {
+		t.Errorf("the item: %s, asked %q", it.State, it.Asked)
+	}
+	// Someone else's withdraw changes nothing; the person who asked ends it.
+	fx.say(r, "stranger", "/graft withdraw")
+	fx.d.SweepItems(ctx)
+	if r = fx.reread(r); r.State != store.StateAwaitingPlan {
+		t.Fatalf("a stranger withdrew someone else's request: %s", r.State)
+	}
+	fx.say(r, "a", "/graft withdraw")
+	fx.d.SweepItems(ctx)
+	if r = fx.reread(r); r.State != store.StateDeclined || len(fx.hub.withdrawn) != 1 {
+		t.Fatalf("a withdraw on the item: state %s withdrawn %v", r.State, fx.hub.withdrawn)
+	}
+	if it = fx.item(r); it.State != "dropped" || it.Claimed {
+		t.Errorf("a withdrawn request's item: %s claimed %v", it.State, it.Claimed)
+	}
+	// Each was read once: the sweep's mark moved past them.
+	if mark, err := fx.st.Mark(ctx, itemsMark); err != nil || mark == 0 {
+		t.Errorf("the items' mark: %d %v", mark, err)
 	}
 }

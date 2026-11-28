@@ -33,8 +33,14 @@ func (d *Desk) buildBrief(ctx context.Context, r *store.Request, files string) s
 	b.WriteString(`Build the plan below in this repository. Read AGENTS.md at the root first (or CLAUDE.md where there is no AGENTS.md), and the one of every directory you work in, and follow them exactly: how to build, test, document, and commit. Work until the plan is built, tested the way the repository says to test it, documented, and committed, then say it is finished and stop. There is nobody to ask: decide for yourself, and say what you decided in the commit messages.
 
 The plan is a contract, and its approvers decided it. Its brief says what people will see when it is done and what was left out on purpose; its build plan says how. Build to both. Change the files the build plan lists. If the work truly needs a file it does not list, change it and say why in the commit message; Graft checks what you changed against the plan. A fix adds a test that fails without the fix and passes with it; never edit or delete a test to make it pass.`)
-	if r.Ticket != nil {
-		fmt.Fprintf(&b, "\n\nGraft names the ticket under every commit message itself, as the trailer `%s`, once you stop. Leave it out of your messages, and never put it in a subject.", ticketTrailer(r.Ticket.Number))
+	switch {
+	case r.Ticket != nil && r.Ticket.Item != "":
+		// The repository's own commit rules may refuse a commit that does
+		// not name its item, so the builder names it; the gate names it
+		// under any message that still does not.
+		fmt.Fprintf(&b, "\n\nEnd every commit message with the trailer `%s`, on a line of its own after a blank line, and never put it in a subject. Graft adds it under any message that lacks it once you stop.", d.ticketTrailer(r))
+	case r.Ticket != nil:
+		fmt.Fprintf(&b, "\n\nGraft names the ticket under every commit message itself, as the trailer `%s`, once you stop. Leave it out of your messages, and never put it in a subject.", d.ticketTrailer(r))
 	}
 	if r.Plan.Build.Kind == store.KindFeature {
 		b.WriteString("\n\nThis is a new feature: ship it switched off, behind whatever switch this repository uses for that, unless the plan says otherwise.")
@@ -351,7 +357,7 @@ func (d *Desk) commitSteps(ctx context.Context, r *store.Request, log io.Writer,
 	}
 	for _, entry := range strings.Split(res.Output, "\x01") {
 		sha, msg, ok := strings.Cut(strings.TrimSpace(entry), "\x00")
-		if !ok || (r.Ticket != nil && !namesTicket(msg, r.Ticket.Number)) {
+		if !ok || (r.Ticket != nil && !d.namesTicket(r, msg)) {
 			// Main's commits that came in under a rebase are other people's.
 			continue
 		}
@@ -409,7 +415,7 @@ func (d *Desk) gate(ctx context.Context, r *store.Request, dir string, check []s
 			} else if lacking, err := d.lackingTicket(ctx, r, dir, rng, log); err != nil {
 				return "", err
 			} else if len(lacking) > 0 {
-				problems = append(problems, fmt.Sprintf("These commits do not name the ticket. Add `#%d` to each message:\n%s", r.Ticket.Number, strings.Join(lacking, "\n")))
+				problems = append(problems, fmt.Sprintf("These commits do not name the ticket. Add `%s` to each message:\n%s", d.ticketTrailer(r), strings.Join(lacking, "\n")))
 			}
 		}
 		if landsWithReleaseDamnit(d.repoDir(r)) {

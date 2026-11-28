@@ -7,21 +7,21 @@ info:
     change they want. Graft works it from the words they sent to the
     answer they get.
 
-    Three ports serve this API, each with its own routes and its own
-    credential. None reads another's.
+    Two ports serve this API, each with its own routes and its own
+    credential. Neither reads the other's.
 
     - The page's port serves `/api/...` to a person the front door signed
       in. A change there must come from Graft's own page (`Origin`).
     - The token port serves `/v1/...` to an intake app, which presents its
       own bearer token. The app's server says who is signed in to it; a
       browser never does.
-    - The forge's port serves `/hooks/...` to the forge, which presents the
-      secret its webhook was set up with, to say a ticket was commented on.
 
     A plan is approved, declined, or sent back in the catalog hub, never
     here. A request says where (`plan.url`) and how it was decided. Its
-    approvers may also answer it by commenting on its ticket, and Graft
-    plans the next round from what they said.
+    approvers may also answer it with a note on its ticket, an item in the
+    repository's Vantage work kind, and Graft plans the next round from
+    what they said. Nothing calls Graft when a note is written: a sweep
+    reads each item that waits.
 
     internal/web/openapi_test.go fails while this file and the routes in
     internal/web/server.go differ.
@@ -32,8 +32,6 @@ tags:
     description: For a person, on the page's port.
   - name: intake
     description: For an intake app, on the token port.
-  - name: forge
-    description: For the forge's webhook, on the forge's port.
 
 paths:
   /api/me:
@@ -221,7 +219,7 @@ paths:
         or one of the request's approvers (the repository's, else the
         program's), as the hub judges them now. A request that ended because
         nobody answered its stall may still be retried. The same as
-        commenting `/graft retry` on the request's ticket.
+        writing `/graft retry` on the request's ticket.
       parameters: [{ $ref: "#/components/parameters/id" }]
       responses:
         "200":
@@ -244,7 +242,7 @@ paths:
         waits for someone: holding, waiting for a plan's decision, or
         stalled. Every run of it that still waits in the hub, its plan's or
         a retry its agent asked, is withdrawn there, and the ticket says so.
-        The same as commenting `/graft withdraw` on the request's ticket.
+        The same as writing `/graft withdraw` on the request's ticket.
       parameters: [{ $ref: "#/components/parameters/id" }]
       responses:
         "200":
@@ -417,54 +415,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
-  /hooks/gitlab:
-    post:
-      operationId: gitlabHook
-      tags: [forge]
-      security: [{ forgeHook: [] }]
-      summary: Hear that someone commented on an issue
-      description: |
-        GitLab's webhook for comments (its note events). A comment on an
-        issue that is a request's ticket has Graft read that ticket's
-        comments again, from the forge with its own credential: the
-        webhook's body only names the issue, and nothing else in it is
-        read. A comment counts only from one of the plan's approvers, while
-        the plan waits for a decision. Anything else is answered `heard:
-        false` and left alone, so the forge never turns the webhook off.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                object_kind: { type: string, description: "`note` for a comment." }
-                project:
-                  type: object
-                  properties:
-                    path_with_namespace: { type: string, description: The repository, as the program file names it. }
-                object_attributes:
-                  type: object
-                  properties:
-                    noteable_type: { type: string, description: "`Issue` for a comment on an issue." }
-                issue:
-                  type: object
-                  properties:
-                    iid: { type: integer, description: The issue's number in its project. }
-      responses:
-        "200":
-          description: Not a comment on a request's ticket; nothing was done.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Heard" }
-        "202":
-          description: A comment on a request's ticket; its comments are read again.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Heard" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -477,11 +427,6 @@ components:
       type: http
       scheme: bearer
       description: An intake app's own token, from the token directory.
-    forgeHook:
-      type: apiKey
-      in: header
-      name: X-Gitlab-Token
-      description: The secret the forge's webhook was set up with, read from `GRAFT_HOOK_SECRET_FILE`.
   parameters:
     id:
       name: id
@@ -615,9 +560,12 @@ components:
         answer: { type: string, description: The one message the person gets. }
         ticket:
           type: object
+          description: Where the request's people read it and answer it. A request files an item in its repository's Vantage work kind; one filed before that keeps its forge issue.
           properties:
-            number: { type: integer }
+            item: { type: string, description: "The Vantage item's key, such as WORK-12." }
+            number: { type: integer, description: The forge issue's number, for a request filed before its ticket was an item. }
             url: { type: string }
+            asked: { type: string, description: The question the item waits on now. }
         incident:
           type: object
           properties:
@@ -773,9 +721,10 @@ components:
       type: object
       description: |
         One run of a request, as `detail.runs` lists it: one pass of one
-        stage from its start. Its comment on the ticket, written as it goes
-        and edited in place, shows what it did, what proves each criterion
-        of the plan, its screenshots, and why it stopped if it did.
+        stage from its start. Its note on the ticket shows what it did, what
+        proves each criterion of the plan, its screenshots, and why it
+        stopped if it did. An item takes it once, as the run ends; a forge
+        issue's comment is written as it goes and edited in place.
       required: [n, kind, round, attempt]
       properties:
         n: { type: integer, description: The request's runs counted from 1. }
@@ -783,12 +732,7 @@ components:
         round: { type: integer, description: "The plan round it writes, or builds on; 0 for a build nobody was asked about." }
         attempt: { type: integer, description: Which attempt of this kind and round it is, from 1. }
         outcome: { type: string, enum: [done, failed], description: How it ended; left out while it runs. }
-        url: { type: string, description: Its comment on the ticket; left out until the ticket exists. }
-    Heard:
-      type: object
-      required: [heard]
-      properties:
-        heard: { type: boolean, description: The comment was on a request's ticket. }
+        url: { type: string, description: Its note on the ticket; left out until it is written. }
     Event:
       type: object
       required: [at, stage, message]

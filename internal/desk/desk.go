@@ -30,6 +30,7 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // Hub is what the desk asks the catalog hub.
@@ -71,8 +72,10 @@ type Workspace interface {
 
 // Deps are the things a desk works with.
 type Deps struct {
-	Store     *store.Store
-	Forge     forge.Forge
+	Store *store.Store
+	Forge forge.Forge
+	// Vantage is where a request's ticket is kept, as an item (GRF-5007).
+	Vantage   vantage.Tracker
 	Sandboxes Sandboxes
 	Hub       Hub
 	Incidents Incidents
@@ -81,16 +84,18 @@ type Deps struct {
 }
 
 type Desk struct {
-	cfg    config.Config
-	prog   *program.Program
-	store  *store.Store
-	forge  forge.Forge
-	boxes  Sandboxes
-	hub    Hub
-	inc    Incidents
-	annals *annals.Client
-	log    *slog.Logger
-	now    func() time.Time
+	cfg   config.Config
+	prog  *program.Program
+	store *store.Store
+	forge forge.Forge
+	// vantage keeps each request's ticket as an item.
+	vantage vantage.Tracker
+	boxes   Sandboxes
+	hub     Hub
+	inc     Incidents
+	annals  *annals.Client
+	log     *slog.Logger
+	now     func() time.Time
 
 	mu sync.Mutex
 	// files are the repository files last read from each main branch.
@@ -106,11 +111,18 @@ type Desk struct {
 	locks locks
 	// runs are each request's open run, by request.
 	runs map[string]*live
+	// kinds are the work kinds' lifecycles, read from the hub once; work
+	// is each repository's work kind; claimed is when Graft last claimed
+	// each request's item.
+	kinds   map[string]vantage.Kind
+	work    map[string]string
+	claimed map[string]time.Time
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
-	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, boxes: deps.Sandboxes, hub: deps.Hub,
-		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, listened: map[string]time.Time{}, runs: map[string]*live{}}
+	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, boxes: deps.Sandboxes, hub: deps.Hub,
+		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, listened: map[string]time.Time{}, runs: map[string]*live{},
+		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}}
 }
 
 // LogPath is the request's log file.
@@ -166,6 +178,12 @@ func (d *Desk) Run(ctx context.Context, id string) {
 	defer f.Close()
 	// No sandbox outlives the run that opened it.
 	defer d.shut(ctx, r)
+	// The item is left where the request waits or ended.
+	defer func() {
+		if ctx.Err() == nil {
+			d.settleItem(ctx, r)
+		}
+	}()
 	steps := d.steps()
 	for store.Working(r.State) {
 		if r.NotBefore.After(d.now()) {
@@ -177,6 +195,7 @@ func (d *Desk) Run(ctx context.Context, id string) {
 		}
 		stage := r.State
 		fmt.Fprintf(f, "\n==== %s %s ====\n", d.now().UTC().Format(time.RFC3339), stage)
+		d.working(ctx, r, stage)
 		d.begin(ctx, r, stage)
 		err := steps[stage](ctx, r, f)
 		if ctx.Err() != nil {

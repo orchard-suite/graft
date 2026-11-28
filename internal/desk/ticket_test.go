@@ -1,12 +1,15 @@
 package desk
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // commitMsgHook gives the builder's clone a commit-msg hook outside the
@@ -32,7 +35,7 @@ func (fx *fixture) buildPrompt() string {
 	return ""
 }
 
-func TestGraftNamesTheTicketUnderEachCommitAndKeepsTheSubject(t *testing.T) {
+func TestEveryLandedCommitNamesTheItemAndKeepsItsSubject(t *testing.T) {
 	fx := newFixture(t)
 	fx.findings(defect(), fixPlan("a.txt", "tests/two.sh"))
 	seen := filepath.Join(t.TempDir(), "seen")
@@ -54,7 +57,7 @@ cat "$1" >> `+seen+`
 		run(t, dir, "git", "commit", "-q", "--date=1700000000 +0100", "-m", subject+"\n\nThe page reads the second line.")
 		write(t, dir, "tests/two.sh", "grep -q two a.txt\n")
 		run(t, dir, "git", "add", "-A")
-		run(t, dir, "git", "commit", "-q", "-m", "fix: prove the second line\n\nTicket #1.")
+		run(t, dir, "git", "commit", "-q", "-m", "fix: prove the second line\n\nWork: WORK-1")
 		authored = run(t, dir, "git", "log", "-1", "--format=%an <%ae> %ad", "--date=raw", "HEAD~1")
 		return nil
 	}
@@ -63,8 +66,8 @@ cat "$1" >> `+seen+`
 		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
 		t.Fatalf("state %s after %d rounds, want released after one\n%s", r.State, r.Rounds, log)
 	}
-	if p := fx.buildPrompt(); !strings.Contains(p, "Graft names the ticket under every commit message itself, as the trailer `Refs: #1`") || strings.Contains(p, "must name the ticket") {
-		t.Errorf("the builder is not told Graft names the ticket:\n%s", p)
+	if p := fx.buildPrompt(); !strings.Contains(p, "End every commit message with the trailer `Work: WORK-1`") || !strings.Contains(p, "Graft adds it under any message that lacks it") {
+		t.Errorf("the builder is not told to name the item:\n%s", p)
 	}
 
 	// Newest first: the commit that named the ticket itself, then the one
@@ -79,20 +82,20 @@ cat "$1" >> `+seen+`
 	if len(got) != 2 {
 		t.Fatalf("main holds %d commits of the request, want 2:\n%q", len(got), log)
 	}
-	if got[0][1] != "fix: prove the second line\n\nTicket #1.\n" {
+	if got[0][1] != "fix: prove the second line\n\nWork: WORK-1\n" {
 		t.Errorf("a commit that named the ticket was given another message: %q", got[0][1])
 	}
 	if got[1][0] != subject || len(got[1][0]) != 51 {
 		t.Errorf("the subject changed: %q", got[1][0])
 	}
-	if got[1][1] != subject+"\n\nThe page reads the second line.\n\nRefs: #1\n" {
+	if got[1][1] != subject+"\n\nThe page reads the second line.\n\nWork: WORK-1\n" {
 		t.Errorf("the ticket is not a trailer under the message: %q", got[1][1])
 	}
 	if got[1][2] != authored {
 		t.Errorf("the author or the date changed: %q, was %q", got[1][2], authored)
 	}
 	kept, _ := os.ReadFile(seen)
-	if !strings.Contains(string(kept), subject+"\n\nThe page reads the second line.\n\nRefs: #1\n") {
+	if !strings.Contains(string(kept), subject+"\n\nThe page reads the second line.\n\nWork: WORK-1\n") {
 		t.Errorf("the repository's hook never judged the message Graft wrote:\n%s", kept)
 	}
 }
@@ -100,7 +103,7 @@ cat "$1" >> `+seen+`
 func TestAHookThatRefusesTheTrailerSendsTheBuilderToNameTheTicketItself(t *testing.T) {
 	fx := newFixture(t)
 	fx.findings(defect(), fixPlan("a.txt", "tests/two.sh"))
-	hooks := commitMsgHook(t, `! grep -q '^Refs:' "$1" || { echo "this repository takes no Refs trailer"; exit 1; }
+	hooks := commitMsgHook(t, `! grep -q '^Work:' "$1" || grep -q '^Reviewed-by:' "$1" || { echo "this repository takes a Work trailer only beside Reviewed-by"; exit 1; }
 `)
 	rounds := 0
 	fx.rt.build = func(dir, prompt string) error {
@@ -113,10 +116,10 @@ func TestAHookThatRefusesTheTrailerSendsTheBuilderToNameTheTicketItself(t *testi
 			run(t, dir, "git", "commit", "-q", "-m", "fix: add the second line")
 			return nil
 		}
-		if !strings.Contains(prompt, "this repository takes no Refs trailer") || !strings.Contains(prompt, "Name the ticket as `#1` in that message yourself") {
+		if !strings.Contains(prompt, "this repository takes a Work trailer only beside Reviewed-by") || !strings.Contains(prompt, "Name the ticket as `Work: WORK-1` in that message yourself") {
 			t.Errorf("the second round does not say why: %s", prompt)
 		}
-		run(t, dir, "git", "commit", "-q", "--amend", "-m", "fix: add the second line\n\nTicket #1.")
+		run(t, dir, "git", "commit", "-q", "--amend", "-m", "fix: add the second line\n\nReviewed-by: a builder\nWork: WORK-1")
 		return nil
 	}
 	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
@@ -124,7 +127,128 @@ func TestAHookThatRefusesTheTrailerSendsTheBuilderToNameTheTicketItself(t *testi
 		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
 		t.Fatalf("state %s after %d rounds\n%s", r.State, rounds, log)
 	}
-	if got := run(t, fx.remote, "git", "log", "-1", "--format=%B", "main"); got != "fix: add the second line\n\nTicket #1." {
+	if got := run(t, fx.remote, "git", "log", "-1", "--format=%B", "main"); got != "fix: add the second line\n\nReviewed-by: a builder\nWork: WORK-1" {
 		t.Errorf("main holds %q", got)
+	}
+}
+
+func TestTheRevertFindsTheRequestsCommitsByTheirItem(t *testing.T) {
+	fx := newFixture(t)
+	fx.findings(defect(), fixPlan("a.txt", "tests/two.sh"))
+	fx.rt.build = func(dir, _ string) error {
+		write(t, dir, "a.txt", "one\ntwo\n")
+		write(t, dir, "tests/two.sh", "grep -q two a.txt\n")
+		run(t, dir, "git", "add", "-A")
+		run(t, dir, "git", "commit", "-q", "-m", "fix: add the second line")
+		return nil
+	}
+	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
+	if r.State != store.StateReleased {
+		t.Fatalf("state %s", r.State)
+	}
+	// Someone else lands after it; theirs names another item.
+	other := filepath.Join(t.TempDir(), "other")
+	run(t, "", "git", "clone", "-q", fx.remote, other)
+	write(t, other, "b.txt", "theirs\n")
+	run(t, other, "git", "add", "-A")
+	run(t, other, "git", "commit", "-q", "-m", "feat: their change\n\nWork: WORK-9")
+	run(t, other, "git", "push", "-q", "origin", "HEAD:main")
+
+	if err := fx.d.revert(context.Background(), r, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	dir := fx.d.repoDir(r)
+	if got := run(t, dir, "git", "log", "-1", "--format=%B", "HEAD"); !strings.HasSuffix(got, "\n\nWork: WORK-1") || !strings.HasPrefix(got, "fix: take back graft request "+r.ID) {
+		t.Errorf("the revert's message: %q", got)
+	}
+	if got := run(t, dir, "git", "show", "HEAD:a.txt"); got != "one" {
+		t.Errorf("the request's change is still there: %q", got)
+	}
+	if got := run(t, dir, "git", "show", "HEAD:b.txt"); got != "theirs" {
+		t.Errorf("someone else's change was taken back too: %q", got)
+	}
+}
+
+// A request's ticket is an item in the work kind its repository's
+// vantage.yaml names, filed before any change; the program file's kind
+// serves a repository that names none. No forge issue is written
+// (GRF-5007).
+func TestARequestFilesItsItemInTheRepositorysWorkKindBeforeAnyChange(t *testing.T) {
+	fx := newFixture(t)
+	// main names its own work kind, over the program file's WORK.
+	write(t, fx.seed, "vantage.yaml", "decisions: ACME\nwork: ship\n")
+	run(t, fx.seed, "git", "add", "-A")
+	run(t, fx.seed, "git", "commit", "-q", "-m", "chore: name the work kind\n\nWork: SHIP-0")
+	run(t, fx.seed, "git", "push", "-q", "origin", "HEAD:main")
+	fx.vantage = vantage.NewFake(vantage.WorkKind("SHIP"))
+	fx.d.vantage = fx.vantage
+	fx.findings(defect(), fixPlan("a.txt", "tests/two.sh"))
+	var filed []*vantage.FakeItem
+	fx.rt.build = func(dir, prompt string) error {
+		// The item is there before the builder changes anything, and the
+		// builder is told to name it.
+		filed = fx.vantage.Items()
+		if !strings.Contains(prompt, "`Work: SHIP-1`") {
+			t.Errorf("the builder is not told its item:\n%s", prompt)
+		}
+		write(t, dir, "a.txt", "one\ntwo\n")
+		write(t, dir, "tests/two.sh", "grep -q two a.txt\n")
+		run(t, dir, "git", "add", "-A")
+		run(t, dir, "git", "commit", "-q", "-m", "fix: add the second line\n\nWork: SHIP-1")
+		return nil
+	}
+	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
+	if r.State != store.StateReleased {
+		t.Fatalf("state %s", r.State)
+	}
+	if len(filed) != 1 || filed[0].Key != "SHIP-1" || filed[0].Ref != r.ID || r.Ticket.Item != "SHIP-1" || r.Ticket.Number != 0 {
+		t.Fatalf("filed before the build %+v, ticket %+v", filed, r.Ticket)
+	}
+	if it := fx.vantage.Item("SHIP-1"); it.State != "done" || it.Claimed || it.Claims == 0 || !strings.Contains(it.Body, "https://graft.example.com/#"+r.ID) {
+		t.Errorf("the item: state %s claimed %v claims %d body:\n%s", it.State, it.Claimed, it.Claims, it.Body)
+	}
+	if len(fx.forge.issues) != 0 || len(fx.forge.comments) != 0 || len(fx.forge.closed) != 0 {
+		t.Errorf("Graft wrote on the forge's tracker: %d issues, %d comments, %d closed", len(fx.forge.issues), len(fx.forge.comments), len(fx.forge.closed))
+	}
+	if got := run(t, fx.remote, "git", "log", "-1", "--format=%B", "main"); !strings.Contains(got, "Work: SHIP-1") {
+		t.Errorf("main's commit: %q", got)
+	}
+}
+
+// A request filed before its ticket was an item keeps its forge issue
+// until it ends: its people answer there, Graft writes there, and nothing
+// moves it to Vantage (GRF-5007).
+func TestARequestFiledBeforeItemsKeepsItsForgeIssueUntilItEnds(t *testing.T) {
+	fx, r := waitingFeature(t)
+	ctx := context.Background()
+	// As an older Graft left it: its ticket a forge issue, read to its last comment.
+	issue, err := fx.forge.CreateIssue(ctx, "acme/api", "Orders", "round 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = fx.reread(r)
+	r.Ticket, r.Seen = &store.Ticket{Number: issue.Number, URL: issue.URL}, 0
+	if err := fx.st.Save(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	items := len(fx.vantage.Items())
+	fx.forge.emails = map[string]string{"lead": "lead@example.com"}
+	fx.forge.say(issue.Number, "lead", "Keep the old line.")
+	fx.d.SweepItems(ctx)
+	r = fx.poll(r)
+	if r.State != store.StateAwaitingPlan || r.PlanRound != 2 || r.Ticket.Number != issue.Number || r.Ticket.Item != "" {
+		t.Fatalf("state %s round %d ticket %+v", r.State, r.PlanRound, r.Ticket)
+	}
+	if len(fx.vantage.Items()) != items {
+		t.Errorf("an open request was moved to an item")
+	}
+	if said := strings.Join(fx.forge.comments, "\n"); !strings.Contains(said, "Round 2 of the plan is ready for a decision") {
+		t.Errorf("round 2 is not said on the forge issue:\n%s", said)
+	}
+	if body := fx.forge.bodies[issue.Number]; !strings.HasPrefix(body, "**Round 2 of the plan.**") {
+		t.Errorf("the issue is not round 2:\n%s", body)
+	}
+	if got := fx.d.ticketTrailer(r); got != "Refs: #1" {
+		t.Errorf("its commits name it as %q", got)
 	}
 }

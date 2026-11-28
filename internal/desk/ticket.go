@@ -15,19 +15,28 @@ import (
 )
 
 // A request's commits name its ticket, so whoever reads main finds the
-// request, and the revert tells the request's commits apart (GRF-5005).
-// Graft names it itself, as a trailer under each message, and never
-// touches a subject: a repository's subject rules stay the builder's to
-// meet, and no model is trusted to remember a reference.
+// request, and the revert tells the request's commits apart (GRF-5005,
+// GRF-5007). Graft names it itself, as a trailer under each message, and
+// never touches a subject: a repository's subject rules stay the builder's
+// to meet, and no model is trusted to remember a reference. An item is
+// named as `Work: <item>`; a forge issue filed before items as
+// `Refs: #<number>`.
 
-// ticketTrailer is the trailer Graft adds to a commit of ticket n.
-func ticketTrailer(n int) string { return "Refs: #" + strconv.Itoa(n) }
+// issueTrailer is the trailer Graft adds to a commit of forge issue n.
+func issueTrailer(n int) string { return "Refs: #" + strconv.Itoa(n) }
 
-// namesTicket says whether a commit message names ticket n, anywhere in it.
-// The gate and the revert both read a message by it.
-func namesTicket(msg string, n int) bool {
+// namesIssue says whether a commit message names forge issue n, anywhere
+// in it.
+func namesIssue(msg string, n int) bool {
 	return regexp.MustCompile(`#` + strconv.Itoa(n) + `\b`).MatchString(msg)
 }
+
+// ticketTrailer is the trailer under each of the request's commits.
+func (d *Desk) ticketTrailer(r *store.Request) string { return d.tickets(r).trailer(r) }
+
+// namesTicket says whether a commit message names the request's ticket.
+// The gate and the revert both read a message by it.
+func (d *Desk) namesTicket(r *store.Request, msg string) bool { return d.tickets(r).names(r, msg) }
 
 // commitMessage is where, beside the builder's clone and never inside it,
 // a message waits while Graft writes its commit again.
@@ -73,14 +82,14 @@ func (d *Desk) readCommits(ctx context.Context, r *store.Request, dir, rng strin
 // judged the builder's: what it refuses is the gate's problem, returned with
 // nothing written.
 func (d *Desk) nameTicket(ctx context.Context, r *store.Request, dir, rng string, log io.Writer) (string, error) {
-	n := r.Ticket.Number
+	trailer := d.ticketTrailer(r)
 	commits, err := d.readCommits(ctx, r, dir, rng, log)
 	if err != nil {
 		return "", err
 	}
 	lacking := 0
 	for _, c := range commits {
-		if !namesTicket(c.msg, n) {
+		if !d.namesTicket(r, c.msg) {
 			lacking++
 		}
 	}
@@ -102,7 +111,7 @@ func (d *Desk) nameTicket(ctx context.Context, r *store.Request, dir, rng string
 				parents[i], moved = np, true
 			}
 		}
-		lacks := !namesTicket(c.msg, n)
+		lacks := !d.namesTicket(r, c.msg)
 		if !lacks && !moved {
 			continue
 		}
@@ -110,7 +119,7 @@ func (d *Desk) nameTicket(ctx context.Context, r *store.Request, dir, rng string
 			return "", err
 		}
 		if lacks {
-			if _, err := d.wsGit(ctx, r, dir, log, "interpret-trailers", "--in-place", "--trailer", ticketTrailer(n), file); err != nil {
+			if _, err := d.wsGit(ctx, r, dir, log, "interpret-trailers", "--in-place", "--trailer", trailer, file); err != nil {
 				return "", err
 			}
 			if _, err := d.wsGit(ctx, r, dir, log, "hook", "run", "--ignore-missing", "commit-msg", "--", file); err != nil {
@@ -118,8 +127,8 @@ func (d *Desk) nameTicket(ctx context.Context, r *store.Request, dir, rng string
 				if !errors.As(err, &refused) {
 					return "", err
 				}
-				return fmt.Sprintf("Graft names the ticket under each commit message as `%s`, and the repository's commit-msg hook refuses that for %s %s. Name the ticket as `#%d` in that message yourself, in a form the hook accepts:\n%s",
-					ticketTrailer(n), shortSHA(c.sha), firstLine(c.msg), n, refused.Tail), nil
+				return fmt.Sprintf("Graft names the ticket under each commit message as `%s`, and the repository's commit-msg hook refuses that for %s %s. Name the ticket as `%s` in that message yourself, in a form the hook accepts:\n%s",
+					trailer, shortSHA(c.sha), firstLine(c.msg), trailer, refused.Tail), nil
 			}
 		}
 		args := append(append([]string{"git"}, d.gitFlags()...), "commit-tree", c.sha+"^{tree}", "-F", file)
@@ -144,7 +153,7 @@ func (d *Desk) nameTicket(ctx context.Context, r *store.Request, dir, rng string
 	if _, err := d.wsGit(ctx, r, dir, log, "update-ref", "-m", "graft: name the ticket", "HEAD", tip, old); err != nil {
 		return "", err
 	}
-	fmt.Fprintf(log, "named ticket #%d under %d commit messages\n", n, lacking)
+	fmt.Fprintf(log, "named ticket %s under %d commit messages\n", r.Ticket.Name(), lacking)
 	return "", nil
 }
 
@@ -157,7 +166,7 @@ func (d *Desk) lackingTicket(ctx context.Context, r *store.Request, dir, rng str
 	}
 	var out []string
 	for _, c := range commits {
-		if !namesTicket(c.msg, r.Ticket.Number) {
+		if !d.namesTicket(r, c.msg) {
 			out = append(out, shortSHA(c.sha)+" "+firstLine(c.msg))
 		}
 	}

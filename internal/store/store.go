@@ -159,6 +159,13 @@ UPDATE requests SET doc = json_remove(doc, '$.planNote') WHERE json_type(doc, '$
   doc TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agent_runs_request ON agent_runs(request, id);`,
+	// How far a sweep has read a feed, by name: the Vantage change feed's
+	// position, for the items Graft keeps (GRF-5007).
+	`CREATE TABLE IF NOT EXISTS marks (
+  name TEXT PRIMARY KEY,
+  position INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS requests_item ON requests(json_extract(doc, '$.ticket.item'));`,
 }
 
 func migrate(db *sql.DB) error {
@@ -377,15 +384,6 @@ func (s *Store) ByHandle(ctx context.Context, hash string) (*Request, error) {
 	return r, err
 }
 
-// ByTicket returns the request whose ticket is issue number of repo.
-func (s *Store) ByTicket(ctx context.Context, repo string, number int) (*Request, error) {
-	r, err := scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM requests WHERE repo = ? AND json_extract(doc, '$.ticket.number') = ? ORDER BY created_at DESC LIMIT 1`, repo, number))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return r, err
-}
-
 // MarkReadProduction records that a tool read production for the request.
 // It changes that one field alone, so a worker holding its own copy of the
 // request loses nothing.
@@ -499,6 +497,32 @@ func (s *Store) SetSwitch(ctx context.Context, sw Switch) error {
 		ON CONFLICT (repo) DO UPDATE SET stopped=excluded.stopped, reason=excluded.reason, by=excluded.by, at=excluded.at`,
 		sw.Repo, sw.Stopped, sw.Reason, sw.By, now())
 	return err
+}
+
+// Mark is how far the sweep called name has read its feed; 0 when it
+// never has.
+func (s *Store) Mark(ctx context.Context, name string) (int64, error) {
+	var pos int64
+	err := s.db.QueryRowContext(ctx, `SELECT position FROM marks WHERE name=?`, name).Scan(&pos)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return pos, err
+}
+
+// SetMark keeps how far the sweep called name has read its feed.
+func (s *Store) SetMark(ctx context.Context, name string, position int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO marks (name, position) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET position=excluded.position`, name, position)
+	return err
+}
+
+// ByItem returns the request whose ticket is the Vantage item key.
+func (s *Store) ByItem(ctx context.Context, key string) (*Request, error) {
+	r, err := scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM requests WHERE json_extract(doc, '$.ticket.item') = ? ORDER BY created_at DESC LIMIT 1`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
 }
 
 // AddRelease records that a request's change shipped to a repository.

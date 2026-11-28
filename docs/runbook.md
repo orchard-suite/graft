@@ -32,7 +32,6 @@ notices: send             # hold: send no notice; keep each on its request inste
 forge:
   kind: gitlab            # github or gitlab
   url: https://gitlab.example.com     # required for gitlab; github defaults to https://github.com
-  person: "{username}@example.com"    # a ticket commenter's sign-in address, from their forge username; left out, the address on their forge profile
 committer:
   name: Graft             # the default
   email: graft@example.com          # required: the address on Graft's commits
@@ -46,10 +45,11 @@ repositories:
   protected: [infrastructure/]        # graft.yaml is always protected
   owner: { person: lead@example.com } # overrides the program's owner
   approvers: [{ values: [lead@example.com] }]   # overrides the program's approvers
+  work: ACME              # the Vantage work kind its items go in, where its vantage.yaml names none
 ticket:
-  runs: true              # each run keeps one comment on the ticket, edited as it goes; the default
+  runs: true              # each run keeps one note on the ticket; the default
   screenshots: true       # a run that changes what people see ends with screenshots on it; the default; needs runs
-  cost: false             # true: each run's comment shows its budget and what its agents spent; off by default
+  cost: false             # true: each run's note shows its budget and what its agents spent; off by default
 lanes:                    # lowest first; each is the program's, held on every repository or none
 - id: user
   fallback: true          # everyone a port vouches for who holds no other lane; names no members
@@ -168,30 +168,30 @@ key above that gives it more room.
 
 ### Runs on the ticket
 
-Each run of a request keeps one comment on its ticket (GRF-6003): the
+Each run of a request keeps one note on its ticket (GRF-6003): the
 investigation of round 1, each revision, each build, each landing, and each
-release. The comment is written when the run starts, or when the ticket is
-written for a first investigation, and edited as it goes: at most once in
-30 seconds while steps come, and at once when the run starts, ends, or
-fails. GitLab and GitHub notify a ticket's people of a new comment, not of
-an edit, so a ticket's people hear once a run. The plan stays in the
-ticket's description.
+release. An item keeps its notes as written, so the note is written once,
+as the run ends; while it runs, Graft's page shows its steps. On a forge
+issue kept from before, the comment is written when the run starts and
+edited as it goes: at most once in 30 seconds while steps come, and at
+once when the run starts, ends, or fails. Either way a ticket's people
+hear once a run. The plan stays in the ticket's description.
 
 | Key | Default | Means |
 |---|---|---|
-| `ticket.runs` | `true` | Each run keeps one comment, edited in place. `false` writes the one-off comments Graft wrote before 6.4 |
-| `ticket.screenshots` | `true` | A run whose plan changes what people see ends with before-and-after screenshots on its comment. Needs `ticket.runs` |
-| `ticket.cost` | `false` | Each run's comment shows what its agents spent and its budget a prompt. Off, the comment shows no dollar at all: every member of the project reads the ticket |
+| `ticket.runs` | `true` | Each run keeps one note. `false` writes the one-off notes Graft wrote before 6.4 |
+| `ticket.screenshots` | `true` | A run whose plan changes what people see ends with before-and-after screenshots on its note. Needs `ticket.runs` |
+| `ticket.cost` | `false` | Each run's note shows what its agents spent and its budget a prompt. Off, the note shows no dollar at all: everyone who reads the ticket reads it |
 
-- **What the comment shows.** What the run is, its round and attempt, how
+- **What the note shows.** What the run is, its round and attempt, how
   it stands, how long it took, how many agent prompts and turns it took,
   its agent session, and what it does now; with `ticket.cost`, also what
   its agents spent and its budget a prompt. Then each criterion of the plan with its proof, the
   screenshots, why it stopped, and what comes next. Every step folded
   below: clones, the agent's steps, findings, and tests, the gate, commits
-  with their SHAs, and each pipeline and its state. A retry's comment links
+  with their SHAs, and each pipeline and its state. A retry's note links
   the attempt it retries; a revision's, the round it revises.
-- **A failure** is written into its run's comment: the cause, where it
+- **A failure** is written into its run's note: the cause, where it
   stopped, what it tried, what its agent said stopped it, and how to retry.
   The next attempt of that stage is told all of it.
 - **Screenshots.** A plan that changes what people see names the screens
@@ -203,16 +203,16 @@ ticket's description.
   it, or an approver waived it (GRF-6005). Graft takes a
   picture only when its bytes are a PNG, JPEG, GIF, or WebP, under 5 MB, at
   most 12 a run and 25 MB together, and when OCR in the sandbox finds no
-  secret in it; it attaches what passes with its own token, and the comment
-  lists what it left off and why. On GitHub, whose API takes no file for a
-  comment, the screenshots are checked and named, not shown, and the
-  comment says so.
+  secret in it; it attaches what passes to the ticket, and the note lists
+  what it left off and why. On a forge issue kept from GitHub, whose API
+  takes no file for a comment, the screenshots are checked and named, not
+  shown, and the comment says so.
 - **Never production data.** Screenshots come only from the sandbox, with
   the repository's fixtures or demo data, and say which. Nothing in a
   sandbox signs in to a live environment. A check that looks at an
   environment after a release uses Test with demo data, never production.
 - **Where to find them.** The catalog's `change_request` record lists every
-  run in its `runs` field, each linked to its comment, and so does a
+  run in its `runs` field, each linked to its note, and so does a
   request's **Details** on Graft's page.
 - **The forge token** needs nothing new on GitLab: `api` writes and edits
   a note and uploads a file. The agent never holds it.
@@ -404,7 +404,7 @@ estate's approvals inbox when the hub writes one.
   risk, and a recommendation. The build plan is folded beneath it, and the
   person's files are linked.
 - **Rounds.** Each answer is the plan's next round: a send back with a
-  note, or a comment on the ticket (below). The new round's run revises
+  note, or a note on the ticket (below). The new round's run revises
   the one before, which the hub supersedes when it still waits, so the
   inbox holds one approval an ask, showing its newest round. This needs
   Orrery 1.134.0 or later; a lane with `self_approve` needs Orrery 3.2.0
@@ -437,66 +437,92 @@ estate's approvals inbox when the hub writes one.
   `requests written to the catalog` with how many; a hub that does not
   take them is tried again a minute later.
 
-## Comments on the ticket
+## The ticket in Vantage
 
-An approver may answer a plan by commenting on the request's ticket, as
-well as in the hub (GRF-2005). A comment counts while the plan waits for a
+A request's ticket is an item in Vantage (GRF-5007). Graft files it before
+any change, in the work kind its repository names, and writes no forge
+issue. A request filed before Graft 8 keeps its forge issue until it
+ends; nothing moves it.
+
+- **The work kind.** The repository's `vantage.yaml` on main names it
+  (`work: WORK`). A repository that names none takes the program file's
+  `work` for it. Graft refuses to ticket a request whose repository has
+  neither, and the request stalls saying so. Once `vantage.yaml` names a
+  work kind, release-damnit's commit rules refuse a commit without
+  `Work: <item>`; Graft tells its builder to write it, and the gate adds
+  it under any message that lacks it.
+- **The kind's lifecycle.** Graft moves an item by its states' classes:
+  to an `in-progress` state that does not wait while a stage runs, to the
+  state that `waits` when it asks a person, to a `done` state once
+  released or answered, and to a `parked` one once declined or withdrawn.
+  It takes only moves an agent may make as `author`, `asker`, or
+  `holder`; a move marked `approval` or `people` is never Graft's. A kind
+  whose lifecycle draws no such path leaves the item where it is, and the
+  log says `item not settled`. Draw at least: start (not-started to
+  in-progress), ask (in-progress to a waiting state), answer (back again),
+  finish (to done), and drop (from each open state to parked).
+- **Graft's key.** An automation token pinned to the workspace that holds
+  the work kinds, at `author`, that signs in Graft's own agent
+  (`POST /api/v1/tokens` with `kind: automation`, `workspace`, `role:
+  author`, and `agent: Graft`; Vantage 4.26.0 or later). Everything Graft
+  writes reads as that agent for the person who made the token, and an
+  agent's note never counts as a person's. Graft refuses to start with a
+  token that reaches more than one workspace. Disconnecting the agent on
+  the hub's Account page ends the token.
+- **What Graft writes.** The item's body is what was asked and the plan's
+  round, as a forge issue's description was. Each run writes one note as
+  it ends (below, Runs on the ticket); a note longer than the hub takes
+  goes on the item as a file, its start as the note. Screenshots are files
+  on the item. Graft claims the item while a stage runs, renews the claim
+  every 15 minutes, and lets it go when the request waits or ends.
+- **When Graft needs a person** it asks on the item: the item moves to the
+  state its kind waits in, with the question, and the hub tells its owner.
+  It asks when a plan waits for its decision (with the link to decide it
+  in the hub), when a review waits, when a stage stalls, and when a
+  request ends filed, waiting, or failed for a person.
+- **How Graft hears.** Nothing calls Graft. Every 30 seconds it reads the
+  hub's change feed for the program's work kinds, after the mark it keeps
+  in its database (`marks`), and reads again the ticket of each request
+  whose item a person wrote on or attached a file to. A forge issue is
+  read every two minutes while its request waits.
+
+## Notes on the ticket
+
+An approver may answer a plan with a note on the request's ticket, as
+well as in the hub (GRF-2005). A note counts while the plan waits for a
 decision, and only from someone the plan's approvers let in. The person
 who asked may retry and withdraw their own request there, whoever the
 approvers let in (GRF-2008).
 
-- **Who wrote it.** Graft reads a comment's author as a sign-in address
-  by the program file's `forge.person`, a template on the forge username
-  (`"{username}@example.com"`). Set it only where the forge's usernames come
-  from the same sign-in as the hub's people, or anyone who can pick a
-  username could speak as an approver. Left out, Graft takes the address
-  the author shows on their forge profile, which GitLab and GitHub let a
-  user set only to an address they confirmed; a comment whose author shows
-  none does not count.
+- **Who wrote it.** On an item, the hub names each note's author by their
+  sign-in. A note an agent wrote for a person, Graft's own among them,
+  never counts. On a forge issue kept from before, Graft takes the
+  address the author shows on their forge profile, which GitLab and
+  GitHub let a user set only to an address they confirmed; a comment
+  whose author shows none does not count.
 - **What happens.** A change becomes the plan's next round: the ticket's
-  description becomes that round, the round's run comment says it is
+  description becomes that round, the round's run note says it is
   ready, with a link to decide it and the round before folded, and the run
-  in the hub revises the one before. A comment that only asks a question is
-  answered on the ticket in a comment of its own, and the round stands. Graft's own comments, a bot's, and
-  anyone else's change nothing.
-- **Retry.** A comment that is exactly `/graft retry` (any case) tries
+  in the hub revises the one before. A note that only asks a question is
+  answered on the ticket in a note of its own, and the round stands.
+  Graft's own notes, an agent's, and anyone else's change nothing.
+- **Retry.** A note that is exactly `/graft retry` (any case) tries
   again the stage that failed (below, **When a stage fails**). It counts
-  from the person who asked and from the request's approvers.
-- **Withdraw.** A comment that is exactly `/graft withdraw` (any case), from
+  from the person who asked and from the request's approvers, on a request
+  that waits and on one that ended while a retry may still bring it back.
+- **Withdraw.** A note that is exactly `/graft withdraw` (any case), from
   the person who asked, ends their request declined while it waits for
   someone (holding, waiting for a plan's decision, or stalled). Every run
   of it that still waits in the hub is withdrawn there, and the ticket
   says so.
-- **Waive.** A comment that starts `/graft waive`, then a criterion's
+- **Waive.** A note that starts `/graft waive`, then a criterion's
   number or `screenshots`, then why, lets an unfinished build land without
   that proof (GRF-6005). It counts from the request's approvers, never from
   the person who asked, and only while a build waits for its proof.
   Graft says on the ticket what it took; the build goes on at the next
   retry.
-- **How Graft hears.** A sweep reads the ticket of each plan that waits,
-  and of each request that waits for a retry, every two minutes, and the
-  retry run its agent asked, every 30 seconds. The
-  forge's webhook makes it at once, and is the only way a comment reaches
-  a request that ended `failed`:
-
-### The GitLab webhook
-
-On each repository (Settings, Webhooks):
-
-| Setting | Value |
-|---|---|
-| URL | Graft's forge port, at `/hooks/gitlab`, as GitLab reaches it, such as `https://graft-hooks.example.com/hooks/gitlab` |
-| Secret token | The secret in `GRAFT_HOOK_SECRET_FILE` |
-| Trigger | Comments, and nothing else |
-| SSL verification | On |
-
-Graft answers `202` for a comment on a request's ticket, `200` for any
-other event it leaves alone, and `401` for a wrong secret. The webhook
-names only the issue: Graft reads the comments from GitLab with its own
-token. The file is read on every call, so a rotated secret works at once:
-change the file, then the webhook. The forge's port runs only while
-`GRAFT_HOOK_SECRET_FILE` is set, and only for a GitLab program; a GitHub
-program relies on the sweep.
+- **Files.** A picture or a PDF an approver attaches to the item comes
+  with their next note, and joins the next round (GRF-2006).
 
 ## Environment
 
@@ -509,8 +535,6 @@ program relies on the sweep.
 | `GRAFT_INTAKE_TOKEN_DIR` | | A directory with one file per intake app, named for the app, holding its token. Read on every request. Unset, the token port is off |
 | `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only |
 | `GRAFT_HANDLE_URL` | `http://<GRAFT_HANDLE_LISTEN>` | How the agent's CLI reaches the handle port from the engine's container |
-| `GRAFT_HOOK_LISTEN` | `:8083` | The forge's port, where GitLab's webhook says a ticket was commented on |
-| `GRAFT_HOOK_SECRET_FILE` | | A file holding the secret the forge's webhook carries. Read on every call. Unset, the forge's port is off and the sweep alone reads tickets. GitLab only |
 | `GRAFT_PUBLIC_URL` | | Where a person opens Graft. It is the origin a change on the page must come from, and the link in notices, tickets, and the hub |
 | `GRAFT_DATA_DIR` | `data` | The database and the request logs. The runner's alone |
 | `GRAFT_REPO_DIR` | `repos` | The runner's own clones, the ones it pushes from. The runner's alone |
@@ -531,6 +555,8 @@ program relies on the sweep.
 | `GRAFT_ORRERY_TOKEN` | required | The machine access token |
 | `ORRERY_PUSH_TOKEN` | required | The source token |
 | `GRAFT_ORRERY_PUBLIC_URL` | | Where a person opens the hub, for the link to a plan's run |
+| `GRAFT_VANTAGE_URL` | required | The Vantage hub where each request's ticket is an item |
+| `GRAFT_VANTAGE_TOKEN` | required | Graft's automation token there, pinned to one workspace, signing in Graft's agent (The ticket in Vantage, above) |
 | `GRAFT_DISPATCH_URL` | | The incident desk's API port. Unset, no incident is checked or opened and nobody is told |
 | `GRAFT_DISPATCH_TOKEN` | | A token the incident desk issued Graft. Required when `hours.schedule` is set |
 | `GRAFT_ANNALS_URL` | | The API of Annals, the audit log. Unset, no event is posted |
@@ -644,7 +670,7 @@ spec:
   `GRAFT_FORGE_TOKEN_FILE`, with the `api` and `write_repository` scopes
   and a role that may push to the main branch of each repository, or, for
   a lane that lands through review, open and merge merge requests. The
-  same token reads the files approvers attach to a ticket's comments,
+  same token reads the files approvers attach to a forge issue's comments, for a request filed before items,
   through the project uploads API (`GET /projects/:id/uploads/:secret/:filename`),
   which needs GitLab 17.4 or later and any role in the project. On an older
   GitLab each such file is left out, and the ticket says it could not be
@@ -702,8 +728,8 @@ a proof, as release-damnit does.
 Graft cannot do these itself.
 
 - **Network.** The page's port admits the front door alone. The token port
-  admits the intake apps alone. The forge's port admits the forge alone,
-  for `/hooks/gitlab`. The handle port is loopback. The engine's
+  admits the intake apps alone. The handle port is loopback. Graft
+  reaches the Vantage hub; nothing reaches Graft for it. The engine's
   container needs the model provider and nothing else that is not asked
   for: a run that read production must have no open internet, and that is
   the pod's network policy.
@@ -858,23 +884,27 @@ hours or for the repository to be started; **Details** says which.
   with no evidence, a brief that names a file, or one too long to read in
   two minutes), or the investigator ran past its budget with nothing that
   passes. The ticket and the log say which. Retry it (below).
-- **A comment on the ticket changed nothing.** The log line
-  `ticket comment not taken` says why: Graft's own, a bot's, no
-  sign-in address known for its author (`forge.person`, or their forge
-  profile), or its author is not one of the plan's approvers. A comment
-  counts only while the plan waits; one on a plan already decided is
-  passed over.
-- **The webhook gets 401.** Its secret is not the one in
-  `GRAFT_HOOK_SECRET_FILE`. Comments are still read by the sweep.
+- **A note on the ticket changed nothing.** The log line
+  `ticket note not taken` says why: an agent wrote it (Graft's own among
+  them), an app did, or its author is not one of the plan's approvers; on
+  a forge issue, a bot's comment or an author whose profile shows no
+  address. A note counts only while the plan waits; one on a plan already
+  decided is passed over. `an item a person wrote on was not read` means
+  the sweep will read it again; its mark has not moved.
+- **An item does not move.** `item not settled` or `item not moved to
+  work` names the hub's answer. The work kind draws no move Graft may make
+  from where the item is (above, The kind's lifecycle), or Graft's token
+  is not `author` in the kind's workspace.
 - **A request stalled in `building`.** The gate failed after the last
   round, or the builder ran past its budget and what it left did not pass.
-  The build run's comment on the ticket says why, what it tried, and the
+  The build run's note on the ticket says why, what it tried, and the
   end of the gate's report; the log ends with all of it. A retry starts
   the builder again from main with its rounds back, and tells it what the
   failed attempt hit.
-- **A run's comment did not change.** The log says `run comment not
-  edited` with the forge's answer; the next step tries again. A screenshot
-  left off is listed on the comment with why.
+- **A run's note is missing.** The log says `run comment not written`
+  (or `not edited`, on a forge issue) with the hub's or the forge's
+  answer; the next write tries again. A screenshot left off is listed on
+  the note with why.
 - **A build waits on its evidence set.** The plan names screens, and the
   builder did not end with screenshots and a proof for each criterion, or
   say why it could not. The gate's report says which. Its approved run stays running in
@@ -896,7 +926,7 @@ request: no new request, ticket, or approval.
   waits in the hub: the request goes back to `awaiting_plan` on that round,
   and its run is left as it was. The approvers may still decide it. The
   notes the failed round answered stay open, and the next try, or the next
-  comment, plans from them. Findings the failed round already wrote are
+  note, plans from them. Findings the failed round already wrote are
   kept, and a retry asks about them without writing them again. The person
   who asked hears nothing: what they wait on has not changed.
 - **Any other stage from the investigation on** stalls the request
@@ -913,7 +943,7 @@ To retry, the person who asked, as often as they like, or one of the
 request's approvers (the repository's `approvers`, else the program's, as
 the hub judges them at that moment):
 
-- comments exactly `/graft retry` on the request's ticket, or
+- writes exactly `/graft retry` on the request's ticket, or
 - opens the request on Graft's page and presses **Retry**
   (`POST /api/requests/{id}/retry`).
 
@@ -946,8 +976,8 @@ to ask again. The person who asked or an approver may still retry it.
 A request that ended `failed` before Graft kept the stage that failed is
 retried the same way when it holds what a failed revision leaves: a ticket,
 the plan's run, and an approver's note no round answered. It goes back to
-writing that round from the note. Its ticket comment reaches it only
-through the webhook; the page's button needs nothing.
+writing that round from the note. The sweep reads its item as it reads a
+waiting one's; the page's button needs nothing.
 
 A request that was filed, declined, or answered is sent again, by the
 person or by someone in a higher lane.
@@ -956,9 +986,9 @@ person or by someone in a higher lane.
 
 A build lands only when its builder says it is finished and every
 criterion of its plan is proven (GRF-6005). Otherwise the build stalls,
-and its comment has a **What is left** list.
+and its note has a **What is left** list.
 
-| What the comment says | Why | What to do |
+| What the note says | Why | What to do |
 |---|---|---|
 | The builder ran past its budget | A run stopped at its budget is never finished | Raise `limits.budget.build`, or retry as it is: the next attempt goes on from the kept work |
 | The builder hit its time limit | The same, for `GRAFT_BUILD_TIMEOUT` | Raise it, or retry |
@@ -970,7 +1000,7 @@ and its comment has a **What is left** list.
 
 - **The work is kept.** Its commits are in the runner's clone, under
   `refs/graft/agent` in `GRAFT_REPO_DIR/requests/<id>`, never on the
-  forge. The comment names the last one.
+  forge. The note names the last one.
 - **A retry goes on from it.** The builder is given those commits and the
   list. Where only the proof is left, only the prover runs, and what
   earlier attempts proved stands.
@@ -983,7 +1013,7 @@ and its comment has a **What is left** list.
 
 Only a pipeline that succeeded is a release (GRF-6006). A run that failed,
 was cancelled or skipped, or waits for a click stalls the request at
-`watching`, and its comment links each such run and each failed job.
+`watching`, and its note links each such run and each failed job.
 
 - **Two pipelines.** Where the repository releases with release-damnit,
   its push pipeline's release job writes a release commit (`chore:

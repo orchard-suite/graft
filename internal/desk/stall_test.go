@@ -38,7 +38,7 @@ func (fx *fixture) toldThePerson() bool {
 
 func TestARoundThatFailsLeavesTheRoundBeforeStandingAndSaysSoOnTheTicket(t *testing.T) {
 	fx, r := waitingFeature(t)
-	fx.forge.say(r.Ticket.Number, "lead", widened)
+	fx.say(r, "lead", widened)
 	runs := 0
 	fx.rt.investigate = func(string, string) error {
 		// It reaches its budget, and reaches it again winding down, having
@@ -64,7 +64,7 @@ func TestARoundThatFailsLeavesTheRoundBeforeStandingAndSaysSoOnTheTicket(t *test
 	}
 	said := fx.lastComment()
 	for _, want := range []string{"**Round 2 of the plan could not be written.** The investigator ran past its budget", "Round 1 stands as it was, and still waits for a decision. [Decide it in the hub](https://hub.example.com/actions/runs/run1)",
-		"comments `/graft retry` here", "presses **Retry** on [the request in Graft](https://graft.example.com/#" + r.ID + ")", "raise `limits.budget.revise`"} {
+		"writes `/graft retry` here", "presses **Retry** on [the request in Graft](https://graft.example.com/#" + r.ID + ")", "raise `limits.budget.revise`"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the ticket is not told %q:\n%s", want, said)
 		}
@@ -81,7 +81,7 @@ func TestARoundThatFailsLeavesTheRoundBeforeStandingAndSaysSoOnTheTicket(t *test
 
 	// Someone the approvers do not let in may not retry it; one of the
 	// approvers may.
-	fx.forge.say(r.Ticket.Number, "stakeholder", "/graft retry")
+	fx.say(r, "stakeholder", "/graft retry")
 	if err := fx.d.Listen(context.Background(), r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestARoundThatFailsLeavesTheRoundBeforeStandingAndSaysSoOnTheTicket(t *test
 		t.Fatalf("a retry by someone off the approvers moved it to %s", r.State)
 	}
 	fx.findings(feature(), featurePlan("a.txt"))
-	fx.forge.say(r.Ticket.Number, "lead", "  /Graft   Retry ")
+	fx.say(r, "lead", "  /Graft   Retry ")
 	if err := fx.d.Listen(context.Background(), r.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestARoundThatFailsLeavesTheRoundBeforeStandingAndSaysSoOnTheTicket(t *test
 
 func TestARetryAsksAboutTheRoundAFailedAskAlreadyWrote(t *testing.T) {
 	fx, r := waitingFeature(t)
-	fx.forge.say(r.Ticket.Number, "lead", widened)
+	fx.say(r, "lead", widened)
 	fx.hub.askErr = errors.New("the hub is down")
 	r = fx.poll(r)
 	if r.State != store.StateAwaitingPlan || r.PlanRound != 1 || r.Run != "run1" || len(r.Earlier) != 0 || len(r.Plan.Brief.Changed) != 0 {
@@ -156,15 +156,15 @@ func TestARequestThatFailedBeforeStallsWereKeptIsRetriedFromItsTicket(t *testing
 		prompt = p
 		return write(dir, p)
 	}
-	fx.forge.say(r.Ticket.Number, "lead", RetryCommand)
-	said := len(fx.forge.comments)
+	fx.say(r, "lead", RetryCommand)
+	said := len(fx.notes())
 	if err := fx.d.Listen(ctx, r.ID); err != nil {
 		t.Fatal(err)
 	}
 	if r = fx.reread(r); r.State != store.StateInvestigating || r.Answer != "" || r.Error != "" {
 		t.Fatalf("the retry opens it again: state %s answer %q error %q", r.State, r.Answer, r.Error)
 	}
-	if len(fx.forge.comments) != said {
+	if len(fx.notes()) != said {
 		t.Errorf("the retry wrote a comment of its own; the run that tries again says so: %s", fx.lastComment())
 	}
 	r = fx.work(r)
@@ -184,7 +184,7 @@ func TestARequestThatFailedBeforeStallsWereKeptIsRetriedFromItsTicket(t *testing
 
 func TestARevisionStartsFromTheRoundBefore(t *testing.T) {
 	fx, r := waitingFeature(t)
-	fx.forge.say(r.Ticket.Number, "lead", widened)
+	fx.say(r, "lead", widened)
 	var prompt string
 	fx.rt.investigate = func(dir, p string) error {
 		prompt = p
@@ -223,7 +223,7 @@ func TestARevisionStartsFromTheRoundBefore(t *testing.T) {
 }
 
 func TestARunStoppedAtItsBudgetKeepsWhatItWrote(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.findings(feature(), featurePlan("a.txt"))
 	write := fx.rt.investigate
 	fx.rt.investigate = func(dir, p string) error {
@@ -249,7 +249,7 @@ func TestARunStoppedAtItsBudgetKeepsWhatItWrote(t *testing.T) {
 }
 
 func TestAFailedInvestigationStallsOnItsTicketAndAnApproverRetriesIt(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
 	if r.State != store.StateStalled || r.Ticket == nil || r.Stall == nil || r.Stall.Stage != store.StateInvestigating {
@@ -270,8 +270,8 @@ func TestAFailedInvestigationStallsOnItsTicketAndAnApproverRetriesIt(t *testing.
 		t.Fatal(err)
 	}
 	r = fx.work(r)
-	if r.State != store.StateAwaitingPlan || r.PlanRound != 1 || r.Stall != nil || len(fx.forge.issues) != 1 {
-		t.Fatalf("state %s round %d stall %+v issues %d", r.State, r.PlanRound, r.Stall, len(fx.forge.issues))
+	if r.State != store.StateAwaitingPlan || r.PlanRound != 1 || r.Stall != nil || len(fx.vantage.Items()) != 1 {
+		t.Fatalf("state %s round %d stall %+v items %d", r.State, r.PlanRound, r.Stall, len(fx.vantage.Items()))
 	}
 	if _, err := fx.d.Retry(context.Background(), r.ID, "lead@example.com"); !errors.Is(err, ErrNothingToRetry) {
 		t.Errorf("a second retry: %v", err)
@@ -282,13 +282,13 @@ func TestTheAnswerSaysAPersonWasToldOnlyWhenOneWas(t *testing.T) {
 	for _, c := range []struct {
 		name, program, want string
 	}{
-		{"notices held", strings.Replace(roundsProgram, "program: acme", "program: acme\nnotices: hold", 1), fixedFailed + fixedUntold},
-		{"notices sent", roundsProgram, fixedFailed + fixedTold},
+		{"notices held", strings.Replace(testProgram, "program: acme", "program: acme\nnotices: hold", 1), fixedFailed + fixedUntold},
+		{"notices sent", testProgram, fixedFailed + fixedTold},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fx := newFixtureOf(t, c.program)
-			// The forge takes no ticket, so no approver can be told there.
-			fx.forge.down = true
+			// The hub takes no item, so no approver can be told there.
+			fx.vantage.Down = true
 			fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 			r := fx.submit("user", "please add a second line to the orders file")
 			fx.d.Run(context.Background(), r.ID)

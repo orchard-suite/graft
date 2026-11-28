@@ -19,7 +19,7 @@ the forge's hook ─secret─▶└───────────────
 
 ## Parts
 
-- `cmd/graft`: wiring. `serve` runs the four ports and the workers.
+- `cmd/graft`: wiring. `serve` runs the three ports and the workers.
   `workspace` serves the agent's clones. `git-credential` answers git with
   the forge's credential. `tool` and `evidence` are the agent's handle.
 - `internal/program`: the program file and a repository's `graft.yaml`,
@@ -40,9 +40,12 @@ the forge's hook ─secret─▶└───────────────
   takes what the approvers say of a plan, in the hub or on the ticket, and
   asks its next round.
   `stall.go` takes a stage that failed: a round that leaves the round
-  before standing, a stall, or a failure, and the retry. `runs.go` keeps
-  each run's record and its comment on the ticket, `render.go` writes the
-  comment, and `report.go` reads what the agent reported and takes its
+  before standing, a stall, or a failure, and the retry. `tickets.go` is
+  the one place a ticket is written and read: a Vantage item, or the
+  forge issue of a request filed before items. `item.go` files the item,
+  claims it, asks on it, moves it through its kind's states, and runs the
+  items' sweep. `runs.go` keeps each run's record and its note on the
+  ticket, `render.go` writes the note, and `report.go` reads what the agent reported and takes its
   screenshots. `spend.go` runs every agent prompt and keeps what it spent.
   `build.go` runs the builder, the gate, and the fences. `finish.go` is
   what a build must be to land: the builder's word that it is finished,
@@ -56,10 +59,14 @@ the forge's hook ─secret─▶└───────────────
 - `internal/hub`: the catalog hub. Lanes, plan runs, tool declarations, the
   tool door, and the request as a catalog record.
 - `internal/forge`: the forge crossing: clone address and credential,
-  issues and their comments with the files they link to, a comment written
-  and edited, a file read through the forge's API or attached to it, pull requests, whether the main branch makes a
-  review a must, and a commit's pipeline. `forge/github` and `forge/gitlab` are the adapters,
-  both plain REST.
+  pull requests, whether the main branch makes a review a must, and a
+  commit's pipeline; and, for a request filed before its ticket was an
+  item, its issue and comments. `forge/github` and `forge/gitlab` are the
+  adapters, both plain REST.
+- `internal/vantage`: the Vantage crossing (GRF-5007): file an item,
+  describe it, note, attach and read a file, claim and release, ask, move,
+  a kind's lifecycle, and what changed after a mark. `Fake` is a hub in
+  memory for tests.
 - `internal/ghapp`: signs in to GitHub as a GitHub App and mints one short
   token per repository.
 - `internal/runtime`: the agent runtime crossing: run a prompt in a
@@ -68,15 +75,14 @@ the forge's hook ─secret─▶└───────────────
   session. `runtime/ion` is the adapter.
 - `internal/sweep`: finds secrets in what a person sent.
 - `internal/attach`: the files a request keeps: those the person sends,
-  and those its plan's approvers send on its ticket, each marked with who
+  and those its plan's approvers attach to its ticket, each marked with who
   sent it. Which kinds are taken, read from their bytes, the limits on a
   request's files together (`Take`), and the files themselves on the data
   disk, one folder a request, beside the database and never in it.
   `desk/attachments.go` sweeps them and shows them to the investigator and
   the builder.
-- `internal/web`: the four ports. `reaches` and `readerOf` are the one
-  place the page decides who reads a request (GRF-2003). `hook.go` is the
-  forge's port.
+- `internal/web`: the three ports. `reaches` and `readerOf` are the one
+  place the page decides who reads a request (GRF-2003).
 - `internal/auth`: who is calling. The page's port reads the front door's
   headers through the platform kit's `door`. The token port matches a
   bearer token against the intake token directory.
@@ -163,7 +169,7 @@ The runner checks that the engine answers before every prompt. The ion CLI
 starts an engine of its own when it finds none, and one started in the
 runner's container would run the agent beside the credentials.
 
-## Four ports
+## Three ports
 
 Each port trusts one thing and reads no other port's credential.
 
@@ -172,7 +178,6 @@ Each port trusts one thing and reads no other port's credential.
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin` |
 | Token | `:8081` | `/v1/...` | An intake app's bearer token, matched against the token directory. The app says who is signed in to it |
 | Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence` | The secret of a request an agent is working on now. With a pod per session it listens on the pod's address, and only sandbox pods may reach it |
-| Forge | `:8083` | `/hooks/gitlab` | The secret the forge's webhook carries, read from a file on every call. On only when that file is set. Only the forge may reach it |
 
 The page shows a person their own requests: what they sent, the files
 they sent with it, where it stands, where its plan is decided and how it
@@ -253,7 +258,7 @@ backend.
   person's request with the run carries those tiers, even when the person
   may not ask for the lane's action in the hub.
 - A plan **answered** by its approvers (sent back with a note in the hub,
-  or a comment on the ticket from someone the approvers let in) is planned
+  or a note on the ticket from someone the approvers let in) is planned
   again as its next round, and the new ask names the run of the round
   before as the one it revises: the hub supersedes it when it still waits,
   and keeps one approval. A plan asked again for any other reason, such as
@@ -300,51 +305,74 @@ costs the hub nothing. A run that is not a snapshot never marks a record
 missing. Graft also sends the hub a heartbeat as its source every 30
 minutes, so a quiet day does not read as a stopped source.
 
-## Comments on the ticket
+## The ticket is a Vantage item
 
-A plan that waits has its ticket's comments read: at once when the forge's
-webhook says one came, and every two minutes by a sweep besides. The
-webhook only names the issue; Graft reads the comments from the forge
-with its own credential, past the last one it read, and under a lock on the
-request, so the sweep and a webhook never both act on one.
+A request's ticket is an item in its repository's work kind in Vantage
+(GRF-5007): the `work` its `vantage.yaml` names on main, else the `work`
+the program file names for it (`workKind` in `tools.go`). Graft files it
+before any change, by its own key (the request's id), so filing twice
+makes one item. Graft writes no forge issue. A request filed before
+items keeps its forge issue until it ends, behind the same `ticketing`
+interface (`tickets.go`), and is never moved.
 
-- Graft's own comments (by the user its forge token belongs to), a bot's,
-  and a forge's own notes are passed over.
-- A comment's author is a sign-in address by the program file's
-  `forge.person` (`{username}@example.com`), else the address their forge
-  profile shows. With neither, the comment is passed over.
+Graft signs in to the hub with an automation token pinned to one
+workspace that signs in Graft's own agent. Everything it writes reads as
+that agent, and the hub names a person's note by their sign-in.
+
+- **Its life.** Before each stage Graft claims the item and moves it to a
+  state of class `in-progress` that does not wait; the run's ticker renews
+  the claim while a stage runs long. When the request waits on a person
+  (a plan to decide, a review, a stall, a request filed or failed for a
+  person), Graft asks on the item, which moves it to the state its kind
+  waits in, and lets it go. Released or answered, it moves to a `done`
+  state; declined or withdrawn, to a `parked` one. Graft finds each path
+  in the kind's own lifecycle (`Kind.Path`), taking only moves an agent
+  may make as author, asker, or holder, so any work kind serves.
+- **The sweep.** Nothing calls Graft. Every 30 seconds `SweepItems` reads
+  the hub's change feed for the program's work kinds after a mark kept in
+  the store (`marks`), and reads again the ticket of each request whose
+  item a person wrote on or attached a file to. The mark moves only once
+  each of them was read. Each request reads the feed from its own `Seen`,
+  so nothing is read twice.
+
+## Notes on the ticket
+
+A request reads its ticket under a lock on the request, past the last
+change it read, while its plan waits, while it waits for a retry or may be
+withdrawn, and once it ended while a retry may still bring it back.
+
+- An agent's note, Graft's own among them, and an app's are passed over.
+  On a forge issue, Graft's own comments and a bot's are, and a comment's
+  author is the address their forge profile shows; with none, it is
+  passed over.
 - It counts only when the plan's approvers let that address in, as the hub
   judges it now (`POST /v1/access/lets-in`).
-- Each comment passed over is logged with why: `ticket comment not taken`.
-- A comment whose words look like they hold a secret is left out, with
-  its files, and the ticket is told which comment and what kind of secret,
-  never the secret. A note sent back in the hub is swept too: it is planned
-  with the secret cut out.
+- Each note passed over is logged with why: `ticket note not taken`.
+- A note whose words look like they hold a secret is left out, with its
+  files, and the ticket is told which note and what kind of secret, never
+  the secret. A note sent back in the hub is swept too: it is planned with
+  the secret cut out.
 - What counts joins the request's thread, and the request goes back to the
-  investigator for the next round. When every new note is a comment, the
-  investigator may answer with a reply instead, which Graft posts on the
-  ticket; the round stands and still waits.
-- A comment that is exactly `/graft retry`, from the person who asked or
-  one of the request's approvers, tries again the stage that failed
-  (GRF-6001, GRF-2008). It is read on a plan that waits and on a request
-  that waits for a retry, and, through the webhook alone, on one that
-  ended failed or ended because nobody answered its stall.
-- A comment that is exactly `/graft withdraw`, from the person who asked,
+  investigator for the next round. When every new note is from the
+  ticket, the investigator may answer with a reply instead, which Graft
+  writes on the ticket; the round stands and still waits.
+- A note that is exactly `/graft retry`, from the person who asked or one
+  of the request's approvers, tries again the stage that failed
+  (GRF-6001, GRF-2008), as the page's button does.
+- A note that is exactly `/graft withdraw`, from the person who asked,
   ends the request declined while it waits (`withdraw` in `withdraw.go`).
-  The person who asked is read by `author` before any approver check;
-  everyone else is held to the approvers by `approverOf`.
-- The files a counted comment attaches come with it (GRF-2006). The forge
-  adapter names a comment's uploads: on GitLab, a link
-  `/uploads/<32 hex>/<name>`, relative or under the project's own address,
-  and nothing else. Graft reads each through the forge's API by its secret
-  and name, never from the link, at most 10 MiB and a byte, and holds it to
-  the request's limits with `attach.Take`. A file taken waits in the
-  request's `incoming`, unread by anyone, and its note names it. A file not
-  taken is listed on the ticket with why, and the round goes on. The next
-  round starts by sweeping `incoming` in a sandbox of its own, as a
-  person's files are swept: a file that holds a secret, or cannot be read,
-  is deleted and the ticket told; the rest join the request's files. On
-  GitHub, whose API reads no comment's file, the ticket is told so.
+  The person who asked is matched before any approver check; everyone
+  else is held to the approvers by `approverOf`.
+- The files a person attaches to the item come with their next note
+  (GRF-2006). Graft reads each through the hub's API by its id, at most 10
+  MiB and a byte, and holds it to the request's limits with `attach.Take`.
+  On a forge issue, a GitLab upload is read through the forge's API, and a
+  GitHub one cannot be, which the ticket is told. A file taken waits in
+  the request's `incoming`, unread by anyone, and its note names it. A
+  file not taken is listed on the ticket with why, and the round goes on.
+  The next round starts by sweeping `incoming` in a sandbox of its own, as
+  a person's files are swept: a file that holds a secret, or cannot be
+  read, is deleted and the ticket told; the rest join the request's files.
 
 ## Runs on the ticket
 
@@ -357,13 +385,17 @@ stage held, goes on in its run.
 
 - **The record.** `store.Run`, one row a run in `runs`: its kind, round,
   attempt, the run it retries or revises, its steps, the criteria of the
-  plan and what proves each, its screenshots, its failure, and its comment.
+  plan and what proves each, its screenshots, its failure, and its note.
   The request lists them in `Doc.Runs`.
-- **The comment.** Written when the run opens, or when the ticket is
-  written for a first investigation, by the worker alone. A ticker per open
-  run reads the agent's report every 5 seconds and edits the comment when a
-  step waits and the last edit is 30 seconds behind; the run's start, end,
-  and failure are written at once. Every write keeps the run in the store.
+- **The note.** On an item, which keeps each note as it was written, the
+  run's note is written once, as the run ends (GRF-5007); a note longer
+  than the hub takes goes on the item as a file, its start as the note. On
+  a forge issue, the comment is written when the run opens, or when the
+  ticket is written for a first investigation, by the worker alone, and a
+  ticker per open run edits it when a step waits and the last edit is 30
+  seconds behind; the run's start, end, and failure are written at once.
+  Either way a ticker per open run reads the agent's report every 5
+  seconds, and every write keeps the run in the store.
   `note` puts Graft's own steps on the open run, and the stages add their
   clones, gate verdicts, commits, and pipelines.
 - **The agent's report.** A folder beside the clone, `report/`, cleared at
@@ -377,13 +409,14 @@ stage held, goes on in its run.
   workspace, holds it to its kind by its bytes and to the limits (12 a run,
   5 MB each, 25 MB together, named once, in the folder), copies the bytes
   it will attach back into the box, reads them with OCR there, sweeps the
-  text, and attaches what passes through the forge (`Attach`; on GitLab the
-  project uploads API; a forge that takes none has each checked and named).
+  text, and attaches what passes to the ticket: a file on the item, linked
+  by the id its change carries; on a forge issue, GitLab's project uploads
+  API, and a forge that takes none has each checked and named.
   What an earlier attempt of the round proved and showed is kept with the
   unfinished work, and counts.
 - **Failures.** `failed` writes the cause, where the run stopped, what it
   tried, what its agent said stopped it, and how to retry into the run's
-  comment, and ends it. `earlierFailures` hands the failures of a stage's
+  note, and ends it. `earlierFailures` hands the failures of a stage's
   runs since its last success to the next attempt's prompt. A retry gives
   the builder its rounds back, and goes on from the work an unfinished
   build kept.
@@ -401,12 +434,15 @@ through the workspace:
 0. Build output the tests left untracked is removed (`sweepLitter`).
 1. The tree is clean and no rebase is in progress.
 2. There is at least one commit since the base.
-3. Every commit message names the ticket. Graft names it itself first:
-   each of the builder's commits whose message lacks `#<number>` is
-   written again with the trailer `Refs: #<number>` under its message,
-   keeping its subject, tree, author, and date (GRF-5005). The
-   repository's commit-msg hook judges each new message; what it refuses
-   goes back to the builder, to name the ticket in a form the hook takes.
+3. Every commit message names the ticket. The builder is told to end each
+   message with `Work: <item>`, since a repository whose `vantage.yaml`
+   names a work kind refuses a commit without it. Graft names it itself
+   first: each of the builder's commits whose message lacks the trailer
+   (`Work: <item>`, or `Refs: #<number>` for a forge issue) is written
+   again with it under its message, keeping its subject, tree, author, and
+   date (GRF-5005, GRF-5007). The repository's commit-msg hook judges each
+   new message; what it refuses goes back to the builder, to name the
+   ticket in a form the hook takes.
 4. The commit messages pass `release-damnit check-commits`, where the
    repository versions with release-damnit.
 5. The repository's check passes: `check` in its `graft.yaml`, else
@@ -428,7 +464,7 @@ criterion the prover says does not hold, and the build is unfinished.
 An unfinished build (`buildLeft`) takes its commits into the runner's
 clone as `refs/graft/agent`, keeps `store.Unfinished` (the part left,
 the list, the commit, and what was proven) on the request, and stalls the
-build with the list on its comment. Nothing reaches the forge. A retry
+build with the list on its note. Nothing reaches the forge. A retry
 seeds the next sandbox from that commit and hands the builder the list;
 where only the proof is left, the builder is skipped.
 
@@ -484,13 +520,13 @@ the first release commit after the landed one (`chore: release`,
 `chore(release):`), keeps it as `Request.Release`, and watches its runs
 too; they are the release. A run that is not green stalls the request at
 `watching`, with each such run and each failed job (`FailedJobs`) linked
-on the comment. A retry watches again: green, it is released; failed jobs,
+on the note. A retry watches again: green, it is released; failed jobs,
 their logs become the builder's next prompt, with the rule to fix forward.
 
 When a stage sends the build back past the last round (a landing whose
 rebase still conflicts), Graft writes one commit that undoes every commit of
 the request on main, which it tells apart by the ticket they name (the
-`Refs: #<number>` trailer, or the builder's own `#<number>`), and
+`Work: <item>` trailer, or for a forge issue `#<number>`), and
 lands that. A green revert ends the request as filed. A red revert stops
 the repository, opens an incident on the application, and ends the request
 as needing a person.
@@ -559,7 +595,7 @@ it consumed (GRF-6004).
   twice: `store.Spend` is its total and each stage of each round.
 - **Where it shows.** The catalog record, written again as each run ends
   (`show`). The page's detail, for whole readers alone (`Full.Spend`). The
-  ticket, only with `ticket.cost`: otherwise a run's comment says its
+  ticket, only with `ticket.cost`: otherwise a run's note says its
   prompts and turns, and no dollar, and causes name the program key that
   gives more room, never an amount.
 - **Counted.** `graft.agent.spend` (US dollars) and `graft.agent.runs`,
@@ -589,7 +625,7 @@ retry runs again and how many times it failed.
   already replaced them, and the new round's findings are kept on the
   stall as its draft. The notes stay open.
 - Any other stage from `investigating` on writes the ticket if there is
-  none, comments the cause and how to retry, and waits as `stalled`. An
+  none, writes the cause and how to retry on it, and waits as `stalled`. An
   approved run stays `running` in the hub, labelled as waiting for a retry.
   Then `agentNext` reads the lane's `retries` against the request's
   `AgentRetries`: with unasked attempts left the stall starts the next at
@@ -598,11 +634,11 @@ retry runs again and how many times it failed.
   its own), keeping it on the stall as `Ask` with what the agent will do
   differently (the failed run's last `next` line, `Failure.Next`).
 - A stage before `investigating`, or a stall whose ticket cannot be written
-  or commented, ends `failed`. The owner is told first, so the person's
+  or written on, ends `failed`. The owner is told first, so the person's
   answer says a person knows only when the ticket or a sent notice told
   one.
 
-A retry (`Retry`, from the page or the comment) takes the person who asked,
+A retry (`Retry`, from the page or a note on the ticket) takes the person who asked,
 or checks the asker against the request's approvers with the hub, as a
 decision is checked (`mayRetry`). It withdraws a retry run that still
 waits, then `rerun` puts the request back at the stall's stage (asking

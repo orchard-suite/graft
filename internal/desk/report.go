@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/orchard-suite/graft/internal/attach"
-	"github.com/orchard-suite/graft/internal/forge"
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/sweep"
@@ -329,14 +328,14 @@ func (d *Desk) checkShots(ctx context.Context, r *store.Request, m Manifest, log
 		total += len(data)
 		shot := store.Shot{Name: name, Screen: clip(line(redacted(s.Screen)), 120), State: s.State, Caption: clip(line(redacted(s.Caption)), stepMax)}
 		if uploads {
-			u, err := d.forge.Attach(ctx, r.Repo, fmt.Sprintf("%s-%s", r.ID, name), kind, data)
+			u, err := d.tickets(r).attach(ctx, r, fmt.Sprintf("%s-%s", r.ID, name), kind, data)
 			switch {
-			case errors.Is(err, forge.ErrNoUploads):
+			case errors.Is(err, errNoFiles):
 				uploads = false
-				left = append(left, "the screenshots: this forge takes no file from Graft, so they are checked and not shown")
+				left = append(left, "the screenshots: this ticket takes no file from Graft, so they are checked and not shown")
 			case err != nil:
 				d.log.Warn("a screenshot was not attached", "request", r.ID, "error", err)
-				left = append(left, name+": the forge did not take it")
+				left = append(left, name+": the ticket did not take it")
 				continue
 			default:
 				shot.URL = u

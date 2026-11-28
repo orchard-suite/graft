@@ -36,11 +36,11 @@ import (
 // retries.asked more, as a run in the hub. A stall, or a retry run, that
 // nobody answers within the lane's wait ends the request declined.
 
-// RetryCommand is the whole of a comment on a request's ticket that asks
+// RetryCommand is the whole of a note on a request's ticket that asks
 // Graft to try a stage that failed again.
 const RetryCommand = "/graft retry"
 
-// WithdrawCommand is the whole of a comment on a request's ticket by the
+// WithdrawCommand is the whole of a note on a request's ticket by the
 // person who asked that ends it.
 const WithdrawCommand = "/graft withdraw"
 
@@ -181,7 +181,7 @@ func (d *Desk) standBack(ctx context.Context, r *store.Request, key string, log 
 	if r.RunURL != "" {
 		fmt.Fprintf(&b, " [Decide it in the hub](%s).", r.RunURL)
 	}
-	b.WriteString(" The comments round " + fmt.Sprint(next) + " answers are kept, and the next try plans from them.\n\n")
+	b.WriteString(" The notes round " + fmt.Sprint(next) + " answers are kept, and the next try plans from them.\n\n")
 	b.WriteString(d.howToRetry(r, "round "+fmt.Sprint(next), key))
 	posted := d.failed(ctx, r, log, b.String(), s.Cause, key)
 	d.record(ctx, r, fmt.Sprintf("plan round %d could not be written: %s; round %d stands", next, s.Cause, r.PlanRound),
@@ -350,7 +350,7 @@ func waitWords(w time.Duration) string {
 // run that hit its budget more room.
 func (d *Desk) howToRetry(r *store.Request, what, key string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "To try %s again, the person who asked or one of the plan's approvers comments `%s` here", what, RetryCommand)
+	fmt.Fprintf(&b, "To try %s again, the person who asked or one of the plan's approvers writes `%s` here", what, RetryCommand)
 	if u := d.requestURL(r); u != "" {
 		fmt.Fprintf(&b, ", or presses **Retry** on [the request in Graft](%s)", u)
 	}
@@ -359,7 +359,7 @@ func (d *Desk) howToRetry(r *store.Request, what, key string) string {
 		fmt.Fprintf(&b, " To give it more room first, raise `%s` in Graft's program file.", key)
 	}
 	if u := r.Unfinished; u != nil && u.Part == store.PartProve {
-		fmt.Fprintf(&b, " To let it land without a proof it lacks, an approver comments `%s <criterion number> <why>`, or `%s screenshots <why>`, before the retry.", WaiveCommand, WaiveCommand)
+		fmt.Fprintf(&b, " To let it land without a proof it lacks, an approver writes `%s <criterion number> <why>`, or `%s screenshots <why>`, before the retry.", WaiveCommand, WaiveCommand)
 	}
 	return b.String()
 }
@@ -552,12 +552,12 @@ func (d *Desk) MayRetry(ctx context.Context, r *store.Request, person string) (b
 	return d.Approves(ctx, person, repo)
 }
 
-// isRetry says a comment is the retry command and nothing else.
+// isRetry says a note is the retry command and nothing else.
 func isRetry(body string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(body), " "), RetryCommand)
 }
 
-// isWithdraw says a comment is the withdraw command and nothing else.
+// isWithdraw says a note is the withdraw command and nothing else.
 func isWithdraw(body string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(body), " "), WithdrawCommand)
 }

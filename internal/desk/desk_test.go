@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/sweep"
+	"github.com/orchard-suite/graft/internal/vantage"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
 
@@ -41,6 +43,7 @@ repositories:
 - path: acme/api
   entity: repository:acme-api
   protected: [infra/]
+  work: WORK
 lanes:
 - id: user
   outside: true
@@ -608,15 +611,17 @@ func (f *fakeIncidents) kinds() []string {
 }
 
 type fixture struct {
-	t      *testing.T
-	d      *Desk
-	st     *store.Store
-	forge  *fakeForge
-	rt     *fakeRuntime
-	hub    *fakeHub
-	inc    *fakeIncidents
-	remote string
-	seed   string
+	t     *testing.T
+	d     *Desk
+	st    *store.Store
+	forge *fakeForge
+	// hub keeps each request's ticket as an item.
+	vantage *vantage.Fake
+	rt      *fakeRuntime
+	hub     *fakeHub
+	inc     *fakeIncidents
+	remote  string
+	seed    string
 }
 
 func run(t *testing.T, dir string, args ...string) string {
@@ -684,15 +689,66 @@ func newFixtureOf(t *testing.T, programFile string) *fixture {
 	srv := httptest.NewServer((&workspace.Server{Root: cfg.WorkDir}).Handler())
 	t.Cleanup(srv.Close)
 	fx := &fixture{t: t, st: st, remote: remote, seed: seed,
-		forge: &fakeForge{remote: remote},
-		rt:    &fakeRuntime{screen: `{"sort": "bug", "title": "Orders page is blank"}`},
-		hub:   &fakeHub{lanes: []string{"user", "developer"}, answer: orrery.RunAwaiting, members: map[string]bool{"lead@example.com": true}},
-		inc:   &fakeIncidents{},
+		forge:   &fakeForge{remote: remote},
+		vantage: vantage.NewFake(vantage.WorkKind("WORK")),
+		rt:      &fakeRuntime{screen: `{"sort": "bug", "title": "Orders page is blank"}`},
+		hub:     &fakeHub{lanes: []string{"user", "developer"}, answer: orrery.RunAwaiting, members: map[string]bool{"lead@example.com": true}},
+		inc:     &fakeIncidents{},
 	}
-	fx.d = New(cfg, Deps{Store: st, Forge: fx.forge, Sandboxes: &Shared{Workspace: workspace.NewClient(srv.URL), Runtime: fx.rt}, Hub: fx.hub, Incidents: fx.inc,
+	fx.d = New(cfg, Deps{Store: st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: &Shared{Workspace: workspace.NewClient(srv.URL), Runtime: fx.rt}, Hub: fx.hub, Incidents: fx.inc,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	return fx
 }
+
+// say is a person writing a note on the request's item: a name alone
+// signs in as name@example.com.
+func (fx *fixture) say(r *store.Request, who, text string) {
+	fx.t.Helper()
+	fx.vantage.Say(fx.item(r).Key, signIn(who), text)
+}
+
+// sayWith is a person attaching files to the request's item, then writing
+// the note they came with.
+func (fx *fixture) sayWith(r *store.Request, who, text string, files map[string][]byte) {
+	fx.t.Helper()
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fx.vantage.AttachAs(fx.item(r).Key, signIn(who), name, files[name])
+	}
+	fx.vantage.Say(fx.item(r).Key, signIn(who), text)
+}
+
+// signIn is a test person's sign-in address.
+func signIn(who string) string {
+	if strings.Contains(who, "@") {
+		return who
+	}
+	return who + "@example.com"
+}
+
+// item is the request's item, read back from the store.
+func (fx *fixture) item(r *store.Request) *vantage.FakeItem {
+	fx.t.Helper()
+	got, err := fx.st.Get(context.Background(), r.ID)
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	if got.Ticket == nil || got.Ticket.Item == "" {
+		fx.t.Fatalf("the request has no item: %+v", got.Ticket)
+	}
+	it := fx.vantage.Item(got.Ticket.Item)
+	if it == nil {
+		fx.t.Fatalf("the hub has no item %s", got.Ticket.Item)
+	}
+	return it
+}
+
+// notes are every note Graft wrote on the request's items.
+func (fx *fixture) notes() []string { return fx.vantage.AllNotes() }
 
 // submit takes a request in as a person in a lane.
 func (fx *fixture) submit(lane, text string) *store.Request {
@@ -726,9 +782,11 @@ func (fx *fixture) work(r *store.Request) *store.Request {
 	return got
 }
 
-// poll reads a waiting request again, then works it if that moved it.
+// poll runs the items' sweep and reads a waiting request again, then
+// works it if that moved it.
 func (fx *fixture) poll(r *store.Request) *store.Request {
 	fx.t.Helper()
+	fx.d.SweepItems(context.Background())
 	if err := fx.d.Poll(context.Background(), r); err != nil {
 		fx.t.Fatal(err)
 	}
@@ -947,8 +1005,8 @@ func TestASmallFixShipsWithNoPlanApproval(t *testing.T) {
 	if got := fx.remoteFile("a.txt"); got != "one\ntwo\n" {
 		t.Errorf("main holds %q", got)
 	}
-	if len(fx.forge.issues) != 1 || len(fx.forge.closed) != 1 {
-		t.Errorf("a ticket exists before any change and is closed after: %d issues, %d closed", len(fx.forge.issues), len(fx.forge.closed))
+	if items := fx.vantage.Items(); len(items) != 1 || items[0].State != "done" || items[0].Claimed || len(fx.forge.issues) != 0 {
+		t.Errorf("an item exists before any change and is done after, and no forge issue: %+v, %d issues", items, len(fx.forge.issues))
 	}
 	if len(fx.inc.changes) != 1 || fx.inc.changes[0].Service != "acme-api" {
 		t.Errorf("the release is recorded as a change: %+v", fx.inc.changes)
@@ -1148,7 +1206,7 @@ func TestAnOutageOpensAnIncidentAndABlockedDefectOpensOneOnTheApp(t *testing.T) 
 	v.Blocked = false
 	fx3.findings(v, nil)
 	r = fx3.work(fx3.submit("developer", "the orders page is blank when I open it"))
-	if r.State != store.StateFiled || len(fx3.inc.opened) != 0 || len(fx3.forge.issues) != 1 {
+	if r.State != store.StateFiled || len(fx3.inc.opened) != 0 || len(fx3.vantage.Items()) != 1 {
 		t.Fatalf("a defect it cannot fix with nobody blocked is a ticket: %s", r.State)
 	}
 	if got := strings.Join(fx3.inc.kinds(), " "); got != KindFiled+">platform "+KindAnswered+">a@example.com" {
@@ -1643,4 +1701,12 @@ func TestAPlanThatWaitsIsNeverBuiltWhenTheHubLetsItGoUnasked(t *testing.T) {
 	if r.State != store.StateWaiting || built != 0 || fx.hub.runs["run1"].State != orrery.RunFailed || len(fx.hub.asks) != 1 {
 		t.Fatalf("state %s built %d run %s asks %d", r.State, built, fx.hub.runs["run1"].State, len(fx.hub.asks))
 	}
+}
+
+// last is the last of a list of notes, or empty.
+func last(notes []string) string {
+	if len(notes) == 0 {
+		return ""
+	}
+	return notes[len(notes)-1]
 }

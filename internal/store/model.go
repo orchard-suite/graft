@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/attach"
@@ -155,7 +156,8 @@ type Doc struct {
 	// Runs list the request's runs, each with its comment on the ticket.
 	// The runs themselves are kept apart, one record each.
 	Runs []RunLink `json:"runs,omitempty"`
-	// Seen is the last comment on the ticket Graft has read.
+	// Seen is how far Graft has read what was said on the ticket: the last
+	// comment on a forge issue, or the hub's change feed for an item.
 	Seen int64 `json:"seen,omitempty"`
 	// Run is the hub run that asks about the plan; RunURL is its page.
 	Run    string `json:"run,omitempty"`
@@ -266,7 +268,7 @@ type Verdict struct {
 const (
 	// FromHub is a note a plan was sent back with in the hub.
 	FromHub = "hub"
-	// FromTicket is a comment on the request's ticket.
+	// FromTicket is a note on the request's ticket.
 	FromTicket = "ticket"
 )
 
@@ -529,9 +531,25 @@ type UI struct {
 	Shots string `json:"shots"`
 }
 
+// Ticket is where a request's people read it and answer it: a Vantage
+// item (GRF-5007), or the forge issue of a request filed before that.
 type Ticket struct {
-	Number int    `json:"number"`
+	// Item is the Vantage item's key, such as WORK-12.
+	Item string `json:"item,omitempty"`
+	// Number is the forge issue's number.
+	Number int    `json:"number,omitempty"`
 	URL    string `json:"url"`
+	// Asked is the question the item waits on now, so it is asked once.
+	Asked string `json:"asked,omitempty"`
+}
+
+// Name is how a person names the ticket: its item's key, or its issue's
+// number.
+func (t *Ticket) Name() string {
+	if t.Item != "" {
+		return t.Item
+	}
+	return fmt.Sprintf("#%d", t.Number)
 }
 
 type Incident struct {

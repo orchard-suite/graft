@@ -25,7 +25,8 @@ laid out. `runbook.md` says how to run it.
 | Verdict | What the investigation found, with facts and guesses kept apart. |
 | Stall | A stage that failed, kept so the person who asked, an approver, or an agent the lane lets can run it again on the same request. |
 | Retry run | A run in the hub an agent asks to try a stalled stage again, with what it will do differently. A person approves or declines it. |
-| Run | One pass of one stage from its start: an investigation, a revision, a build, a landing, a release. Its comment on the ticket is its record. |
+| Ticket | Where a request's people read it and answer it: an item in its repository's work kind in Vantage, filed before any change (GRF-5007). A request filed before items keeps its forge issue until it ends. |
+| Run | One pass of one stage from its start: an investigation, a revision, a build, a landing, a release. Its note on the ticket is its record. |
 | Agent run | One prompt Graft sends an agent runtime: the screen, an investigator's try, a builder round, the prover, a wind-down. Each keeps what the runtime said it spent. |
 | Prover | The agent run, with a budget of its own, that proves each criterion of a finished build its builder left unproven: by a test, or a screenshot. |
 | Unfinished | A build its builder did not say is finished, or that is not proven. Its work is kept on the request, off main, and a retry goes on from it. |
@@ -56,11 +57,25 @@ wait, or the person who asked withdraws it. Both end it declined.
 
 ### The ticket is the record
 
-Each run keeps one comment on the request's ticket (GRF-6003): written when
-the run starts, or when the ticket is written for a first investigation,
-and edited in place as the run goes, at most every 30 seconds and at once
-when it starts, ends, or fails. Only the comment's creation notifies
-anyone. At the top it says what the run is, its round and attempt, how it
+A request's ticket is an item in Vantage, where the estate's work lives
+(GRF-5007). Graft files it in the work kind its repository's
+`vantage.yaml` names (`work`), or the one the program file names for a
+repository that names none, before any change, and writes no forge issue.
+Graft keeps the content; Vantage tracks it. Graft claims the item while a
+stage runs, asks on it whenever it needs a person (a plan to decide, a
+stall to retry, a review), and moves it through the kind's own states:
+done once released, parked once it ended with no change. People answer on
+the item: an approver's note is a word on the plan, and a person retries,
+withdraws, or waives there as on the page. Vantage names who wrote each
+note by their sign-in, so no forge username is mapped. Nothing calls
+Graft: a sweep reads the hub's change feed every 30 seconds. A request
+filed before items keeps its forge issue until it ends.
+
+Each run keeps one note on the request's ticket (GRF-6003). An item keeps
+its notes as written, so the run's note is written once, as it ends; while
+it runs, Graft's page and the item's claim show it. On a forge issue the
+comment is written when the run starts and edited in place as it goes, at
+most every 30 seconds. At the top it says what the run is, its round and attempt, how it
 stands, how long it took, its agent prompts and turns, and what it is doing
 now (dollars only where the program shows cost, below); then what
 proves each criterion of the plan, the screenshots of the finished work,
@@ -69,10 +84,10 @@ Graft's (clones, the gate, commits with their SHAs, each pipeline and its
 state) and the agent's (steps, findings, tests and their results, and what
 stops it).
 
-- **The agent writes files, never the forge.** It reports in a folder
+- **The agent writes files, never the ticket.** It reports in a folder
   beside its clone, as progress lines and screenshots with a manifest, with
   `graft report`. Graft reads them as data, sweeps them for secrets, and
-  makes every comment, edit, and upload with its own token.
+  makes every note, edit, and upload with its own credential.
 - **Screenshots show the finished work.** A plan says which screens its
   build changes and how they are shown. The builder takes a before
   screenshot of each, and the prover an after one, with the repository's
@@ -85,12 +100,15 @@ stops it).
 - **Never production data.** The screenshots show only the sandbox's
   fixtures, and say which. A check that looks at an environment after a
   release uses Test with demo data, never production.
-- **A failure is in its run's comment**, with where it stopped, what it
+- **A failure is in its run's note**, with where it stopped, what it
   tried, and what its agent said stopped it; the next attempt of that stage
-  is told all of it. A retry's comment links the attempt it retries, and a
+  is told all of it. A retry's note links the attempt it retries, and a
   revision's the round it revises.
 - **The plan stays in the ticket's description.** The catalog's record of
-  the request and Graft's page link every run's comment.
+  the request and Graft's page link every run's note.
+- **Every commit names the item**, as `Work: <item>` under its message
+  (GRF-5005, GRF-5007), so the estate reads those commits as the item's
+  proof, and the revert finds a request's commits by it.
 
 ### What it cost
 
@@ -162,15 +180,15 @@ build plan is folded beneath it. Code checks both before anyone reads them.
 
 A plan is one ask of its approvers that gains rounds (GRF-2005). They answer
 it one of three ways in the hub: approve, decline, or send back with a note.
-Or they comment on the request's ticket. A note sent back, and a comment
-from someone the plan's approvers let in, both join the request's thread,
+Or they write a note on the request's ticket. A note sent back, and a note
+on the ticket from someone the plan's approvers let in, both join the request's thread,
 and Graft plans the next round from them. The new round revises the run
 of the round before, so the hub keeps one approval, and opens with what
 changed since the round before, quoting what it answers. The ticket's
-description becomes the new round; the round's own run comment says it is
-ready, where to decide it, and folds the round before. A comment that only asks a question
-is answered on the ticket, and the round stands. A comment from anyone else,
-a bot, or Graft itself changes nothing.
+description becomes the new round; the round's own run note says it is
+ready, where to decide it, and folds the round before. A note that only asks a question
+is answered on the ticket, and the round stands. A note from anyone else,
+an agent, or Graft itself changes nothing.
 
 A round after the first revises the round before; it does not start again
 (GRF-5006). Its investigator is given the round before's verdict, brief,
@@ -180,8 +198,8 @@ checks every claim of fact a note makes, as it checks the request's, and it
 keeps the verdict unless the notes change it. A note is trusted as far as its
 writer: it directs the plan and lifts no rule. After `limits.plan_rounds`
 rounds the plan stands as it is, and a send back ends the request: it needs
-a conversation. An approver may attach a picture or a PDF to a comment,
-such as the company's logo; it comes to the next round with the comment
+a conversation. An approver may attach a picture or a PDF to the ticket,
+such as the company's logo; it comes to the next round with their note
 (below). A decline ends the request, and its note goes to the person
 who asked as the reason.
 
@@ -197,10 +215,10 @@ request, ticket, or approval.
 - Any other stage from the investigation on stalls the request, which waits
   for a retry.
 - The ticket says what failed, in plain words, and how to try again, in
-  the failed run's own comment, whatever the program does with its notices. The person who
+  the failed run's own note, whatever the program does with its notices. The person who
   asked retries it as often as they like, and so does one of the
   request's approvers, judged as the hub judges them at that moment, by
-  the comment `/graft retry` on the ticket or the **Retry** button on
+  the note `/graft retry` on the ticket or the **Retry** button on
   Graft's page.
 - Who else tries again is the lane's (GRF-2008). People and agents are
   treated apart: the limit is there to stop an agent spending its budget
@@ -244,12 +262,12 @@ what an agent writes in prose.
   of file it changes, needs a screenshot after it. A builder that proved
   everything as it went needs no prover.
 - **Unfinished work stalls, kept off main.** Its commits are kept on the
-  request, in Graft's own clone, and never pushed. The run's comment
+  request, in Graft's own clone, and never pushed. The run's note
   says exactly what is left and why. A retry goes on from that work, with
   the list; where only the proof is left, only the prover runs again.
 - **An approver may waive a proof**, one criterion or the screenshots, by
   `/graft waive <number or screenshots> <why>` on the ticket, then
-  `/graft retry`. The comment shows who waived what, and why. The person
+  `/graft retry`. The note shows who waived what, and why. The person
   who asked never waives.
 
 ### Only a green pipeline is a release
@@ -260,7 +278,7 @@ released nothing. In a repository whose release job writes a release
 commit on main after the landed one, that commit's pipeline is the
 release, and it must succeed too.
 
-- **Not green stalls the request at watching.** The run's comment links
+- **Not green stalls the request at watching.** The run's note links
   each run and each failed job, by name.
 - **A retry reads the pipeline again.** Green now, it is released. Still
   failing, the builder is given each failed job's log to fix forward, and
@@ -342,20 +360,19 @@ else.
 
 ### Files an approver sends
 
-An approver may attach pictures and PDFs to a comment on the request's
-ticket (GRF-2006). The next round's planner sees them and plans with them,
+An approver may attach pictures and PDFs to the request's ticket, with a
+note (GRF-2006). The next round's planner sees them and plans with them,
 and the builder gets them too, so a plan may put one in the repository,
 such as a logo for a page. The builder copies one in only where the build
 plan says which file goes to which path.
 
-- **Only an approver's.** The files of a comment that counts are taken;
-  anyone else's comment is read for nothing, its files included.
-- **Only the forge's own.** Graft takes a link the forge writes when a
-  file is attached to a comment, for the request's own repository: on
-  GitLab, `/uploads/<secret>/<name>`. It reads the file through the forge's
-  API with its own token, by the secret and the name, and never fetches
-  the address a comment names. GitHub's API reads no comment's file, so a
-  file there is not taken, and the ticket says so.
+- **Only an approver's.** The files that come with a note that counts are
+  taken; anyone else's are read for nothing.
+- **Only the ticket's own.** Graft takes a file attached to the item
+  itself, and reads it through the hub's API by its id, never an address
+  a note names. On a forge issue, it takes a GitLab upload for the
+  request's own repository through the forge's API; GitHub's API reads no
+  comment's file, so a file there is not taken, and the ticket says so.
 - **The same rules as the person's.** The kind is read from the file's own
   bytes, and the limits count every file of the request together: 5 files,
   10 MiB each, 25 MiB in all. A file over a limit or of another kind is
@@ -365,12 +382,12 @@ plan says which file goes to which path.
   person's file is swept. One that looks like it holds a secret, or cannot
   be read, is deleted, and the ticket says so; the request goes on without
   it, since the approver, not the person who asked, sent the secret. The
-  words of an approver's comment are swept too: a comment with a secret is
+  words of an approver's note are swept too: a note with a secret is
   left out of the round with its files, and the ticket says which, never
   the secret. A note sent back in the hub is planned with the secret cut
   out.
 - **Shown as the approver's.** The ticket, the plan's run in the hub, the
-  round's comment, and Graft's page list each file with who sent it and
+  round's note, and Graft's page list each file with who sent it and
   in which round. The briefs call it a file the approver sent for the plan
   to use, never the person's own picture of the page.
 
@@ -486,7 +503,8 @@ The pipeline is platform configuration. A team cannot opt out of a gate.
 | Whether a lane's plan waits | Platform admin | Graft's program file: the lane's `approval` |
 | That Graft may ask a lane's plan runs | Platform admin | The hub: the lane action's access names Graft's machine token |
 | Who decides a plan | Platform admin | Graft's program file: `approvers`, judged by the hub |
-| Whose comment on a ticket counts | Platform admin | Graft's program file: `approvers`, and `forge.person` to know who wrote it |
+| Whose note on a ticket counts | Platform admin | Graft's program file: `approvers`; Vantage names who wrote it by their sign-in |
+| Where a request's item goes | Repository owner, else platform admin | The repository's `vantage.yaml` (`work`), else the program file's `work` for it |
 | Which tiers a lane has | Platform admin | The hub: the lane action's `access.tiers` |
 | Which repositories may use which key | Platform admin | The hub: the runner's `serves` rule |
 | What a key can do in the cloud | Platform team | Infrastructure code |
@@ -506,7 +524,6 @@ notices: send             # hold: send no notice; keep each on its request
 forge:
   kind: gitlab            # github or gitlab
   url: https://gitlab.example.com
-  person: "{username}@example.com"   # a commenter's sign-in address, from their username
 committer:
   email: graft@example.com    # the address on Graft's commits
 owner: { group: platform }      # who hears about a request that needs a person
@@ -517,6 +534,7 @@ repositories:
   entity: repository:acme-api   # its catalog record
   service: acme-api       # its name at the incident desk
   protected: [infrastructure/, graft.yaml]
+  work: ACME              # its Vantage work kind, where its vantage.yaml names none
 lanes:                    # lowest first; each held on every repository or none
 - id: user
   fallback: true          # everyone else
@@ -530,9 +548,9 @@ lanes:                    # lowest first; each held on every repository or none
   protected: true         # may pass a protected path, at the plan
   review: true            # lands through a pull request
 ticket:
-  runs: true              # each run keeps one comment on the ticket, edited as it goes
+  runs: true              # each run keeps one note on the ticket
   screenshots: true       # a run that changes what people see ends with screenshots on it
-  cost: false             # true: a run's comment shows its budget and what its agents spent
+  cost: false             # true: a run's note shows its budget and what its agents spent
 limits:
   small_fix_lines: 150
   spend_usd: 5            # the base each agent stage's budget is a share of
@@ -641,7 +659,7 @@ These are the hub's contracts that Graft builds on.
 | A lane | An action named `graft_<program>_<lane>`, on the repository blueprint, with a `caller` backend and no form. Graft declares it. The admin's access on it names Graft's machine token, and the lane's tool tiers. |
 | Does a person hold a lane | `POST /v1/access/lets-in` with the lane's `members`: whether the hub's grants let that person in, judged on their own record. |
 | A plan approval | A run of the lane's action on the repository, asked by Graft's machine token for the person with `requestedFor`, carrying `tiers`, the brief as a `markdown` input shown first, the build plan as an `attachment`, links to the person's files, and, on a round after the first, `revises` naming the run of the round before. The person needs no access and is told nothing by the hub. |
-| The three answers | `approve` and `decline` with an optional note, and `return` with a note. A returned run ends `returned`. The run keeps the note, who decided, and when. An approver's comment on the ticket is Graft's, not the hub's. |
+| The three answers | `approve` and `decline` with an optional note, and `return` with a note. A returned run ends `returned`. The run keeps the note, who decided, and when. An approver's note on the ticket is Graft's, not the hub's. |
 | A round revises the round before | `revises` names a run sent back, or one that still waits, which the hub then ends as superseded (Orrery 1.134.0). |
 | Who decides a plan | The program's `approvers` (or a repository's own), named on each run that waits as the hub's grants. The hub holds such a run for them and lets only them decide it, no admin by override, and never an agent. The person it was asked for decides it only where the run says `requesterDecides`, which Graft sets in a `self_approve` lane (Orrery 3.2.0). |
 | Graft holds the hub to it | Before it builds, Graft refuses a decision by the person who asked outside a `self_approve` lane, one on a run not held to its approvers, and one by someone the approvers do not let in (`POST /v1/access/lets-in`). It ends the run failed with why, keeps nothing of the decision, and asks the same round again. |

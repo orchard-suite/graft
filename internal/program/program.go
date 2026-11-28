@@ -26,6 +26,36 @@ const (
 // RepoFileName is the repository file. It is always a protected path.
 const RepoFileName = "graft.yaml"
 
+// VantageFileName is the file a repository names its Vantage work kind in.
+const VantageFileName = "vantage.yaml"
+
+// workKind is a Vantage kind's prefix.
+var workKind = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,11}$`)
+
+// WorkKind is the work kind a repository's requests file their items in:
+// the `work` its vantage.yaml names, else the program file's for it.
+func WorkKind(vantageFile []byte, repo *Repository) (string, error) {
+	var v struct {
+		Work string `yaml:"work"`
+	}
+	if len(vantageFile) > 0 {
+		if err := yaml.Unmarshal(vantageFile, &v); err != nil {
+			return "", fmt.Errorf("%s: %w", VantageFileName, err)
+		}
+	}
+	kind := strings.ToUpper(strings.TrimSpace(v.Work))
+	if kind == "" {
+		kind = repo.Work
+	}
+	switch {
+	case kind == "":
+		return "", fmt.Errorf("no work kind: its %s names no work, and the program file names none for it (work)", VantageFileName)
+	case !workKind.MatchString(kind):
+		return "", fmt.Errorf("work kind %q is not a kind's prefix, such as WORK", kind)
+	}
+	return kind, nil
+}
+
 // PageApp is the app a request made on Graft's own page is from. No
 // intake app may take the name.
 const PageApp = "graft"
@@ -65,11 +95,11 @@ type Program struct {
 // Ticket is what each run of a request writes on its ticket. Runs and
 // Screenshots are on, and Cost off, unless the program file says otherwise.
 type Ticket struct {
-	// Runs gives each run one comment on the ticket, written as it goes and
-	// edited in place: its steps, its outcome, and its failure.
+	// Runs gives each run one note on the ticket: its steps, its outcome,
+	// and its failure.
 	Runs *bool `yaml:"runs"`
 	// Screenshots ends a run that changes what people see with screenshots
-	// of the finished work on its comment. It needs Runs.
+	// of the finished work on its note. It needs Runs.
 	Screenshots *bool `yaml:"screenshots"`
 	// Cost puts dollars on the ticket: each run's budget and what its agents
 	// spent. Everyone who reads the ticket reads them, so it is off unless
@@ -77,7 +107,7 @@ type Ticket struct {
 	Cost bool `yaml:"cost"`
 }
 
-// RunsOn says each run keeps one comment on the ticket.
+// RunsOn says each run keeps one note on the ticket.
 func (t Ticket) RunsOn() bool { return t.Runs == nil || *t.Runs }
 
 // ShotsOn says a run that changes what people see ends with screenshots.
@@ -99,22 +129,6 @@ type Forge struct {
 	Kind string `yaml:"kind"`
 	// URL is the forge's web address. GitHub's is the default for github.
 	URL string `yaml:"url"`
-	// Person is a forge user's sign-in address, made from their username
-	// at PersonMark, such as {username}@example.com. Empty takes the address
-	// a forge user shows on their profile.
-	Person string `yaml:"person"`
-}
-
-// PersonMark is where the username goes in the forge's person.
-const PersonMark = "{username}"
-
-// PersonOf is the sign-in address of the forge user named username, by the
-// program file's forge.person, or empty when it names none.
-func (f Forge) PersonOf(username string) string {
-	if f.Person == "" || !forgeName.MatchString(username) {
-		return ""
-	}
-	return strings.ToLower(strings.ReplaceAll(f.Person, PersonMark, username))
 }
 
 // Committer is the identity on every commit Graft and its agent write.
@@ -145,6 +159,10 @@ type Repository struct {
 	Owner     *Owner   `yaml:"owner"`
 	// Approvers override the program's for this repository.
 	Approvers []Grant `yaml:"approvers"`
+	// Work is the Vantage work kind its requests file their items in,
+	// such as WORK, for a repository whose vantage.yaml names none
+	// (GRF-5007).
+	Work string `yaml:"work"`
 }
 
 // Grant names people as the catalog hub's access rules do, judged on each
@@ -365,8 +383,6 @@ var (
 	actionID = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	email    = regexp.MustCompile(`^[^\s@<>"']+@[^\s@<>"']+$`)
 	tagChars = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-	// forgeName is a username GitLab or GitHub gives a person.
-	forgeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 // Load reads and checks the program file at file.
@@ -423,9 +439,6 @@ func (p *Program) check() error {
 	if !p.Ticket.RunsOn() && p.Ticket.Screenshots != nil && *p.Ticket.Screenshots {
 		return fmt.Errorf("ticket.screenshots needs ticket.runs: screenshots go on a run's comment")
 	}
-	if p.Forge.Person != "" && (strings.Count(p.Forge.Person, PersonMark) != 1 || !email.MatchString(strings.ReplaceAll(p.Forge.Person, PersonMark, "a"))) {
-		return fmt.Errorf("forge.person %q: want an address with one %s, such as %s@example.com", p.Forge.Person, PersonMark, PersonMark)
-	}
 	p.Forge.URL = strings.TrimRight(p.Forge.URL, "/")
 	if !strings.HasPrefix(p.Forge.URL, "https://") && !strings.HasPrefix(p.Forge.URL, "http://") {
 		return fmt.Errorf("forge.url %q: want an http address", p.Forge.URL)
@@ -472,6 +485,10 @@ func (p *Program) check() error {
 		}
 		if err := checkGrants("repository "+r.Path+": approvers", r.Approvers); err != nil {
 			return err
+		}
+		r.Work = strings.ToUpper(strings.TrimSpace(r.Work))
+		if r.Work != "" && !workKind.MatchString(r.Work) {
+			return fmt.Errorf("repository %s: work %q is not a Vantage kind's prefix, such as WORK", r.Path, r.Work)
 		}
 		protected := []string{RepoFileName}
 		for _, pp := range r.Protected {

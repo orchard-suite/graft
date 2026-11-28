@@ -38,7 +38,7 @@ its roots and gains the change.
    allows it, ships unasked; a feature or any change in behaviour is asked
    about in the hub as Graft's own run, for the person, and waits for the
    program's approvers. They read the brief, then approve, decline, or send
-   it back with a note, or comment on the ticket: each answer is the plan's
+   it back with a note, or write a note on the ticket: each answer is the plan's
    next round, and the hub keeps one approval. The person who asked
    decides it only in a lane marked `self_approve`, and an agent never
    does.
@@ -51,11 +51,17 @@ its roots and gains the change.
    takes its own commits back out.
 10. **Answer.** The person gets one message.
 
-The ticket is the record of the work. Each run (an investigation, a round,
-a build, a landing, a release) keeps one comment there, edited as it goes:
-its steps, tests, commits, and pipelines, why it stopped if it did, and,
-when it changes what people see, before-and-after screenshots from the
-sandbox that prove each criterion of the plan.
+The ticket is the record of the work, and it lives where the estate's
+work lives: an item in the repository's work kind in Vantage, filed
+before any change. Graft writes no forge issue. It claims the item while
+it works, asks on it when it needs a person, and moves it through the
+kind's states. Each run (an investigation, a round, a build, a landing, a
+release) writes one note there as it ends: its steps, tests, commits, and
+pipelines, why it stopped if it did, and, when it changes what people
+see, before-and-after screenshots from the sandbox that prove each
+criterion of the plan. Approvers answer on the item, and a person retries
+or withdraws there. Every commit names the item as `Work: <item>`.
+Nothing calls Graft: it reads the hub's change feed by a sweep.
 
 `docs/design.md` has the whole design. `docs/architecture.md` says how the
 code is laid out.
@@ -72,7 +78,8 @@ How Graft works is in two files:
   program.
 - **`graft.yaml`** at a repository's root holds that repository's
   runbooks and tool declarations. Graft reads it from the main branch
-  only.
+  only. The repository's **`vantage.yaml`** names its work kind (`work`),
+  where its requests' items go.
 
 Which tool tiers a lane carries, and that Graft may ask each lane's
 action, are access rules in the catalog hub, not here.
@@ -88,7 +95,7 @@ make image                 # the image, for linux/amd64
 ```
 
 The tests need git and no network. `make run` serves the page with sign-in
-off; it needs a program file and the hub's and the forge's settings.
+off; it needs a program file and the hubs' and the forge's settings.
 
 ## Operate
 

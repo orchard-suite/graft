@@ -144,7 +144,7 @@ func (d *Desk) openReview(ctx context.Context, r *store.Request, log io.Writer) 
 		}
 		body := fmt.Sprintf("Graft request `%s`.", r.ID)
 		if r.Ticket != nil {
-			body += fmt.Sprintf(" Ticket #%d.", r.Ticket.Number)
+			body += fmt.Sprintf(" Ticket [%s](%s).", r.Ticket.Name(), r.Ticket.URL)
 		}
 		if r.Plan != nil && !r.Reverting {
 			body += "\n\n" + roundText(r.Plan, d.evidenceTitles(ctx, r), r.PlanRound, nil)
@@ -461,7 +461,8 @@ func (d *Desk) green(ctx context.Context, r *store.Request, log io.Writer) error
 	} else {
 		d.post(ctx, r, log, "Released: "+url)
 	}
-	if r.Ticket != nil {
+	if r.Ticket != nil && r.Ticket.Item == "" {
+		// A forge issue closes here; an item moves to done as the request ends.
 		if err := d.forge.CloseIssue(ctx, r.Repo, r.Ticket.Number); err != nil {
 			fmt.Fprintf(log, "the ticket was not closed: %v\n", err)
 		}
@@ -484,10 +485,11 @@ func (d *Desk) green(ctx context.Context, r *store.Request, log io.Writer) error
 // ticket is a view of the request, so a comment that fails is logged and
 // stops nothing.
 func (d *Desk) comment(ctx context.Context, r *store.Request, log io.Writer, body string) bool {
-	if r.Ticket == nil {
+	t := d.tickets(r)
+	if t == nil {
 		return false
 	}
-	if _, err := d.forge.CommentIssue(ctx, r.Repo, r.Ticket.Number, body); err != nil {
+	if _, err := t.write(ctx, r, body); err != nil {
 		fmt.Fprintf(log, "the ticket was not commented: %v\n", err)
 		d.log.Warn("ticket not commented", "request", r.ID, "error", err)
 		return false
@@ -530,7 +532,7 @@ func (d *Desk) revert(ctx context.Context, r *store.Request, log io.Writer) erro
 	var mine []string
 	for _, entry := range strings.Split(res.Output, "\x01") {
 		sha, msg, ok := strings.Cut(strings.TrimSpace(entry), "\x00")
-		if ok && namesTicket(msg, r.Ticket.Number) {
+		if ok && d.namesTicket(r, msg) {
 			mine = append(mine, sha)
 		}
 	}
@@ -544,7 +546,7 @@ func (d *Desk) revert(ctx context.Context, r *store.Request, log io.Writer) erro
 			return fmt.Errorf("could not undo %s: %w", shortSHA(sha), err)
 		}
 	}
-	msg := fmt.Sprintf("fix: take back graft request %s\n\nThe change did not pass the release pipeline.\n\n%s", r.ID, ticketTrailer(r.Ticket.Number))
+	msg := fmt.Sprintf("fix: take back graft request %s\n\nThe change did not pass the release pipeline.\n\n%s", r.ID, d.ticketTrailer(r))
 	if _, err := shell.Run(ctx, log, shell.Cmd{Dir: dir, Env: d.committer(), Args: append(append([]string{"git"}, d.gitFlags()...), "commit", "--quiet", "-m", msg)}); err != nil {
 		return err
 	}

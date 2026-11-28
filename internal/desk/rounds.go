@@ -13,7 +13,6 @@ import (
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/attach"
-	"github.com/orchard-suite/graft/internal/forge"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
@@ -21,15 +20,15 @@ import (
 )
 
 // A plan is one ask of its approvers that gains rounds. The approvers
-// answer it in the hub (approve, decline, or send back with a note) or by
-// commenting on the request's ticket. A note sent back, or a comment from
+// answer it in the hub (approve, decline, or send back with a note) or
+// with a note on the request's ticket. A note sent back, or a note from
 // one of its approvers, is planned again as the next round, which revises
 // the run of the round before: the hub keeps one approval, and Graft's
-// thread keeps every note and the round that answered it. A comment that
+// thread keeps every note and the round that answered it. A note that
 // only asks a question is answered on the ticket, and the round stands.
 
-// listenEvery is how often a plan that waits has its ticket read again for
-// comments when no webhook said one came.
+// listenEvery is how often a request that waits has its ticket read again
+// for what people said on it: the sweep (GRF-5007). Nothing calls Graft.
 var listenEvery = 2 * time.Minute
 
 // openNotes are the notes no round has answered yet.
@@ -179,14 +178,14 @@ func (d *Desk) replied(ctx context.Context, r *store.Request, log io.Writer, rep
 	}
 	d.comment(ctx, r, log, b.String())
 	answer(r, r.PlanRound, true)
-	d.record(ctx, r, fmt.Sprintf("plan round %d: the approvers' comments asked questions; answered on the ticket, and the round stands", r.PlanRound),
+	d.record(ctx, r, fmt.Sprintf("plan round %d: the approvers' notes asked questions; answered on the ticket, and the round stands", r.PlanRound),
 		annals.Step{Verb: "request.plan_replied", Model: d.cfg.InvestigateModel, Session: session, Labels: map[string]string{"round": fmt.Sprint(r.PlanRound)}})
 	r.State = store.StateAwaitingPlan
 	return nil
 }
 
-// locks keeps one hand on a waiting request at a time: the sweep and a
-// webhook may both reach it.
+// locks keeps one hand on a waiting request at a time: the sweep and the
+// page may both reach it.
 type locks struct {
 	mu   sync.Mutex
 	held map[string]*sync.Mutex
@@ -206,35 +205,7 @@ func (l *locks) of(id string) *sync.Mutex {
 	return m
 }
 
-// Heard is the forge saying someone commented on an issue. It says whether
-// the issue is a request's ticket; the comments are read from the forge,
-// never from what the webhook carried, in the background.
-func (d *Desk) Heard(ctx context.Context, repoPath string, number int) bool {
-	repo := d.prog.Repository(repoPath)
-	if repo == nil {
-		d.log.Info("comment heard on a repository not in the program; ignored", "number", number)
-		return false
-	}
-	r, err := d.store.ByTicket(ctx, repo.Path, number)
-	if errors.Is(err, store.ErrNotFound) {
-		d.log.Info("comment heard on an issue that is no request's ticket; ignored", "repo", repo.Path, "number", number)
-		return false
-	}
-	if err != nil {
-		d.log.Error("request not read for a comment", "repo", repo.Path, "number", number, "error", err)
-		return false
-	}
-	go func(id string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		if err := d.Listen(ctx, id); err != nil {
-			d.log.Warn("ticket comments not read", "request", id, "error", err)
-		}
-	}(r.ID)
-	return true
-}
-
-// Listen reads the comments on a request's ticket now.
+// Listen reads what was said on a request's ticket now.
 func (d *Desk) Listen(ctx context.Context, id string) error {
 	m := d.locks.of(id)
 	m.Lock()
@@ -246,31 +217,38 @@ func (d *Desk) Listen(ctx context.Context, id string) error {
 	return d.listen(ctx, r)
 }
 
-// listen reads the comments on the ticket of a request whose plan waits,
-// or that waits for a retry, since the last one read. The person who asked
-// may retry their own request and withdraw it (GRF-2008); any other comment
+// listen reads what was said on the ticket of a request whose plan waits,
+// or that waits for a retry, since it was last read. The person who asked
+// may retry their own request and withdraw it (GRF-2008); any other word
 // counts only from someone the plan's approvers let in, as the hub judges
-// them now: Graft's own, a bot's, and anyone else's change nothing. The
-// retry command tries the stage that failed again. On a plan that waits,
-// any other comment that counts is a note on the plan, and the request is
-// planned again as the next round.
+// them now: Graft's own, an agent's, a bot's, and anyone else's change
+// nothing. The hub names who wrote each note on an item by their sign-in
+// (GRF-5007). The retry command tries the stage that failed again. On a
+// plan that waits, any other word that counts is a note on the plan, and
+// the request is planned again as the next round.
 func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	d.mu.Lock()
 	d.listened[r.ID] = d.now()
 	d.mu.Unlock()
-	if r.Ticket == nil {
+	t := d.tickets(r)
+	if t == nil {
 		return nil
 	}
 	stall := Retryable(r)
 	if r.State != store.StateAwaitingPlan && stall == nil && withdrawable(r) != nil {
-		d.log.Info("ticket comments not read: the request's plan does not wait for a decision, nothing waits for a retry, and it cannot be withdrawn", "request", r.ID, "state", r.State)
+		d.log.Info("ticket not read: the request's plan does not wait for a decision, nothing waits for a retry, and it cannot be withdrawn", "request", r.ID, "state", r.State)
 		return nil
 	}
-	comments, err := d.forge.Comments(ctx, r.Repo, r.Ticket.Number, r.Seen)
+	seen := r.Seen
+	comments, err := t.words(ctx, r)
 	if err != nil {
-		return fmt.Errorf("read the ticket's comments: %w", err)
+		return fmt.Errorf("read the ticket: %w", err)
 	}
 	if len(comments) == 0 {
+		if r.Seen != seen {
+			// The mark moved past what others said elsewhere in the kind.
+			return d.saveIf(ctx, r, r.State)
+		}
 		return nil
 	}
 	// Who may retry is the request's approvers; who may answer a plan is
@@ -286,31 +264,28 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	}
 	from := r.State
 	var took []store.Note
-	var uploads [][]forge.Upload
+	var uploads [][]wordFile
 	var secret []string
 	retryBy, withdrawBy := "", ""
 	for _, c := range comments {
-		if c.ID > r.Seen {
-			r.Seen = c.ID
+		if c.Seen > r.Seen {
+			r.Seen = c.Seen
 		}
-		who, why, err := d.author(ctx, r.Repo, c)
-		if err != nil {
-			return err
-		}
+		who, why := c.Who, c.Why
 		if why != "" {
-			d.log.Info("ticket comment not taken", "request", r.ID, "comment", c.ID, "why", why)
+			d.log.Info("ticket note not taken", "request", r.ID, "note", c.Ref, "why", why)
 			continue
 		}
 		// The person who asked retries and withdraws their own request, whoever the approvers let in.
 		if strings.EqualFold(who, r.Person) {
 			switch {
 			case isWithdraw(c.Body):
-				d.log.Info("ticket comment taken: a withdraw by the person who asked", "request", r.ID, "comment", c.ID)
+				d.log.Info("ticket note taken: a withdraw by the person who asked", "request", r.ID, "note", c.Ref)
 				withdrawBy = who
 				continue
 			case isRetry(c.Body) && stall != nil:
 				if retryBy == "" {
-					d.log.Info("ticket comment taken: a retry by the person who asked", "request", r.ID, "comment", c.ID, "stage", stall.Stage)
+					d.log.Info("ticket note taken: a retry by the person who asked", "request", r.ID, "note", c.Ref, "stage", stall.Stage)
 					retryBy = who
 				}
 				continue
@@ -320,52 +295,52 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 			return err
 		}
 		if why != "" {
-			d.log.Info("ticket comment not taken", "request", r.ID, "comment", c.ID, "why", why)
+			d.log.Info("ticket note not taken", "request", r.ID, "note", c.Ref, "why", why)
 			continue
 		}
 		if criterion, why, ok := readWaiver(c.Body); ok {
 			switch {
 			case strings.EqualFold(who, r.Person):
-				d.log.Info("ticket comment not taken: a waiver by the person who asked", "request", r.ID, "comment", c.ID)
+				d.log.Info("ticket note not taken: a waiver by the person who asked", "request", r.ID, "note", c.Ref)
 			default:
 				if wrong := d.waive(r, who, c.At, criterion, why); wrong != "" {
-					d.log.Info("ticket comment not taken: a waiver that does not stand", "request", r.ID, "comment", c.ID, "why", wrong)
+					d.log.Info("ticket note not taken: a waiver that does not stand", "request", r.ID, "note", c.Ref, "why", wrong)
 					d.comment(ctx, r, io.Discard, "Graft did not take [this waiver]("+c.URL+"): "+wrong+".")
 					continue
 				}
-				d.log.Info("ticket comment taken: a waiver by one of the request's approvers", "request", r.ID, "comment", c.ID, "criterion", criterion)
+				d.log.Info("ticket note taken: a waiver by one of the request's approvers", "request", r.ID, "note", c.Ref, "criterion", criterion)
 				d.record(ctx, r, fmt.Sprintf("%s waived %s for round %d: %s", who, waiverWords(criterion), r.PlanRound, why),
 					annals.Step{Verb: "request.waived", Labels: map[string]string{"round": fmt.Sprint(r.PlanRound), "criterion": fmt.Sprint(criterion)}})
-				d.comment(ctx, r, io.Discard, fmt.Sprintf("%s waived %s for round %d: %s. The build may land without it; comment `%s` to go on.", who, waiverWords(criterion), r.PlanRound, plain(why), RetryCommand))
+				d.comment(ctx, r, io.Discard, fmt.Sprintf("%s waived %s for round %d: %s. The build may land without it; write `%s` to go on.", who, waiverWords(criterion), r.PlanRound, plain(why), RetryCommand))
 			}
 			continue
 		}
 		if isRetry(c.Body) {
 			switch {
 			case stall == nil:
-				d.log.Info("ticket comment not taken: a retry, and nothing waits to be tried again", "request", r.ID, "comment", c.ID)
+				d.log.Info("ticket note not taken: a retry, and nothing waits to be tried again", "request", r.ID, "note", c.Ref)
 			case retryBy == "":
-				d.log.Info("ticket comment taken: a retry by one of the request's approvers", "request", r.ID, "comment", c.ID, "stage", stall.Stage)
+				d.log.Info("ticket note taken: a retry by one of the request's approvers", "request", r.ID, "note", c.Ref, "stage", stall.Stage)
 				retryBy = who
 			}
 			continue
 		}
 		if r.State != store.StateAwaitingPlan {
-			d.log.Info("ticket comment not taken: the request waits for a retry, and only the retry command counts", "request", r.ID, "comment", c.ID, "state", r.State)
+			d.log.Info("ticket note not taken: the request waits for a retry, and only the retry command counts", "request", r.ID, "note", c.Ref, "state", r.State)
 			continue
 		}
 		if len(planners) == 0 {
-			d.log.Info("ticket comment not taken", "request", r.ID, "comment", c.ID, "why", "the plan names no approvers")
+			d.log.Info("ticket note not taken", "request", r.ID, "note", c.Ref, "why", "the plan names no approvers")
 			continue
 		}
 		if kinds, _ := sweep.Scan(c.Body); len(kinds) > 0 {
-			d.log.Warn("ticket comment not taken: it held what looked like a secret", "request", r.ID, "comment", c.ID, "secrets", strings.Join(kinds, ","))
-			secret = append(secret, fmt.Sprintf("- [This comment](%s) looked like it held a secret (%s).", c.URL, strings.Join(kinds, ", ")))
+			d.log.Warn("ticket note not taken: it held what looked like a secret", "request", r.ID, "note", c.Ref, "secrets", strings.Join(kinds, ","))
+			secret = append(secret, fmt.Sprintf("- [This note](%s) looked like it held a secret (%s).", c.URL, strings.Join(kinds, ", ")))
 			continue
 		}
-		d.log.Info("ticket comment taken: its author is one of the plan's approvers", "request", r.ID, "comment", c.ID, "round", r.PlanRound, "files", len(c.Uploads))
-		took = append(took, store.Note{Round: r.PlanRound, From: store.FromTicket, By: who, At: c.At, Text: clip(strings.TrimSpace(c.Body), 4000), URL: c.URL, Ref: fmt.Sprint(c.ID)})
-		uploads = append(uploads, c.Uploads)
+		d.log.Info("ticket note taken: its author is one of the plan's approvers", "request", r.ID, "note", c.Ref, "round", r.PlanRound, "files", len(c.Files))
+		took = append(took, store.Note{Round: r.PlanRound, From: store.FromTicket, By: who, At: c.At, Text: clip(strings.TrimSpace(c.Body), 4000), URL: c.URL, Ref: c.Ref})
+		uploads = append(uploads, c.Files)
 	}
 	if withdrawBy != "" {
 		// A withdraw ends the request, whatever else was said with it.
@@ -377,8 +352,8 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 		return err
 	}
 	if len(secret) > 0 {
-		d.comment(ctx, r, io.Discard, "Graft left these comments out of the plan, and read none of their files:\n\n"+strings.Join(secret, "\n")+"\n\nChange that secret, and delete the comment. To answer the plan, comment again without it.")
-		d.note(ctx, r, r.State, fmt.Sprintf("plan round %d: %d comment(s) from its approvers left out: each held what looked like a secret", r.PlanRound, len(secret)))
+		d.comment(ctx, r, io.Discard, "Graft left these notes out of the plan, and read none of their files:\n\n"+strings.Join(secret, "\n")+"\n\nChange that secret, and remove the note. To answer the plan, write again without it.")
+		d.note(ctx, r, r.State, fmt.Sprintf("plan round %d: %d note(s) from its approvers left out: each held what looked like a secret", r.PlanRound, len(secret)))
 	}
 	if len(took) == 0 {
 		if retryBy != "" {
@@ -396,17 +371,17 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 		// file it was sent is read.
 		r.Thread = append(r.Thread, took...)
 		answer(r, r.PlanRound, true)
-		d.comment(ctx, r, io.Discard, fmt.Sprintf("Round %d is the last round this program plans (`limits.plan_rounds`), so it does not change, and Graft reads no file sent with a comment. Approve it as it stands, decline it, or send it back in the hub to end the request for a conversation.", r.PlanRound))
-		d.note(ctx, r, r.State, fmt.Sprintf("plan round %d: %d comment(s) from its approvers, at the last round; it stands", r.PlanRound, len(took)))
+		d.comment(ctx, r, io.Discard, fmt.Sprintf("Round %d is the last round this program plans (`limits.plan_rounds`), so it does not change, and Graft reads no file sent with a note. Approve it as it stands, decline it, or send it back in the hub to end the request for a conversation.", r.PlanRound))
+		d.note(ctx, r, r.State, fmt.Sprintf("plan round %d: %d note(s) from its approvers, at the last round; it stands", r.PlanRound, len(took)))
 		return d.saveIf(ctx, r, store.StateAwaitingPlan)
 	}
 	if left := d.takeFiles(ctx, r, took, uploads); len(left) > 0 {
-		d.comment(ctx, r, io.Discard, fmt.Sprintf("Graft plans round %d from the comments above without these files:\n\n%s\n\nA request keeps at most %d files, %d MB each and %d MB together: pictures (PNG, JPEG, GIF, or WebP) and PDFs.", r.PlanRound+1, strings.Join(left, "\n"), attach.MaxFiles, attach.MaxFile>>20, attach.MaxTotal>>20))
+		d.comment(ctx, r, io.Discard, fmt.Sprintf("Graft plans round %d from the notes above without these files:\n\n%s\n\nA request keeps at most %d files, %d MB each and %d MB together: pictures (PNG, JPEG, GIF, or WebP) and PDFs.", r.PlanRound+1, strings.Join(left, "\n"), attach.MaxFiles, attach.MaxFile>>20, attach.MaxTotal>>20))
 	}
 	r.Thread = append(r.Thread, took...)
 	r.Built, r.Small, r.SmallWhy, r.Size, r.Rounds, r.Feedback = false, false, "", nil, 0, ""
 	r.State = store.StateInvestigating
-	d.record(ctx, r, fmt.Sprintf("plan round %d: %d comment(s) from its approvers on the ticket; planning round %d", r.PlanRound, len(took), r.PlanRound+1),
+	d.record(ctx, r, fmt.Sprintf("plan round %d: %d note(s) from its approvers on the ticket; planning round %d", r.PlanRound, len(took), r.PlanRound+1),
 		annals.Step{Verb: "request.plan_answered", Labels: map[string]string{"round": fmt.Sprint(r.PlanRound), "from": store.FromTicket}})
 	if err := d.saveIf(ctx, r, store.StateAwaitingPlan); err != nil {
 		return err
@@ -420,19 +395,20 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 // person's file is held. A file taken waits, unread, in Incoming for the
 // next round's sweep, and its note names it. A file not taken is said in
 // left, one line each, and the round goes on without it.
-func (d *Desk) takeFiles(ctx context.Context, r *store.Request, notes []store.Note, uploads [][]forge.Upload) (left []string) {
+func (d *Desk) takeFiles(ctx context.Context, r *store.Request, notes []store.Note, uploads [][]wordFile) (left []string) {
+	t := d.tickets(r)
 	for i, ups := range uploads {
 		for _, u := range ups {
 			have := append(append([]attach.File{}, r.Attachments...), r.Incoming...)
 			name := attach.Name(u.Name, len(have)+1)
-			data, err := d.forge.Upload(ctx, r.Repo, u.Ref, attach.MaxFile+1)
+			data, err := t.read(ctx, r, u.Ref, attach.MaxFile+1)
 			switch {
-			case errors.Is(err, forge.ErrNoUploads):
+			case errors.Is(err, errNoFiles):
 				left = append(left, fmt.Sprintf("- %s: %v. Say in words what it shows, or where it is in the repository.", name, err))
 				continue
 			case err != nil:
-				d.log.Warn("an approver's file not read from the forge", "request", r.ID, "error", err)
-				left = append(left, fmt.Sprintf("- %s could not be read from the forge.", name))
+				d.log.Warn("an approver's file not read from the ticket", "request", r.ID, "error", err)
+				left = append(left, fmt.Sprintf("- %s could not be read from the ticket.", name))
 				continue
 			}
 			f, err := attach.Take(have, attach.Upload{Name: u.Name, Data: data})
@@ -460,32 +436,10 @@ func (d *Desk) takeFiles(ctx context.Context, r *store.Request, notes []store.No
 func (d *Desk) saveIf(ctx context.Context, r *store.Request, state string) error {
 	err := d.store.SaveIf(ctx, r, state)
 	if errors.Is(err, store.ErrConflict) {
-		d.log.Info("request moved while its comments were read; leaving it", "request", r.ID)
+		d.log.Info("request moved while its ticket was read; leaving it", "request", r.ID)
 		return nil
 	}
 	return err
-}
-
-// author is the sign-in address of a comment's author, or why the comment
-// does not count: Graft wrote it, a bot did, or no address is known for its
-// author.
-func (d *Desk) author(ctx context.Context, repo string, c forge.Comment) (who, why string, err error) {
-	switch {
-	case c.Author.Mine:
-		return "", "Graft's own comment", nil
-	case c.Author.Bot:
-		return "", "a bot's comment", nil
-	}
-	who = d.prog.Forge.PersonOf(c.Author.Username)
-	if who == "" {
-		if who, err = d.forge.Email(ctx, repo, c.Author); err != nil {
-			return "", "", fmt.Errorf("read the address of a comment's author: %w", err)
-		}
-	}
-	if who == "" {
-		return "", "no sign-in address is known for its author: set forge.person in the program file, or the author shows an address on their forge profile", nil
-	}
-	return strings.ToLower(who), "", nil
 }
 
 // approverOf says why a comment's author is not one of the approvers, as
@@ -496,7 +450,7 @@ func (d *Desk) approverOf(ctx context.Context, who string, approvers []program.G
 	}
 	ok, err := d.hub.LetsIn(ctx, who, approvers)
 	if err != nil {
-		return "", fmt.Errorf("check a comment's author: %w", err)
+		return "", fmt.Errorf("check a note's author: %w", err)
 	}
 	if !ok {
 		return "its author is not one of the plan's approvers", nil
@@ -576,7 +530,7 @@ func (d *Desk) prior(ctx context.Context, r *store.Request, log io.Writer) (revi
 	case orrery.RunQueued, orrery.RunRunning:
 		summary := "Replaced: Graft asked about the plan again."
 		if !r.Built {
-			summary = "Graft planned this request again from its approvers' comments, so this approval of the round before does not count. Decide the new round."
+			summary = "Graft planned this request again from its approvers' notes, so this approval of the round before does not count. Decide the new round."
 			d.log.Warn("the plan's last run was approved while its next round was written; ending it unused", "request", r.ID, "run", run.ID)
 		}
 		if err := d.hub.Report(ctx, run.ID, orrery.ActionReport{State: orrery.RunFailed, Summary: summary, Link: d.requestURL(r)}); err != nil {

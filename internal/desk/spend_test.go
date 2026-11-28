@@ -46,7 +46,7 @@ func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 // the runtime stopped at its budget, and the wind-down after it, are each
 // kept with the runtime's figures, on the run that made them.
 func TestAnAgentRunStoppedAtItsBudgetStillRecordsWhatItSpent(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.priced()
 	fx.findings(feature(), featurePlan("a.txt"))
 	write := fx.rt.investigate
@@ -87,7 +87,7 @@ func TestAnAgentRunStoppedAtItsBudgetStillRecordsWhatItSpent(t *testing.T) {
 // kept, with what the runtime reported, and one the runtime reported
 // nothing of is kept as unknown, counting no dollars.
 func TestAFailedAgentRunStillRecordsWhatItSpent(t *testing.T) {
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.priced()
 	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
@@ -99,7 +99,7 @@ func TestAFailedAgentRunStillRecordsWhatItSpent(t *testing.T) {
 		t.Fatalf("the failed run: %+v", runs)
 	}
 
-	fx = newFixtureOf(t, roundsProgram)
+	fx = newFixtureOf(t, testProgram)
 	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 	r = fx.work(fx.submit("user", "please add a second line to the orders file"))
 	runs, _ = fx.st.AgentRuns(context.Background(), r.ID)
@@ -115,7 +115,7 @@ func TestAFailedAgentRunStillRecordsWhatItSpent(t *testing.T) {
 // and on its catalog record.
 func TestARequestsSpendAddsUpAcrossRoundsAndRetries(t *testing.T) {
 	ctx := context.Background()
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.hub.members = map[string]bool{"lead@example.com": true}
 	fx.priced()
 	fx.findings(feature(), featurePlan("a.txt"))
@@ -213,7 +213,7 @@ func TestARequestsSpendAddsUpAcrossRoundsAndRetries(t *testing.T) {
 // what its request spent.
 func TestTheCatalogRecordShowsTheSpendAsEachRunEnds(t *testing.T) {
 	ctx := context.Background()
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	fx.priced()
 	fx.findings(feature(), featurePlan("a.txt"))
 	var mu sync.Mutex
@@ -251,12 +251,12 @@ func TestTheTicketShowsNoCostUnlessTheProgramSaysSo(t *testing.T) {
 		fx.rt.investigate = func(string, string) error { return runtime.ErrBudget }
 		return fx.work(fx.submit("user", "please add a second line to the orders file"))
 	}
-	fx := newFixtureOf(t, roundsProgram)
+	fx := newFixtureOf(t, testProgram)
 	r := capped(fx)
 	if r.State != store.StateStalled {
 		t.Fatalf("state %s", r.State)
 	}
-	said := strings.Join(append(append([]string(nil), fx.forge.comments...), fx.forge.issues...), "\n")
+	said := strings.Join(fx.notes(), "\n") + "\n" + fx.item(r).Body + "\n" + strings.Join(fx.item(r).Asked, "\n")
 	if strings.Contains(said, "$") {
 		t.Errorf("the ticket shows dollars by default:\n%s", said)
 	}
@@ -264,9 +264,9 @@ func TestTheTicketShowsNoCostUnlessTheProgramSaysSo(t *testing.T) {
 		t.Errorf("the ticket lacks the run's prompts and turns, or the key that gives it more room:\n%s", said)
 	}
 
-	fx = newFixtureOf(t, strings.Replace(roundsProgram, "program: acme", "program: acme\nticket: { cost: true }", 1))
+	fx = newFixtureOf(t, strings.Replace(testProgram, "program: acme", "program: acme\nticket: { cost: true }", 1))
 	capped(fx)
-	said = strings.Join(fx.forge.comments, "\n")
+	said = strings.Join(fx.notes(), "\n")
 	if !strings.Contains(said, "2 agent prompts, 34 turns, $1.85 spent") || !strings.Contains(said, "budget $2.00 an agent prompt") {
 		t.Errorf("with ticket.cost on, the run's spend and budget are missing:\n%s", said)
 	}

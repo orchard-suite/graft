@@ -1,0 +1,174 @@
+package vantage
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// hub is a stand-in for a Vantage hub's REST API: it keeps each call it
+// was sent, and answers as the hub does.
+type hub struct {
+	mu    sync.Mutex
+	calls []string
+	keys  []string
+	feed  []Change
+}
+
+func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	body, _ := io.ReadAll(r.Body)
+	if r.Header.Get("Authorization") != "Bearer vat_test" {
+		http.Error(w, `{"error":"no token"}`, http.StatusUnauthorized)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	h.calls = append(h.calls, r.Method+" "+path+" "+string(body))
+	if r.Method != http.MethodGet {
+		h.keys = append(h.keys, r.Header.Get("Idempotency-Key"))
+	}
+	switch {
+	case r.Method == http.MethodGet && path == "/workspaces":
+		fmt.Fprint(w, `{"workspaces":[{"slug":"acme"}]}`)
+	case r.Method == http.MethodPut && path == "/items":
+		fmt.Fprint(w, `{"status":"done","key":"WORK-7","line":"WORK-7 created"}`)
+	case r.Method == http.MethodGet && path == "/items/WORK-7":
+		fmt.Fprint(w, `{"card":{"state":"doing","version":41}}`)
+	case r.Method == http.MethodPost && path == "/items/WORK-7/files":
+		h.feed = append(h.feed, Change{Position: 42, Item: "WORK-7", Kind: "WORK", Type: "attached", Data: Data{FileID: "f1", Name: "r1-shot_1.png"}})
+		fmt.Fprint(w, `{"status":"done","key":"WORK-7","line":"attached"}`)
+	case r.Method == http.MethodGet && path == "/changes":
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		out, next := []Change{}, after
+		for _, c := range h.feed {
+			if c.Position > after {
+				out, next = append(out, c), c.Position
+			}
+		}
+		raw, _ := json.Marshal(out)
+		fmt.Fprintf(w, `{"changes":%s,"next":%d}`, raw, next)
+	case r.Method == http.MethodGet && path == "/kinds/WORK":
+		fmt.Fprint(w, `{"kind":{"prefix":"WORK","states":[{"id":"open","class":"not-started"},{"id":"doing","class":"in-progress"},{"id":"waiting","class":"in-progress","waits":true},{"id":"done","class":"done"}],"moves":[{"from":"open","to":"doing"},{"from":"doing","to":"done","who":["holder"]}]},"counts":{}}`)
+	case r.Method == http.MethodPost && path == "/items/WORK-7/move" && strings.Contains(string(body), `"to":"nowhere"`):
+		http.Error(w, `{"error":"WORK-7 did not move"}`, http.StatusConflict)
+	default:
+		fmt.Fprint(w, `{"status":"done","key":"WORK-7","line":"ok"}`)
+	}
+}
+
+func TestEachCallIsTheHubsVerbWithAKeySoAWriteSentTwiceLandsOnce(t *testing.T) {
+	h := &hub{}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c := New(srv.URL+"/", "vat_test")
+	ctx := context.Background()
+	if err := c.Open(ctx); err != nil {
+		t.Fatal(err)
+	}
+	it, err := c.File(ctx, "WORK", "r1", "Orders", "What was asked")
+	if err != nil || it.Key != "WORK-7" || it.URL != srv.URL+"/w/acme/work/WORK-7" {
+		t.Fatalf("filed %+v %v", it, err)
+	}
+	for _, call := range []func() error{
+		func() error { return c.Note(ctx, "WORK-7", "Round 1 is ready.") },
+		func() error { return c.Claim(ctx, "WORK-7", 60) },
+		func() error { return c.Move(ctx, "WORK-7", "doing", "Graft is investigating.") },
+		func() error { return c.Ask(ctx, "WORK-7", "Decide round 1.") },
+		func() error { return c.Describe(ctx, "WORK-7", "Round 2") },
+		func() error { return c.Release(ctx, "WORK-7") },
+	} {
+		if err := call(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, version, err := c.State(ctx, "WORK-7")
+	if err != nil || state != "doing" || version != 41 {
+		t.Errorf("state %q version %d %v", state, version, err)
+	}
+	want := []string{
+		`GET /workspaces `,
+		`PUT /items {"body":"What was asked","kind":"WORK","ref":"r1","title":"Orders"}`,
+		`POST /items/WORK-7/notes {"text":"Round 1 is ready."}`,
+		`POST /items/WORK-7/hold {"claim":60}`,
+		`POST /items/WORK-7/move {"note":"Graft is investigating.","to":"doing"}`,
+		`POST /items/WORK-7/move {"ask":"Decide round 1."}`,
+		`PUT /items {"body":"Round 2","item":"WORK-7"}`,
+		`POST /items/WORK-7/release {}`,
+		`GET /items/WORK-7 `,
+	}
+	if got := strings.Join(h.calls, "\n"); got != strings.Join(want, "\n") {
+		t.Errorf("calls:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	if h.keys[0] != "graft:file:r1" {
+		t.Errorf("filing is keyed by the request, so filing twice makes one item: %q", h.keys[0])
+	}
+	seen := map[string]bool{}
+	for _, k := range h.keys {
+		if k == "" || seen[k] {
+			t.Errorf("a write without its own key: %q in %v", k, h.keys)
+		}
+		seen[k] = true
+	}
+	if err := c.Move(ctx, "WORK-7", "nowhere", ""); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Errorf("a refused move: %v", err)
+	}
+	if err := New(srv.URL, "wrong").Note(ctx, "WORK-7", "x"); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Errorf("a wrong token: %v", err)
+	}
+}
+
+func TestAnAttachedFileIsLinkedByTheIdItsChangeCarries(t *testing.T) {
+	h := &hub{feed: []Change{{Position: 41, Item: "WORK-7", Kind: "WORK", Type: "noted", Data: Data{Text: "earlier"}}}}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c := New(srv.URL, "vat_test")
+	got, err := c.Attach(context.Background(), "WORK-7", "r1-shot#1.png", "image/png", []byte("\x89PNG"))
+	if err != nil || got != srv.URL+"/api/v1/items/WORK-7/files/f1" {
+		t.Fatalf("attached at %q: %v", got, err)
+	}
+	if !strings.Contains(strings.Join(h.calls, "\n"), "POST /items/WORK-7/files \x89PNG") {
+		t.Errorf("calls %q", h.calls)
+	}
+}
+
+func TestAKindsPathTakesOnlyMovesGraftMayMake(t *testing.T) {
+	k := WorkKind("WORK")
+	k.Moves = append(k.Moves, Move{From: "open", To: "done", Approval: true}, Move{From: "open", To: "dropped", People: true})
+	path := k.Path("open", func(s State) bool { return s.Class == Done })
+	if len(path) != 2 || path[0].To != "doing" || path[1].To != "done" {
+		t.Errorf("to done: %+v", path)
+	}
+	if path := k.Path("waiting", func(s State) bool { return s.Class == InProgress && !s.Waits }); len(path) != 1 || path[0].To != "doing" {
+		t.Errorf("back to work: %+v", path)
+	}
+	k.Moves = []Move{{From: "open", To: "done", Who: []string{"owner"}}}
+	if path := k.Path("open", func(s State) bool { return s.Class == Done }); path != nil {
+		t.Errorf("a move for the owner alone: %+v", path)
+	}
+}
+
+func TestAPersonsNoteIsTheirsAndAnAgentsIsNot(t *testing.T) {
+	for _, c := range []struct {
+		change Change
+		person bool
+		said   string
+	}{
+		{Change{Type: "noted", Actor: "lead@example.com", ActorKind: "person", Data: Data{Text: "Keep it."}}, true, "Keep it."},
+		{Change{Type: "noted", Actor: "lead@example.com", Agent: "Graft", ActorKind: "agent", Data: Data{Text: "Round 1."}}, false, "Round 1."},
+		{Change{Type: "noted", Actor: "app:forms", ActorKind: "app", Data: Data{Text: "x"}}, false, "x"},
+		{Change{Type: "moved", Actor: "lead@example.com", ActorKind: "person", Data: Data{From: "waiting", To: "doing", Note: "Approved."}}, true, "Approved."},
+		{Change{Type: "moved", Actor: "lead@example.com", Agent: "Graft", ActorKind: "agent", Data: Data{To: "waiting", Note: "Decide.", Question: true}}, false, ""},
+	} {
+		if c.change.Person() != c.person || c.change.Said() != c.said {
+			t.Errorf("%+v: person %v said %q", c.change, c.change.Person(), c.change.Said())
+		}
+	}
+}

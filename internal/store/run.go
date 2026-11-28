@@ -84,7 +84,7 @@ type Run struct {
 	Outcome string `json:"outcome,omitempty"`
 	Summary string `json:"summary,omitempty"`
 
-	// Note is the run's comment on the ticket.
+	// Note is the run's note on the ticket.
 	Note *RunNote `json:"note,omitempty"`
 
 	Steps []Step `json:"steps,omitempty"`
@@ -128,9 +128,10 @@ func (t *Tally) Add(a AgentRun) {
 	}
 }
 
-// RunNote is a run's comment on the ticket.
+// RunNote is a run's note on the ticket: where it is, and on a forge
+// issue the comment's id, by which it is edited.
 type RunNote struct {
-	ID  int64  `json:"id"`
+	ID  int64  `json:"id,omitempty"`
 	URL string `json:"url"`
 }
 

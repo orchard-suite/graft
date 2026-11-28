@@ -136,7 +136,7 @@ func TestTheBuilderIsToldTheRepositorysRulesAndTheGateClearsBuildOutput(t *testi
 		}
 	}
 	var build string
-	for _, c := range fx.forge.comments {
+	for _, c := range fx.notes() {
 		if strings.HasPrefix(c, "### The build of round") {
 			build = c
 		}
@@ -221,7 +221,7 @@ func TestARedPipelineReleasesNothingAndARetryFixesItForward(t *testing.T) {
 			t.Errorf("the comment lacks %q:\n%s", want, said)
 		}
 	}
-	if strings.Contains(strings.Join(fx.forge.comments, "\n"), "Released:") {
+	if strings.Contains(strings.Join(fx.notes(), "\n"), "Released:") {
 		t.Error("the ticket says it was released")
 	}
 	var prompts []string
@@ -313,7 +313,7 @@ func TestOnlyTheReleaseCommitsGreenPipelineIsARelease(t *testing.T) {
 				}
 				return
 			}
-			if r.State != store.StateReleased || !strings.Contains(strings.Join(fx.forge.comments, "\n"), "Released: "+fx.forge.CommitURL(r.Repo, released)) {
+			if r.State != store.StateReleased || !strings.Contains(strings.Join(fx.notes(), "\n"), "Released: "+fx.forge.CommitURL(r.Repo, released)) {
 				t.Fatalf("a green release pipeline: state %s", r.State)
 			}
 		})
@@ -372,7 +372,7 @@ func TestTheSandboxGetsTheBrowserTheRepositorysPlaywrightWants(t *testing.T) {
 			t.Errorf("npx was not asked %q:\n%s", want, got)
 		}
 	}
-	if !strings.Contains(strings.Join(fx.forge.comments, "\n"), "Installed the browser Playwright 1.62.1 wants.") {
+	if !strings.Contains(strings.Join(fx.notes(), "\n"), "Installed the browser Playwright 1.62.1 wants.") {
 		t.Error("the build's comment does not say the browser was installed")
 	}
 }

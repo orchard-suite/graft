@@ -35,7 +35,7 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 	}
 	var code []string
 	s := &Server{}
-	for _, rt := range append(append(s.sessionRoutes(), s.intakeRoutes()...), s.hookRoutes()...) {
+	for _, rt := range append(s.sessionRoutes(), s.intakeRoutes()...) {
 		code = append(code, rt.pattern)
 	}
 	slices.Sort(spec)

@@ -32,8 +32,8 @@ type live struct {
 	mu      sync.Mutex
 	request string
 	repo    string
-	// ticket is the request's ticket, 0 until it has one.
-	ticket int
+	// ticket is the request's ticket, nil until it has one.
+	ticket *store.Ticket
 	run    store.Run
 	// view is what the comment links to beyond the run itself.
 	view runView
@@ -217,7 +217,8 @@ func lastOf(runs []store.Run, kind string) *store.Run {
 func (d *Desk) track(r *store.Request, run store.Run, view runView) *live {
 	lv := &live{request: r.ID, repo: r.Repo, run: run, view: view, stop: make(chan struct{})}
 	if r.Ticket != nil {
-		lv.ticket = r.Ticket.Number
+		t := *r.Ticket
+		lv.ticket = &t
 	}
 	d.mu.Lock()
 	d.runs[r.ID] = lv
@@ -239,6 +240,14 @@ func (d *Desk) tick(lv *live) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			d.readReport(ctx, lv)
 			d.flushLive(ctx, lv, false)
+			lv.mu.Lock()
+			key := ""
+			if lv.ticket != nil {
+				key = lv.ticket.Item
+			}
+			lv.mu.Unlock()
+			// A stage that runs long keeps its claim on the item.
+			d.renew(ctx, lv.request, key)
 			cancel()
 		}
 	}
@@ -291,7 +300,10 @@ func (d *Desk) flush(ctx context.Context, r *store.Request, lv *live, force bool
 
 // flushLive writes the run's comment when it is due, and keeps the run. A
 // comment is made only by a write that is forced: the worker's, as the run
-// starts, its ticket is written, or it ends. The ticker only edits.
+// starts, its ticket is written, or it ends. The ticker only edits. A
+// ticket that keeps notes as written, an item, takes the run's note once,
+// as it ends (GRF-5007); until then the run keeps its steps, and its page
+// in Graft shows them.
 func (d *Desk) flushLive(ctx context.Context, lv *live, force bool) bool {
 	ctx = context.WithoutCancel(ctx)
 	lv.mu.Lock()
@@ -300,22 +312,30 @@ func (d *Desk) flushLive(ctx context.Context, lv *live, force bool) bool {
 	if !lv.due(now, force) {
 		return !lv.dirty
 	}
-	if lv.ticket == 0 || (lv.run.Note == nil && !force) {
+	if lv.ticket == nil || (lv.run.Note == nil && !force) {
 		// Nothing to write on yet: the run keeps its steps until there is.
 		d.keepRun(ctx, lv)
 		return false
 	}
+	r := &store.Request{ID: lv.request, Repo: lv.repo, Doc: store.Doc{Ticket: lv.ticket}}
+	t := d.tickets(r)
+	if !t.edits() && (lv.run.Ended.IsZero() || lv.run.Note != nil) {
+		// Its one note is written as it ends; what it holds now goes in it.
+		lv.dirty = false
+		d.keepRun(ctx, lv)
+		return true
+	}
 	body := renderRun(&lv.run, lv.view, now)
 	if lv.run.Note == nil {
-		posted, err := d.forge.CommentIssue(ctx, lv.repo, lv.ticket, body)
+		posted, err := t.write(ctx, r, body)
 		if err != nil {
 			d.log.Warn("run comment not written", "request", lv.request, "run", lv.run.N, "error", err)
 			d.keepRun(ctx, lv)
 			return false
 		}
-		lv.run.Note = &store.RunNote{ID: posted.ID, URL: posted.URL}
+		lv.run.Note = &posted
 		d.log.Info("run comment written", "request", lv.request, "run", lv.run.N, "kind", lv.run.Kind)
-	} else if err := d.forge.EditComment(ctx, lv.repo, lv.ticket, lv.run.Note.ID, body); err != nil {
+	} else if err := t.edit(ctx, r, *lv.run.Note, body); err != nil {
 		d.log.Warn("run comment not edited", "request", lv.request, "run", lv.run.N, "error", err)
 		d.keepRun(ctx, lv)
 		return false
@@ -339,8 +359,9 @@ func (d *Desk) ticketed(ctx context.Context, r *store.Request) {
 	if lv == nil || r.Ticket == nil {
 		return
 	}
+	t := *r.Ticket
 	lv.mu.Lock()
-	lv.ticket = r.Ticket.Number
+	lv.ticket = &t
 	lv.mu.Unlock()
 	d.flush(ctx, r, lv, true)
 }

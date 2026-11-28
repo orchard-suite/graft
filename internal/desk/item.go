@@ -1,0 +1,363 @@
+package desk
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+// Graft holds a request's item while it works it, and lets it go while the
+// request waits on a person or has ended (GRF-5007). It moves the item
+// through its kind's own states by their classes, so any work kind serves:
+// in progress while a stage runs, waiting on a question while a person
+// must act, done once released, and parked once it ended without a change.
+
+// claimFor is how long a claim lasts; Graft renews it while a stage runs,
+// every claimEvery.
+const (
+	claimFor   = 60
+	claimEvery = 15 * time.Minute
+)
+
+// kindOf is a work kind's lifecycle, read from the hub once.
+func (d *Desk) kindOf(ctx context.Context, prefix string) (vantage.Kind, error) {
+	d.mu.Lock()
+	k, ok := d.kinds[prefix]
+	d.mu.Unlock()
+	if ok {
+		return k, nil
+	}
+	k, err := d.vantage.Kind(ctx, prefix)
+	if err != nil {
+		return vantage.Kind{}, err
+	}
+	d.mu.Lock()
+	d.kinds[prefix] = k
+	d.mu.Unlock()
+	return k, nil
+}
+
+// item is the request's item, or empty for a request with none.
+func item(r *store.Request) string {
+	if r.Ticket == nil {
+		return ""
+	}
+	return r.Ticket.Item
+}
+
+// working claims the request's item for the stage about to run, and moves
+// it where work goes on. An item is a view of the request: what the hub
+// refuses is logged and stops nothing.
+func (d *Desk) working(ctx context.Context, r *store.Request, stage string) {
+	key := item(r)
+	if key == "" {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := d.vantage.Claim(ctx, key, claimFor); err != nil {
+		d.log.Warn("item not claimed", "request", r.ID, "item", key, "error", err)
+	}
+	d.markClaimed(r.ID)
+	if err := d.moveItem(ctx, r, working, "Graft is "+doing(stage)+"."); err != nil {
+		d.log.Warn("item not moved to work", "request", r.ID, "item", key, "error", err)
+	}
+	r.Ticket.Asked = ""
+}
+
+// renew keeps Graft's claim on an item while a stage runs long.
+func (d *Desk) renew(ctx context.Context, id, key string) {
+	d.mu.Lock()
+	due := d.now().Sub(d.claimed[id]) >= claimEvery
+	d.mu.Unlock()
+	if !due || key == "" {
+		return
+	}
+	if err := d.vantage.Claim(ctx, key, claimFor); err != nil {
+		d.log.Warn("item claim not renewed", "request", id, "item", key, "error", err)
+		return
+	}
+	d.markClaimed(id)
+}
+
+func (d *Desk) markClaimed(id string) {
+	d.mu.Lock()
+	d.claimed[id] = d.now()
+	d.mu.Unlock()
+}
+
+// settleItem leaves the request's item where the request now stands: asked on
+// while it waits for a person, done once released, parked once it ended
+// with no change, and let go of in each.
+func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
+	key := item(r)
+	if key == "" || store.Working(r.State) {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	asked := r.Ticket.Asked
+	var err error
+	switch r.State {
+	case store.StateHolding:
+		// An incident holds it; the incident desk has the people.
+	case store.StateReleased, store.StateAnswered:
+		err = d.moveItem(ctx, r, class(vantage.Done), d.endNote(r))
+	case store.StateDeclined:
+		if Retryable(r) != nil {
+			// Nobody answered its stall, and a person may still retry it.
+			err = d.askItem(ctx, r, d.question(r))
+			break
+		}
+		err = d.moveItem(ctx, r, class(vantage.Parked), d.endNote(r))
+	default:
+		err = d.askItem(ctx, r, d.question(r))
+	}
+	if err != nil {
+		d.log.Warn("item not settled", "request", r.ID, "item", key, "state", r.State, "error", err)
+	}
+	if err := d.vantage.Release(ctx, key); err != nil {
+		d.log.Debug("item not released", "request", r.ID, "item", key, "error", err)
+	}
+	d.mu.Lock()
+	delete(d.claimed, r.ID)
+	d.mu.Unlock()
+	if r.Ticket.Asked != asked {
+		// Only what the item was asked changed; a request someone moved
+		// meanwhile is theirs.
+		switch err := d.store.SaveIf(ctx, r, r.State); {
+		case err == nil:
+			d.show(ctx, r)
+		case !errors.Is(err, store.ErrConflict):
+			d.log.Error("request not saved", "request", r.ID, "error", err)
+		}
+	}
+}
+
+// question is what the item asks a person while the request waits on one.
+func (d *Desk) question(r *store.Request) string {
+	var b strings.Builder
+	switch r.State {
+	case store.StateAwaitingPlan:
+		fmt.Fprintf(&b, "Round %d of the plan waits for its decision.", r.PlanRound)
+		if r.RunURL != "" {
+			fmt.Fprintf(&b, " Decide it in the hub: %s.", r.RunURL)
+		}
+		b.WriteString(" A note here from one of its approvers plans the next round.")
+	case store.StateAwaitingReview:
+		b.WriteString("The change waits for its review on the forge.")
+		if r.PR != nil {
+			fmt.Fprintf(&b, " Review it: %s.", r.PR.URL)
+		}
+	case store.StateStalled:
+		what, cause := "working on it", ""
+		if r.Stall != nil {
+			what, cause = doing(r.Stall.Stage), ": "+sentence(r.Stall.Cause)
+		}
+		fmt.Fprintf(&b, "Graft stopped while %s%s. Note `%s` here to try again, or `%s` to end the request.", what, cause, RetryCommand, WithdrawCommand)
+	case store.StateDeclined:
+		fmt.Fprintf(&b, "Nobody answered while Graft waited, so the request ended. Note `%s` here to try again.", RetryCommand)
+	default:
+		fmt.Fprintf(&b, "Graft ended this request as %s, and it needs a person.", r.State)
+		if a := firstLine(r.Answer); a != "" {
+			b.WriteString(" " + clip(a, 600))
+		}
+	}
+	if u := d.requestURL(r); u != "" {
+		fmt.Fprintf(&b, " The request in Graft: %s", u)
+	}
+	return b.String()
+}
+
+// endNote is the note an item ends with.
+func (d *Desk) endNote(r *store.Request) string {
+	switch r.State {
+	case store.StateReleased:
+		if r.Commit != "" {
+			return "Released: " + d.forge.CommitURL(r.Repo, r.Commit)
+		}
+		return "Released."
+	case store.StateDeclined:
+		return "Graft ended this request declined."
+	}
+	return "Graft answered this request: " + clip(firstLine(r.Answer), 600)
+}
+
+// askItem asks on the item, once for each question: from where work goes
+// on, into the state its kind waits in. An item that already waits takes
+// a new question as a note.
+func (d *Desk) askItem(ctx context.Context, r *store.Request, question string) error {
+	key := r.Ticket.Item
+	if r.Ticket.Asked == question {
+		return nil
+	}
+	k, err := d.kindOf(ctx, prefixOf(key))
+	if err != nil {
+		return err
+	}
+	at, _, err := d.vantage.State(ctx, key)
+	if err != nil {
+		return err
+	}
+	if s := k.StateOf(at); s != nil && s.Waits {
+		err = d.vantage.Note(ctx, key, question)
+	} else {
+		if err := d.moveItem(ctx, r, working, "Graft needs a person."); err != nil {
+			return err
+		}
+		err = d.vantage.Ask(ctx, key, question)
+	}
+	if err != nil {
+		return err
+	}
+	r.Ticket.Asked = question
+	return nil
+}
+
+// working fits a state where work goes on and nobody is asked.
+func working(s vantage.State) bool { return s.Class == vantage.InProgress && !s.Waits }
+
+// class fits a state of one class where nobody is asked: a kind may draw
+// the state that waits on a question as parked.
+func class(c string) func(vantage.State) bool {
+	return func(s vantage.State) bool { return s.Class == c && !s.Waits }
+}
+
+// moveItem moves the item along its kind's shortest path to a state that
+// fits want, each move with note.
+func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage.State) bool, note string) error {
+	key := r.Ticket.Item
+	k, err := d.kindOf(ctx, prefixOf(key))
+	if err != nil {
+		return err
+	}
+	at, _, err := d.vantage.State(ctx, key)
+	if err != nil {
+		return err
+	}
+	if s := k.StateOf(at); s != nil && want(*s) {
+		return nil
+	}
+	path := k.Path(at, want)
+	if path == nil {
+		return fmt.Errorf("%s draws no move Graft may make from %s to the state it wants", k.Prefix, at)
+	}
+	for _, m := range path {
+		if err := d.vantage.Move(ctx, key, m.To, note); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// prefixOf is the kind an item key is of.
+func prefixOf(key string) string {
+	p, _, _ := strings.Cut(key, "-")
+	return p
+}
+
+// fileItem files the request's item in its repository's work kind, before
+// any change: what was asked, the request in Graft, and the plan when
+// there is one.
+func (d *Desk) fileItem(ctx context.Context, r *store.Request, log io.Writer) error {
+	repo, err := d.repo(r)
+	if err != nil {
+		return err
+	}
+	kind, err := d.workKind(ctx, repo)
+	if err != nil {
+		return err
+	}
+	it, err := d.vantage.File(ctx, kind, r.ID, clip(d.title(r), 200), d.ticketBody(ctx, r, r.PlanRound+1))
+	if err != nil {
+		return fmt.Errorf("file the request's item in %s: %w", kind, err)
+	}
+	r.Ticket = &store.Ticket{Item: it.Key, URL: it.URL}
+	// What people say on the item is read from after it was filed.
+	if _, version, err := d.vantage.State(ctx, it.Key); err == nil {
+		r.Seen = version
+	} else {
+		d.log.Warn("item's version not read; its notes are read from its start", "request", r.ID, "item", it.Key, "error", err)
+	}
+	fmt.Fprintf(log, "item %s\n", it.URL)
+	return nil
+}
+
+// itemsMark names the items' sweep's mark on the hub's change feed.
+const itemsMark = "vantage"
+
+// SweepItems reads what changed on the program's work kinds since the
+// sweep last read them, and reads again the ticket of each request whose
+// item a person wrote on or attached a file to: a plan that waits, a
+// request that waits for a retry or may be withdrawn, and one that ended
+// and may still be retried. The hub never calls Graft (GRF-5007). The mark
+// moves only once every request it found was read, so none is passed over.
+func (d *Desk) SweepItems(ctx context.Context) {
+	kinds := d.workKinds(ctx)
+	if len(kinds) == 0 {
+		return
+	}
+	mark, err := d.store.Mark(ctx, itemsMark)
+	if err != nil {
+		d.log.Error("items' mark not read", "error", err)
+		return
+	}
+	from, heard := mark, map[string]bool{}
+	for range 100 {
+		changes, next, err := d.vantage.Changes(ctx, mark, kinds)
+		if err != nil {
+			d.log.Warn("items' changes not read", "error", err)
+			return
+		}
+		for _, c := range changes {
+			if c.Person() && (c.Said() != "" || c.Type == "attached") {
+				heard[c.Item] = true
+			}
+		}
+		if len(changes) == 0 || next <= mark {
+			break
+		}
+		mark = next
+	}
+	read := true
+	for key := range heard {
+		r, err := d.store.ByItem(ctx, key)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err == nil {
+			err = d.Listen(ctx, r.ID)
+		}
+		if err != nil {
+			d.log.Warn("an item a person wrote on was not read", "item", key, "error", err)
+			read = false
+		}
+	}
+	if read && mark != from {
+		if err := d.store.SetMark(ctx, itemsMark, mark); err != nil {
+			d.log.Error("items' mark not kept", "error", err)
+		}
+	}
+}
+
+// workKinds are the work kinds of the program's repositories, each once.
+func (d *Desk) workKinds(ctx context.Context) []string {
+	seen := map[string]bool{}
+	var out []string
+	for i := range d.prog.Repositories {
+		kind, err := d.workKind(ctx, &d.prog.Repositories[i])
+		if err != nil {
+			d.log.Warn("work kind not read", "repo", d.prog.Repositories[i].Path, "error", err)
+			continue
+		}
+		if !seen[kind] {
+			seen[kind] = true
+			out = append(out, kind)
+		}
+	}
+	return out
+}

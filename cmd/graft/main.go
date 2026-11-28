@@ -39,6 +39,7 @@ import (
 	"github.com/orchard-suite/graft/internal/sandbox"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/telemetry"
+	"github.com/orchard-suite/graft/internal/vantage"
 	"github.com/orchard-suite/graft/internal/web"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
@@ -182,6 +183,12 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Where each request's ticket is kept, as an item (GRF-5007). The token
+	// says which workspace the items' pages live in.
+	vt := vantage.New(cfg.VantageURL, cfg.VantageToken)
+	if err := vt.Open(ctx); err != nil {
+		return fmt.Errorf("vantage: %w", err)
+	}
 	if cfg.SigningKeyFile == "" {
 		log.Warn("no landing key: a repository whose release config names a check does not land", "reason", "GRAFT_SIGNING_KEY_FILE unset")
 	}
@@ -200,7 +207,7 @@ func serve(log *slog.Logger) error {
 		}
 		boxes = k
 	}
-	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Sandboxes: boxes, Hub: h, Incidents: incidents,
+	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Sandboxes: boxes, Hub: h, Incidents: incidents,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Log: log})
 
 	// What Graft declares to the suite: its lanes to the hub, its notice
@@ -234,13 +241,6 @@ func serve(log *slog.Logger) error {
 	} else {
 		log.Info("token port off", "reason", "GRAFT_INTAKE_TOKEN_DIR unset")
 	}
-	// The forge says a ticket was commented on here; without it, a sweep
-	// reads each waiting plan's ticket every few minutes.
-	if cfg.HookSecretFile != "" {
-		servers = append(servers, &http.Server{Addr: cfg.HookListen, Handler: kittelemetry.Handler(site.Hook(cfg.HookSecretFile), "hook"), ReadHeaderTimeout: 10 * time.Second})
-	} else {
-		log.Info("forge port off: tickets are read for comments by the sweep alone", "reason", "GRAFT_HOOK_SECRET_FILE unset")
-	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -259,7 +259,7 @@ func serve(log *slog.Logger) error {
 			errs <- nil
 		}()
 	}
-	log.Info("listening", "session", cfg.Listen, "intake", cfg.IntakeTokenDir != "", "intakeAddr", cfg.APIListen, "handle", cfg.HandleListen, "hook", cfg.HookSecretFile != "", "hookAddr", cfg.HookListen, "version", version,
+	log.Info("listening", "session", cfg.Listen, "intake", cfg.IntakeTokenDir != "", "intakeAddr", cfg.APIListen, "handle", cfg.HandleListen, "version", version,
 		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "lanes", len(prog.Lanes), "trusted", prog.Trusted, "sandbox", cfg.Sandbox,
 		"notices", prog.Notices)
 	if prog.Holding() {

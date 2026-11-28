@@ -21,8 +21,9 @@ const (
 )
 
 // pollStalled reads a request that waits for a retry: the retry run its
-// agent asked, the lane's wait, and, when the sweep is due, its ticket,
-// where a webhook may have missed a command.
+// agent asked, the lane's wait, and, when the sweep is due, its forge
+// issue, where a person may have written a command. An item is read by the
+// items' sweep (SweepItems).
 func (d *Desk) pollStalled(ctx context.Context, r *store.Request) error {
 	m := d.locks.of(r.ID)
 	m.Lock()
@@ -52,7 +53,7 @@ func (d *Desk) pollStalled(ctx context.Context, r *store.Request) error {
 		return d.expireStall(ctx, r, waitWords(wait))
 	}
 	d.mu.Lock()
-	due := d.now().Sub(d.listened[r.ID]) >= listenEvery
+	due := item(r) == "" && d.now().Sub(d.listened[r.ID]) >= listenEvery
 	d.mu.Unlock()
 	if !due {
 		return nil

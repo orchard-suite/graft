@@ -226,10 +226,4 @@ func TestAPlanKeptBeforeBriefsBecomesItsBuildPlanAndItsNoteItsThread(t *testing.
 	if strings.Contains(raw, "planNote") {
 		t.Errorf("the note is still kept apart: %s", raw)
 	}
-	if got, err := s.ByTicket(ctx, "acme/api", 7); err != nil || got.ID != "r1" {
-		t.Errorf("by ticket: %v %v", got, err)
-	}
-	if _, err := s.ByTicket(ctx, "acme/api", 8); !errors.Is(err, ErrNotFound) {
-		t.Errorf("an issue that is no ticket: %v", err)
-	}
 }

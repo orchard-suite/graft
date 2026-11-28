@@ -31,7 +31,7 @@ func set(t *testing.T) {
 		"GRAFT_PROGRAM_FILE": path, "GRAFT_AUTH_MODE": "proxy", "GRAFT_ORRERY_URL": "http://hub.example.com/",
 		"GRAFT_ORRERY_TOKEN": "a", "ORRERY_PUSH_TOKEN": "b", "GRAFT_FORGE_TOKEN_FILE": "/run/secrets/forge",
 		"GRAFT_GITHUB_APP_ID": "", "GRAFT_GITHUB_APP_KEY_FILE": "", "GRAFT_BUILD_TIMEOUT": "", "GRAFT_SANDBOX": "", "GRAFT_SANDBOX_POD_FILE": "",
-		"GRAFT_HOOK_SECRET_FILE": "", "GRAFT_HOOK_LISTEN": "",
+		"GRAFT_VANTAGE_URL": "https://vantage.example.com", "GRAFT_VANTAGE_TOKEN": "c",
 	} {
 		t.Setenv(k, v)
 	}
@@ -85,23 +85,10 @@ func TestWorkspaceNeedsNoRunnerSettings(t *testing.T) {
 	}
 }
 
-func TestTheForgesPortIsOnOnlyWithItsSecretAndForGitLab(t *testing.T) {
+func TestVantageIsRequiredForTheTickets(t *testing.T) {
 	set(t)
-	c, err := FromEnv()
-	if err != nil || c.HookSecretFile != "" || c.HookListen != ":8083" {
-		t.Fatalf("no secret, no forge port: %+v %v", c, err)
-	}
-	t.Setenv("GRAFT_HOOK_SECRET_FILE", "/run/secrets/hook")
-	if c, err = FromEnv(); err != nil || c.HookSecretFile != "/run/secrets/hook" {
-		t.Fatalf("a GitLab program with the secret: %v", err)
-	}
-	github := strings.Replace(file, "forge: { kind: gitlab, url: https://gitlab.example.com }", "forge: { kind: github }", 1)
-	path := filepath.Join(t.TempDir(), "program.yaml")
-	if err := os.WriteFile(path, []byte(github), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GRAFT_PROGRAM_FILE", path)
-	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), "GitLab's webhooks") {
-		t.Errorf("a GitHub program with the hook's secret: %v", err)
+	t.Setenv("GRAFT_VANTAGE_TOKEN", "")
+	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), "GRAFT_VANTAGE_TOKEN") {
+		t.Fatalf("no Vantage token: %v", err)
 	}
 }

@@ -149,19 +149,18 @@ func (d *Desk) raise(ctx context.Context, r *store.Request, log io.Writer, servi
 	return nil
 }
 
-// ticket makes sure the request has a ticket on the forge. The runner
-// writes it from the verdict and the plan's checked fields.
+// ticket makes sure the request has a ticket: an item in its
+// repository's work kind (GRF-5007). The runner writes it from the verdict
+// and the plan's checked fields. No forge issue is written.
 func (d *Desk) ticket(ctx context.Context, r *store.Request, log io.Writer) error {
 	if r.Ticket != nil {
 		return nil
 	}
-	issue, err := d.forge.CreateIssue(ctx, r.Repo, clip(d.title(r), 200), d.ticketBody(ctx, r, r.PlanRound+1))
-	if err != nil {
+	if err := d.fileItem(ctx, r, log); err != nil {
 		return fmt.Errorf("ticket: %w", err)
 	}
-	r.Ticket = &store.Ticket{Number: issue.Number, URL: issue.URL}
-	fmt.Fprintf(log, "ticket %s\n", issue.URL)
-	d.note(ctx, r, r.State, "ticket "+issue.URL)
+	d.note(ctx, r, r.State, "ticket "+r.Ticket.URL)
+	d.working(ctx, r, r.State)
 	d.ticketed(ctx, r)
 	return d.store.Save(ctx, r)
 }
@@ -180,7 +179,7 @@ func (d *Desk) ticketBody(ctx context.Context, r *store.Request, round int) stri
 		if r.RunURL != "" && r.PlanRound == round {
 			fmt.Fprintf(&b, " [Decide it in the hub](%s).", r.RunURL)
 		}
-		b.WriteString(" An approver may answer the plan here: a comment of theirs is planned into the next round.\n\n")
+		b.WriteString(" An approver may answer the plan here: a note of theirs is planned into the next round.\n\n")
 		b.WriteString(d.planBrief(ctx, r, round))
 		if links := d.fileLinks(r); links != "" {
 			fmt.Fprintf(&b, "\n## %s\n\n%s", filesTitle(r), links)
@@ -320,17 +319,19 @@ func (d *Desk) ask(ctx context.Context, r *store.Request, log io.Writer, round i
 // view of the request: one the forge does not take is logged and nothing
 // more.
 func (d *Desk) retitle(ctx context.Context, r *store.Request, log io.Writer) {
-	if r.Ticket == nil {
+	t := d.tickets(r)
+	if t == nil {
 		return
 	}
-	if err := d.forge.UpdateIssue(ctx, r.Repo, r.Ticket.Number, d.ticketBody(ctx, r, r.PlanRound)); err != nil {
+	if err := t.describe(ctx, r, d.ticketBody(ctx, r, r.PlanRound)); err != nil {
 		fmt.Fprintf(log, "the ticket was not written again: %v\n", err)
 		d.log.Warn("ticket not written again", "request", r.ID, "error", err)
 	}
 }
 
-// pollPlan reads a plan that waits again: its ticket's comments, when the
-// sweep is due, and its run.
+// pollPlan reads a plan that waits again: what was said on its forge
+// issue, when the sweep is due, and its run. An item is read by the items'
+// sweep (SweepItems).
 func (d *Desk) pollPlan(ctx context.Context, r *store.Request) error {
 	m := d.locks.of(r.ID)
 	m.Lock()
@@ -340,12 +341,12 @@ func (d *Desk) pollPlan(ctx context.Context, r *store.Request) error {
 		return err
 	}
 	d.mu.Lock()
-	due := d.now().Sub(d.listened[r.ID]) >= listenEvery
+	due := item(r) == "" && d.now().Sub(d.listened[r.ID]) >= listenEvery
 	d.mu.Unlock()
 	if due {
 		// A forge that does not answer never keeps the run from being read.
 		if err := d.listen(ctx, r); err != nil {
-			d.log.Warn("ticket comments not read", "request", r.ID, "error", err)
+			d.log.Warn("ticket not read", "request", r.ID, "error", err)
 		}
 		if r.State != store.StateAwaitingPlan {
 			return nil

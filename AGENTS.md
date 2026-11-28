@@ -28,9 +28,10 @@ never restate it.
 | `internal/desk/` | The stages a request moves through |
 | `internal/hub/` | Graft's side of the catalog hub: lanes, plan runs, the tool door |
 | `internal/forge/` | The forge crossing, with a GitHub and a GitLab adapter |
+| `internal/vantage/` | The Vantage crossing: a request's ticket as an item, with a fake for tests |
 | `internal/runtime/` | The agent runtime crossing, with an Ion adapter |
 | `internal/sandbox/` | A pod per agent session, in a Kubernetes cluster |
-| `internal/web/` | The four ports |
+| `internal/web/` | The three ports |
 | `internal/store/` | Requests, evidence, and events in SQLite |
 | `docs/` | Design, architecture, runbook |
 | `vantage.yaml` | Names the decision registry, `GRF`, in a Vantage hub |
@@ -66,10 +67,16 @@ never restate it.
   decide are plain code.
 - Each port trusts one thing. The page's port trusts the front door's
   headers. The token port trusts an intake app's token. The handle port
-  trusts the secret of a request an agent is on now. The forge's port
-  trusts the secret its webhook carries, and takes a webhook as a nudge:
-  who wrote what is read from the forge. Never let one port read another's
-  credential.
+  trusts the secret of a request an agent is on now. Never let one port
+  read another's credential. Nothing calls Graft to say a ticket changed:
+  the items' sweep reads the hub's change feed (GRF-5007).
+- A request's ticket is an item in its repository's Vantage work kind
+  (`work` in its `vantage.yaml`, else the program file's), filed before
+  any change. Graft writes no forge issue. It claims the item while a
+  stage runs, asks on it when it needs a person, and moves it through
+  the kind's states by their classes. Who wrote a note is the hub's word,
+  by sign-in; an agent's note never counts. A request filed before this
+  keeps its forge issue until it ends; never move one (GRF-5007).
 - A plan is approved, declined, or sent back in the hub, never in Graft.
   No approval moves a request to another lane.
 - A plan is a brief for its approvers and a build plan for its builder
@@ -79,26 +86,28 @@ never restate it.
   claims and fits the change to the system (GRF-5003).
 - Only a clear defect ships without a decision, in a lane marked
   `small_fix`; a feature or any change in behaviour waits (GRF-2004).
-- A plan's approvers answer it in the hub or on its ticket, and each
-  answer is its next round, revising the round before. Only an approver's
-  word counts (GRF-2005).
-- An approver's comment may bring files: Graft reads only the forge's
-  own uploads for the request's repository, through the forge's API, never
-  the address a comment names, and sweeps each before any agent reads it
-  (GRF-2006).
+- A plan's approvers answer it in the hub or with a note on its ticket,
+  and each answer is its next round, revising the round before. Only an
+  approver's word counts (GRF-2005).
+- An approver's note may bring files: Graft reads only files attached to
+  the ticket itself, through its own API, never an address a note names,
+  and sweeps each before any agent reads it (GRF-2006).
 - The builder reads the approved plan with the request, its files, and
   what the approvers said; the plan is its contract (GRF-5004).
 - Graft names the ticket under each of a request's commits, as a
-  `Refs: #<number>` trailer, in the gate. Never the subject, and never the
-  builder's job (GRF-5005).
+  `Work: <item>` trailer (`Refs: #<number>` for a forge issue), in the
+  gate. Never the subject. The builder is told to write it too, since a
+  repository's own commit rules may demand it; the gate adds it wherever
+  it is missing, and the revert finds a request's commits by it
+  (GRF-5005, GRF-5007).
 - No lane can switch these off: a ticket exists before any change; a fix
   has a test that fails without it; a protected path needs a lane marked
   for it; the repository's own gate and delivery limit; the agent budgets;
   the stop switch.
 - A stage that fails throws nothing away: a failed revision leaves the
   round before standing, any later stage stalls, and the person who asked
-  or an approver retries it on the same request. The ticket always says
-  why (GRF-6001).
+  or an approver retries it on the same request, from the page or the
+  ticket. The ticket always says why (GRF-6001).
 - Who decides a plan and who retries a request is the lane's
   (`self_approve`, `retries`), never a rule in code. An agent never
   decides its own work: it tries again only within the lane's `retries`,
@@ -116,11 +125,12 @@ never restate it.
 - Only a green pipeline is a release, and where a release job writes a
   release commit, that commit's pipeline is the release. Anything else
   stalls at watching (GRF-6006).
-- Each run of a stage keeps one comment on the ticket, written once and
-  edited in place as it goes, throttled; its failure goes into it, and the
-  next attempt reads it. The agent writes its report and screenshots as
-  files beside its clone; Graft reads them as data and makes every write
-  on the forge. A screenshot shows the sandbox's test or demo data, never
+- Each run of a stage keeps one note on the ticket: on an item, written
+  once as the run ends; on a forge issue, written once and edited in place
+  as it goes, throttled. Its failure goes into it, and the next attempt
+  reads it. The agent writes its report and screenshots as files beside
+  its clone; Graft reads them as data and makes every write on the
+  ticket. A screenshot shows the sandbox's test or demo data, never
   production, and is checked before it is uploaded (GRF-6003).
 - Every agent prompt is an agent run, kept with what the runtime reported
   it spent, never an estimate. A request's spend is read from its runs. Only

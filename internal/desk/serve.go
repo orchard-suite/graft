@@ -269,6 +269,7 @@ func (d *Desk) Serve(ctx context.Context) {
 		case <-work.C:
 			d.Tick(ctx)
 		case <-wait.C:
+			d.SweepItems(ctx)
 			d.PollAll(ctx)
 		case <-tools.C:
 			d.SyncAllTools(ctx)

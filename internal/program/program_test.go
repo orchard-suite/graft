@@ -335,31 +335,25 @@ tools:
 	}
 }
 
-func TestAForgeUsersSignInAddressComesFromTheProgramFile(t *testing.T) {
-	with := func(person string) string {
-		return strings.Replace(sample, "  url: https://gitlab.example.com/\n", "  url: https://gitlab.example.com/\n  person: "+person+"\n", 1)
-	}
-	p, err := Parse([]byte(with(`"{username}@example.com"`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := p.Forge.PersonOf("Lead.Person"); got != "lead.person@example.com" {
-		t.Errorf("person %q", got)
-	}
-	if got := p.Forge.PersonOf("a@b"); got != "" {
-		t.Errorf("a username that is no forge's: %q", got)
-	}
-	none, err := Parse([]byte(sample))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := none.Forge.PersonOf("lead"); got != "" {
-		t.Errorf("no forge.person names nobody: %q", got)
-	}
-	for _, bad := range []string{`"{username}"`, `"lead@example.com"`, `"{username}{username}@example.com"`} {
-		if _, err := Parse([]byte(with(bad))); err == nil || !strings.Contains(err.Error(), "forge.person") {
-			t.Errorf("%s: %v", bad, err)
+func TestARepositorysWorkKindIsItsVantageFilesElseTheProgramFiles(t *testing.T) {
+	repo := &Repository{Path: "acme/api", Work: "WORK"}
+	for name, c := range map[string]struct{ file, want string }{
+		"its vantage.yaml names one": {"decisions: ACME\nwork: acmew\n", "ACMEW"},
+		"it names none":              {"decisions: ACME\n", "WORK"},
+		"it has no file":             {"", "WORK"},
+	} {
+		if got, err := WorkKind([]byte(c.file), repo); err != nil || got != c.want {
+			t.Errorf("%s: %q %v", name, got, err)
 		}
+	}
+	if _, err := WorkKind(nil, &Repository{Path: "acme/api"}); err == nil || !strings.Contains(err.Error(), "no work kind") {
+		t.Errorf("neither names one: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(sample, "  entity: ", "  work: not a kind\n  entity: ", 1))); err == nil || !strings.Contains(err.Error(), "work") {
+		t.Errorf("a work kind that is no prefix: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(sample, "  url: https://gitlab.example.com/\n", "  url: https://gitlab.example.com/\n  person: \"{username}@example.com\"\n", 1))); err == nil {
+		t.Error("forge.person is gone, and a program file that sets it is refused")
 	}
 }
 
