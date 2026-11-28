@@ -10,7 +10,9 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -192,10 +194,88 @@ type Lane struct {
 	// who holds no other lane holds it. Only the lowest lane may be one, and
 	// it names no members.
 	Fallback bool `yaml:"fallback"`
+	// SelfApprove lets the person who asked decide their own plan. Unset is
+	// false: someone else decides it (GRF-2008).
+	SelfApprove bool `yaml:"self_approve"`
+	// Retries are what an agent may try again on its own, or ask to, when a
+	// stage of a request in the lane stalls. Unset gives an agent none: the
+	// request waits for a person (GRF-2008).
+	Retries *Retries `yaml:"retries"`
+}
+
+// Retries bound an agent's attempts at a stalled request, and how long a
+// stall waits for anyone.
+type Retries struct {
+	// Unasked is how many attempts an agent starts on its own before anyone
+	// is asked.
+	Unasked int `yaml:"unasked"`
+	// Asked is how many more it may ask for, each a run in the hub that a
+	// person decides.
+	Asked int `yaml:"asked"`
+	// Approvers decide those runs; unset, the plan's approvers do.
+	Approvers []Grant `yaml:"approvers"`
+	// Waits is how long a stall, or a retry run, waits for an answer before
+	// the request ends. Unset is DefaultWait.
+	Waits Wait `yaml:"waits"`
+}
+
+// DefaultWait is how long a stalled request waits for anyone, where its lane
+// names no wait.
+const DefaultWait = Wait(7 * 24 * time.Hour)
+
+// Wait is a span of time in the program file: whole days, as 7d, or a Go
+// duration, as 36h.
+type Wait time.Duration
+
+func (w *Wait) UnmarshalYAML(node *yaml.Node) error {
+	var s string
+	if err := node.Decode(&s); err != nil {
+		return err
+	}
+	got, err := parseWait(s)
+	if err != nil {
+		return err
+	}
+	*w = got
+	return nil
+}
+
+func parseWait(s string) (Wait, error) {
+	s = strings.TrimSpace(s)
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil || n <= 0 {
+			return 0, fmt.Errorf("%q: want whole days, as 7d, or a duration, as 36h", s)
+		}
+		return Wait(time.Duration(n) * 24 * time.Hour), nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%q: want whole days, as 7d, or a duration, as 36h", s)
+	}
+	return Wait(d), nil
 }
 
 // Waits says the lane's plans wait for the approvers' decision.
 func (l *Lane) Waits() bool { return l.Approval == nil || *l.Approval }
+
+// RetryWait is how long a stalled request of the lane, or its retry run,
+// waits for an answer.
+func (l *Lane) RetryWait() time.Duration {
+	if l.Retries != nil && l.Retries.Waits > 0 {
+		return time.Duration(l.Retries.Waits)
+	}
+	return time.Duration(DefaultWait)
+}
+
+// AgentRetries are how many attempts an agent starts on its own, and how
+// many more it may ask for: none where the lane names no retries.
+func (l *Lane) AgentRetries() (unasked, asked int) {
+	if l.Retries == nil {
+		return 0, 0
+	}
+	return l.Retries.Unasked, l.Retries.Asked
+}
 
 // Limits bound one request and the program as a whole.
 type Limits struct {
@@ -433,6 +513,21 @@ func (p *Program) check() error {
 		if err := checkGrants("lane "+l.ID+": members", l.Members); err != nil {
 			return err
 		}
+		if rt := l.Retries; rt != nil {
+			if rt.Unasked < 0 || rt.Asked < 0 {
+				return fmt.Errorf("lane %s: retries: unasked and asked may not be negative", l.ID)
+			}
+			if err := checkGrants("lane "+l.ID+": retries: approvers", rt.Approvers); err != nil {
+				return err
+			}
+			if rt.Asked > 0 && len(rt.Approvers) == 0 && len(p.Approvers) == 0 {
+				for _, r := range p.Repositories {
+					if len(r.Approvers) == 0 {
+						return fmt.Errorf("lane %s: retries: asked needs someone to decide each retry, and neither retries.approvers, the program, nor repository %s names any", l.ID, r.Path)
+					}
+				}
+			}
+		}
 		if l.Waits() && len(p.Approvers) == 0 {
 			for _, r := range p.Repositories {
 				if len(r.Approvers) == 0 {
@@ -644,6 +739,15 @@ func (p *Program) OwnerOf(r *Repository) *Owner {
 		return r.Owner
 	}
 	return p.Owner
+}
+
+// RetryApproversOf is who decides an agent's retry run in a repository: the
+// lane's retries.approvers, else the plan's approvers.
+func (p *Program) RetryApproversOf(r *Repository, l *Lane) []Grant {
+	if l.Retries != nil && len(l.Retries.Approvers) > 0 {
+		return l.Retries.Approvers
+	}
+	return p.ApproversOf(r)
 }
 
 // ApproversOf is who decides a plan in a repository: its own approvers,

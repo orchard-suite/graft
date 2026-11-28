@@ -43,6 +43,9 @@ const (
 	StepTest = "test"
 	// StepStuck is what the agent says stops it, and what it tried.
 	StepStuck = "stuck"
+	// StepNext is what the agent would do differently if this attempt
+	// stops, for the retry it then asks for (GRF-2008).
+	StepNext = "next"
 	// StepCommit is a commit the run made, with its SHA.
 	StepCommit = "commit"
 	// StepPipeline is a pipeline run of the landed commit, with its state.
@@ -175,6 +178,9 @@ type Failure struct {
 	// stops it.
 	Tried []string `json:"tried,omitempty"`
 	Stuck []string `json:"stuck,omitempty"`
+	// Next is what its agent said it would do differently in the next
+	// attempt: the last it said.
+	Next string `json:"next,omitempty"`
 	// Detail is the end of what the failing step reported.
 	Detail string `json:"detail,omitempty"`
 	// Key is the program setting that gives it more room, if any.

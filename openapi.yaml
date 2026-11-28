@@ -217,14 +217,38 @@ paths:
         Runs again the stage that failed, on the same request: no new
         request, ticket, or approval. A round of the plan that failed while
         the round before waits for its decision is written again from the
-        approvers' notes. Only for one of the request's approvers (the
-        repository's, else the program's), as the hub judges them now, and
-        never the person who asked. The same as commenting `/graft retry`
-        on the request's ticket.
+        approvers' notes. For the person who asked, as often as they like,
+        or one of the request's approvers (the repository's, else the
+        program's), as the hub judges them now. A request that ended because
+        nobody answered its stall may still be retried. The same as
+        commenting `/graft retry` on the request's ticket.
       parameters: [{ $ref: "#/components/parameters/id" }]
       responses:
         "200":
           description: The request, back at the stage that failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestDetail" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/requests/{id}/withdraw:
+    post:
+      operationId: withdrawRequest
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Withdraw your own request
+      description: |
+        Ends the request declined, for the person who asked alone, while it
+        waits for someone: holding, waiting for a plan's decision, or
+        stalled. Every run of it that still waits in the hub, its plan's or
+        a retry its agent asked, is withdrawn there, and the ticket says so.
+        The same as commenting `/graft withdraw` on the request's ticket.
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200":
+          description: The request, ended declined.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RequestDetail" }
@@ -616,8 +640,9 @@ components:
           description: |
             Where the request's plan is read and decided, in the catalog
             hub, and how the last one was. Present once a plan was asked
-            about. Only the program's approvers decide a plan, never the
-            person who asked: Graft takes no one else's decision of it.
+            about. Only the program's approvers decide a plan, and the
+            person who asked only in a lane marked `self_approve`: Graft
+            takes no one else's decision of it.
           required: [round]
           properties:
             round: { type: integer, description: The plan round, from 1. }
@@ -630,12 +655,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/Request"
         - type: object
-          required: [staff, mayRetry]
+          required: [staff, mayRetry, mayWithdraw]
           properties:
             staff: { type: boolean, description: The reader sees the whole request, as they run its repository or decide its plans. }
             retry:
               $ref: "#/components/schemas/Stall"
-            mayRetry: { type: boolean, description: "The reader may try the stage that failed again: one of the request's approvers, and not the person who asked." }
+            mayRetry: { type: boolean, description: "The reader may try the stage that failed again: the person who asked, or one of the request's approvers." }
+            mayWithdraw: { type: boolean, description: "The reader may withdraw the request now: the person who asked, while it waits for someone." }
             detail:
               type: object
               description: |
@@ -722,8 +748,9 @@ components:
       type: object
       description: |
         A stage that failed and waits to be tried again; for whole readers
-        only. While a round of the plan still waits for its decision, the
-        stage is the next round, and the request waits on the round before.
+        and the person who asked. While a round of the plan still waits for
+        its decision, the stage is the next round, and the request waits on
+        the round before.
       required: [stage, round, cause, at, tries]
       properties:
         stage: { type: string, enum: [investigating, planning, building, landing, watching], description: The stage a retry runs again. }
@@ -731,6 +758,17 @@ components:
         cause: { type: string, description: Why it stopped, in plain words. }
         at: { type: string, format: date-time }
         tries: { type: integer, description: The times the stage has failed. }
+        ask:
+          type: object
+          description: The retry run its agent asked in the hub, while it waits for a person's decision.
+          required: [n, run, at, next]
+          properties:
+            n: { type: integer, description: The ask's number on the request, from 1. }
+            run: { type: string }
+            url: { type: string, description: The run in the hub, where it is approved or declined. }
+            at: { type: string, format: date-time }
+            next: { type: string, description: What the agent will do differently in the next attempt. }
+        expired: { type: boolean, description: Nobody answered the stall within its lane's wait, and the request ended declined. It may still be retried. }
     RunLink:
       type: object
       description: |

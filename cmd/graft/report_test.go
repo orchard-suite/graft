@@ -35,6 +35,7 @@ func TestTheReportIsWrittenBesideTheCloneInTheShapesGraftReads(t *testing.T) {
 		{"step", "Reading", "the", "form"},
 		{"test", "npm test -- request-form", "--passed", "12 tests"},
 		{"stuck", "The e2e server will not start"},
+		{"next", "Start the e2e server on a free port first"},
 		{"shot", "form-after.png", "--screen", "Request form", "--after", "A unit beside the quantity"},
 		{"proof", "1", "--shot", "form-after.png"},
 		{"proof", "2", "--test", "RequestFormComponent saves the unit"},
@@ -53,7 +54,7 @@ func TestTheReportIsWrittenBesideTheCloneInTheShapesGraftReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 3 {
+	if len(lines) != 4 || !strings.Contains(lines[3], `"kind":"next"`) {
 		t.Fatalf("progress: %q", raw)
 	}
 	for _, l := range lines {

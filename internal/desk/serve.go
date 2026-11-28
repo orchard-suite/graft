@@ -205,25 +205,6 @@ func (d *Desk) Poll(ctx context.Context, r *store.Request) error {
 	return nil
 }
 
-// pollStalled reads the ticket of a request that waits for a retry, when
-// the sweep is due: a webhook may have missed the retry command.
-func (d *Desk) pollStalled(ctx context.Context, r *store.Request) error {
-	m := d.locks.of(r.ID)
-	m.Lock()
-	defer m.Unlock()
-	d.mu.Lock()
-	due := d.now().Sub(d.listened[r.ID]) >= listenEvery
-	d.mu.Unlock()
-	if !due {
-		return nil
-	}
-	r, err := d.store.Get(ctx, r.ID)
-	if err != nil || r.State != store.StateStalled {
-		return err
-	}
-	return d.listen(ctx, r)
-}
-
 // Tick does one round of the desk's own housekeeping: it starts a worker on
 // each request that is ready for one, up to the program's limit.
 func (d *Desk) Tick(ctx context.Context) {

@@ -237,8 +237,10 @@ backend.
 - A **plan approval** is a run of that action that Graft asks as itself,
   with its machine token, for the person: `requestedFor` names them, and
   the plan is its inputs. The action's access lets Graft's token in; the
-  person needs no access, sees nothing, never decides the run, and is told
-  nothing of it by the hub. Whatever they hear comes from Graft. In a
+  person needs no access, sees nothing, and is told nothing of it by the
+  hub. They decide the run only in a lane marked `self_approve`, where the
+  ask says `requesterDecides` and the approvers let them in; never their
+  agent (GRF-2008). Whatever they hear comes from Graft. In a
   lane whose plans wait, the ask names the approvers and the run waits for
   one of them. In a lane with `approval: false` it names none and runs at
   once. Graft reads the run every 30 seconds.
@@ -265,8 +267,9 @@ backend.
   page. The hub's approvals inbox shows them, the brief first.
 - Graft names the plan's **approvers** on each ask that waits: the
   program's, or the repository's own, as the hub's grants. The hub lets only them decide the
-  run: never the person who asked, and no admin by override. Graft checks
-  again before it acts: the person who asked never decides, the run must
+  run, and no admin by override; the person who asked only as above. Graft
+  checks again before it acts (`refusal` in `plan.go`): the person who
+  asked decides only in a `self_approve` lane, the run must
   carry the approvers Graft named, and the decider must be one of them,
   which Graft asks the hub as it judges them now
   (`POST /v1/access/lets-in`). A decision that fails is refused: the run
@@ -321,11 +324,15 @@ request, so the sweep and a webhook never both act on one.
   investigator for the next round. When every new note is a comment, the
   investigator may answer with a reply instead, which Graft posts on the
   ticket; the round stands and still waits.
-- A comment that is exactly `/graft retry`, from one of the request's
-  approvers and not the person who asked, tries again the stage that
-  failed (GRF-6001). It is read on a plan that waits and on a request that
-  waits for a retry, and, through the webhook alone, on one that ended
-  failed.
+- A comment that is exactly `/graft retry`, from the person who asked or
+  one of the request's approvers, tries again the stage that failed
+  (GRF-6001, GRF-2008). It is read on a plan that waits and on a request
+  that waits for a retry, and, through the webhook alone, on one that
+  ended failed or ended because nobody answered its stall.
+- A comment that is exactly `/graft withdraw`, from the person who asked,
+  ends the request declined while it waits (`withdraw` in `withdraw.go`).
+  The person who asked is read by `author` before any approver check;
+  everyone else is held to the approvers by `approverOf`.
 - The files a counted comment attaches come with it (GRF-2006). The forge
   adapter names a comment's uploads: on GitLab, a link
   `/uploads/<32 hex>/<name>`, relative or under the project's own address,
@@ -584,14 +591,30 @@ retry runs again and how many times it failed.
 - Any other stage from `investigating` on writes the ticket if there is
   none, comments the cause and how to retry, and waits as `stalled`. An
   approved run stays `running` in the hub, labelled as waiting for a retry.
+  Then `agentNext` reads the lane's `retries` against the request's
+  `AgentRetries`: with unasked attempts left the stall starts the next at
+  once (`rerun`), as the agent; with asks left `askRetry` asks a retry run
+  in the hub (`hub.AskRetry`: the lane's action, kind `retry`, on a line of
+  its own), keeping it on the stall as `Ask` with what the agent will do
+  differently (the failed run's last `next` line, `Failure.Next`).
 - A stage before `investigating`, or a stall whose ticket cannot be written
   or commented, ends `failed`. The owner is told first, so the person's
   answer says a person knows only when the ticket or a sent notice told
   one.
 
-A retry (`Retry`, from the page or the comment) checks the asker against the
-request's approvers with the hub, as a decision is checked, puts the request
-back at the stall's stage (asking about the draft, where there is one),
-clears its answer and error, and lets a worker take it. `Retryable` also
-reads a request that failed before stalls were kept, from what a failed
-revision leaves on it.
+A retry (`Retry`, from the page or the comment) takes the person who asked,
+or checks the asker against the request's approvers with the hub, as a
+decision is checked (`mayRetry`). It withdraws a retry run that still
+waits, then `rerun` puts the request back at the stall's stage (asking
+about the draft, where there is one), clears its answer and error, and
+lets a worker take it. `Retryable` also reads a request that failed before
+stalls were kept, from what a failed revision leaves on it, and one that
+ended because nobody answered its stall.
+
+`pollStalled` in `withdraw.go` reads a stalled request every sweep: a retry
+run that was decided (`askDecided`: approved by someone `mayRetry` takes,
+it ends succeeded and the stage runs again; any other end ends the request
+declined), then the lane's wait (`expireStall`), then the ticket when its
+read is due. `withdraw` takes the person who asked alone, while the request
+holds, waits for a plan, or stalls; it withdraws each run of it that waits
+in the hub and ends it declined.

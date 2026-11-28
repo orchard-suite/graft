@@ -23,7 +23,8 @@ laid out. `runbook.md` says how to run it.
 | Round | One version of a plan put to its approvers. Each answer they give is planned into the next round. |
 | Thread | What a plan's approvers said of it, in the hub or on the ticket, and the round that answered each. |
 | Verdict | What the investigation found, with facts and guesses kept apart. |
-| Stall | A stage that failed, kept so an approver can run it again on the same request. |
+| Stall | A stage that failed, kept so the person who asked, an approver, or an agent the lane lets can run it again on the same request. |
+| Retry run | A run in the hub an agent asks to try a stalled stage again, with what it will do differently. A person approves or declines it. |
 | Run | One pass of one stage from its start: an investigation, a revision, a build, a landing, a release. Its comment on the ticket is its record. |
 | Agent run | One prompt Graft sends an agent runtime: the screen, an investigator's try, a builder round, the prover, a wind-down. Each keeps what the runtime said it spent. |
 | Prover | The agent run, with a budget of its own, that proves each criterion of a finished build its builder left unproven: by a test, or a screenshot. |
@@ -50,7 +51,8 @@ no repository. It changes a repository only when asked.
 
 A request ends in one of five outcomes: answered, filed, waiting on a
 person, built and released, declined. A stage that fails ends none of
-them: it waits for a retry (below).
+them: it waits for a retry (below), until nobody answers within its lane's
+wait, or the person who asked withdraws it. Both end it declined.
 
 ### The ticket is the record
 
@@ -195,10 +197,26 @@ request, ticket, or approval.
 - Any other stage from the investigation on stalls the request, which waits
   for a retry.
 - The ticket says what failed, in plain words, and how to try again, in
-  the failed run's own comment, whatever the program does with its notices. One of the request's
-  approvers retries it, by the comment `/graft retry` on the ticket or
-  the **Retry** button on Graft's page, judged as the hub judges them at
-  that moment, and never the person who asked.
+  the failed run's own comment, whatever the program does with its notices. The person who
+  asked retries it as often as they like, and so does one of the
+  request's approvers, judged as the hub judges them at that moment, by
+  the comment `/graft retry` on the ticket or the **Retry** button on
+  Graft's page.
+- Who else tries again is the lane's (GRF-2008). People and agents are
+  treated apart: the limit is there to stop an agent spending its budget
+  on the same attempt again and again, which a person does not do. An
+  agent starts `retries.unasked` attempts on its own. Past those, it writes
+  what it will do differently (`graft report next`), and Graft asks a
+  retry run in the hub with that text, up to `retries.asked`, which a
+  person approves or declines. Approved, the stage runs again from what
+  was kept; declined, the request ends declined. A lane that names no
+  `retries` gives agents none. An agent never decides its own work.
+- Waiting has an end. A stall or a retry run nobody answers within the
+  lane's `retries.waits` (seven days when unset) ends the request
+  declined, and the ticket says why and how to ask again.
+- The person who asked may withdraw their own request while it waits, by
+  `/graft withdraw` on the ticket or **Withdraw** on the page. It ends
+  declined, and its runs that wait in the hub are withdrawn.
 - Only a stage before the investigation, or a failure no ticket could be
   written for, ends the request as failed. The person is told a person
   knows only when one was told.
@@ -419,9 +437,11 @@ There are two stops, and a lane's settings say which apply:
 - **Plan approval.** Asked and decided in the catalog hub's approvals, by
   the program's approvers: the platform owner's team. The run is
   Graft's own, asked for the person, who is named on it as data and
-  needs no access in the hub. The person who asked never approves their
-  own plan, in any lane, and neither does anyone the approvers do not let
-  in. Whether a lane's plan waits at all is the lane's `approval` in the
+  needs no access in the hub. The person who asked approves their own
+  plan only in a lane marked `self_approve`, where the approvers let them
+  in (GRF-2008); nobody else the approvers do not let in does, and no
+  agent ever does. A lane with `self_approve` has no second pair of eyes
+  on a plan: that is the estate's choice, made in its own file. Whether a lane's plan waits at all is the lane's `approval` in the
   program file: a lane for the platform's own people may ship its plans
   unasked; every other lane's plans wait, but for a clear defect a lane
   marked `small_fix` ships as a small fix. The approvers answer a plan in
@@ -623,8 +643,10 @@ These are the hub's contracts that Graft builds on.
 | A plan approval | A run of the lane's action on the repository, asked by Graft's machine token for the person with `requestedFor`, carrying `tiers`, the brief as a `markdown` input shown first, the build plan as an `attachment`, links to the person's files, and, on a round after the first, `revises` naming the run of the round before. The person needs no access and is told nothing by the hub. |
 | The three answers | `approve` and `decline` with an optional note, and `return` with a note. A returned run ends `returned`. The run keeps the note, who decided, and when. An approver's comment on the ticket is Graft's, not the hub's. |
 | A round revises the round before | `revises` names a run sent back, or one that still waits, which the hub then ends as superseded (Orrery 1.134.0). |
-| Who decides a plan | The program's `approvers` (or a repository's own), named on each run that waits as the hub's grants. The hub holds such a run for them and lets only them decide it: never the person it was asked for, no admin by override. |
-| Graft holds the hub to it | Before it builds, Graft refuses a decision by the person who asked, one on a run not held to its approvers, and one by someone the approvers do not let in (`POST /v1/access/lets-in`). It ends the run failed with why, keeps nothing of the decision, and asks the same round again. |
+| Who decides a plan | The program's `approvers` (or a repository's own), named on each run that waits as the hub's grants. The hub holds such a run for them and lets only them decide it, no admin by override, and never an agent. The person it was asked for decides it only where the run says `requesterDecides`, which Graft sets in a `self_approve` lane (Orrery 3.2.0). |
+| Graft holds the hub to it | Before it builds, Graft refuses a decision by the person who asked outside a `self_approve` lane, one on a run not held to its approvers, and one by someone the approvers do not let in (`POST /v1/access/lets-in`). It ends the run failed with why, keeps nothing of the decision, and asks the same round again. |
+| A retry run | A run of the lane's action whose `kind` is `retry`, asked by Graft for the person with `requestedFor`, `requesterDecides`, and the lane's `retries.approvers` (else the plan's). Its `request` input is the request and the ask's number, so it never waits behind the plan's run on the action's `serial` line. Graft ends it succeeded once it takes the approval. |
+| Ending what waits | `POST /v1/action-runs/{id}/withdraw` withdraws a plan's or a retry's run that still waits, when the person who asked withdraws the request or its wait runs out. |
 | One inbox of approvals | The hub writes each plan that waits into the estate's approvals blueprint, with the brief first, the decision, and the people who may decide it: one record however many rounds it takes, showing the newest round. The approval links to the request's `change_request` by a relation rule on the run's address, which the request keeps in its `plan` field. |
 | The newer ask replaces the older | `serial: [request]` on the lane's action. |
 | A tool | An action with `tool: { tier }`. A `read` or `data` tool runs on a runner and answers in the call. |

@@ -272,6 +272,32 @@ func TestAPlanThatGoesAheadUnaskedNamesNoApprovers(t *testing.T) {
 	}
 }
 
+func TestARunSaysWhetherItsRequesterDecidesIt(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	team := []program.Grant{{Path: "teams", Values: []string{"platform"}}}
+	if _, err := h.AskPlan(context.Background(), PlanAsk{Lane: "user", Entity: "repository:acme-api", Person: "a@example.com", Request: "r1", Approvers: team}); err != nil {
+		t.Fatal(err)
+	}
+	if _, says := fk.bodies["POST /v1/actions/graft_acme_user/run"]["requesterDecides"]; says {
+		t.Errorf("a plan outside a self_approve lane says its requester decides it")
+	}
+	if _, err := h.AskPlan(context.Background(), PlanAsk{Lane: "user", Entity: "repository:acme-api", Person: "a@example.com", Request: "r1", Approvers: team, RequesterDecides: true}); err != nil {
+		t.Fatal(err)
+	}
+	if fk.bodies["POST /v1/actions/graft_acme_user/run"]["requesterDecides"] != true {
+		t.Errorf("a plan in a self_approve lane: %v", fk.bodies["POST /v1/actions/graft_acme_user/run"])
+	}
+	// A retry run is the lane's action on a line of its own, decided by the person who asked where the approvers let them in.
+	if _, err := h.AskRetry(context.Background(), RetryAsk{Lane: "user", Entity: "repository:acme-api", Person: "a@example.com", Request: "r1", N: 2, Approvers: team, Inputs: map[string]any{"brief": "try again"}}); err != nil {
+		t.Fatal(err)
+	}
+	body := fk.bodies["POST /v1/actions/graft_acme_user/run"]
+	inputs, _ := body["inputs"].(map[string]any)
+	if body["requesterDecides"] != true || body["requestedFor"] != "a@example.com" || inputs["request"] != "r1 retry 2" || inputs["kind"] != "retry" || inputs["brief"] != "try again" {
+		t.Errorf("the retry run: %v", body)
+	}
+}
+
 func TestARequestRecordNamesWhoAskedForIt(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	if err := h.PutRequest(context.Background(), Request{ID: "r1", Person: "amanda@example.com", Title: "the form", State: "received", Lane: "user", Entity: "repository:acme-api"}); err != nil {

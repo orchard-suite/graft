@@ -247,11 +247,12 @@ func (d *Desk) Listen(ctx context.Context, id string) error {
 }
 
 // listen reads the comments on the ticket of a request whose plan waits,
-// or that waits for a retry, since the last one read. A comment counts only
-// from someone the plan's approvers let in, as the hub judges them now:
-// Graft's own, a bot's, and anyone else's change nothing. The retry
-// command tries the stage that failed again. On a plan that waits, any
-// other comment that counts is a note on the plan, and the request is
+// or that waits for a retry, since the last one read. The person who asked
+// may retry their own request and withdraw it (GRF-2008); any other comment
+// counts only from someone the plan's approvers let in, as the hub judges
+// them now: Graft's own, a bot's, and anyone else's change nothing. The
+// retry command tries the stage that failed again. On a plan that waits,
+// any other comment that counts is a note on the plan, and the request is
 // planned again as the next round.
 func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	d.mu.Lock()
@@ -261,8 +262,8 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 		return nil
 	}
 	stall := Retryable(r)
-	if r.State != store.StateAwaitingPlan && stall == nil {
-		d.log.Info("ticket comments not read: the request's plan does not wait for a decision, and nothing waits for a retry", "request", r.ID, "state", r.State)
+	if r.State != store.StateAwaitingPlan && stall == nil && withdrawable(r) != nil {
+		d.log.Info("ticket comments not read: the request's plan does not wait for a decision, nothing waits for a retry, and it cannot be withdrawn", "request", r.ID, "state", r.State)
 		return nil
 	}
 	comments, err := d.forge.Comments(ctx, r.Repo, r.Ticket.Number, r.Seen)
@@ -287,13 +288,35 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	var took []store.Note
 	var uploads [][]forge.Upload
 	var secret []string
-	retryBy := ""
+	retryBy, withdrawBy := "", ""
 	for _, c := range comments {
 		if c.ID > r.Seen {
 			r.Seen = c.ID
 		}
-		who, why, err := d.commenter(ctx, r.Repo, c, approvers)
+		who, why, err := d.author(ctx, r.Repo, c)
 		if err != nil {
+			return err
+		}
+		if why != "" {
+			d.log.Info("ticket comment not taken", "request", r.ID, "comment", c.ID, "why", why)
+			continue
+		}
+		// The person who asked retries and withdraws their own request, whoever the approvers let in.
+		if strings.EqualFold(who, r.Person) {
+			switch {
+			case isWithdraw(c.Body):
+				d.log.Info("ticket comment taken: a withdraw by the person who asked", "request", r.ID, "comment", c.ID)
+				withdrawBy = who
+				continue
+			case isRetry(c.Body) && stall != nil:
+				if retryBy == "" {
+					d.log.Info("ticket comment taken: a retry by the person who asked", "request", r.ID, "comment", c.ID, "stage", stall.Stage)
+					retryBy = who
+				}
+				continue
+			}
+		}
+		if why, err = d.approverOf(ctx, who, approvers); err != nil {
 			return err
 		}
 		if why != "" {
@@ -321,8 +344,6 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 			switch {
 			case stall == nil:
 				d.log.Info("ticket comment not taken: a retry, and nothing waits to be tried again", "request", r.ID, "comment", c.ID)
-			case strings.EqualFold(who, r.Person):
-				d.log.Info("ticket comment not taken: a retry by the person who asked", "request", r.ID, "comment", c.ID)
 			case retryBy == "":
 				d.log.Info("ticket comment taken: a retry by one of the request's approvers", "request", r.ID, "comment", c.ID, "stage", stall.Stage)
 				retryBy = who
@@ -345,6 +366,15 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 		d.log.Info("ticket comment taken: its author is one of the plan's approvers", "request", r.ID, "comment", c.ID, "round", r.PlanRound, "files", len(c.Uploads))
 		took = append(took, store.Note{Round: r.PlanRound, From: store.FromTicket, By: who, At: c.At, Text: clip(strings.TrimSpace(c.Body), 4000), URL: c.URL, Ref: fmt.Sprint(c.ID)})
 		uploads = append(uploads, c.Uploads)
+	}
+	if withdrawBy != "" {
+		// A withdraw ends the request, whatever else was said with it.
+		err := d.withdraw(ctx, r, withdrawBy, "the ticket", io.Discard)
+		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNothingToWithdraw) {
+			d.comment(ctx, r, io.Discard, "Graft did not withdraw this request: "+err.Error()+".")
+			return d.saveIf(ctx, r, from)
+		}
+		return err
 	}
 	if len(secret) > 0 {
 		d.comment(ctx, r, io.Discard, "Graft left these comments out of the plan, and read none of their files:\n\n"+strings.Join(secret, "\n")+"\n\nChange that secret, and delete the comment. To answer the plan, comment again without it.")
@@ -436,17 +466,15 @@ func (d *Desk) saveIf(ctx context.Context, r *store.Request, state string) error
 	return err
 }
 
-// commenter is the sign-in address of a comment's author, or why the
-// comment does not count: Graft wrote it, a bot did, no address is known
-// for its author, or the plan's approvers do not let them in.
-func (d *Desk) commenter(ctx context.Context, repo string, c forge.Comment, approvers []program.Grant) (who, why string, err error) {
+// author is the sign-in address of a comment's author, or why the comment
+// does not count: Graft wrote it, a bot did, or no address is known for its
+// author.
+func (d *Desk) author(ctx context.Context, repo string, c forge.Comment) (who, why string, err error) {
 	switch {
 	case c.Author.Mine:
 		return "", "Graft's own comment", nil
 	case c.Author.Bot:
 		return "", "a bot's comment", nil
-	case len(approvers) == 0:
-		return "", "the plan names no approvers", nil
 	}
 	who = d.prog.Forge.PersonOf(c.Author.Username)
 	if who == "" {
@@ -457,14 +485,23 @@ func (d *Desk) commenter(ctx context.Context, repo string, c forge.Comment, appr
 	if who == "" {
 		return "", "no sign-in address is known for its author: set forge.person in the program file, or the author shows an address on their forge profile", nil
 	}
+	return strings.ToLower(who), "", nil
+}
+
+// approverOf says why a comment's author is not one of the approvers, as
+// the hub judges them now, or empty when they are.
+func (d *Desk) approverOf(ctx context.Context, who string, approvers []program.Grant) (string, error) {
+	if len(approvers) == 0 {
+		return "the plan names no approvers", nil
+	}
 	ok, err := d.hub.LetsIn(ctx, who, approvers)
 	if err != nil {
-		return "", "", fmt.Errorf("check a comment's author: %w", err)
+		return "", fmt.Errorf("check a comment's author: %w", err)
 	}
 	if !ok {
-		return "", "its author is not one of the plan's approvers", nil
+		return "its author is not one of the plan's approvers", nil
 	}
-	return strings.ToLower(who), "", nil
+	return "", nil
 }
 
 // sentBack takes a plan's run sent back in the hub: its note joins the

@@ -39,8 +39,9 @@ its roots and gains the change.
    about in the hub as Graft's own run, for the person, and waits for the
    program's approvers. They read the brief, then approve, decline, or send
    it back with a note, or comment on the ticket: each answer is the plan's
-   next round, and the hub keeps one approval. The person who asked never
-   decides it.
+   next round, and the hub keeps one approval. The person who asked
+   decides it only in a lane marked `self_approve`, and an agent never
+   does.
 8. **Build.** A second agent builds the approved plan, given the request,
    its files, and what the approvers said. The gate checks its commits;
    fences judge the diff against the plan.

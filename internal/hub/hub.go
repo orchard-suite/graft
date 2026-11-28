@@ -133,7 +133,7 @@ func (h *Hub) DeclareLanes(ctx context.Context) error {
 		id := h.prog.LaneAction(lane.ID)
 		action := orrery.Action{
 			"title":       fmt.Sprintf("Graft %s: %s lane", h.prog.Name, lane.ID),
-			"description": fmt.Sprintf("A request in the %s lane of %s. Graft asks each run as itself, for the person whose request it is, who is named on the run and needs no access here; Graft's program file says who holds the lane. A run of it is one round of a plan: read its brief, and the build plan and the files sent with the request and on its ticket where you need them, then approve it, decline it, or send it back with a note of what to change. A comment of yours on the request's ticket is planned into the next round too, which revises this run, with any picture or PDF you attach to it. A note on a decline goes to the person who asked, as the reason. Graft names the approvers who alone decide each plan that waits; the person who asked never decides it.", lane.ID, h.prog.Name),
+			"description": fmt.Sprintf("A request in the %s lane of %s. Graft asks each run as itself, for the person whose request it is, who is named on the run and needs no access here; Graft's program file says who holds the lane. A run of it is one round of a plan: read its brief, and the build plan and the files sent with the request and on its ticket where you need them, then approve it, decline it, or send it back with a note of what to change. A comment of yours on the request's ticket is planned into the next round too, which revises this run, with any picture or PDF you attach to it. A note on a decline goes to the person who asked, as the reason. Graft names the approvers who alone decide each plan that waits; %s A run whose kind is retry asks to let an agent try a stalled stage again: its brief says what failed and what the agent will do differently; approve it to go on, or decline it to end the request.", lane.ID, h.prog.Name, selfWords(&lane)),
 			"group":       "Graft",
 			"blueprint":   h.blueprints(),
 			"form":        false,
@@ -159,6 +159,15 @@ func (h *Hub) DeclareLanes(ctx context.Context) error {
 	}
 	h.log.Info("lane actions declared", "lanes", len(h.prog.Lanes))
 	return nil
+}
+
+// selfWords says who of the lane may decide their own plan, for its
+// action's description.
+func selfWords(l *program.Lane) string {
+	if l.SelfApprove {
+		return "in this lane the person who asked may decide their own plan, signed in, never through an agent."
+	}
+	return "the person who asked never decides it."
 }
 
 // orderedInputs are an action's inputs as a JSON object in the order given,
@@ -277,6 +286,10 @@ type PlanAsk struct {
 	// the run waits for one of them; empty, it goes ahead unless the hub
 	// holds it for a tier.
 	Approvers []program.Grant
+	// RequesterDecides lets the person decide the run where the approvers
+	// let them in, as the lane's self_approve says (GRF-2008). The hub never
+	// lets their agent decide it.
+	RequesterDecides bool
 }
 
 // PlanRun is a plan's run as the hub answers it, with the approvers it is
@@ -292,8 +305,9 @@ type PlanRun struct {
 // who decide it.
 type planAsk struct {
 	orrery.RunRequest
-	RequestedFor string          `json:"requestedFor"`
-	Approvers    []program.Grant `json:"approvers,omitempty"`
+	RequestedFor     string          `json:"requestedFor"`
+	Approvers        []program.Grant `json:"approvers,omitempty"`
+	RequesterDecides bool            `json:"requesterDecides,omitempty"`
 }
 
 // AskPlan asks the lane's action on the repository's entity, as Graft's
@@ -311,7 +325,43 @@ func (h *Hub) AskPlan(ctx context.Context, ask PlanAsk) (*PlanRun, error) {
 		inputs[k] = v
 	}
 	var run PlanRun
-	req := planAsk{RunRequest: orrery.RunRequest{Entity: &ref, Inputs: inputs, Tiers: ask.Tiers, Revises: ask.Revises}, RequestedFor: ask.Person, Approvers: ask.Approvers}
+	req := planAsk{RunRequest: orrery.RunRequest{Entity: &ref, Inputs: inputs, Tiers: ask.Tiers, Revises: ask.Revises}, RequestedFor: ask.Person, Approvers: ask.Approvers, RequesterDecides: ask.RequesterDecides}
+	if err := h.machine.Call(ctx, http.MethodPost, "/v1/actions/"+url.PathEscape(h.prog.LaneAction(ask.Lane))+"/run", req, &run); err != nil {
+		return nil, err
+	}
+	return &run, nil
+}
+
+// RetryAsk is one retry an agent asks a person for: a run of the lane's
+// action on a line of its own, so it never queues behind the plan's run.
+type RetryAsk struct {
+	Lane   string
+	Entity string
+	Person string
+	// Request is the request's id, and N counts its asks: the run's line.
+	Request string
+	N       int
+	Inputs  map[string]any
+	// Approvers decide the retry: the lane's retries.approvers, else the
+	// plan's.
+	Approvers []program.Grant
+}
+
+// AskRetry asks a person, in the hub, to let an agent try a stalled stage
+// again (GRF-2008). Graft asks it as itself, for the person whose request
+// it is, who may decide it where the approvers let them in: a person may
+// always retry their own request. An agent never decides it.
+func (h *Hub) AskRetry(ctx context.Context, ask RetryAsk) (*PlanRun, error) {
+	ref, err := orrery.ParseRef(ask.Entity)
+	if err != nil {
+		return nil, err
+	}
+	inputs := map[string]any{"request": fmt.Sprintf("%s retry %d", ask.Request, ask.N), "kind": "retry"}
+	for k, v := range ask.Inputs {
+		inputs[k] = v
+	}
+	var run PlanRun
+	req := planAsk{RunRequest: orrery.RunRequest{Entity: &ref, Inputs: inputs}, RequestedFor: ask.Person, Approvers: ask.Approvers, RequesterDecides: true}
 	if err := h.machine.Call(ctx, http.MethodPost, "/v1/actions/"+url.PathEscape(h.prog.LaneAction(ask.Lane))+"/run", req, &run); err != nil {
 		return nil, err
 	}

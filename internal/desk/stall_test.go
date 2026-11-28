@@ -79,15 +79,14 @@ func TestARoundThatFailsLeavesTheRoundBeforeStandingAndSaysSoOnTheTicket(t *test
 		t.Errorf("the catalog shows %s", fx.hub.shown[r.ID])
 	}
 
-	// The person who asked may not retry it, even where the approvers let
-	// them in; one of the approvers may.
-	fx.hub.members["a@example.com"] = true
-	fx.forge.say(r.Ticket.Number, "a", "/graft retry")
+	// Someone the approvers do not let in may not retry it; one of the
+	// approvers may.
+	fx.forge.say(r.Ticket.Number, "stakeholder", "/graft retry")
 	if err := fx.d.Listen(context.Background(), r.ID); err != nil {
 		t.Fatal(err)
 	}
 	if r = fx.reread(r); r.State != store.StateAwaitingPlan {
-		t.Fatalf("a retry by the person who asked moved it to %s", r.State)
+		t.Fatalf("a retry by someone off the approvers moved it to %s", r.State)
 	}
 	fx.findings(feature(), featurePlan("a.txt"))
 	fx.forge.say(r.Ticket.Number, "lead", "  /Graft   Retry ")
@@ -263,8 +262,8 @@ func TestAFailedInvestigationStallsOnItsTicketAndAnApproverRetriesIt(t *testing.
 	if fx.toldThePerson() || r.Answer != "" {
 		t.Errorf("the person who asked was answered while it waits for a retry: %q %v", r.Answer, fx.inc.kinds())
 	}
-	if _, err := fx.d.Retry(context.Background(), r.ID, "a@example.com"); !errors.Is(err, ErrMayNotRetry) {
-		t.Errorf("the person who asked retries: %v", err)
+	if _, err := fx.d.Retry(context.Background(), r.ID, "stakeholder@example.com"); !errors.Is(err, ErrMayNotRetry) {
+		t.Errorf("someone off the approvers retries: %v", err)
 	}
 	fx.findings(feature(), featurePlan("a.txt"))
 	if _, err := fx.d.Retry(context.Background(), r.ID, "lead@example.com"); err != nil {

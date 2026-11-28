@@ -96,8 +96,15 @@ never restate it.
   for it; the repository's own gate and delivery limit; the agent budgets;
   the stop switch.
 - A stage that fails throws nothing away: a failed revision leaves the
-  round before standing, any later stage stalls, and an approver retries it
-  on the same request. The ticket always says why (GRF-6001).
+  round before standing, any later stage stalls, and the person who asked
+  or an approver retries it on the same request. The ticket always says
+  why (GRF-6001).
+- Who decides a plan and who retries a request is the lane's
+  (`self_approve`, `retries`), never a rule in code. An agent never
+  decides its own work: it tries again only within the lane's `retries`,
+  asking a person past `unasked`. What nobody answers ends after the
+  lane's wait, and the person who asked may withdraw their own request
+  (GRF-2008).
 - Every agent run has its stage's budget from the program file, is told
   it, and is asked to write what it found before it runs out (GRF-6002).
 - A build lands only when its builder says it is finished, in

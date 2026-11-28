@@ -149,6 +149,9 @@ type Doc struct {
 	// Stall is the stage that failed last and waits to be tried again, while
 	// the request waits on a person; nil when nothing failed.
 	Stall *Stall `json:"stall,omitempty"`
+	// AgentRetries count the attempts agents tried again on this request,
+	// on their own and by asking, against the lane's retries (GRF-2008).
+	AgentRetries AgentRetries `json:"agentRetries,omitzero"`
 	// Runs list the request's runs, each with its comment on the ticket.
 	// The runs themselves are kept apart, one record each.
 	Runs []RunLink `json:"runs,omitempty"`
@@ -316,6 +319,33 @@ type Stall struct {
 	// page); empty until someone did.
 	RetriedBy string `json:"retriedBy,omitempty"`
 	Via       string `json:"via,omitempty"`
+	// Ask is the retry run an agent asked in the hub, while it waits for a
+	// person's decision (GRF-2008).
+	Ask *RetryAsk `json:"ask,omitempty"`
+	// Expired says nobody answered the stall within its lane's wait, and the
+	// request ended declined. A person may still retry it.
+	Expired bool `json:"expired,omitempty"`
+}
+
+// AgentRetries are the attempts agents tried again on one request.
+type AgentRetries struct {
+	// Unasked are the attempts an agent started on its own.
+	Unasked int `json:"unasked,omitempty"`
+	// Asked are the retry runs an agent asked in the hub.
+	Asked int `json:"asked,omitempty"`
+}
+
+// RetryAsk is one retry run an agent asked in the hub: what it will do
+// differently, for a person to approve or decline.
+type RetryAsk struct {
+	// N counts the asks on the request, from 1.
+	N   int       `json:"n"`
+	Run string    `json:"run"`
+	URL string    `json:"url,omitempty"`
+	At  time.Time `json:"at"`
+	// Next is what the agent will do differently in the next attempt, in
+	// its own words, or Graft's when the agent wrote none.
+	Next string `json:"next"`
 }
 
 // The parts of a build an Unfinished build stopped in.

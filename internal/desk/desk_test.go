@@ -388,10 +388,40 @@ type fakeHub struct {
 	records map[string]hub.Request
 	// askErr is what the hub answers a plan's ask with, while it is set.
 	askErr error
+	// retries are the retry runs asked of it, and withdrawn the runs
+	// withdrawn, in order.
+	retries   []hub.RetryAsk
+	withdrawn []string
+}
+
+// Withdraw ends a run that waits, as the hub does: cancelled.
+func (h *fakeHub) Withdraw(_ context.Context, id, _ string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	run := h.runs[id]
+	if run == nil || (run.State != orrery.RunAwaiting && run.State != orrery.RunQueued) {
+		return fmt.Errorf("run %q is not waiting", id)
+	}
+	run.State = orrery.RunCancelled
+	h.withdrawn = append(h.withdrawn, id)
+	return nil
+}
+
+// AskRetry keeps the retry run asked, which waits for its approvers.
+func (h *fakeHub) AskRetry(_ context.Context, ask hub.RetryAsk) (*hub.PlanRun, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.retries = append(h.retries, ask)
+	run := &hub.PlanRun{ActionRun: orrery.ActionRun{ID: fmt.Sprintf("retry%d", len(h.retries)), State: orrery.RunAwaiting}, RequestedFor: ask.Person, Approvers: ask.Approvers}
+	if h.runs == nil {
+		h.runs = map[string]*hub.PlanRun{}
+	}
+	h.runs[run.ID] = run
+	cp := *run
+	return &cp, nil
 }
 
 func (h *fakeHub) Lanes(context.Context, string) ([]string, error) { return h.lanes, nil }
-func (h *fakeHub) Withdraw(context.Context, string, string) error  { return nil }
 func (h *fakeHub) RunURL(run string) string                        { return "https://hub.example.com/actions/runs/" + run }
 func (h *fakeHub) Needs(context.Context, string, []string) ([]string, error) {
 	return nil, nil
@@ -1497,7 +1527,7 @@ func TestAPlanIsDecidedOnlyByItsApproversAndNeverByWhoAsked(t *testing.T) {
 	}
 	// The person who asked approves it, and someone off the team declines the next: Graft takes neither.
 	for i, c := range []struct{ state, by, why string }{
-		{orrery.RunQueued, "A@Example.com", "A@Example.com asked for this change, and the person who asked never decides their own plan"},
+		{orrery.RunQueued, "A@Example.com", "A@Example.com asked for this change, and in the user lane the person who asked never decides their own plan"},
 		{orrery.RunDeclined, "stakeholder@example.com", "stakeholder@example.com is not one of the plan's approvers"},
 	} {
 		run := r.Run

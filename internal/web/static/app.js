@@ -176,7 +176,11 @@
   function renderDetail(box, full) {
     const d = full.detail;
     if (!d) {
-      box.replaceChildren(el("p", "note", "Nothing more to show."));
+      // The person who asked sees no detail, but may retry and withdraw their own request.
+      const own = [];
+      if (full.retry) own.push(renderRetry(box, full));
+      if (full.mayWithdraw) own.push(renderWithdraw(box, full));
+      box.replaceChildren(...(own.length ? own : [el("p", "note", "Nothing more to show.")]));
       return;
     }
     const parts = [];
@@ -216,6 +220,7 @@
     }
     if (full.spend && full.spend.runs) parts.push(...renderSpend(full.spend));
     if (full.retry) parts.push(renderRetry(box, full));
+    if (full.mayWithdraw) parts.push(renderWithdraw(box, full));
     if (d.smallWhy) parts.push(el("p", "note", `Not a small fix: ${d.smallWhy}.`));
     if (d.held) parts.push(el("p", "note", `Holding: ${d.held}.`));
     if (d.error) parts.push(el("p", "error", d.error));
@@ -266,12 +271,18 @@
     return parts;
   }
 
-  // renderRetry says which stage failed and why, and offers its approvers
-  // the retry, which runs that stage again on the same request.
+  // renderRetry says which stage failed and why, what its agent asked to
+  // do next, and offers the person who asked and its approvers the retry,
+  // which runs that stage again on the same request.
   function renderRetry(box, full) {
     const s = full.retry;
-    const what = full.state === "awaiting_plan" ? `Round ${s.round + 1} of the plan could not be written` : `Stopped while ${s.stage}`;
+    const what = full.state === "awaiting_plan" ? `Round ${s.round + 1} of the plan could not be written`
+      : s.expired ? `Ended: nobody answered after it stopped while ${s.stage}` : `Stopped while ${s.stage}`;
     const p = el("p", "error", `${what}: ${s.cause}.`);
+    if (s.ask) {
+      p.append(" Its agent asks to try again: ", s.ask.next, " ");
+      if (s.ask.url) p.append(link("decide it in the hub", s.ask.url));
+    }
     if (full.mayRetry) {
       const b = el("button", "retry", "Retry");
       b.type = "button";
@@ -282,6 +293,22 @@
       });
       p.append(" ", b);
     }
+    return p;
+  }
+
+  // renderWithdraw offers the person who asked the end of their own
+  // request, which withdraws what of it still waits in the hub.
+  function renderWithdraw(box, full) {
+    const p = el("p", "note", "You may withdraw this request: it ends, and nothing more is done with it.");
+    const b = el("button", "withdraw", "Withdraw");
+    b.type = "button";
+    b.addEventListener("click", async () => {
+      if (!window.confirm("Withdraw this request? It ends, and nothing more is done with it.")) return;
+      b.disabled = true;
+      try { renderDetail(box, await api(`/api/requests/${full.id}/withdraw`, { method: "POST" })); }
+      catch (e) { note.textContent = e.message; b.disabled = false; }
+    });
+    p.append(" ", b);
     return p;
   }
 

@@ -452,6 +452,13 @@ func failureOf(run *store.Run, cause, key, detail string) *store.Failure {
 	seen := map[string]bool{}
 	for i := len(run.Steps) - 1; i >= 0; i-- {
 		s := run.Steps[i]
+		if s.Kind == store.StepNext {
+			// The last the agent said of the next attempt is the one that stands.
+			if f.Next == "" {
+				f.Next = s.Text
+			}
+			continue
+		}
 		if f.Where == "" {
 			f.Where = s.Text
 			seen[triedLine(s)] = true

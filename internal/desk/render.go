@@ -309,6 +309,9 @@ func failureText(f *store.Failure) string {
 	for _, s := range f.Stuck {
 		fmt.Fprintf(&b, "- **Its agent said:** %s\n", plain(s))
 	}
+	if f.Next != "" {
+		fmt.Fprintf(&b, "- **Next time it would:** %s\n", plain(f.Next))
+	}
 	b.WriteString("\n")
 	if f.Detail != "" {
 		fmt.Fprintf(&b, "<details><summary>The end of what it reported</summary>\n\n```\n%s\n```\n</details>\n\n", strings.ReplaceAll(f.Detail, "```", "'''"))
@@ -342,6 +345,8 @@ func stepsText(run *store.Run) string {
 			text = "Found: " + text
 		case s.Kind == store.StepStuck:
 			text = "Stuck: " + text
+		case s.Kind == store.StepNext:
+			text = "Next time: " + text
 		}
 		if s.OK != nil {
 			text = map[bool]string{true: "passed: ", false: "failed: "}[*s.OK] + text

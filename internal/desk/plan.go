@@ -279,7 +279,12 @@ func (d *Desk) ask(ctx context.Context, r *store.Request, log io.Writer, round i
 	if err != nil {
 		return err
 	}
-	run, err := d.hub.AskPlan(ctx, hub.PlanAsk{Lane: r.Lane, Entity: repo.Entity, Person: r.Person, Request: r.ID, Inputs: inputs, Tiers: p.Build.Tiers, Revises: revises, Approvers: approvers})
+	lane, err := d.lane(r)
+	if err != nil {
+		return err
+	}
+	// The hub lets the person decide their own plan only where the lane says so (GRF-2008).
+	run, err := d.hub.AskPlan(ctx, hub.PlanAsk{Lane: r.Lane, Entity: repo.Entity, Person: r.Person, Request: r.ID, Inputs: inputs, Tiers: p.Build.Tiers, Revises: revises, Approvers: approvers, RequesterDecides: lane.SelfApprove})
 	if err != nil {
 		unanswer(r, open)
 		return fmt.Errorf("ask about the plan: %w", err)
@@ -380,16 +385,20 @@ func (d *Desk) approvers(r *store.Request) ([]program.Grant, error) {
 
 // refusal says why Graft does not take the hub's decision of a plan, or
 // empty when it does. The hub decides first; Graft checks the decider
-// itself before anything is built: the person who asked never decides
-// their own plan, and where Graft named approvers, the hub must have held
-// the run to them and the decider must be one of them, as the hub's catalog
-// says now.
+// itself before anything is built: the person who asked decides their own
+// plan only in a lane marked self_approve (GRF-2008), and where Graft named
+// approvers, the hub must have held the run to them and the decider must be
+// one of them, as the hub's catalog says now.
 func (d *Desk) refusal(ctx context.Context, r *store.Request, run *hub.PlanRun) (string, error) {
 	if run.DecidedBy == "" {
 		return "", nil
 	}
-	if strings.EqualFold(run.DecidedBy, r.Person) {
-		return fmt.Sprintf("%s asked for this change, and the person who asked never decides their own plan", run.DecidedBy), nil
+	lane, err := d.lane(r)
+	if err != nil {
+		return "", err
+	}
+	if strings.EqualFold(run.DecidedBy, r.Person) && !lane.SelfApprove {
+		return fmt.Sprintf("%s asked for this change, and in the %s lane the person who asked never decides their own plan", run.DecidedBy, r.Lane), nil
 	}
 	approvers, err := d.approvers(r)
 	if err != nil {

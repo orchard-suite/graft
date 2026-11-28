@@ -24,6 +24,7 @@ const reportUsage = `usage:
   graft report found "<what you found>"
   graft report test "<the test or command>" --passed|--failed ["<its result>"]
   graft report stuck "<what stops you, and what you tried>"
+  graft report next "<what you would do differently if this attempt stops>"
   graft report shot <file.png> --screen "<screen>" --before|--after ["<what it shows>"]
   graft report proof <criterion number> --shot <file.png> | --test "<test name>"
   graft report data "<what data the screens show>"
@@ -45,7 +46,7 @@ func reportCommand(args []string, out io.Writer) error {
 	}
 	dir := filepath.Join(home, desk.ReportDir)
 	switch args[0] {
-	case "step", "found", "stuck":
+	case "step", "found", "stuck", "next":
 		return addEntry(dir, desk.Entry{Kind: args[0], Text: strings.Join(args[1:], " ")}, out)
 	case "test":
 		e := desk.Entry{Kind: store.StepTest, Text: args[1]}

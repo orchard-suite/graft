@@ -75,7 +75,28 @@ func (f *fakeDesk) Heard(_ context.Context, repo string, number int) bool {
 // MayRetry and Retry judge as the desk does: a retry is for an approver,
 // never the person who asked, of a request where a stage waits.
 func (f *fakeDesk) MayRetry(_ context.Context, r *store.Request, person string) (bool, error) {
-	return desk.Retryable(r) != nil && f.approves[person] && !strings.EqualFold(person, r.Person), nil
+	return desk.Retryable(r) != nil && (f.approves[person] || strings.EqualFold(person, r.Person)), nil
+}
+
+func (f *fakeDesk) MayWithdraw(r *store.Request, person string) bool {
+	return strings.EqualFold(person, r.Person) && (r.State == store.StateStalled || r.State == store.StateAwaitingPlan || r.State == store.StateHolding)
+}
+
+func (f *fakeDesk) Withdraw(ctx context.Context, id, by, _ string) (*store.Request, error) {
+	r, err := f.st.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !strings.EqualFold(by, r.Person):
+		return nil, desk.ErrMayNotWithdraw
+	case store.Ended(r.State):
+		return nil, desk.ErrNothingToWithdraw
+	case !f.MayWithdraw(r, by):
+		return nil, desk.ErrBusy
+	}
+	r.State = store.StateDeclined
+	return r, f.st.Save(ctx, r)
 }
 
 func (f *fakeDesk) Retry(ctx context.Context, id, by string) (*store.Request, error) {
@@ -764,7 +785,7 @@ func TestTheForgesPortTakesACommentOnATicketOnlyWithTheHooksSecret(t *testing.T)
 	}
 }
 
-func TestOnlyAnApproverRetriesAStalledRequestFromThePage(t *testing.T) {
+func TestThePersonWhoAskedOrAnApproverRetriesAStalledRequestFromThePage(t *testing.T) {
 	s := newSite(t)
 	ctx := context.Background()
 	r := &store.Request{ID: store.NewID(), Person: "user@example.com", Repo: "acme/api", App: "acme-web", State: store.StateStalled,
@@ -783,13 +804,11 @@ func TestOnlyAnApproverRetriesAStalledRequestFromThePage(t *testing.T) {
 	}
 	var theirs Full
 	s.call(s.session, "GET", "/api/requests/"+r.ID, "", as("user@example.com"), &theirs)
-	if theirs.MayRetry || theirs.Retry != nil || theirs.State != store.StateStalled {
-		t.Errorf("the person who asked is offered the retry: %+v", theirs)
+	if !theirs.MayRetry || theirs.Retry == nil || !theirs.MayWithdraw || theirs.Detail != nil || theirs.Spend != nil {
+		t.Errorf("the person who asked is not offered the retry and the withdraw alone: %+v", theirs)
 	}
-	for who, want := range map[string]int{"stranger@example.com": http.StatusNotFound, "user@example.com": http.StatusForbidden} {
-		if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/retry", "", as(who), nil); code != want {
-			t.Errorf("%s retries: %d, want %d", who, code, want)
-		}
+	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/retry", "", as("stranger@example.com"), nil); code != http.StatusNotFound {
+		t.Errorf("a stranger retries: %d", code)
 	}
 	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/retry", "", map[string]string{"X-Forwarded-Email": "approver@example.com", "Origin": "https://elsewhere.example.com"}, nil); code != http.StatusForbidden {
 		t.Errorf("a retry from another origin: %d", code)
@@ -799,6 +818,37 @@ func TestOnlyAnApproverRetriesAStalledRequestFromThePage(t *testing.T) {
 	}
 	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/retry", "", as("approver@example.com"), nil); code != http.StatusConflict {
 		t.Errorf("a retry with nothing to retry: %d", code)
+	}
+}
+
+func TestThePersonWhoAskedWithdrawsTheirRequestFromThePage(t *testing.T) {
+	s := newSite(t)
+	ctx := context.Background()
+	r := &store.Request{ID: store.NewID(), Person: "user@example.com", Repo: "acme/api", App: "acme-web",
+		Doc: store.Doc{Lane: "user", Text: "the orders page is blank", Stall: &store.Stall{Stage: store.StateBuilding, Round: 1, Cause: "the builder stopped", Tries: 1}}}
+	if err := s.st.Create(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	r.State = store.StateStalled
+	if err := s.st.Save(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	var full Full
+	s.call(s.session, "GET", "/api/requests/"+r.ID, "", as("approver@example.com"), &full)
+	if full.MayWithdraw {
+		t.Errorf("an approver is offered the withdraw")
+	}
+	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/withdraw", "", as("approver@example.com"), nil); code != http.StatusForbidden {
+		t.Errorf("an approver withdraws: %d", code)
+	}
+	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/withdraw", "", map[string]string{"X-Forwarded-Email": "user@example.com", "Origin": "https://elsewhere.example.com"}, nil); code != http.StatusForbidden {
+		t.Errorf("a withdraw from another origin: %d", code)
+	}
+	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/withdraw", "", as("user@example.com"), &full); code != http.StatusOK || full.State != store.StateDeclined || full.MayWithdraw {
+		t.Fatalf("the person who asked withdraws: %d %s %v", code, full.State, full.MayWithdraw)
+	}
+	if code := s.call(s.session, "POST", "/api/requests/"+r.ID+"/withdraw", "", as("user@example.com"), nil); code != http.StatusConflict {
+		t.Errorf("a second withdraw: %d", code)
 	}
 }
 

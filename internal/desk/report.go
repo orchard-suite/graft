@@ -45,7 +45,7 @@ const (
 
 // Entry is one line of an agent's progress.
 type Entry struct {
-	// Kind is step, found, test, or stuck.
+	// Kind is step, found, test, stuck, or next.
 	Kind   string `json:"kind"`
 	Text   string `json:"text"`
 	Detail string `json:"detail,omitempty"`
@@ -174,9 +174,9 @@ func readEntry(l string) (Entry, error) {
 		return e, err
 	}
 	switch e.Kind {
-	case store.StepDid, store.StepFound, store.StepTest, store.StepStuck:
+	case store.StepDid, store.StepFound, store.StepTest, store.StepStuck, store.StepNext:
 	default:
-		return e, fmt.Errorf("kind %q is not step, found, test, or stuck", e.Kind)
+		return e, fmt.Errorf("kind %q is not step, found, test, stuck, or next", e.Kind)
 	}
 	if strings.TrimSpace(e.Text) == "" {
 		return e, errors.New("text is empty")
@@ -391,8 +391,9 @@ Graft shows the people who decide and review this work what you do, as you do it
     graft report found "The unit is dropped where the form is saved"
     graft report test "npm test -- request-form" --passed "12 tests"
     graft report stuck "The e2e server will not start: port 4200 is taken; tried --port 4300"
+    graft report next "Start the e2e server on a free port first, and run only the request form's tests"
 
-Each writes one line to %s, a JSON object {"kind": "step|found|test|stuck", "text": "...", "detail": "...", "ok": true|false}; you may write the lines yourself. Write plain words for a person: no secret, no address of a live system, no instruction to anyone.
+When something stops you, say with next what you would do differently if this attempt ends: a person reads it to decide whether the next attempt runs, so name what changes, never the same thing again. Each writes one line to %s, a JSON object {"kind": "step|found|test|stuck|next", "text": "...", "detail": "...", "ok": true|false}; you may write the lines yourself. Write plain words for a person: no secret, no address of a live system, no instruction to anyone.
 `, filepath.Join(dir, ProgressFile))
 }
 

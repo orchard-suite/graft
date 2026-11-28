@@ -3,6 +3,7 @@ package program
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const sample = `
@@ -232,6 +233,31 @@ func TestAnIntakeAppKeepsItsPathsAndTagAsContext(t *testing.T) {
 	}
 }
 
+func TestALaneSaysWhoDecidesItsPlansAndWhatItsAgentsMayRetry(t *testing.T) {
+	p := parse(t, strings.Replace(sample, "  small_fix: true\n", "  small_fix: true\n  self_approve: true\n  retries: { unasked: 1, asked: 5, waits: 3d, approvers: [{ values: [lead@example.com] }] }\n", 1))
+	user, dev, arch := p.Lane("user"), p.Lane("developer"), p.Lane("architect")
+	if user.SelfApprove || !dev.SelfApprove {
+		t.Errorf("self_approve: user %v developer %v", user.SelfApprove, dev.SelfApprove)
+	}
+	if u, a := dev.AgentRetries(); u != 1 || a != 5 || dev.RetryWait() != 72*time.Hour {
+		t.Errorf("developer retries: %d %d %v", u, a, dev.RetryWait())
+	}
+	// A lane that names no retries gives its agents none, and waits seven days.
+	if u, a := arch.AgentRetries(); u != 0 || a != 0 || arch.RetryWait() != 7*24*time.Hour {
+		t.Errorf("architect retries: %d %d %v", u, a, arch.RetryWait())
+	}
+	api := p.Repository("acme/api")
+	if g := p.RetryApproversOf(api, dev); len(g) != 1 || g[0].Values[0] != "lead@example.com" {
+		t.Errorf("the developer lane's retry approvers: %+v", g)
+	}
+	if g := p.RetryApproversOf(api, user); len(g) != 1 || g[0].Values[0] != "platform" {
+		t.Errorf("a lane that names none takes the plan's: %+v", g)
+	}
+	if w := parse(t, strings.Replace(sample, "  small_fix: true\n", "  small_fix: true\n  retries: { waits: 36h }\n", 1)).Lane("developer").RetryWait(); w != 36*time.Hour {
+		t.Errorf("a duration wait: %v", w)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	cases := map[string][2]string{
 		"an unknown key":              {"trusted: false", "trusted: false\nplan_approval: false"},
@@ -256,6 +282,9 @@ func TestParseRefuses(t *testing.T) {
 		"a tag with no version":       {"tag: web-portal-v{version}", "tag: web-portal"},
 		"a tag git refuses":           {"tag: web-portal-v{version}", "tag: web portal v{version}"},
 		"an app named for the page":   {"- app: acme-admin\n  repository: acme/web", "- app: graft\n  repository: acme/web"},
+		"negative retries":            {"  small_fix: true\n", "  small_fix: true\n  retries: { unasked: -1 }\n"},
+		"a wait that is no time":      {"  small_fix: true\n", "  small_fix: true\n  retries: { waits: soon }\n"},
+		"a wait of no days":           {"  small_fix: true\n", "  small_fix: true\n  retries: { waits: 0d }\n"},
 	}
 	for name, c := range cases {
 		doc := strings.Replace(sample, c[0], c[1], 1)

@@ -49,6 +49,8 @@ type Desk interface {
 	Heard(ctx context.Context, repo string, number int) bool
 	Retry(ctx context.Context, id, by string) (*store.Request, error)
 	MayRetry(ctx context.Context, r *store.Request, person string) (bool, error)
+	Withdraw(ctx context.Context, id, by, via string) (*store.Request, error)
+	MayWithdraw(r *store.Request, person string) bool
 }
 
 type Server struct {
@@ -88,6 +90,7 @@ func (s *Server) sessionRoutes() []route {
 		{"GET /api/requests/{id}/evidence", s.requestEvidence},
 		{"GET /api/requests/{id}/log", s.requestLog},
 		{"POST /api/requests/{id}/retry", s.retryRequest},
+		{"POST /api/requests/{id}/withdraw", s.withdrawRequest},
 		{"POST /api/repositories/stop", s.stopRepository},
 		{"POST /api/repositories/start", s.startRepository},
 	}
@@ -236,11 +239,14 @@ type Full struct {
 	// repository, or decide its plans.
 	Staff bool `json:"staff"`
 	// Retry is the stage that failed and waits to be tried again, and why,
-	// for whole readers.
+	// for whole readers and the person who asked.
 	Retry *store.Stall `json:"retry,omitempty"`
-	// MayRetry says the reader may try it again: one of its approvers, and
-	// not the person who asked.
+	// MayRetry says the reader may try it again: the person who asked, or
+	// one of its approvers (GRF-2008).
 	MayRetry bool `json:"mayRetry"`
+	// MayWithdraw says the reader may withdraw it now: the person who asked,
+	// while it waits for someone.
+	MayWithdraw bool `json:"mayWithdraw"`
 	// Spend is what the request's agents spent, for whole readers alone:
 	// never the person who asked (GRF-6004).
 	Spend *store.Spend `json:"spend,omitempty"`
@@ -518,22 +524,29 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request) {
 // full is the request as the reader may see it: whole for its whole
 // readers, with what a retry would run again and whether they may ask it.
 func (s *Server) full(ctx context.Context, req *store.Request, as reader) (Full, error) {
-	if !as.whole() {
-		return Full{View: view(req)}, nil
-	}
-	may, err := s.desk.MayRetry(ctx, req, door.From(ctx).Email)
+	person := door.From(ctx).Email
+	may, err := s.desk.MayRetry(ctx, req, person)
 	if err != nil {
 		return Full{}, err
+	}
+	withdraw := s.desk.MayWithdraw(req, person)
+	if !as.whole() {
+		f := Full{View: view(req), MayRetry: may, MayWithdraw: withdraw}
+		if as == readerRequester {
+			f.Retry = desk.Retryable(req)
+		}
+		return f, nil
 	}
 	spend, err := s.store.Spend(ctx, req.ID)
 	if err != nil {
 		return Full{}, err
 	}
-	return Full{View: view(req), Detail: &req.Doc, Staff: true, Retry: desk.Retryable(req), MayRetry: may, Spend: &spend}, nil
+	return Full{View: view(req), Detail: &req.Doc, Staff: true, Retry: desk.Retryable(req), MayRetry: may, MayWithdraw: withdraw, Spend: &spend}, nil
 }
 
-// retryRequest tries the stage of a request that failed again, for one of
-// its approvers. The desk judges them afresh, as it judges any decision.
+// retryRequest tries the stage of a request that failed again, for the
+// person who asked or one of its approvers. The desk judges them afresh, as
+// it judges any decision.
 func (s *Server) retryRequest(w http.ResponseWriter, r *http.Request) {
 	req, as, ok := s.readable(w, r)
 	if !ok {
@@ -546,6 +559,33 @@ func (s *Server) retryRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, desk.ErrNothingToRetry), errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "nothing on this request waits to be tried again")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	full, err := s.full(r.Context(), got, as)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, full)
+}
+
+// withdrawRequest ends a request for the person who asked, declined, and
+// withdraws its runs that wait in the hub (GRF-2008).
+func (s *Server) withdrawRequest(w http.ResponseWriter, r *http.Request) {
+	req, as, ok := s.readable(w, r)
+	if !ok {
+		return
+	}
+	got, err := s.desk.Withdraw(r.Context(), req.ID, door.From(r.Context()).Email, "the page")
+	switch {
+	case errors.Is(err, desk.ErrMayNotWithdraw):
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	case errors.Is(err, desk.ErrNothingToWithdraw), errors.Is(err, desk.ErrBusy), errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	case err != nil:
 		s.fail(w, r, err)

@@ -36,6 +36,7 @@ import (
 type Hub interface {
 	Lanes(ctx context.Context, email string) ([]string, error)
 	AskPlan(ctx context.Context, ask hub.PlanAsk) (*hub.PlanRun, error)
+	AskRetry(ctx context.Context, ask hub.RetryAsk) (*hub.PlanRun, error)
 	Run(ctx context.Context, id string) (*hub.PlanRun, error)
 	LetsIn(ctx context.Context, address string, grants []program.Grant) (bool, error)
 	Admits(ctx context.Context, address string, grants []program.Grant) (bool, error)
