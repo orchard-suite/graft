@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.0](https://github.com/orchard-suite/graft/compare/v7.2.0...v8.0.0) (2026-11-28)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** keep each ticket as a vantage item ([3b7245c](https://github.com/orchard-suite/graft/commit/3b7245c51d7b33d2bd8772fe4e0a3f1e82ed259c))
+
+### Features
+
+* **graft:** keep each ticket as a vantage item ([3b7245c](https://github.com/orchard-suite/graft/commit/3b7245c51d7b33d2bd8772fe4e0a3f1e82ed259c))
+
 ## [7.2.0](https://github.com/orchard-suite/graft/compare/v7.1.2...v7.2.0) (2026-11-28)
 
 ### Features
