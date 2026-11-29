@@ -1,5 +1,11 @@
 # Changelog
 
+## [8.0.1](https://github.com/orchard-suite/graft/compare/v8.0.0...v8.0.1) (2026-11-29)
+
+### Bug Fixes
+
+* **graft:** read a feed page that holds a delegation ([f6859b7](https://github.com/orchard-suite/graft/commit/f6859b7cfc75b4d449fc7985a63c567f14197f63))
+
 ## [8.0.0](https://github.com/orchard-suite/graft/compare/v7.2.0...v8.0.0) (2026-11-28)
 
 ### ⚠ BREAKING CHANGES
