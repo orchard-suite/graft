@@ -181,11 +181,11 @@ type Change struct {
 	Data      Data   `json:"data"`
 }
 
-// Data is what a change carries: a note's text, a move's note, or a file.
+// Data is what Graft reads of a change: a note's text, a move's note, or a
+// file. Other fields differ in shape from one change type to the next (a
+// delegation's `to` is an object), so they are not decoded.
 type Data struct {
 	Text     string `json:"text,omitempty"`
-	From     string `json:"from,omitempty"`
-	To       string `json:"to,omitempty"`
 	Note     string `json:"note,omitempty"`
 	Question bool   `json:"question,omitempty"`
 	FileID   string `json:"fileId,omitempty"`

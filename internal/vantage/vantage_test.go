@@ -20,6 +20,8 @@ type hub struct {
 	calls []string
 	keys  []string
 	feed  []Change
+	// page, when set, is the feed's whole answer, as the hub writes it.
+	page string
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +47,8 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && path == "/items/WORK-7/files":
 		h.feed = append(h.feed, Change{Position: 42, Item: "WORK-7", Kind: "WORK", Type: "attached", Data: Data{FileID: "f1", Name: "r1-shot_1.png"}})
 		fmt.Fprint(w, `{"status":"done","key":"WORK-7","line":"attached"}`)
+	case r.Method == http.MethodGet && path == "/changes" && h.page != "":
+		fmt.Fprint(w, h.page)
 	case r.Method == http.MethodGet && path == "/changes":
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 		out, next := []Change{}, after
@@ -164,11 +168,30 @@ func TestAPersonsNoteIsTheirsAndAnAgentsIsNot(t *testing.T) {
 		{Change{Type: "noted", Actor: "lead@example.com", ActorKind: "person", Data: Data{Text: "Keep it."}}, true, "Keep it."},
 		{Change{Type: "noted", Actor: "lead@example.com", Agent: "Graft", ActorKind: "agent", Data: Data{Text: "Round 1."}}, false, "Round 1."},
 		{Change{Type: "noted", Actor: "app:forms", ActorKind: "app", Data: Data{Text: "x"}}, false, "x"},
-		{Change{Type: "moved", Actor: "lead@example.com", ActorKind: "person", Data: Data{From: "waiting", To: "doing", Note: "Approved."}}, true, "Approved."},
-		{Change{Type: "moved", Actor: "lead@example.com", Agent: "Graft", ActorKind: "agent", Data: Data{To: "waiting", Note: "Decide.", Question: true}}, false, ""},
+		{Change{Type: "moved", Actor: "lead@example.com", ActorKind: "person", Data: Data{Note: "Approved."}}, true, "Approved."},
+		{Change{Type: "moved", Actor: "lead@example.com", Agent: "Graft", ActorKind: "agent", Data: Data{Note: "Decide.", Question: true}}, false, ""},
 	} {
 		if c.change.Person() != c.person || c.change.Said() != c.said {
 			t.Errorf("%+v: person %v said %q", c.change, c.change.Person(), c.change.Said())
 		}
+	}
+}
+
+// A change of a type Graft does not read, such as a delegation whose `to`
+// is an object, leaves the rest of the page readable.
+func TestAPageWithADelegationStillReads(t *testing.T) {
+	h := &hub{page: `{"changes":[` +
+		`{"position":7,"item":"WORK-7","kind":"WORK","type":"delegated","data":{"to":{"by":"u1","userId":null,"agentId":null},"type":"delegated"}},` +
+		`{"position":8,"item":"WORK-7","kind":"WORK","type":"noted","actor":"user@example.com","actorKind":"person","data":{"text":"/graft withdraw"}}` +
+		`],"next":8}`}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	c := New(srv.URL, "vat_test")
+	changes, next, err := c.Changes(context.Background(), 6, []string{"WORK"})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if next != 8 || len(changes) != 2 || changes[1].Said() != "/graft withdraw" {
+		t.Fatalf("got next %d, %+v", next, changes)
 	}
 }

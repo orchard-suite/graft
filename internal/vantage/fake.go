@@ -105,11 +105,9 @@ func (f *Fake) SayAsAgent(key, who, text string) {
 // with their note.
 func (f *Fake) Answer(key, who, text string) {
 	f.mu.Lock()
-	it := f.items[key]
-	from := it.State
-	it.State = "doing"
+	f.items[key].State = "doing"
 	f.mu.Unlock()
-	f.add(Change{Item: key, Type: "moved", Actor: who, ActorKind: "person", Data: Data{From: from, To: "doing", Note: text}})
+	f.add(Change{Item: key, Type: "moved", Actor: who, ActorKind: "person", Data: Data{Note: text}})
 }
 
 // Forget loses a file a person attached, as a store that no longer has it.
@@ -276,9 +274,8 @@ func (f *Fake) Release(_ context.Context, key string) error {
 func (f *Fake) Ask(_ context.Context, key, question string) error {
 	f.mu.Lock()
 	it, err := f.find(key)
-	var from, to string
+	var to string
 	if err == nil {
-		from = it.State
 		for _, m := range f.kind.Moves {
 			if s := f.kind.StateOf(m.To); m.From == it.State && s != nil && s.Waits {
 				to = m.To
@@ -292,7 +289,7 @@ func (f *Fake) Ask(_ context.Context, key, question string) error {
 	}
 	f.mu.Unlock()
 	if err == nil {
-		f.graft(key, "moved", Data{From: from, To: to, Note: question, Question: true})
+		f.graft(key, "moved", Data{Note: question, Question: true})
 	}
 	return err
 }
@@ -300,9 +297,7 @@ func (f *Fake) Ask(_ context.Context, key, question string) error {
 func (f *Fake) Move(_ context.Context, key, to, note string) error {
 	f.mu.Lock()
 	it, err := f.find(key)
-	var from string
 	if err == nil {
-		from = it.State
 		ok := false
 		for _, m := range f.kind.Moves {
 			if m.From == it.State && m.To == to {
@@ -317,7 +312,7 @@ func (f *Fake) Move(_ context.Context, key, to, note string) error {
 	}
 	f.mu.Unlock()
 	if err == nil {
-		f.graft(key, "moved", Data{From: from, To: to, Note: note})
+		f.graft(key, "moved", Data{Note: note})
 	}
 	return err
 }
