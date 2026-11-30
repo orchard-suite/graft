@@ -250,15 +250,21 @@ func (f *Fake) Download(_ context.Context, key, id string, max int64) ([]byte, e
 	return data, nil
 }
 
+// Claim takes the item as the hub does: an item that waits on a question
+// has no work to claim.
 func (f *Fake) Claim(_ context.Context, key string, _ int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	it, err := f.find(key)
-	if err == nil {
-		it.Claims++
-		it.Claimed = true
+	if err != nil {
+		return err
 	}
-	return err
+	if s := f.kind.StateOf(it.State); s != nil && s.Waits {
+		return &Error{Method: "POST", Path: "/items/" + key + "/claim", Status: 409, Body: key + " is waiting; there is no work to claim"}
+	}
+	it.Claims++
+	it.Claimed = true
+	return nil
 }
 
 func (f *Fake) Release(_ context.Context, key string) error {
@@ -298,15 +304,19 @@ func (f *Fake) Move(_ context.Context, key, to, note string) error {
 	f.mu.Lock()
 	it, err := f.find(key)
 	if err == nil {
-		ok := false
+		ok, holder := false, false
 		for _, m := range f.kind.Moves {
 			if m.From == it.State && m.To == to {
 				ok = !strings.Contains(strings.Join(m.Needs, ","), "note") || note != ""
+				holder = len(m.Who) == 1 && m.Who[0] == "holder"
 			}
 		}
-		if !ok {
+		switch {
+		case ok && holder && !it.Claimed:
+			err = &Error{Method: "POST", Path: "/items/" + key + "/move", Status: 403, Body: to + " is for holder"}
+		case !ok:
 			err = fmt.Errorf("%s did not move from %s to %s", key, it.State, to)
-		} else {
+		default:
 			it.State, it.Moves = to, append(it.Moves, to)
 		}
 	}

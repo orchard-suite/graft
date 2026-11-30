@@ -319,9 +319,11 @@ Graft signs in to the hub with an automation token pinned to one
 workspace that signs in Graft's own agent. Everything it writes reads as
 that agent, and the hub names a person's note by their sign-in.
 
-- **Its life.** Before each stage Graft claims the item and moves it to a
-  state of class `in-progress` that does not wait; the run's ticker renews
-  the claim while a stage runs long. When the request waits on a person
+- **Its life.** Before each stage Graft moves the item to a state of
+  class `in-progress` that does not wait, then claims it: the hub has no
+  work to claim on an item that waits on a question. The run's ticker
+  renews the claim while a stage runs long, and Graft claims again before
+  it finishes an item, since only the holder may. When the request waits on a person
   (a plan to decide, a review, a stall, a request filed or failed for a
   person), Graft asks on the item, which moves it to the state its kind
   waits in, and lets it go. Released or answered, it moves to a `done`

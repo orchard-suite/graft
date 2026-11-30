@@ -51,23 +51,30 @@ func item(r *store.Request) string {
 	return r.Ticket.Item
 }
 
-// working claims the request's item for the stage about to run, and moves
-// it where work goes on. An item is a view of the request: what the hub
-// refuses is logged and stops nothing.
+// working moves the request's item where work goes on, and claims it for
+// the stage about to run. It moves first: an item that waits on a question
+// has no work to claim until it is back at work. An item is a view of the
+// request: what the hub refuses is logged and stops nothing.
 func (d *Desk) working(ctx context.Context, r *store.Request, stage string) {
 	key := item(r)
 	if key == "" {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err := d.vantage.Claim(ctx, key, claimFor); err != nil {
-		d.log.Warn("item not claimed", "request", r.ID, "item", key, "error", err)
-	}
-	d.markClaimed(r.ID)
 	if err := d.moveItem(ctx, r, working, "Graft is "+doing(stage)+"."); err != nil {
 		d.log.Warn("item not moved to work", "request", r.ID, "item", key, "error", err)
 	}
+	d.claimItem(ctx, r.ID, key)
 	r.Ticket.Asked = ""
+}
+
+// claimItem claims the item for Graft, or renews its claim.
+func (d *Desk) claimItem(ctx context.Context, id, key string) {
+	if err := d.vantage.Claim(ctx, key, claimFor); err != nil {
+		d.log.Warn("item not claimed", "request", id, "item", key, "error", err)
+		return
+	}
+	d.markClaimed(id)
 }
 
 // renew keeps Graft's claim on an item while a stage runs long.
@@ -78,11 +85,7 @@ func (d *Desk) renew(ctx context.Context, id, key string) {
 	if !due || key == "" {
 		return
 	}
-	if err := d.vantage.Claim(ctx, key, claimFor); err != nil {
-		d.log.Warn("item claim not renewed", "request", id, "item", key, "error", err)
-		return
-	}
-	d.markClaimed(id)
+	d.claimItem(ctx, id, key)
 }
 
 func (d *Desk) markClaimed(id string) {
@@ -106,6 +109,8 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 	case store.StateHolding:
 		// An incident holds it; the incident desk has the people.
 	case store.StateReleased, store.StateAnswered:
+		// Only the holder finishes an item; a claim that lapsed is taken again.
+		d.claimItem(ctx, r.ID, key)
 		err = d.moveItem(ctx, r, class(vantage.Done), d.endNote(r))
 	case store.StateDeclined:
 		if Retryable(r) != nil {

@@ -258,6 +258,9 @@ func TestACancelledPipelineStallsUntilItIsRunAgain(t *testing.T) {
 	if r.State != store.StateStalled || !strings.Contains(fx.lastComment(), "No job failed: the pipeline was stopped or waits for a person.") {
 		t.Fatalf("state %s:\n%s", r.State, fx.lastComment())
 	}
+	if it := fx.item(r); it.State != "waiting" {
+		t.Fatalf("a stalled request's item: %s", it.State)
+	}
 	mu.Lock()
 	conclusion = "success"
 	mu.Unlock()
@@ -270,6 +273,10 @@ func TestACancelledPipelineStallsUntilItIsRunAgain(t *testing.T) {
 	}
 	if len(fx.rt.prompts) != builds {
 		t.Error("a pipeline that only needed running again went back to the builder")
+	}
+	// The item a question left waiting is taken up again and ends done.
+	if it := fx.item(r); it.State != "done" || it.Claimed {
+		t.Errorf("a retried request's item: state %s claimed %v, moves %v", it.State, it.Claimed, it.Moves)
 	}
 }
 
