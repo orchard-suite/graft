@@ -1,5 +1,11 @@
 # Changelog
 
+## [8.0.4](https://github.com/orchard-suite/graft/compare/v8.0.3...v8.0.4) (2026-11-30)
+
+### Bug Fixes
+
+* **graft:** release through the pipeline kit ([63734d4](https://github.com/orchard-suite/graft/commit/63734d422577335e3510201c75f08023c76f204c))
+
 ## [8.0.3](https://github.com/orchard-suite/graft/compare/v8.0.2...v8.0.3) (2026-11-30)
 
 ### Bug Fixes
