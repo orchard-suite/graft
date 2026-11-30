@@ -273,6 +273,55 @@ func TestACancelledPipelineStallsUntilItIsRunAgain(t *testing.T) {
 	}
 }
 
+// A push that lands after the request's commit cancels the commit's own
+// pipeline. The newer push's release carries the change, so its green
+// pipeline releases the request, with no retry.
+func TestAPipelineANewerPushCancelledFollowsTheNewerRelease(t *testing.T) {
+	for _, releaseGreen := range []bool{false, true} {
+		t.Run(fmt.Sprint("release green ", releaseGreen), func(t *testing.T) {
+			fx, r := approvedFeature(t)
+			releaseDamnit(t, fx)
+			fx.rt.build = func(dir, _ string) error { return fx.commitTwo(dir) }
+			var mu sync.Mutex
+			released := ""
+			fx.forge.runs = func(sha string) []forge.Run {
+				mu.Lock()
+				defer mu.Unlock()
+				if released == "" {
+					// Someone else lands, which cancels this commit's pipeline,
+					// and that push's release job writes the release commit.
+					run(t, fx.seed, "git", "pull", "-q", "origin", "main")
+					run(t, fx.seed, "git", "commit", "-q", "--allow-empty", "-m", "fix: another change")
+					run(t, fx.seed, "git", "commit", "-q", "--allow-empty", "-m", "chore: release versions")
+					run(t, fx.seed, "git", "push", "-q", "origin", "HEAD:main")
+					released = run(t, fx.seed, "git", "rev-parse", "HEAD")
+				}
+				if sha == released {
+					end := "failure"
+					if releaseGreen {
+						end = "success"
+					}
+					return []forge.Run{{ID: "9", Name: "pipeline (push)", URL: "https://gitlab.example.com/p/9", Status: "completed", Conclusion: end}}
+				}
+				return []forge.Run{{ID: "8", Name: "pipeline (push)", URL: "https://gitlab.example.com/p/8", Status: "completed", Conclusion: "cancelled"}}
+			}
+			r = fx.work(r)
+			if r.Release != released {
+				t.Fatalf("the newer release %q was not watched: %q", released, r.Release)
+			}
+			if !releaseGreen {
+				if r.State != store.StateStalled || !strings.Contains(fx.lastComment(), "The pipeline of ["+shortSHA(released)+"]") {
+					t.Fatalf("a red newer release: state %s\n%s", r.State, fx.lastComment())
+				}
+				return
+			}
+			if r.State != store.StateReleased {
+				t.Fatalf("a green newer release: state %s\n%s", r.State, fx.lastComment())
+			}
+		})
+	}
+}
+
 // Where the repository's release job writes a release commit after the
 // landed one, its pipeline is the release: the landed commit's own green
 // pipeline is not enough.

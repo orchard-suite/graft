@@ -518,7 +518,10 @@ GitLab pipeline waiting for a click are not. Once every run is green, in a
 repository that releases with release-damnit, Graft looks on main for
 the first release commit after the landed one (`chore: release`,
 `chore(release):`), keeps it as `Request.Release`, and watches its runs
-too; they are the release. A run that is not green stalls the request at
+too; they are the release. A run cancelled because main moved past its
+commit is superseded (`superseded`): Graft watches the first release
+commit after it, or main's tip where none follows, since that pipeline
+carries the change. Any other run that is not green stalls the request at
 `watching`, with each such run and each failed job (`FailedJobs`) linked
 on the note. A retry watches again: green, it is released; failed jobs,
 their logs become the builder's next prompt, with the rule to fix forward.

@@ -1020,6 +1020,10 @@ was cancelled or skipped, or waits for a click stalls the request at
   release ...`) on main. Graft then watches that commit's pipelines too;
   released means they succeeded. The log says `the release job wrote
   <sha>`.
+- **Superseded.** A newer push to main often cancels the landed commit's
+  pipeline. Graft then watches the newer release commit, or main's tip,
+  and the log says `cancelled because main moved on`. A person retries
+  only when a run was cancelled and main did not move.
 - **Retry.** A retry reads the pipeline again. Green now (a person ran it
   again on the forge), the request is released. Still failing, the builder
   is given each failed job's log to fix forward, with its rounds back. A

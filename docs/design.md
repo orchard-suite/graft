@@ -278,6 +278,11 @@ released nothing. In a repository whose release job writes a release
 commit on main after the landed one, that commit's pipeline is the
 release, and it must succeed too.
 
+- **A newer push supersedes a cancelled pipeline.** When a newer push to
+  main cancels the landed commit's pipeline, the newer pipeline carries
+  the change. Graft watches it, and the change is released when that
+  pipeline succeeds.
+
 - **Not green stalls the request at watching.** The run's note links
   each run and each failed job, by name.
 - **A retry reads the pipeline again.** Green now, it is released. Still

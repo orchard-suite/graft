@@ -209,16 +209,18 @@ func (d *Desk) pollReview(ctx context.Context, r *store.Request) error {
 // watch waits for every pipeline run the forge starts for the landed
 // commit, then, where the repository's own release job wrote a release
 // commit after it, for every run of that one: its pipeline is the release
-// (GRF-6006). Only success releases anything. A run that failed, was
+// (GRF-6006). Only success releases anything. A run cancelled because main
+// moved past its commit is superseded: the newer pipeline carries the
+// change, so Graft watches that one instead. Any other run that failed, was
 // cancelled or skipped, or waits for a click stalls the request here, its
 // failed jobs on the ticket; a retry reads the pipeline again and hands
 // what still fails to the builder.
 func (d *Desk) watch(ctx context.Context, r *store.Request, log io.Writer) error {
+	sha := r.Commit
+	if r.Release != "" {
+		sha = r.Release
+	}
 	for {
-		sha := r.Commit
-		if r.Release != "" {
-			sha = r.Release
-		}
 		runs, err := d.settle(ctx, r, log, sha)
 		if err != nil {
 			return err
@@ -231,15 +233,26 @@ func (d *Desk) watch(ctx context.Context, r *store.Request, log io.Writer) error
 			}
 		}
 		if len(bad) > 0 {
-			fmt.Fprintf(log, "not released: %d of %d pipeline runs of %s are not green\n", len(bad), len(runs), shortSHA(sha))
-			d.log.Info("pipeline not green; nothing released", "request", r.ID, "sha", shortSHA(sha), "runs", len(runs), "not_green", len(bad))
-			return d.notReleased(ctx, r, log, sha, bad)
+			next, err := d.superseded(ctx, r, log, sha, bad)
+			if err != nil {
+				return err
+			}
+			if next == "" {
+				fmt.Fprintf(log, "not released: %d of %d pipeline runs of %s are not green\n", len(bad), len(runs), shortSHA(sha))
+				d.log.Info("pipeline not green; nothing released", "request", r.ID, "sha", shortSHA(sha), "runs", len(runs), "not_green", len(bad))
+				return d.notReleased(ctx, r, log, sha, bad)
+			}
+			fmt.Fprintf(log, "the pipeline of %s was cancelled because main moved on; watching %s, which carries it\n", shortSHA(sha), shortSHA(next))
+			d.log.Info("pipeline superseded; watching the newer commit", "request", r.ID, "sha", shortSHA(sha), "next", shortSHA(next))
+			d.step(r, store.StepCommit, "The pipeline of "+shortSHA(sha)+" was cancelled because main moved on; the pipeline of "+shortSHA(next)+" carries the change.", nil)
+			sha = next
+			continue
 		}
-		if r.Release != "" {
+		if r.Release != "" && sha == r.Release {
 			d.log.Info("release pipeline green", "request", r.ID, "release", shortSHA(r.Release))
 			return d.green(ctx, r, log)
 		}
-		rel, subject, err := d.releaseCommit(ctx, r, log)
+		rel, subject, err := d.releaseCommit(ctx, r, log, sha)
 		if err != nil {
 			return err
 		}
@@ -249,12 +262,56 @@ func (d *Desk) watch(ctx context.Context, r *store.Request, log io.Writer) error
 		}
 		fmt.Fprintf(log, "the release job wrote %s (%s); watching its pipeline\n", shortSHA(rel), subject)
 		d.log.Info("pipeline green; watching the release commit's pipeline", "request", r.ID, "release", shortSHA(rel))
-		r.Release = rel
-		d.step(r, store.StepCommit, "The release job wrote "+clip(subject, 100)+"; its pipeline is the release.", nil)
-		if err := d.store.Save(ctx, r); err != nil {
+		if err := d.watchRelease(ctx, r, rel, subject); err != nil {
 			return err
 		}
+		sha = rel
 	}
+}
+
+// watchRelease keeps the release commit being watched on the request.
+func (d *Desk) watchRelease(ctx context.Context, r *store.Request, rel, subject string) error {
+	r.Release = rel
+	d.step(r, store.StepCommit, "The release job wrote "+clip(subject, 100)+"; its pipeline is the release.", nil)
+	return d.store.Save(ctx, r)
+}
+
+// superseded answers the commit whose pipeline carries a change whose own
+// pipeline was cancelled because main moved on: the first release commit
+// after it where the repository writes one, else main's tip. It answers
+// none when a run is not green for another reason, or main has not moved
+// past the commit.
+func (d *Desk) superseded(ctx context.Context, r *store.Request, log io.Writer, sha string, bad []forge.Run) (string, error) {
+	for _, run := range bad {
+		if run.Conclusion != "cancelled" {
+			return "", nil
+		}
+	}
+	if err := d.ensureRepo(ctx, r, log); err != nil {
+		return "", err
+	}
+	tip, err := d.rev(ctx, r, log, "refs/remotes/origin/main")
+	if err != nil {
+		return "", err
+	}
+	if tip == sha {
+		return "", nil
+	}
+	if _, err := d.git(ctx, d.repoDir(r), log, "merge-base", "--is-ancestor", sha, tip); err != nil {
+		fmt.Fprintf(log, "%s is not on main's history; nothing supersedes its pipeline\n", shortSHA(sha))
+		return "", nil
+	}
+	rel, subject, err := d.releaseCommit(ctx, r, log, sha)
+	if err != nil {
+		return "", err
+	}
+	if rel == "" {
+		return tip, nil
+	}
+	if err := d.watchRelease(ctx, r, rel, subject); err != nil {
+		return "", err
+	}
+	return rel, nil
 }
 
 // settle waits until every pipeline run of a commit is over, and looks
@@ -314,17 +371,17 @@ func (d *Desk) settle(ctx context.Context, r *store.Request, log io.Writer, sha 
 }
 
 // releaseCommit is the commit a repository's own release job wrote on main
-// after the landed commit, in a repository that releases with
-// release-damnit: the first commit since it whose subject is a release
-// commit's. Its pipeline is the release. Empty where none follows.
-func (d *Desk) releaseCommit(ctx context.Context, r *store.Request, log io.Writer) (sha, subject string, err error) {
+// after a commit, in a repository that releases with release-damnit: the
+// first commit since it whose subject is a release commit's. Its pipeline
+// is the release. Empty where none follows.
+func (d *Desk) releaseCommit(ctx context.Context, r *store.Request, log io.Writer, after string) (sha, subject string, err error) {
 	if !landsWithReleaseDamnit(d.repoDir(r)) {
 		return "", "", nil
 	}
 	if err := d.ensureRepo(ctx, r, log); err != nil {
 		return "", "", err
 	}
-	res, err := d.git(ctx, d.repoDir(r), log, "log", "--reverse", "--ancestry-path", "--format=%H%x00%s", r.Commit+"..refs/remotes/origin/main")
+	res, err := d.git(ctx, d.repoDir(r), log, "log", "--reverse", "--ancestry-path", "--format=%H%x00%s", after+"..refs/remotes/origin/main")
 	if err != nil {
 		return "", "", err
 	}
