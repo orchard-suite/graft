@@ -1,5 +1,11 @@
 # Changelog
 
+## [8.1.0](https://github.com/orchard-suite/graft/compare/v8.0.4...v8.1.0) (2026-11-30)
+
+### Features
+
+* **graft:** show apps the person's page requests ([be43131](https://github.com/orchard-suite/graft/commit/be43131f0b8f27da3d734eb3ce994cd26074f447))
+
 ## [8.0.4](https://github.com/orchard-suite/graft/compare/v8.0.3...v8.0.4) (2026-11-30)
 
 ### Bug Fixes
