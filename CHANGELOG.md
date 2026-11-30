@@ -1,5 +1,11 @@
 # Changelog
 
+## [8.0.2](https://github.com/orchard-suite/graft/compare/v8.0.1...v8.0.2) (2026-11-30)
+
+### Bug Fixes
+
+* **graft:** follow the release a newer push made ([26c47ea](https://github.com/orchard-suite/graft/commit/26c47ea320fa246bb86fb6c7f80e0535a3f6ab0e))
+
 ## [8.0.1](https://github.com/orchard-suite/graft/compare/v8.0.0...v8.0.1) (2026-11-29)
 
 ### Bug Fixes
