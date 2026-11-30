@@ -1,5 +1,11 @@
 # Changelog
 
+## [8.0.3](https://github.com/orchard-suite/graft/compare/v8.0.2...v8.0.3) (2026-11-30)
+
+### Bug Fixes
+
+* **graft:** claim an item once it is back at work ([682960d](https://github.com/orchard-suite/graft/commit/682960d15fbf4de6e8fac8a577bfc35871312e2c))
+
 ## [8.0.2](https://github.com/orchard-suite/graft/compare/v8.0.1...v8.0.2) (2026-11-30)
 
 ### Bug Fixes
