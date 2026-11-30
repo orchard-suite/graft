@@ -760,11 +760,19 @@ func (s *Server) intakeList(w http.ResponseWriter, r *http.Request) {
 	app := auth.App(r.Context())
 	mine := rs[:0]
 	for _, req := range rs {
-		if req.App == app {
+		if seenBy(req, app) {
 			mine = append(mine, req)
 		}
 	}
+	s.log.InfoContext(r.Context(), "intake list answered", "app", app, "requests", len(mine))
 	writeJSON(w, http.StatusOK, views(mine))
+}
+
+// seenBy says an app may show a person this request of theirs: one the app
+// sent, or one the person sent on Graft's own page. What another app sent
+// stays with that app.
+func seenBy(req *store.Request, app string) bool {
+	return req.App == app || req.App == program.PageApp
 }
 
 func (s *Server) intakeGet(w http.ResponseWriter, r *http.Request) {
@@ -781,8 +789,9 @@ func (s *Server) intakeAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// sent reads the request named in the path, when the calling app sent it
-// for the person it names; anything else is not there, to this app.
+// sent reads the request named in the path, when it is the named person's
+// and the calling app may show it (seenBy); anything else is not there, to
+// this app.
 func (s *Server) sent(w http.ResponseWriter, r *http.Request) (*store.Request, bool) {
 	person, ok := s.asked(w, r)
 	if !ok {
@@ -793,7 +802,7 @@ func (s *Server) sent(w http.ResponseWriter, r *http.Request) (*store.Request, b
 		s.fail(w, r, err)
 		return nil, false
 	}
-	if err != nil || req.Person != person || req.App != auth.App(r.Context()) {
+	if err != nil || !strings.EqualFold(req.Person, person) || !seenBy(req, auth.App(r.Context())) {
 		writeError(w, http.StatusNotFound, "no such request")
 		return nil, false
 	}

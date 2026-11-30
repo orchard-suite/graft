@@ -319,7 +319,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
 	marks := func(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
 	var who []string
 	if f.Person != "" {
-		who = append(who, `person = ?`)
+		who = append(who, `person = ? COLLATE NOCASE`)
 		args = append(args, f.Person)
 	}
 	if len(f.Repos) > 0 {
@@ -368,7 +368,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
 // CountSince counts the requests a person made at or after t.
 func (s *Store) CountSince(ctx context.Context, person string, t time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM requests WHERE person=? AND created_at>=?`, person, t.UTC().Format(stamp)).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM requests WHERE person=? COLLATE NOCASE AND created_at>=?`, person, t.UTC().Format(stamp)).Scan(&n)
 	return n, err
 }
 

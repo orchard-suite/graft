@@ -185,7 +185,9 @@ was, and the answer. Someone who holds a lane above the lowest sees every
 request in the program's repositories, with the verdict, the plan, the
 evidence, the steps, and the log, and may stop and start the repository.
 
-An intake app sees only what it sent itself, for the person it names.
+An intake app sees what it sent itself for the person it names, and
+what that person sent on Graft's own page. It never sees what another app
+sent. The address matches in any case.
 
 ## The handle
 

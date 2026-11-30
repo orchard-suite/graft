@@ -365,11 +365,11 @@ paths:
       operationId: intakeListRequests
       tags: [intake]
       security: [{ appToken: [] }]
-      summary: List what a person sent through this app
+      summary: List what a person sent through this app or on Graft's page
       parameters: [{ $ref: "#/components/parameters/person" }]
       responses:
         "200":
-          description: Their requests from this app, newest first, at most 100.
+          description: Their requests from this app and from Graft's own page, newest first, at most 100. The address matches in any case.
           content:
             application/json:
               schema:
@@ -382,7 +382,7 @@ paths:
       operationId: intakeGetRequest
       tags: [intake]
       security: [{ appToken: [] }]
-      summary: Read one request a person sent through this app
+      summary: Read one request a person sent through this app or on Graft's page
       parameters:
         - { $ref: "#/components/parameters/id" }
         - { $ref: "#/components/parameters/person" }
@@ -400,10 +400,11 @@ paths:
       operationId: intakeGetRequestAttachment
       tags: [intake]
       security: [{ appToken: [] }]
-      summary: Read one file a person sent through this app
+      summary: Read one file a person sent through this app or on Graft's page
       description: |
-        Only to the app that sent the request, for the person it was sent
-        for; anything else is 404, as for the request itself. Gone after
+        Only to the app that sent the request, or any app when the person
+        sent it on Graft's own page, for the person it was sent for;
+        anything else is 404, as for the request itself. Gone after
         the program's `context_days`.
       parameters:
         - { $ref: "#/components/parameters/id" }

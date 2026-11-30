@@ -292,6 +292,30 @@ func TestAnAppSeesOnlyWhatItSentForThePersonItNames(t *testing.T) {
 	}
 }
 
+// An app sees what a person sent on Graft's own page too, whatever case
+// the page kept their address in, and never what another app sent.
+func TestAnAppAlsoSeesWhatThePersonSentOnGraftsPage(t *testing.T) {
+	s := newSite(t)
+	ctx := context.Background()
+	page := &store.Request{Person: "User@Example.com", Repo: "acme/web", App: program.PageApp, Doc: store.Doc{Text: "sent on the page", Lane: "user"}}
+	other := &store.Request{Person: "user@example.com", Repo: "acme/web", App: "acme-admin", Doc: store.Doc{Text: "sent through another app", Lane: "user"}}
+	for _, r := range []*store.Request{page, other} {
+		if err := s.st.Create(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var list []View
+	if code := s.call(s.intake, "GET", "/v1/requests?person=user@example.com", "", token("web-token"), &list); code != http.StatusOK || len(list) != 1 || list[0].ID != page.ID {
+		t.Fatalf("status %d list %+v", code, list)
+	}
+	if code := s.call(s.intake, "GET", "/v1/requests/"+page.ID+"?person=USER@example.com", "", token("web-token"), nil); code != http.StatusOK {
+		t.Errorf("the page's request, read by id: %d", code)
+	}
+	if code := s.call(s.intake, "GET", "/v1/requests/"+other.ID+"?person=user@example.com", "", token("web-token"), nil); code != http.StatusNotFound {
+		t.Errorf("another app's request: %d", code)
+	}
+}
+
 func TestThePageShowsAPersonTheirOwnAndStaffTheirRepositorys(t *testing.T) {
 	s := newSite(t)
 	ctx := context.Background()
