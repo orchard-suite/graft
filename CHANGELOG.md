@@ -1,5 +1,15 @@
 # Changelog
 
+## [12.0.0](https://github.com/orchard-suite/graft/compare/v11.2.1...v12.0.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** link a template's model and image ([f31e292](https://github.com/orchard-suite/graft/commit/f31e292a040f4b37ff370d5019a83872b8a4dbd1))
+
+### Features
+
+* **graft:** link a template's model and image ([f31e292](https://github.com/orchard-suite/graft/commit/f31e292a040f4b37ff370d5019a83872b8a4dbd1))
+
 ## [11.2.1](https://github.com/orchard-suite/graft/compare/v11.2.0...v11.2.1) (2026-12-02)
 
 ### Bug Fixes
