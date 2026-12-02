@@ -24,3 +24,68 @@ consumes:
 - github/orchard-suite/orrery/actions
 - github/orchard-suite/orrery/catalog
 - github/orchard-suite/dispatch/cmd/dispatch/incidents
+# What Graft lets people and agents do (decision ORC-1011). `api` is every
+# route of the page's port, the token port, and the handle port, as
+# `METHOD /path`; `pages` is the page; `commands` are the agent's handle
+# CLI inside its sandbox. The probes, the static files, the process
+# commands (serve, workspace, git-credential, version), and what Graft
+# declares to the suite at start are plumbing and belong to no feature.
+areas:
+- id: requests
+  title: Requests
+- id: repositories
+  title: Repositories
+- id: agent-sessions
+  title: Agent sessions
+features:
+- id: ask
+  title: Asking for a change
+  area: requests
+  status: released
+  surfaces:
+    api: [GET /api/me, POST /api/requests]
+    pages: [/]
+- id: app-intake
+  title: Intake from applications
+  area: requests
+  status: released
+  surfaces:
+    api: [GET /v1/requests, "GET /v1/requests/**", POST /v1/requests]
+- id: follow
+  title: Following a request
+  area: requests
+  status: released
+  surfaces:
+    api: [GET /api/requests, "GET /api/requests/**"]
+- id: retry-withdraw
+  title: Retrying and withdrawing
+  area: requests
+  status: released
+  surfaces:
+    api: ["POST /api/requests/{id}/retry", "POST /api/requests/{id}/withdraw"]
+- id: stop-switch
+  title: Stop switch
+  area: repositories
+  status: released
+  surfaces:
+    api: [POST /api/repositories/stop, POST /api/repositories/start]
+- id: tool-door
+  title: Live tools through the hub
+  area: agent-sessions
+  status: released
+  surfaces:
+    api: [GET /tools, "POST /tools/{id}/call"]
+    commands: [graft tool list, graft tool call]
+- id: evidence
+  title: Evidence
+  area: agent-sessions
+  status: released
+  surfaces:
+    api: [POST /evidence]
+    commands: [graft evidence add]
+- id: run-reports
+  title: Run reports and proof
+  area: agent-sessions
+  status: released
+  surfaces:
+    commands: [graft report *]
