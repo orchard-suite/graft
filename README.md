@@ -15,6 +15,9 @@ its roots and gains the change.
    holds in the program: a lane's members are named in the program file,
    and everyone else is in the fallback lane. What the person may see in
    the catalog hub plays no part.
+   Or a person hands an item of their own to Graft's agent in Vantage:
+   the item is the ticket, its state picks the lane, and Graft starts at
+   the investigation.
 2. **Intake.** Graft sweeps the words for secrets. A hit is quarantined:
    nothing reads it. Then it matches the request against open ones.
 3. **Screen.** One cheap model call sorts it: bug, feature, question, junk,

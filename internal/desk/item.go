@@ -296,8 +296,9 @@ func (d *Desk) fileItem(ctx context.Context, r *store.Request, log io.Writer) er
 const itemsMark = "vantage"
 
 // SweepItems reads what changed on the program's work kinds since the
-// sweep last read them, and reads again the ticket of each request whose
-// item a person wrote on or attached a file to: a plan that waits, a
+// sweep last read them. It takes each item handed to Graft's agent (Take),
+// and reads again the ticket of each request whose item a person wrote on
+// or attached a file to: a plan that waits, a
 // request that waits for a retry or may be withdrawn, and one that ended
 // and may still be retried. The hub never calls Graft (GRF-5007). The mark
 // moves only once every request it found was read, so none is passed over.
@@ -312,6 +313,7 @@ func (d *Desk) SweepItems(ctx context.Context) {
 		return
 	}
 	from, heard := mark, map[string]bool{}
+	var handed []Handoff
 	for range 100 {
 		changes, next, err := d.vantage.Changes(ctx, mark, kinds)
 		if err != nil {
@@ -319,6 +321,10 @@ func (d *Desk) SweepItems(ctx context.Context) {
 			return
 		}
 		for _, c := range changes {
+			if agent, ok := c.Delegated(); ok && agent == d.vantage.Agent() {
+				handed = append(handed, Handoff{Item: c.Item, Kind: c.Kind, By: c.Actor, Position: c.Position})
+				continue
+			}
 			if c.Person() && (c.Said() != "" || c.Type == "attached") {
 				heard[c.Item] = true
 			}
@@ -329,6 +335,12 @@ func (d *Desk) SweepItems(ctx context.Context) {
 		mark = next
 	}
 	read := true
+	for _, h := range handed {
+		if err := d.Take(ctx, h); err != nil {
+			d.log.Warn("an item handed to Graft was not taken", "item", h.Item, "error", err)
+			read = false
+		}
+	}
 	for key := range heard {
 		r, err := d.store.ByItem(ctx, key)
 		if errors.Is(err, store.ErrNotFound) {
@@ -349,10 +361,17 @@ func (d *Desk) SweepItems(ctx context.Context) {
 	}
 }
 
-// workKinds are the work kinds of the program's repositories, each once.
+// workKinds are the work kinds of the program's repositories, and those it
+// takes handed items from, each once.
 func (d *Desk) workKinds(ctx context.Context) []string {
 	seen := map[string]bool{}
 	var out []string
+	for _, it := range d.prog.Items {
+		if !seen[it.Kind] {
+			seen[it.Kind] = true
+			out = append(out, it.Kind)
+		}
+	}
 	for i := range d.prog.Repositories {
 		kind, err := d.workKind(ctx, &d.prog.Repositories[i])
 		if err != nil {

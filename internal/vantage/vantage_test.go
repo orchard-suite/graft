@@ -40,6 +40,15 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && path == "/workspaces":
 		fmt.Fprint(w, `{"workspaces":[{"slug":"acme"}]}`)
+	case r.Method == http.MethodGet && path == "/me":
+		fmt.Fprint(w, `{"userId":"u1","agent":{"id":"agt_graft01","label":"Graft"}}`)
+	case r.Method == http.MethodGet && path == "/items/WORK-9":
+		fmt.Fprint(w, `{"card":{"title":"Orders page is blank","state":"doing","owner":"owner@example.com","version":55,`+
+			`"related":{"links":[{"label":"Waits on","targets":[{"text":"WORK-3","title":"Fix the API","url":"https://vantage.example.com/w/acme/work/WORK-3"}]}]}},"body":"Nothing shows."}`)
+	case r.Method == http.MethodGet && path == "/items/WORK-9/notes" && r.URL.Query().Get("before") == "":
+		fmt.Fprint(w, `{"lines":["### 10:02 lead@example.com\n\nsecond","### 10:01 lead@example.com\n\nfirst"],"total":3,"next":40}`)
+	case r.Method == http.MethodGet && path == "/items/WORK-9/notes":
+		fmt.Fprint(w, `{"lines":["### 09:00 owner@example.com\n\nzeroth"],"total":3}`)
 	case r.Method == http.MethodPut && path == "/items":
 		fmt.Fprint(w, `{"status":"done","key":"WORK-7","line":"WORK-7 created"}`)
 	case r.Method == http.MethodGet && path == "/items/WORK-7":
@@ -99,6 +108,7 @@ func TestEachCallIsTheHubsVerbWithAKeySoAWriteSentTwiceLandsOnce(t *testing.T) {
 	}
 	want := []string{
 		`GET /workspaces `,
+		`GET /me `,
 		`PUT /items {"body":"What was asked","kind":"WORK","ref":"r1","title":"Orders"}`,
 		`POST /items/WORK-7/notes {"text":"Round 1 is ready."}`,
 		`POST /items/WORK-7/hold {"claim":60}`,
@@ -193,5 +203,63 @@ func TestAPageWithADelegationStillReads(t *testing.T) {
 	}
 	if next != 8 || len(changes) != 2 || changes[1].Said() != "/graft withdraw" {
 		t.Fatalf("got next %d, %+v", next, changes)
+	}
+}
+
+func TestAnItemHandedToGraftsAgentIsReadWholeAndItsDelegationKnown(t *testing.T) {
+	h := &hub{page: `{"changes":[` +
+		`{"position":7,"item":"WORK-9","kind":"WORK","type":"delegated","actor":"lead@example.com","actorKind":"person","data":{"to":{"by":"u1","userId":"u1","agentId":"agt_graft01"}}},` +
+		`{"position":8,"item":"WORK-9","kind":"WORK","type":"delegated","actor":"lead@example.com","actorKind":"person","data":{"to":{"by":"u1","userId":null,"agentId":null}}},` +
+		`{"position":9,"item":"WORK-9","kind":"WORK","type":"moved","actor":"lead@example.com","actorKind":"person","data":{"from":"open","to":"doing"}}` +
+		`],"next":9}`}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	c := New(srv.URL, "vat_test")
+	ctx := context.Background()
+	if err := c.Open(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c.Agent() != "agt_graft01" {
+		t.Fatalf("agent %q", c.Agent())
+	}
+	changes, _, err := c.Changes(ctx, 6, []string{"WORK"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agent, ok := changes[0].Delegated(); !ok || agent != "agt_graft01" {
+		t.Errorf("a delegation to Graft's agent: %q %v", agent, ok)
+	}
+	if _, ok := changes[1].Delegated(); ok {
+		t.Error("a delegation to any agent named Graft's")
+	}
+	if _, ok := changes[2].Delegated(); ok {
+		t.Error("a move read as a delegation")
+	}
+	text, err := c.Read(ctx, "WORK-9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text.Title != "Orders page is blank" || text.Body != "Nothing shows." || text.State != "doing" || text.Version != 55 || text.Owner != "owner@example.com" {
+		t.Errorf("read %+v", text)
+	}
+	if len(text.Notes) != 3 || !strings.HasSuffix(text.Notes[0], "zeroth") || !strings.HasSuffix(text.Notes[2], "second") {
+		t.Errorf("notes, oldest first: %q", text.Notes)
+	}
+	if len(text.Links) != 1 || text.Links[0] != "Waits on: WORK-3 (Fix the API) https://vantage.example.com/w/acme/work/WORK-3" {
+		t.Errorf("links %q", text.Links)
+	}
+}
+
+func TestATokenThatSignsInNoAgentIsRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/workspaces") {
+			fmt.Fprint(w, `{"workspaces":[{"slug":"acme"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"userId":"u1","agent":null}`)
+	}))
+	defer srv.Close()
+	if err := New(srv.URL, "vat_test").Open(context.Background()); err == nil || !strings.Contains(err.Error(), "signs in no agent") {
+		t.Fatalf("opened with a token that signs in no agent: %v", err)
 	}
 }

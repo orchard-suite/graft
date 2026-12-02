@@ -60,6 +60,10 @@ func WorkKind(vantageFile []byte, repo *Repository) (string, error) {
 // intake app may take the name.
 const PageApp = "graft"
 
+// ItemApp is the app a request opened from an item handed to Graft's agent
+// is from (GRF-5008). No intake app may take the name.
+const ItemApp = "vantage"
+
 // VersionMark is where the version goes in an intake app's tag.
 const VersionMark = "{version}"
 
@@ -90,6 +94,31 @@ type Program struct {
 	Notices string `yaml:"notices"`
 	// Ticket says what each run writes on the request's ticket.
 	Ticket Ticket `yaml:"ticket"`
+	// Items are the work kinds Graft takes an item from when a person, or
+	// a routine for one, hands it to Graft's agent (GRF-5008).
+	Items []Items `yaml:"items"`
+}
+
+// Items says how Graft takes the items of one work kind handed to its
+// agent: the repository they change, and the lane a run takes from the
+// state the item moved into, never from who moved it (GRF-5008).
+type Items struct {
+	Kind       string `yaml:"kind"`
+	Repository string `yaml:"repository"`
+	// Lanes maps a state of the kind to a lane. An item handed over in a
+	// state the map leaves out is not taken, and the item says why.
+	Lanes map[string]string `yaml:"lanes"`
+}
+
+// ItemsOf is how the program takes the items of a kind, or nil when it
+// takes none.
+func (p *Program) ItemsOf(kind string) *Items {
+	for i := range p.Items {
+		if p.Items[i].Kind == kind {
+			return &p.Items[i]
+		}
+	}
+	return nil
 }
 
 // Ticket is what each run of a request writes on its ticket. Runs and
@@ -600,8 +629,8 @@ func (p *Program) check() error {
 		if !slug.MatchString(in.App) {
 			return fmt.Errorf("intake app %q: want a slug", in.App)
 		}
-		if in.App == PageApp {
-			return fmt.Errorf("intake app %s: that is the page's own name", in.App)
+		if in.App == PageApp || in.App == ItemApp {
+			return fmt.Errorf("intake app %s: that name is Graft's own", in.App)
 		}
 		for j, pp := range in.Paths {
 			clean, ok := inside(pp)
@@ -624,6 +653,31 @@ func (p *Program) check() error {
 			return fmt.Errorf("intake app %s lists %s twice", in.App, in.Repository)
 		}
 		apps[k] = true
+	}
+	kinds := map[string]bool{}
+	for i := range p.Items {
+		it := &p.Items[i]
+		it.Kind = strings.ToUpper(strings.TrimSpace(it.Kind))
+		if !workKind.MatchString(it.Kind) {
+			return fmt.Errorf("items %d: kind %q is not a Vantage kind's prefix, such as WORK", i+1, it.Kind)
+		}
+		if kinds[it.Kind] {
+			return fmt.Errorf("items: kind %s is listed twice", it.Kind)
+		}
+		kinds[it.Kind] = true
+		repo := p.Repository(it.Repository)
+		if repo == nil {
+			return fmt.Errorf("items %s: repository %q is not listed", it.Kind, it.Repository)
+		}
+		it.Repository = repo.Path
+		if len(it.Lanes) == 0 {
+			return fmt.Errorf("items %s: lanes maps at least one state to a lane", it.Kind)
+		}
+		for state, lane := range it.Lanes {
+			if p.Lane(lane) == nil {
+				return fmt.Errorf("items %s: state %s maps to lane %q, which is not listed", it.Kind, state, lane)
+			}
+		}
 	}
 	return nil
 }

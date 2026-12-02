@@ -356,9 +356,9 @@ func (d *Desk) repo(r *store.Request) (*program.Repository, error) {
 }
 
 // intakeApp is the request's intake app in the program file, or nil for a
-// request made on Graft's own page.
+// request made on Graft's own page or opened from an item handed over.
 func (d *Desk) intakeApp(r *store.Request) (*program.Intake, error) {
-	if r.App == program.PageApp {
+	if r.App == program.PageApp || r.App == program.ItemApp {
 		return nil, nil
 	}
 	return d.prog.IntakeFor(r.App, r.Repo)

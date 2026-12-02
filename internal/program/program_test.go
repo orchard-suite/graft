@@ -424,3 +424,29 @@ func TestARepositoryNamesItsOwnCheck(t *testing.T) {
 		t.Error("a check with an empty word was taken")
 	}
 }
+
+func TestTheProgramNamesTheKindsItTakesHandedItemsFromAndTheirLanes(t *testing.T) {
+	p, err := Parse([]byte(sample + "items:\n- { kind: work, repository: ACME/API, lanes: { doing: developer, review: user } }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := p.ItemsOf("WORK")
+	if it == nil || it.Repository != "acme/api" || it.Lanes["doing"] != "developer" || p.ItemsOf("OTHER") != nil {
+		t.Fatalf("items: %+v", p.Items)
+	}
+	for name, items := range map[string]string{
+		"a kind that is no prefix": "- { kind: work-1, repository: acme/api, lanes: { doing: developer } }",
+		"a repository not listed":  "- { kind: WORK, repository: acme/other, lanes: { doing: developer } }",
+		"a lane not listed":        "- { kind: WORK, repository: acme/api, lanes: { doing: builder } }",
+		"no state mapped":          "- { kind: WORK, repository: acme/api }",
+		"a kind listed twice":      "- { kind: WORK, repository: acme/api, lanes: { doing: developer } }\n- { kind: WORK, repository: acme/web, lanes: { doing: developer } }",
+		"a key it does not know":   "- { kind: WORK, repository: acme/api, lanes: { doing: developer }, lane: developer }",
+	} {
+		if _, err := Parse([]byte(sample + "items:\n" + items + "\n")); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+	if _, err := Parse([]byte(strings.Replace(sample, "intake:\n", "intake:\n- { app: vantage, repository: acme/api, environment: production }\n", 1))); err == nil {
+		t.Error("an intake app took the handed items' name")
+	}
+}
