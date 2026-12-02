@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.3.0](https://github.com/orchard-suite/graft/compare/v9.2.0...v9.3.0) (2026-12-02)
+
+### Features
+
+* **graft:** list templates and runs in the catalog ([99dbb5c](https://github.com/orchard-suite/graft/commit/99dbb5c149ade67faf064fc3d1795262ee32c83a))
+
 ## [9.2.0](https://github.com/orchard-suite/graft/compare/v9.1.0...v9.2.0) (2026-12-02)
 
 ### Features
