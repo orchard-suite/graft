@@ -1,5 +1,11 @@
 # Changelog
 
+## [11.1.0](https://github.com/orchard-suite/graft/compare/v11.0.0...v11.1.0) (2026-12-02)
+
+### Features
+
+* **graft:** report each run live on its item ([d6d17c1](https://github.com/orchard-suite/graft/commit/d6d17c1156c72f0102000d446885359eb1a7de6e))
+
 ## [11.0.0](https://github.com/orchard-suite/graft/compare/v10.2.0...v11.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
