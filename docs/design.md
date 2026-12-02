@@ -617,7 +617,7 @@ put on its item go back in its `out/`. A change run keeps its place in
 its commits, as before.
 
 **Three caps.** Runs at once for each person, a budget for each run (the
-runtime stops a run at it), and a budget for each template in a window.
+gate stops a run at it), and a budget for each template in a window.
 Past a cap the run waits, and its item says why.
 
 **In the catalog.** Each template is a catalog entry, with its version,

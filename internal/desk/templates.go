@@ -142,7 +142,14 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.Temp
 		_, _ = box.WS.Run(ctx, io.Discard, shell.Cmd{Dir: dir, Args: []string{"rm", "-f", answer}})
 		s := runtime.Session{Dir: dir, Key: fmt.Sprintf("graft-%s-%d", id, i+1), Model: t.Model, MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
 			Prompt: strings.TrimSpace(t.Instructions) + "\n\n## Test task\n\n" + task.Task + "\n\nWrite your whole answer in " + outDir + "/answer.md, in plain words." + sessionEnds}
+		s.Token = secret
+		if err := d.holdBudget(ctx, store.TemplateRequest(t.Name), s.Budget); err != nil {
+			return fail(err)
+		}
 		use, runErr := box.RT.Run(ctx, s, io.Discard)
+		if spent := d.releaseBudget(ctx, store.TemplateRequest(t.Name)); spent != "" {
+			runErr = runtime.ErrBudget
+		}
 		_ = box.RT.Stop(context.WithoutCancel(ctx), s.Key)
 		a := agentRunOf(store.TemplateRequest(t.Name), agentPart{stage: store.SpendWork, round: t.Version, try: i + 1}, s, use, runErr)
 		if err := d.store.AddAgentRun(context.WithoutCancel(ctx), &a); err != nil {

@@ -63,8 +63,12 @@ type Config struct {
 	// files, and its logs; the mover reads it once. RepoDir holds the runner's
 	// own clones, the only place it runs git. WorkDir is the agent's: the
 	// runner reaches it only through the workspace at WorkspaceURL.
-	DataDir      string
-	RepoDir      string
+	DataDir string
+	RepoDir string
+	// EngineSocket is where the agents' engine answers, in the shared
+	// kind: its container's socket. Unset, as on a laptop, the engine runs
+	// in Graft's own process.
+	EngineSocket string
 	WorkDir      string
 	WorkspaceURL string
 
@@ -181,6 +185,7 @@ func FromEnv() (Config, error) {
 		DatabaseURL:          os.Getenv("GRAFT_DATABASE_URL"),
 		DatabaseAuth:         env("GRAFT_DATABASE_AUTH", DatabasePassword),
 		DataDir:              env("GRAFT_DATA_DIR", "data"),
+		EngineSocket:         os.Getenv("GRAFT_ENGINE_SOCKET"),
 		RepoDir:              env("GRAFT_REPO_DIR", "repos"),
 		WorkDir:              env("GRAFT_WORK_DIR", "work"),
 		WorkspaceURL:         env("GRAFT_WORKSPACE_URL", "http://127.0.0.1:8090"),
@@ -280,6 +285,11 @@ func (c Config) check() error {
 		return fmt.Errorf("GRAFT_DATABASE_AUTH %q: want %s or %s", c.DatabaseAuth, DatabasePassword, DatabaseAzure)
 	}
 	need("GRAFT_MODEL_KEY_FILE", c.ModelKeyFile)
+	for name, model := range map[string]string{"GRAFT_SCREEN_MODEL": c.ScreenModel, "GRAFT_INVESTIGATE_MODEL": c.InvestigateModel, "GRAFT_BUILD_MODEL": c.BuildModel} {
+		if err := program.ClaudeModel(model); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
 	if c.ModelKeyHeader != "x-api-key" && c.ModelKeyHeader != "authorization" {
 		return fmt.Errorf("GRAFT_MODEL_KEY_HEADER %q: want x-api-key or authorization", c.ModelKeyHeader)
 	}

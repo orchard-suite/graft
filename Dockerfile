@@ -1,13 +1,14 @@
-# Graft image: the binary, the Ion engine, the Claude Code CLI,
+# Graft image: the binary, Claude Code (the agents' engine, GRF-4001),
 # release-damnit with the ssh-keygen that signs its landing proofs, and the
 # toolchains the repositories Graft works in build and test with (Go, Node,
-# .NET, Python with uv, Rust). One image serves three containers: `ion
-# serve` (the engine the agents run in), `graft workspace` (where the gate
-# runs), and `graft` (the ports and the workers). The engine and the
-# workspace need the toolchains: an agent builds and tests in one, and the
-# gate re-runs the repository's check in the other. The engine's container
-# also runs `graft tool` and `graft evidence`, the agent's handle, and
-# `graft report`, from the same binary.
+# .NET, Python with uv, Rust). One image serves three containers: `graft
+# engine serve` (the engine the agents run in, which runs Claude Code for
+# each prompt), `graft workspace` (where the gate runs), and `graft` (the
+# ports and the workers). The engine and the workspace need the
+# toolchains: an agent builds and tests in one, and the gate re-runs the
+# repository's check in the other. The engine's container also runs `graft
+# tool` and `graft evidence`, the agent's handle, and `graft report`, from
+# the same binary.
 # The image holds the system libraries Chromium needs, and no browser: the
 # workspace installs the one a repository's own Playwright wants. The
 # workspace reads the files a person sends with poppler (a PDF's text, and
@@ -20,9 +21,6 @@
 # alike, and keeps it across sandboxes so each request starts warm.
 #
 # Every version here is pinned. Bump deliberately.
-ARG ENGINE_IMAGE=ghcr.io/dsswift/ion/engine:3.8.3
-FROM ${ENGINE_IMAGE} AS engine
-
 FROM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -35,7 +33,7 @@ FROM ubuntu:24.04
 ARG GO_VERSION=1.27.2
 ARG NODE_VERSION=24.22.0
 ARG DOTNET_SDK_VERSION=10.0.402
-ARG CLAUDE_CODE_VERSION=2.1.301
+ARG CLAUDE_CODE_VERSION=2.1.331
 ARG RUST_VERSION=1.97.1
 ARG UV_VERSION=0.13.5
 ARG RELEASE_DAMNIT_VERSION=1.14.0
@@ -90,8 +88,9 @@ RUN curl -fsSL "https://github.com/dsswift/release-damnit/releases/download/v${R
       -o /usr/local/bin/release-damnit \
  && chmod +x /usr/local/bin/release-damnit
 
-# Claude Code CLI, the engine's model backend. It hangs on any prompt under a
-# bare virtual CPU model, such as kvm64; a host CPU model runs it.
+# Claude Code, the agents' engine. It reaches the model only through
+# Graft's gate (ANTHROPIC_BASE_URL). It hangs on any prompt under a bare
+# virtual CPU model, such as kvm64; a host CPU model runs it.
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
 
 # The package caches, under one folder a deployment may keep across
@@ -106,7 +105,6 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright \
     PIP_CACHE_DIR=/cache/pip
 RUN mkdir -p /cache && chown 1000:1000 /cache
 
-COPY --from=engine /ion /usr/local/bin/ion
 COPY --from=build /out/graft /usr/local/bin/graft
 
 # uid 1000 is the base image's `ubuntu` user.

@@ -51,7 +51,11 @@ type agentPart struct {
 // a note a person writes to the run reaches it (VAN-3065).
 func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runtime.Session, log io.Writer) error {
 	s.Prompt += d.toldNow(r) + sessionEnds
+	s.Token = d.secret(r)
 	rt := d.box(r).RT
+	if err := d.holdBudget(ctx, r.ID, s.Budget); err != nil {
+		return fmt.Errorf("the run's budget could not be held at the gate: %w", err)
+	}
 	lv := d.running(r.ID)
 	if lv != nil {
 		lv.mu.Lock()
@@ -59,6 +63,11 @@ func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runt
 		lv.mu.Unlock()
 	}
 	use, err := rt.Run(ctx, s, log)
+	if spent := d.releaseBudget(ctx, r.ID); spent != "" {
+		// The gate refused the run's next model call, and so it ended.
+		fmt.Fprintf(log, "the gate stopped the run: %s\n", spent)
+		err = runtime.ErrBudget
+	}
 	if lv != nil {
 		lv.mu.Lock()
 		lv.agent = nil
@@ -92,7 +101,15 @@ Your run ends when you stop. Graft then ends your session, and every command sti
 
 // askModel asks a model one question and keeps what it consumed.
 func (d *Desk) askModel(ctx context.Context, r *store.Request, p agentPart, s runtime.Session, log io.Writer) (string, error) {
+	s.Token = d.secret(r)
+	if err := d.holdBudget(ctx, r.ID, s.Budget); err != nil {
+		return "", fmt.Errorf("the run's budget could not be held at the gate: %w", err)
+	}
 	out, use, err := d.box(r).RT.Ask(ctx, s)
+	if spent := d.releaseBudget(ctx, r.ID); spent != "" {
+		fmt.Fprintf(log, "the gate stopped the run: %s\n", spent)
+		err = runtime.ErrBudget
+	}
 	d.spent(ctx, r, p, s, use, err, log)
 	return out, err
 }
@@ -138,8 +155,6 @@ func agentRunOf(request string, p agentPart, s runtime.Session, use runtime.Usag
 	switch use.From {
 	case runtime.FromRun:
 		a.Cost = store.CostReported
-	case runtime.FromStop:
-		a.Cost = store.CostStopped
 	default:
 		a.Cost, a.CostUSD = store.CostUnknown, 0
 	}

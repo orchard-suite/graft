@@ -178,11 +178,12 @@ func TestAPodLeftBehindIsReplaced(t *testing.T) {
 func TestTheAgentRunsInsideThePod(t *testing.T) {
 	k, c := newCluster(t)
 	ctx := context.Background()
-	// A stand-in for the ion CLI: it writes its arguments and its stdin.
-	bin := filepath.Join(t.TempDir(), "ion")
-	// It ends as the ion CLI does: with the run's report, on stderr.
-	script := "#!/bin/sh\necho \"args: $*\"\necho \"prompt: $(cat)\"\n[ \"$1\" = prompt ] && [ -n \"$FAIL\" ] && exit 124\n" +
-		"echo 'Run: {\"model\":\"m\",\"costUsd\":0.42,\"turns\":3,\"durationMs\":4200,\"inputTokens\":100,\"outputTokens\":20,\"cacheReadTokens\":5000,\"cacheCreationTokens\":300}' >&2\nexit 0\n"
+	// A stand-in for graft beside the engine: it writes its arguments and
+	// the request it was fed, and ends as the engine does, with the run's
+	// report.
+	bin := filepath.Join(t.TempDir(), "graft")
+	script := "#!/bin/sh\necho \"args: $*\"\necho \"request: $(cat)\"\n" +
+		"echo 'Run: {\"results\":1,\"model\":\"claude-sonnet-5-5\",\"costUsd\":0.42,\"turns\":3,\"durationMs\":4200,\"inputTokens\":100,\"outputTokens\":20,\"cacheReadTokens\":5000,\"cacheCreationTokens\":300,\"end\":\"done\",\"answer\":\"built\"}'\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -191,24 +192,26 @@ func TestTheAgentRunsInsideThePod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, use, err := box.RT.Ask(ctx, runtime.Session{Dir: c.work, Key: "graft-abc-build", Model: "m", Timeout: time.Minute, Budget: 2, Prompt: "build the plan\nwith two lines"})
+	var log strings.Builder
+	use, err := box.RT.Run(ctx, runtime.Session{Dir: c.work, Key: "graft-abc-build", Model: "claude-sonnet-5-5", Timeout: time.Minute, Budget: 2, Token: "s3cret", Prompt: "build the plan\nwith two lines"}, &log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if use.From != runtime.FromRun || use.CostUSD != 0.42 || use.Turns != 3 || use.CacheReadTokens != 5000 || use.Duration != 4200*time.Millisecond {
 		t.Errorf("the run's report did not cross the workspace: %+v", use)
 	}
-	if strings.Contains(out, "Run: ") {
-		t.Errorf("the answer carries the runtime's report: %q", out)
-	}
-	for _, want := range []string{"args: prompt --attach --model m", "--key graft-abc-build", "--max-budget 2.00", "prompt: build the plan\nwith two lines"} {
+	out := log.String()
+	for _, want := range []string{"args: engine run", `"key":"graft-abc-build"`, `"model":"claude-sonnet-5-5"`, `"token":"s3cret"`, `"prompt":"build the plan`} {
 		if !strings.Contains(out, want) {
-			t.Errorf("the agent's output %q lacks %q", out, want)
+			t.Errorf("what crossed %q lacks %q", out, want)
 		}
 	}
-	left, _ := filepath.Glob(filepath.Join(c.work, ".prompt-*"))
+	if strings.Contains(out, "budget") {
+		t.Errorf("the engine was told a budget the gate holds: %q", out)
+	}
+	left, _ := filepath.Glob(filepath.Join(c.work, ".engine-*"))
 	if len(left) != 0 {
-		t.Errorf("prompt files left behind: %v", left)
+		t.Errorf("request files left behind: %v", left)
 	}
 }
 

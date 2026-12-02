@@ -1,0 +1,288 @@
+package claude
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"path"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/runtime"
+	"github.com/orchard-suite/graft/internal/shell"
+)
+
+// Name is the runtime's name, as Annals records it.
+const Name = "claude-code"
+
+// New is the runtime that reaches the engine at socket, the engine
+// container's (`graft engine serve`). With no socket, as on a laptop, the
+// engine runs here, in this process.
+func New(socket string, dir string) runtime.Runtime {
+	if socket == "" {
+		return &Local{Engine: NewEngine(dir)}
+	}
+	return &Client{Socket: socket}
+}
+
+// Local runs the engine in this process.
+type Local struct{ Engine *Engine }
+
+func (l *Local) Name() string { return Name }
+
+func (l *Local) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
+	t := &tail{}
+	start := time.Now()
+	l.Engine.Run(ctx, requestOf(s), io.MultiWriter(out, t))
+	return outcome(t.String(), time.Since(start))
+}
+
+func (l *Local) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
+	s.Key = ""
+	t := &tail{}
+	start := time.Now()
+	rep := l.Engine.Run(ctx, requestOf(s), t)
+	use, err := outcome(t.String(), time.Since(start))
+	return rep.Answer, use, err
+}
+
+func (l *Local) Tell(_ context.Context, key, words string) error { return l.Engine.Tell(key, words) }
+
+func (l *Local) Stop(_ context.Context, key string) error {
+	l.Engine.Stop(key)
+	return nil
+}
+
+// Serve answers the engine's socket: a prompt's run, streamed, ending
+// with its report; words for a running session; a stop; and its health.
+func Serve(ctx context.Context, l net.Listener, e *Engine) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /run", func(w http.ResponseWriter, r *http.Request) {
+		var req Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		e.Run(r.Context(), req, flusher{w})
+	})
+	mux.HandleFunc("POST /tell", func(w http.ResponseWriter, r *http.Request) {
+		var t struct{ Key, Words string }
+		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := e.Tell(t.Key, t.Words); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
+		var t struct{ Key string }
+		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		e.Stop(t.Key)
+	})
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// flusher sends each write as it is made.
+type flusher struct{ w http.ResponseWriter }
+
+func (f flusher) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	if fl, ok := f.w.(http.Flusher); ok {
+		fl.Flush()
+	}
+	return n, err
+}
+
+// Client reaches the engine at its socket.
+type Client struct{ Socket string }
+
+func (c *Client) Name() string { return Name }
+
+func (c *Client) http() *http.Client {
+	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", c.Socket)
+	}}}
+}
+
+func (c *Client) post(ctx context.Context, route string, body any) (*http.Response, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://engine"+route, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("claude code: no engine at %s: %w", c.Socket, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		resp.Body.Close()
+		return nil, fmt.Errorf("claude code engine %s: %s: %s", route, resp.Status, strings.TrimSpace(string(msg)))
+	}
+	return resp, nil
+}
+
+// Stream sends a prompt to the engine and copies its run to out, ending
+// with the run's report.
+func (c *Client) Stream(ctx context.Context, r Request, out io.Writer) error {
+	resp, err := c.post(ctx, "/run", r)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(out, resp.Body)
+	return err
+}
+
+func (c *Client) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
+	t := &tail{}
+	start := time.Now()
+	if err := c.Stream(ctx, requestOf(s), io.MultiWriter(out, t)); err != nil {
+		if use, done := outcome(t.String(), time.Since(start)); use.Reported() {
+			return use, done
+		}
+		return runtime.Usage{Duration: time.Since(start)}, err
+	}
+	return outcome(t.String(), time.Since(start))
+}
+
+func (c *Client) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
+	s.Key = ""
+	t := &tail{}
+	start := time.Now()
+	if err := c.Stream(ctx, requestOf(s), t); err != nil {
+		return "", runtime.Usage{Duration: time.Since(start)}, err
+	}
+	rep, _ := ReportOf(t.String())
+	use, err := outcome(t.String(), time.Since(start))
+	return rep.Answer, use, err
+}
+
+func (c *Client) Tell(ctx context.Context, key, words string) error {
+	resp, err := c.post(ctx, "/tell", map[string]string{"Key": key, "Words": words})
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+func (c *Client) Stop(ctx context.Context, key string) error {
+	resp, err := c.post(ctx, "/stop", map[string]string{"Key": key})
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// Health says whether the engine answers at its socket.
+func (c *Client) Health(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/health", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("engine health: %s", resp.Status)
+	}
+	return nil
+}
+
+// Commands is somewhere else that runs commands and holds files: a
+// sandbox's workspace.
+type Commands interface {
+	Run(ctx context.Context, log io.Writer, cmd shell.Cmd) (shell.Result, error)
+	Put(ctx context.Context, path string, r io.Reader) error
+	Remove(ctx context.Context, path string) error
+}
+
+// Remote reaches the engine through a sandbox's workspace, which runs
+// `graft engine` beside it. A prompt crosses as a file.
+type Remote struct {
+	In Commands
+	// Scratch is a directory in the sandbox where prompt files go.
+	Scratch string
+	n       atomic.Int64
+}
+
+func (c *Remote) Name() string { return Name }
+
+// engine runs `graft engine <args>` in the sandbox, fed a file of body.
+func (c *Remote) engine(ctx context.Context, out io.Writer, dir string, body any, args ...string) (shell.Result, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return shell.Result{}, err
+	}
+	file := path.Join(c.Scratch, fmt.Sprintf(".engine-%d", c.n.Add(1)))
+	if err := c.In.Put(ctx, file, bytes.NewReader(b)); err != nil {
+		return shell.Result{}, err
+	}
+	defer c.In.Remove(context.WithoutCancel(ctx), file)
+	// $0 is the file; the rest is the command, fed the file.
+	argv := append([]string{"sh", "-c", `exec "$@" < "$0"`, file, "graft", "engine"}, args...)
+	return c.In.Run(ctx, out, shell.Cmd{Dir: dir, Args: argv})
+}
+
+func (c *Remote) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
+	start := time.Now()
+	res, err := c.engine(ctx, out, s.Dir, requestOf(s), "run")
+	use, ended := outcome(shell.Tail(res.Output, tailMax), time.Since(start))
+	if _, ok := ReportOf(res.Output); !ok && err != nil {
+		return use, err
+	}
+	return use, ended
+}
+
+func (c *Remote) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
+	s.Key = ""
+	var b strings.Builder
+	start := time.Now()
+	res, err := c.engine(ctx, &b, s.Dir, requestOf(s), "run")
+	rep, ok := ReportOf(res.Output)
+	use, ended := outcome(shell.Tail(res.Output, tailMax), time.Since(start))
+	if !ok && err != nil {
+		return "", use, err
+	}
+	return rep.Answer, use, ended
+}
+
+func (c *Remote) Tell(ctx context.Context, key, words string) error {
+	if _, err := c.engine(ctx, io.Discard, c.Scratch, map[string]string{"Key": key, "Words": words}, "tell"); err != nil {
+		return fmt.Errorf("claude code tell: %w", err)
+	}
+	return nil
+}
+
+func (c *Remote) Stop(ctx context.Context, key string) error {
+	if _, err := c.engine(ctx, io.Discard, c.Scratch, map[string]string{"Key": key}, "stop"); err != nil {
+		return fmt.Errorf("claude code stop: %w", err)
+	}
+	return nil
+}

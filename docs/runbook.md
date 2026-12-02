@@ -108,6 +108,7 @@ limits:
     revise: 2             # a round that answers the approvers; investigate's when left out, and never less
     build: 3              # each builder run; three fifths of spend_usd when left out
     prove: 1              # the prover of each build; a fifth of spend_usd when left out
+    tokens: 10000000      # tokens of every kind one run may spend on models with no price in the catalog; ten million when left out
   working: 2              # requests worked at once
   plan_rounds: 3          # rounds a plan may take; at the last, it stands as it is
   requests_per_hour: 10   # per person
@@ -296,10 +297,21 @@ each, with a budget each. The screen is a fixed few cents.
 | `limits.budget.revise` | `investigate`'s, and never less | The investigator of a round that answers the approvers |
 | `limits.budget.build` | Three fifths of `spend_usd`: $3.00 | Each builder run |
 | `limits.budget.prove` | A fifth of `spend_usd`: $1.00 | The prover of a build its builder says is finished, apart from the builder's budget (GRF-6005) |
+| `limits.budget.tokens` | 10,000,000 | Tokens of every kind one run may spend on models the catalog gives no price |
 | `limits.spend_usd` | $5.00 | Only the base the defaults above are shares of |
 
+The gate holds the budget (GRF-4001), not the agent's engine. Before a
+run, Graft holds it at the gate to its budget, from what the gate has
+counted of the request so far. Each model call the run makes is priced
+from its model's catalog entry as it passes. Once the run's spend reaches
+its budget, the gate refuses its next call with an answer that says the
+budget is spent, and Claude Code ends the run on it; tokens of a model
+with no price count against `limits.budget.tokens` instead. The run then
+ends as stopped at its budget (`capped`), and its log says the gate
+stopped it.
+
 Graft tells the agent its budget, and holds a fifth of it back. When a
-run reaches the rest, the runtime stops it between turns, and Graft asks
+run reaches the rest, the gate stops it, and Graft asks
 the same session, with the fifth held back and at most 8 turns, to write
 what it must now: the investigator its verdict and plan from what it found,
 the builder a commit of what is done and a list of what is left, the prover
@@ -351,9 +363,10 @@ the ticket's description.
   item, on its page. From an approver (the person, for a work run), swept
   for secrets, it reaches the live agent session at its next turn, and
   the run's steps say so; between prompts it waits for the next one. A
-  note sent while no run works joins the next round. Graft hands it with
-  the engine's own steer (`ion rpc`), which answers nothing: a note that
-  lands as a prompt ends reaches no one, though it stays on the item.
+  note sent while no run works joins the next round. Graft hands it to
+  the run's Claude Code as its next message, which it reads at its next
+  turn: a note that lands as a prompt ends reaches no one, though it
+  stays on the item.
 - **Screenshots.** A plan that changes what people see names the screens
   and how its builder shows them. The builder takes them with the
   repository's own end-to-end tooling (its Playwright setup, for one) and
@@ -383,10 +396,12 @@ Every prompt Graft sends an agent (the screen, each investigator try, each
 builder round, the prover, each wind-down) is an agent run, kept with what the agent
 runtime said it spent (GRF-6004): dollars, model, tokens in and out, cache
 reads and writes, turns, time, and how it ended. A run that failed, timed
-out, or was stopped at its budget is kept too. The figure is Ion's own, from
-its model catalog's prices; Graft estimates nothing. A run Ion reported
-nothing of (a timeout, a lost stream) is `unknown` and adds no dollars. This
-needs the ion 3.8 CLI, which the image carries.
+out, or was stopped at its budget is kept too. The figure is Claude Code's
+own, from each result it writes, at its own list prices (GRF-4001); Graft
+estimates nothing. A run Claude Code reported nothing of (a timeout before
+its first result, a crash) is `unknown` and adds no dollars. The gate's own
+count, priced from the catalog, sits beside it on the run's entry
+(below).
 
 - **On the page.** A request's **Details** show its spend: the total, each
   stage of each round, and every agent run, folded. Only who runs its
@@ -405,8 +420,8 @@ needs the ion 3.8 CLI, which the image carries.
   | `agent_runs` | Agent runs | How many agent runs it took |
 
   A request no agent ran for has none of them. Requests worked before 6.5
-  have no cost: Ion never kept a session's spend by the key Graft names it
-  by, so none could be filled in.
+  have no cost: their engine never kept a session's spend by the key
+  Graft names it by, so none could be filled in.
 - **On the ticket.** Only with `ticket.cost` (above).
 - **Counted.** `graft.agent.spend` and `graft.agent.runs` (Metrics,
   below).
@@ -421,8 +436,12 @@ where nothing can hide from it:
   output, cache read, and cache write tokens, by model. A call whose
   usage cannot be read (a stream cut short) counts as a call of unknown
   usage and adds no tokens. An error answer from the provider is no model
-  call. Calls from the shared engine (`GRAFT_SANDBOX=shared`) name no
-  session, so they are only counted in the metrics.
+  call. The engine gives each run's Claude Code its session's secret, so
+  the shared engine's calls count against their request too; a call from
+  the pod's loopback with no session's secret is counted in the metrics
+  alone. Claude Code is kept to the run's own calls
+  (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`): no session title, no
+  telemetry, no update check.
 - **Sandbox time.** Each start, suspend, resume, and end of a run's
   sandbox is kept. Its time is every span it ran, from when it was asked
   for; time suspended is not in it. The shared engine keeps no time.
@@ -857,9 +876,27 @@ approvers let in (GRF-2008).
 | `GRAFT_METRICS_EVERY` | `30s` | How often they are sent |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the server's own telemetry, set up by the platform kit: a span and `http.server.request.duration` per route and port, build info, and the process's CPU and memory |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
+| `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
 
-The Ion engine is found through its own variables (`ION_DATA_DIR`,
-`ION_SOCKET_PATH`).
+## The agents' engine
+
+The agents run on Claude Code (GRF-4001), which the image carries,
+pinned. `graft engine serve` answers the socket `GRAFT_ENGINE_SOCKET` and
+runs Claude Code for each prompt, in its own container, where the
+agent's clone and tools are: without a screen, stream-json in and out,
+with no permission prompts (the sandbox is the fence). Each keyed session
+keeps Claude Code's own session id, which the engine names itself and
+keeps beside the socket; a later prompt resumes it. A note a person writes
+reaches a running prompt as its next message.
+
+Claude Code reaches the model only through the gate: `ANTHROPIC_BASE_URL`
+is the handle port's `/model`. Its key is the session's own secret, which
+Graft hands the engine with each prompt. Where a sandbox holds no secret
+(one claimed warm from a pool, which the gate knows by its address), the
+engine starts Claude Code with a key that is no credential, through its
+`apiKeyHelper`, so it needs no login. No engine config file is an
+estate's to write. Only a Claude model runs: a template or a stage that
+names another provider's model refuses to start.
 
 ## A sandbox from the hub's job starter
 
@@ -924,23 +961,21 @@ spec:
   - { name: work, emptyDir: {} }
   - { name: engine, emptyDir: {} }
   containers:
-  - name: engine                         # the agent runtime
-    image: registry.example.com/graft:5.1.0
-    command: [/usr/bin/tini, --, ion, serve]
+  - name: engine                         # the agents' engine: Claude Code behind a socket
+    image: registry.example.com/graft:13.0.0
+    command: [/usr/bin/tini, --, graft, engine, serve]
     env:
-    - { name: ION_DATA_DIR, value: /engine }
-    - { name: ION_SOCKET_PATH, value: /engine/engine.sock }
+    - { name: GRAFT_ENGINE_SOCKET, value: /engine/engine.sock }
     volumeMounts:
     - { name: work, mountPath: /work }
     - { name: engine, mountPath: /engine }
-    readinessProbe: { exec: { command: [ion, health] }, periodSeconds: 2 }
+    readinessProbe: { exec: { command: [graft, engine, health] }, periodSeconds: 2 }
   - name: workspace                      # must have this name
-    image: registry.example.com/graft:5.1.0
+    image: registry.example.com/graft:13.0.0
     command: [/usr/bin/tini, --, graft, workspace]
     env:
     - { name: GRAFT_WORK_DIR, value: /work }
-    - { name: ION_DATA_DIR, value: /engine }
-    - { name: ION_SOCKET_PATH, value: /engine/engine.sock }
+    - { name: GRAFT_ENGINE_SOCKET, value: /engine/engine.sock }
     volumeMounts:
     - { name: work, mountPath: /work }
     - { name: engine, mountPath: /engine }
@@ -1075,9 +1110,13 @@ Graft cannot do these itself.
   estate's allowed signers (The landing key, above).
 - **The model's credential.** Mount it in Graft's container alone, at
   `GRAFT_MODEL_KEY_FILE`; never in the engine's, the workspace's, or a
-  sandbox pod's. In the shared kind, set the engine container's
-  `ANTHROPIC_BASE_URL` to `http://127.0.0.1:8082/model` and no key: the
-  gate takes calls from the pod's own loopback there. `trusted` is
+  sandbox pod's. In the shared kind, run the engine container as `graft
+  engine serve`, set its `ANTHROPIC_BASE_URL` to
+  `http://127.0.0.1:8082/model` and no key, and give it and the `graft`
+  container the same `GRAFT_ENGINE_SOCKET` on a shared volume. A Claude
+  subscription's token (`claude setup-token`) works as the credential with
+  `GRAFT_MODEL_KEY_HEADER=authorization`: the gate adds the OAuth beta the
+  provider asks of it. `trusted` is
   retired; a program file that says `trusted: true` refuses to start.
 - **A sign-in provider**, for a template with a tool that acts as the
   person (GRF-2009). With Microsoft Entra: an agent identity blueprint

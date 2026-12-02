@@ -29,7 +29,7 @@ never restate it.
 | `internal/hub/` | Graft's side of the catalog hub: lanes, plan runs, the tool door |
 | `internal/forge/` | The forge crossing, with a GitHub and a GitLab adapter |
 | `internal/vantage/` | The Vantage crossing: a request's ticket as an item, with a fake for tests |
-| `internal/runtime/` | The agent runtime crossing, with an Ion adapter |
+| `internal/runtime/` | The agent runtime crossing, with the Claude Code adapter and its engine |
 | `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a run of the hub's job starter (ORY-4005), and a pod per session for an estate with no starter |
 | `internal/web/` | The three ports |
 | `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |
@@ -155,6 +155,15 @@ never restate it.
   (GRF-2008).
 - Every agent run has its stage's budget from the program file, is told
   it, and is asked to write what it found before it runs out (GRF-6002).
+  The gate holds it, never the engine: once a run's priced spend reaches
+  its budget, or its tokens of models with no price the program's ceiling,
+  the gate refuses its next model call and the run ends stopped at its
+  budget (GRF-4001).
+- The agents run on Claude Code, behind `graft engine serve` in the
+  engine's container. It reaches the model only through the gate, with the
+  session's secret or no key at all, and runs Claude models alone; a
+  template that names another provider's model refuses to load. No engine
+  config file is an estate's to write (GRF-4001).
 - A build lands only when its builder says it is finished, in
   `finish.json`, never in prose, and every criterion of its plan is proven
   or waived by an approver. A run stopped at its budget or its time is never

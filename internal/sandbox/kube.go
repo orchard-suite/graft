@@ -32,7 +32,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/orchard-suite/graft/internal/desk"
-	"github.com/orchard-suite/graft/internal/runtime/ion"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
 
@@ -383,5 +383,5 @@ func (k *Kubernetes) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error)
 	ws := workspace.NewClient(address(st.Status.PodIP, k.Port))
 	ws.Token = token
 	k.Log.Info("sandbox open", "pod", name, "stage", f.Stage)
-	return &desk.Box{WS: ws, RT: &ion.Remote{In: ws, Scratch: k.WorkDir}, Timed: true, Close: shut}, nil
+	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: k.WorkDir}, Timed: true, Close: shut}, nil
 }

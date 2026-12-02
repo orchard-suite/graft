@@ -212,6 +212,14 @@ func (d *Desk) shut(ctx context.Context, r *store.Request) {
 	}
 }
 
+// secret is the secret of the request's open session, or empty while none
+// is open.
+func (d *Desk) secret(r *store.Request) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.secrets[r.ID]
+}
+
 // box is the request's open box. With none open, every call on it fails:
 // a stage that needs a sandbox must open one.
 func (d *Desk) box(r *store.Request) *Box {

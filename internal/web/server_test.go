@@ -63,6 +63,8 @@ type fakeDesk struct {
 	files    map[string][]byte
 	// approves names who the program's approvers let in.
 	approves map[string]bool
+	// spent are the requests whose run's budget is spent, and why.
+	spent map[string]string
 }
 
 // MayRetry and Retry judge as the desk does: a retry is for an approver,
@@ -162,6 +164,14 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 }
 func (f *fakeDesk) CountCall(_ context.Context, request string, c desk.ModelCall) error {
 	f.counted = append(f.counted, countedCall{request, c})
+	return nil
+}
+
+// Admit refuses a request whose run's budget the test spent.
+func (f *fakeDesk) Admit(_ context.Context, request string) error {
+	if why := f.spent[request]; why != "" {
+		return &desk.ErrSpent{Why: why}
+	}
 	return nil
 }
 

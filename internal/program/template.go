@@ -223,6 +223,8 @@ func (t *Template) check() error {
 		return fmt.Errorf("image: the image its sandbox starts from")
 	case strings.TrimSpace(t.Model) == "":
 		return fmt.Errorf("model: the model its runs use")
+	case ClaudeModel(t.Model) != nil:
+		return fmt.Errorf("model: %w", ClaudeModel(t.Model))
 	case strings.TrimSpace(t.Instructions) == "":
 		return fmt.Errorf("instructions: what its agent is told")
 	case t.Budget.Run <= 0:

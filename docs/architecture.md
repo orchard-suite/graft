@@ -10,7 +10,7 @@ a person's page ─headers─▶│ graft (ports + workers)  │ ──▶ incid
 the agent's CLI ─secret──▶│                          │ ──▶ Annals (audit)
 the forge's hook ─secret─▶└──────────────────────────┘
                               │      │        │
-                 git, REST    │      │        └─socket─▶ agent runtime (ion serve)
+                 git, REST    │      │        └─socket─▶ agents' engine (graft engine serve → claude)
                               ▼      ▼ bundles, gate            │
                            forge   graft workspace ──▶ <work>/requests/<id>/repo
                               ▲
@@ -91,10 +91,14 @@ the forge's hook ─secret─▶└───────────────
 - `internal/ghapp`: signs in to GitHub as a GitHub App and mints one short
   token per repository.
 - `internal/runtime`: the agent runtime crossing: run a prompt in a
-  directory under a model, a turn limit, a time limit, and a spend limit,
-  and answer what the run consumed (`Usage`); hand words to the run a
-  session works now (`Tell`); ask one question; stop a session.
-  `runtime/ion` is the adapter.
+  directory under a model, a turn limit, and a time limit, and answer what
+  the run consumed (`Usage`); hand words to the run a session works now
+  (`Tell`); ask one question; stop a session. A run's spend limit is the
+  gate's, not the runtime's (GRF-4001). `runtime/claude` is the adapter:
+  the `Engine` runs Claude Code for each prompt behind the engine's socket
+  (`Serve`), and Graft reaches it through the socket (`Client`), through a
+  sandbox's workspace (`Remote`, which runs `graft engine run` there), or
+  in its own process with no socket (`Local`).
 - `internal/sweep`: finds secrets in what a person sent.
 - `internal/attach`: the files a request keeps: those the person sends,
   and those its plan's approvers attach to its ticket, each marked with who
@@ -248,9 +252,23 @@ reads at most 64 KB of each as strict JSON, and code checks every field
 before anything acts on it. A file that does not pass goes back to the
 investigator once with the reason; a second failure fails the request.
 
-The runner checks that the engine answers before every prompt. The ion CLI
-starts an engine of its own when it finds none, and one started in the
-runner's container would run the agent beside the credentials.
+The engine runs Claude Code where the agent's clone and tools are: in the
+engine's container, never the runner's. With `GRAFT_ENGINE_SOCKET` set,
+the runner only ever reaches it there, and a prompt with no engine at the
+socket fails; it never starts one beside the credentials.
+
+The engine (`runtime/claude/engine.go`) starts `claude -p` for each
+prompt, stream-json both ways, in its own process group: the prompt is
+its first message, and a note `Tell` hands it is the next, which Claude
+Code reads at its next turn. Each message gets one result; when the last
+is answered the engine closes Claude Code's input and it ends. A keyed
+session's first prompt names its id (`--session-id`, a UUID the engine
+makes and keeps by the key beside its socket), and each later one resumes
+it (`--resume`). The environment carries the session's secret as
+`ANTHROPIC_AUTH_TOKEN`, or, where there is none, an `apiKeyHelper` that
+prints a key that is no credential, so Claude Code needs no login; and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, so it calls the model for the
+run alone. `Stop` and the time limit end the whole group.
 
 ## Three ports
 
@@ -514,9 +532,8 @@ that agent, and the hub names a person's note by their sign-in.
   someone who may direct it (`mayTell`: an approver for a change, the
   person for a work run), swept for secrets. While a prompt works, the
   open run holds its agent session (`live.agent`, set by `prompt`), and
-  `runtime.Tell` hands the note to it; the Ion adapter sends the engine's
-  `steer_agent` command over its socket with `ion rpc`, and the run reads
-  it at its next turn. Between prompts it waits in `live.pending` for the
+  `runtime.Tell` hands the note to it; the engine writes it to the running
+  Claude Code as its next message, and the run reads it at its next turn. Between prompts it waits in `live.pending` for the
   next prompt. The run keeps the note's feed position in `Run.Told`, and
   `listen` passes over those positions, so no round reads it again. A run
   that ends with notes no prompt read drops their positions, and the next
@@ -776,15 +793,17 @@ Every prompt to the agent runtime is an agent run, and goes through
 `prompt` (or `askModel`, for the screen) in `desk/spend.go`, which keeps what
 it consumed (GRF-6004).
 
-- **What the runtime says.** The ion CLI ends an attached prompt with its
-  report of the run on its last line, once the engine closed the run:
-  `Run: {...}` with the model, the cost, turns, time, and the provider's
-  tokens, cache reads and writes among them. It does so after an error too,
-  so a run stopped at its budget says what it spent. The adapter reads only
-  the output's last line, so nothing an agent printed passes as the report,
-  and leaves it out of a screen's answer. Without a report it takes the
-  dollars of the stop line (`stopped`); without either the run's spend is
-  `unknown`, and counts as nothing.
+- **What the runtime says.** Claude Code writes a result for each message
+  it answered, with its turns and each model's usage since the last
+  result (`model_usage_since_last_result`): tokens, cache reads and
+  writes, and its list price. The engine adds them up and ends the run's
+  output with its report on the last line, `Run: {...}`, with how the run
+  ended and the last result's text, the answer an `Ask` returns. It does so
+  after an error too, so a run the gate stopped says what it spent. The
+  adapter reads only the output's last line, so nothing an agent printed
+  passes as the report. Without one the run's spend is `unknown`, and
+  counts as nothing. A run before 13.0 that Ion stopped at its budget may
+  say `stopped`, the dollars of Ion's stop line.
 - **How a run ends.** A run is over when the engine closes it, not when
   the agent ends a turn: a run that waits on a command it started in the
   background is followed until the engine wakes and closes it, and its
@@ -852,9 +871,17 @@ Each agent run is also started with a limit: its stage's budget from the
 program file, `limits.budget.investigate`, `.revise`, `.build`, or `.prove`
 (GRF-6002), and a small fixed sum for the screening call. The prompt tells the agent its budget.
 
-The runtime stops a run at its limit between turns, keeps the session, and
-says so (`Error: budget exceeded:`), which the Ion adapter
-reads as `runtime.ErrBudget`. So Graft starts the run with four fifths of
+The gate holds that limit (GRF-4001, `desk/budget.go`). `prompt` holds the
+request's run to its budget before it runs (`holdBudget`, a row in
+`run_budgets` with what the gate had counted of the request then), and
+releases it after. Before each `/v1/messages` call, the model's door asks
+`Admit`: the run's tokens since the hold, priced from each model's
+catalog entry, against the budget, and the tokens of models with no price
+against `limits.budget.tokens`. Once either is reached, the door refuses
+the call with a 400 in the provider's own error shape that says the
+budget is spent, which Claude Code shows and ends the run on, and keeps
+why. `prompt` reads that as `runtime.ErrBudget`: the run was stopped at
+its budget (`capped`), whatever the runtime said. So Graft starts the run with four fifths of
 the budget, and a run that reaches it is sent one more prompt in the same
 session, with the fifth held back and a few turns: write what you must now.
 What it wrote is then read as any run's is, and taken when it passes; a run
