@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.2.0](https://github.com/orchard-suite/graft/compare/v9.1.0...v9.2.0) (2026-12-02)
+
+### Features
+
+* **graft:** work items from agent templates ([5ffd088](https://github.com/orchard-suite/graft/commit/5ffd08828596ab2c33bd53d69957e91ea06a5efb))
+
 ## [9.1.0](https://github.com/orchard-suite/graft/compare/v9.0.1...v9.1.0) (2026-12-02)
 
 ### Features
