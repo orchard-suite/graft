@@ -189,6 +189,10 @@ CREATE TABLE sessions (
   owner TEXT NOT NULL,
   until TIMESTAMPTZ NOT NULL
 );`,
+	// The address of a sandbox a session runs in, where the sandbox was
+	// warm before the session was named, so its engine holds no secret.
+	`ALTER TABLE sessions ADD COLUMN address TEXT NOT NULL DEFAULT '';
+CREATE INDEX sessions_address ON sessions (address) WHERE address <> '';`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

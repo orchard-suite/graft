@@ -216,12 +216,19 @@ func serve(log *slog.Logger) error {
 	// pod of its own.
 	rt := ion.New()
 	var boxes desk.Sandboxes = &desk.Shared{Workspace: workspace.NewClient(cfg.WorkspaceURL), Runtime: rt}
-	if cfg.Sandbox == config.SandboxKubernetes {
+	switch cfg.Sandbox {
+	case config.SandboxKubernetes:
 		k, err := sandbox.InCluster(cfg.SandboxNamespace, cfg.SandboxPodFile, cfg.WorkDir, cfg.HandleURL, cfg.SandboxPort, cfg.SandboxStartWait, log)
 		if err != nil {
 			return err
 		}
 		boxes = k
+	case config.SandboxClaims:
+		c, err := sandbox.ClaimsInCluster(cfg.SandboxNamespace, cfg.SandboxPool, cfg.WorkDir, cfg.SandboxPort, cfg.SandboxStartWait, log)
+		if err != nil {
+			return err
+		}
+		boxes = c
 	}
 	provider, sealer, err := gate(cfg)
 	if err != nil {
@@ -445,7 +452,7 @@ func serveWorkspace(log *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv := &http.Server{Addr: cfg.Listen, Handler: (&workspace.Server{Root: cfg.WorkDir, Token: cfg.Token}).Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.Listen, Handler: (&workspace.Server{Root: cfg.WorkDir, Token: cfg.Token, Claimable: cfg.Claimable}).Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

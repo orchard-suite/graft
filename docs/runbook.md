@@ -7,9 +7,9 @@ Every copy answers the ports; the copy that holds the lead runs the
 workers and the sweeps, and another takes the lead within seconds when it
 stops, so a release rolls with no downtime. With `GRAFT_SANDBOX=shared`
 each pod has three containers from one image: the agent runtime's engine,
-`graft workspace`, and `graft`. With `GRAFT_SANDBOX=kubernetes` it has
-`graft` alone, and each agent session gets a pod of its own (A pod per
-session, below).
+`graft workspace`, and `graft`. With `GRAFT_SANDBOX=kubernetes` or
+`agent-sandbox` it has `graft` alone, and each agent session gets a pod
+of its own, or a sandbox claimed from a warm pool (below).
 
 ## The database
 
@@ -694,11 +694,12 @@ approvers let in (GRF-2008).
 | `GRAFT_DATA_DIR` | `data` | Where a Graft before Postgres kept its SQLite file, files, and logs. Read once by the move |
 | `GRAFT_REPO_DIR` | `repos` | The runner's own clones, the ones it pushes from. The runner's alone |
 | `GRAFT_WORK_DIR` | `work` | The agents' clones, as the engine and the workspace see them. The runner only needs the paths to exist |
-| `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft) or `kubernetes` (a pod per session) |
+| `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft), `kubernetes` (a pod per session), or `agent-sandbox` (a claim from a warm pool) |
+| `GRAFT_SANDBOX_POOL` | `graft` | With `agent-sandbox`: the warm pool Graft's own sessions are claimed from; a template's is `<pool>-<template>` |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
-| `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `kubernetes`: where the pods are made |
-| `GRAFT_SANDBOX_PORT` | `8090` | With `kubernetes`: the workspace's port in the pod |
-| `GRAFT_SANDBOX_START_WAIT` | `5m` | With `kubernetes`: how long a pod may take to be ready |
+| `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `kubernetes` or `agent-sandbox`: where the pods or the claims are made |
+| `GRAFT_SANDBOX_PORT` | `8090` | With `kubernetes` or `agent-sandbox`: the workspace's port in the sandbox |
+| `GRAFT_SANDBOX_START_WAIT` | `5m` | With `kubernetes` or `agent-sandbox`: how long a pod or a claim may take to be ready |
 | `GRAFT_WORKSPACE_URL` | `http://127.0.0.1:8090` | With `shared`: where the runner reaches the workspace |
 | `GRAFT_WORKSPACE_LISTEN` | `127.0.0.1:8090` | Where `graft workspace` listens. Graft sets it in a sandbox pod |
 | `GRAFT_WORKSPACE_TOKEN` | | The bearer token `graft workspace` asks for. Graft sets it in a sandbox pod; never set it yourself |
@@ -744,6 +745,75 @@ approvers let in (GRF-2008).
 
 The Ion engine is found through its own variables (`ION_DATA_DIR`,
 `ION_SOCKET_PATH`).
+
+## A sandbox from a warm pool
+
+With `GRAFT_SANDBOX=agent-sandbox`, Graft claims each session's sandbox
+from a warm pool through the Kubernetes agent-sandbox API
+(`extensions.agents.x-k8s.io/v1beta1`), such as a managed cluster's
+agent sandbox extension. The estate owns the pools and their templates:
+
+```yaml
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata: { name: graft }
+spec:
+  podTemplate:
+    spec:
+      runtimeClassName: kata-vm-isolation-v2   # each sandbox a micro virtual machine
+      automountServiceAccountToken: false      # no secret of any kind (GRF-2009)
+      volumes:
+      - { name: work, emptyDir: {} }
+      - { name: engine, emptyDir: {} }
+      containers:
+      - name: engine
+        image: registry.example.com/graft:10.0.0
+        command: [/usr/bin/tini, --, ion, serve]
+        env:
+        - { name: ANTHROPIC_BASE_URL, value: "http://graft-handle.graft:8082/model" }
+        - { name: ION_DATA_DIR, value: /engine }
+        - { name: ION_SOCKET_PATH, value: /engine/engine.sock }
+        volumeMounts: [{ name: work, mountPath: /work }, { name: engine, mountPath: /engine }]
+      - name: workspace
+        image: registry.example.com/graft:10.0.0
+        command: [/usr/bin/tini, --, graft, workspace]
+        env:
+        - { name: GRAFT_WORK_DIR, value: /work }
+        - { name: GRAFT_WORKSPACE_LISTEN, value: ":8090" }
+        - { name: GRAFT_WORKSPACE_CLAIMABLE, value: "true" }   # takes its token from Graft's first call
+        - { name: ION_DATA_DIR, value: /engine }
+        - { name: ION_SOCKET_PATH, value: /engine/engine.sock }
+        volumeMounts: [{ name: work, mountPath: /work }, { name: engine, mountPath: /engine }]
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata: { name: graft }
+spec:
+  replicas: 2
+  sandboxTemplateRef: { name: graft }
+```
+
+- **Pools.** Graft's own sessions come from the pool `GRAFT_SANDBOX_POOL`
+  (`graft`). An agent template's come from `<pool>-<template>`, whose
+  template starts the `engine` container from the image the agent
+  template names. Graft reads each pool's template once and refuses a
+  pool whose template mounts a secret, lacks the `engine` or the
+  `workspace`, starts the engine from another image, or whose workspace
+  is not `GRAFT_WORKSPACE_CLAIMABLE`.
+- **Each session.** Graft makes a `SandboxClaim` named
+  `graft-<request>-<stage>` on the pool, waits until it is bound and
+  ready (`GRAFT_SANDBOX_START_WAIT`), claims the workspace with a token
+  made for it alone, and deletes the claim when the session ends. A claim
+  Graft lost track of ends itself after a day.
+- **The model.** A warm sandbox was started before its session was
+  named, so its engine holds no secret: set `ANTHROPIC_BASE_URL` to the
+  handle port's `/model` in the template, and the gate takes the engine's
+  model calls from the sandbox's address while its session runs.
+- **Access.** Graft's service account needs `create`, `get`, and `delete`
+  on `sandboxclaims`, and `get` on `sandboxwarmpools` and
+  `sandboxtemplates`, in the sandbox namespace, and nothing else.
+- **Network policy.** As for a pod per session, below: only Graft's pod
+  reaches a sandbox's workspace port, since the first claim wins.
 
 ## A pod per session
 

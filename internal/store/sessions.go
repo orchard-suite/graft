@@ -28,6 +28,26 @@ func (s *Store) Session(ctx context.Context, hash string) (string, error) {
 	return owner, err
 }
 
+// BindSession names the address of the sandbox a session runs in: a call
+// from that address is the session's, while it runs.
+func (s *Store) BindSession(ctx context.Context, hash, address string) error {
+	_, err := s.exec(ctx, `UPDATE sessions SET address = $2 WHERE hash = $1`, hash, address)
+	return err
+}
+
+// SessionAt is the owner of the session that runs at address now.
+func (s *Store) SessionAt(ctx context.Context, address string) (string, error) {
+	if address == "" {
+		return "", ErrNotFound
+	}
+	var owner string
+	err := s.queryRow(ctx, `SELECT owner FROM sessions WHERE address=$1 AND until > $2 ORDER BY until DESC LIMIT 1`, address, time.Now().UTC()).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return owner, err
+}
+
 // CloseSession ends a session, and every session long past its end.
 func (s *Store) CloseSession(ctx context.Context, hash string) error {
 	_, err := s.exec(ctx, `DELETE FROM sessions WHERE hash=$1 OR until < $2`, hash, time.Now().UTC().Add(-time.Hour))

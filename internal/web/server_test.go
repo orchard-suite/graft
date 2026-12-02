@@ -153,6 +153,12 @@ func (f *fakeDesk) Stop(_ context.Context, repo *program.Repository, by, _ strin
 }
 func (f *fakeDesk) Start(context.Context, *program.Repository, string) error { return nil }
 func (f *fakeDesk) Log(context.Context, string) (string, error)              { return "", nil }
+func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) {
+	if address == "10.0.0.42" {
+		return "r1", nil
+	}
+	return "", desk.ErrNoHandle
+}
 func (f *fakeDesk) Session(_ context.Context, secret string) (string, error) {
 	if secret == "live-secret" {
 		return "r1", nil

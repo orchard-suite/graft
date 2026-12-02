@@ -108,8 +108,9 @@ func (s *Server) modelDoor() http.Handler {
 }
 
 // fromSession says the call comes from an agent session that runs now:
-// it carries that session's secret, or, in the shared kind, it comes from
-// the pod's own loopback.
+// it carries that session's secret, it comes from the address of a
+// sandbox a session runs in, or, in the shared kind, it comes from the
+// pod's own loopback.
 func (s *Server) fromSession(r *http.Request) bool {
 	if s.model.Shared {
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
@@ -122,10 +123,18 @@ func (s *Server) fromSession(r *http.Request) bool {
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
 	}
-	if secret == "" {
-		return false
+	var err error
+	if secret != "" {
+		_, err = s.desk.Session(r.Context(), secret)
+	} else {
+		// A sandbox claimed warm from a pool holds no secret: its address
+		// is bound to its session while the session runs.
+		host, _, splitErr := net.SplitHostPort(r.RemoteAddr)
+		if splitErr != nil {
+			return false
+		}
+		_, err = s.desk.SessionAt(r.Context(), host)
 	}
-	_, err := s.desk.Session(r.Context(), secret)
 	if err != nil && !errors.Is(err, desk.ErrNoHandle) {
 		s.log.ErrorContext(r.Context(), "session not read", "error", err)
 	}

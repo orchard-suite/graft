@@ -27,6 +27,11 @@ import (
 type Box struct {
 	WS Workspace
 	RT runtime.Runtime
+	// Address is the sandbox's own network address, where its engine was
+	// started before its session was named and so holds no session secret:
+	// the gate takes the engine's calls from that address while the
+	// session runs (GRF-2009). Empty where the engine holds the secret.
+	Address string
 	// Close shuts the sandbox and drops everything in it.
 	Close func(ctx context.Context)
 }
@@ -41,8 +46,10 @@ type BoxFor struct {
 	// Home is the request's directory inside the box.
 	Home string
 	// Image is the image the agent's sandbox starts from, where its
-	// template names one (GRF-5009); empty for the estate's own.
-	Image string
+	// template names one (GRF-5009); empty for the estate's own. Template
+	// names that template.
+	Image    string
+	Template string
 	// Secret is the session's own secret, the one thing the sandbox
 	// presents to the gate: its engine calls the model with it, and the
 	// agent's handle calls tools with it (GRF-2009). It reaches nothing
@@ -78,12 +85,19 @@ func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *
 	}
 	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret}
 	if t != nil {
-		f.Image, f.Reach = t.Image, t.Reach
+		f.Image, f.Template, f.Reach = t.Image, t.Name, t.Reach
 	}
 	box, err := d.boxes.Open(ctx, f)
 	if err != nil {
 		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return err
+	}
+	if box.Address != "" {
+		if err := d.store.BindSession(ctx, HashSecret(secret), box.Address); err != nil {
+			box.Close(context.WithoutCancel(ctx))
+			_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
+			return err
+		}
 	}
 	d.mu.Lock()
 	d.open[r.ID] = box
@@ -100,6 +114,15 @@ func (d *Desk) openSession(ctx context.Context, owner string) (string, error) {
 	}
 	secret := hex.EncodeToString(b)
 	return secret, d.store.OpenSession(ctx, HashSecret(secret), owner, d.now().Add(sessionLives))
+}
+
+// SessionAt is who the session that runs at a sandbox's address is for.
+func (d *Desk) SessionAt(ctx context.Context, address string) (string, error) {
+	owner, err := d.store.SessionAt(ctx, address)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", ErrNoHandle
+	}
+	return owner, err
 }
 
 // Session is who a session's secret was given for, while the session runs.

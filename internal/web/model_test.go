@@ -113,3 +113,19 @@ func TestAPersonConsentsThroughThePage(t *testing.T) {
 		}
 	}
 }
+
+func TestAWarmSandboxCallsTheModelFromTheAddressItsSessionIsBoundTo(t *testing.T) {
+	h, _, paths := modelSite(t, false)
+	for addr, want := range map[string]int{"10.0.0.42:5000": http.StatusOK, "10.0.0.43:5000": http.StatusUnauthorized} {
+		req := httptest.NewRequest("POST", "/model/v1/messages", strings.NewReader(`{}`))
+		req.RemoteAddr = addr
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", addr, rec.Code, want)
+		}
+	}
+	if len(*paths) != 1 {
+		t.Fatalf("calls that reached the provider: %v", *paths)
+	}
+}

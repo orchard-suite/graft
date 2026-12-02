@@ -161,3 +161,32 @@ func TestFilesAreKeptInTheDatabase(t *testing.T) {
 		t.Fatalf("want ErrNoFile, got %v", err)
 	}
 }
+
+func TestASessionIsKnownByItsSecretAndByTheAddressItIsBoundTo(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.Open(t)
+	if err := s.OpenSession(ctx, "h1", "r1", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BindSession(ctx, "h1", "10.0.0.42"); err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := s.Session(ctx, "h1"); err != nil || owner != "r1" {
+		t.Fatalf("by secret: %s %v", owner, err)
+	}
+	if owner, err := s.SessionAt(ctx, "10.0.0.42"); err != nil || owner != "r1" {
+		t.Fatalf("by address: %s %v", owner, err)
+	}
+	if err := s.CloseSession(ctx, "h1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SessionAt(ctx, "10.0.0.42"); err != ErrNotFound {
+		t.Fatalf("a closed session is still bound: %v", err)
+	}
+	if err := s.OpenSession(ctx, "h2", "r2", time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Session(ctx, "h2"); err != ErrNotFound {
+		t.Fatalf("a session past its end: %v", err)
+	}
+}

@@ -32,6 +32,7 @@ const (
 const (
 	SandboxShared     = "shared"
 	SandboxKubernetes = "kubernetes"
+	SandboxClaims     = "agent-sandbox"
 )
 
 type Config struct {
@@ -77,6 +78,9 @@ type Config struct {
 	SandboxNamespace string
 	SandboxPort      int
 	SandboxStartWait time.Duration
+	// SandboxPool is the warm pool an agent-sandbox session is claimed
+	// from; a template's is SandboxPool-<template>.
+	SandboxPool string
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -176,6 +180,7 @@ func FromEnv() (Config, error) {
 		Sandbox:          env("GRAFT_SANDBOX", SandboxShared),
 		SandboxPodFile:   os.Getenv("GRAFT_SANDBOX_POD_FILE"),
 		SandboxNamespace: os.Getenv("GRAFT_SANDBOX_NAMESPACE"),
+		SandboxPool:      env("GRAFT_SANDBOX_POOL", "graft"),
 		GitHubAppID:      os.Getenv("GRAFT_GITHUB_APP_ID"),
 		GitHubAppKeyFile: os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
 		ForgeTokenFile:   os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
@@ -313,8 +318,9 @@ func (c Config) check() error {
 	case SandboxShared:
 	case SandboxKubernetes:
 		need("GRAFT_SANDBOX_POD_FILE", c.SandboxPodFile)
+	case SandboxClaims:
 	default:
-		return fmt.Errorf("GRAFT_SANDBOX %q: want %s or %s", c.Sandbox, SandboxShared, SandboxKubernetes)
+		return fmt.Errorf("GRAFT_SANDBOX %q: want %s, %s, or %s", c.Sandbox, SandboxShared, SandboxKubernetes, SandboxClaims)
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing: %s", strings.Join(missing, ", "))
@@ -327,6 +333,9 @@ func (c Config) check() error {
 type Workspace struct {
 	WorkDir string
 	Listen  string
+	// Claimable lets a workspace that starts with no token take one from
+	// the first runner that claims it: a sandbox from a warm pool.
+	Claimable bool
 	// Token, when set, is the bearer token every call must carry. A
 	// sandbox pod's workspace is given one.
 	Token string
@@ -334,9 +343,10 @@ type Workspace struct {
 
 func WorkspaceFromEnv() Workspace {
 	return Workspace{
-		WorkDir: env("GRAFT_WORK_DIR", "work"),
-		Listen:  env("GRAFT_WORKSPACE_LISTEN", "127.0.0.1:8090"),
-		Token:   os.Getenv("GRAFT_WORKSPACE_TOKEN"),
+		WorkDir:   env("GRAFT_WORK_DIR", "work"),
+		Listen:    env("GRAFT_WORKSPACE_LISTEN", "127.0.0.1:8090"),
+		Token:     os.Getenv("GRAFT_WORKSPACE_TOKEN"),
+		Claimable: os.Getenv("GRAFT_WORKSPACE_CLAIMABLE") == "true",
 	}
 }
 
