@@ -32,7 +32,7 @@ const (
 const (
 	SandboxShared     = "shared"
 	SandboxKubernetes = "kubernetes"
-	SandboxClaims     = "agent-sandbox"
+	SandboxStarter    = "starter"
 )
 
 type Config struct {
@@ -78,9 +78,16 @@ type Config struct {
 	SandboxNamespace string
 	SandboxPort      int
 	SandboxStartWait time.Duration
-	// SandboxPool is the warm pool an agent-sandbox session is claimed
-	// from; a template's is SandboxPool-<template>.
-	SandboxPool string
+	// With the starter kind, each sandbox is a run of a job action the
+	// hub's job starter starts (ORY-4005): SandboxStarter names the
+	// starter's source, SandboxJobTemplate the starter's template for
+	// Graft's own sessions (a template's is SandboxJobTemplate-<template>),
+	// SandboxImage their engine's image, and SandboxLives how long one may
+	// live.
+	SandboxStarterSource string
+	SandboxJobTemplate   string
+	SandboxImage         string
+	SandboxLives         time.Duration
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -167,51 +174,53 @@ type Config struct {
 // Graft cannot work without, so a half-configured Graft never starts.
 func FromEnv() (Config, error) {
 	c := Config{
-		Listen:           env("GRAFT_LISTEN", ":8080"),
-		APIListen:        env("GRAFT_API_LISTEN", ":8081"),
-		HandleListen:     env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
-		IntakeTokenDir:   os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
-		DatabaseURL:      os.Getenv("GRAFT_DATABASE_URL"),
-		DatabaseAuth:     env("GRAFT_DATABASE_AUTH", DatabasePassword),
-		DataDir:          env("GRAFT_DATA_DIR", "data"),
-		RepoDir:          env("GRAFT_REPO_DIR", "repos"),
-		WorkDir:          env("GRAFT_WORK_DIR", "work"),
-		WorkspaceURL:     env("GRAFT_WORKSPACE_URL", "http://127.0.0.1:8090"),
-		Sandbox:          env("GRAFT_SANDBOX", SandboxShared),
-		SandboxPodFile:   os.Getenv("GRAFT_SANDBOX_POD_FILE"),
-		SandboxNamespace: os.Getenv("GRAFT_SANDBOX_NAMESPACE"),
-		SandboxPool:      env("GRAFT_SANDBOX_POOL", "graft"),
-		GitHubAppID:      os.Getenv("GRAFT_GITHUB_APP_ID"),
-		GitHubAppKeyFile: os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
-		ForgeTokenFile:   os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
-		SigningKeyFile:   os.Getenv("GRAFT_SIGNING_KEY_FILE"),
-		ModelURL:         strings.TrimRight(env("GRAFT_MODEL_URL", "https://api.anthropic.com"), "/"),
-		ModelKeyFile:     os.Getenv("GRAFT_MODEL_KEY_FILE"),
-		ModelKeyHeader:   strings.ToLower(env("GRAFT_MODEL_KEY_HEADER", "x-api-key")),
-		SignIn:           os.Getenv("GRAFT_SIGNIN"),
-		SignInTenant:     os.Getenv("GRAFT_SIGNIN_TENANT"),
-		SignInAuthority:  os.Getenv("GRAFT_SIGNIN_AUTHORITY"),
-		SignInBlueprint:  os.Getenv("GRAFT_SIGNIN_BLUEPRINT"),
-		SignInScope:      os.Getenv("GRAFT_SIGNIN_SCOPE"),
-		Seal:             os.Getenv("GRAFT_SEAL"),
-		SealKeyFile:      os.Getenv("GRAFT_SEAL_KEY_FILE"),
-		SealKeyURL:       os.Getenv("GRAFT_SEAL_KEY_URL"),
-		ScreenModel:      env("GRAFT_SCREEN_MODEL", "claude-haiku-5-5"),
-		InvestigateModel: env("GRAFT_INVESTIGATE_MODEL", "claude-sonnet-5-5"),
-		BuildModel:       env("GRAFT_BUILD_MODEL", "claude-sonnet-5-5"),
-		OrreryURL:        strings.TrimRight(os.Getenv("GRAFT_ORRERY_URL"), "/"),
-		OrreryToken:      os.Getenv("GRAFT_ORRERY_TOKEN"),
-		OrreryPushToken:  os.Getenv("ORRERY_PUSH_TOKEN"),
-		OrreryPublicURL:  strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
-		VantageURL:       strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
-		VantageToken:     os.Getenv("GRAFT_VANTAGE_TOKEN"),
-		AgentTokenDir:    os.Getenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR"),
-		DispatchURL:      strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
-		DispatchToken:    os.Getenv("GRAFT_DISPATCH_TOKEN"),
-		AnnalsURL:        os.Getenv("GRAFT_ANNALS_URL"),
-		AnnalsToken:      os.Getenv("GRAFT_ANNALS_TOKEN"),
-		OTLPEndpoint:     os.Getenv("GRAFT_OTLP_ENDPOINT"),
-		PublicURL:        strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
+		Listen:               env("GRAFT_LISTEN", ":8080"),
+		APIListen:            env("GRAFT_API_LISTEN", ":8081"),
+		HandleListen:         env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
+		IntakeTokenDir:       os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
+		DatabaseURL:          os.Getenv("GRAFT_DATABASE_URL"),
+		DatabaseAuth:         env("GRAFT_DATABASE_AUTH", DatabasePassword),
+		DataDir:              env("GRAFT_DATA_DIR", "data"),
+		RepoDir:              env("GRAFT_REPO_DIR", "repos"),
+		WorkDir:              env("GRAFT_WORK_DIR", "work"),
+		WorkspaceURL:         env("GRAFT_WORKSPACE_URL", "http://127.0.0.1:8090"),
+		Sandbox:              env("GRAFT_SANDBOX", SandboxShared),
+		SandboxPodFile:       os.Getenv("GRAFT_SANDBOX_POD_FILE"),
+		SandboxNamespace:     os.Getenv("GRAFT_SANDBOX_NAMESPACE"),
+		SandboxStarterSource: os.Getenv("GRAFT_SANDBOX_STARTER"),
+		SandboxJobTemplate:   env("GRAFT_SANDBOX_JOB_TEMPLATE", "graft"),
+		SandboxImage:         os.Getenv("GRAFT_SANDBOX_IMAGE"),
+		GitHubAppID:          os.Getenv("GRAFT_GITHUB_APP_ID"),
+		GitHubAppKeyFile:     os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
+		ForgeTokenFile:       os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
+		SigningKeyFile:       os.Getenv("GRAFT_SIGNING_KEY_FILE"),
+		ModelURL:             strings.TrimRight(env("GRAFT_MODEL_URL", "https://api.anthropic.com"), "/"),
+		ModelKeyFile:         os.Getenv("GRAFT_MODEL_KEY_FILE"),
+		ModelKeyHeader:       strings.ToLower(env("GRAFT_MODEL_KEY_HEADER", "x-api-key")),
+		SignIn:               os.Getenv("GRAFT_SIGNIN"),
+		SignInTenant:         os.Getenv("GRAFT_SIGNIN_TENANT"),
+		SignInAuthority:      os.Getenv("GRAFT_SIGNIN_AUTHORITY"),
+		SignInBlueprint:      os.Getenv("GRAFT_SIGNIN_BLUEPRINT"),
+		SignInScope:          os.Getenv("GRAFT_SIGNIN_SCOPE"),
+		Seal:                 os.Getenv("GRAFT_SEAL"),
+		SealKeyFile:          os.Getenv("GRAFT_SEAL_KEY_FILE"),
+		SealKeyURL:           os.Getenv("GRAFT_SEAL_KEY_URL"),
+		ScreenModel:          env("GRAFT_SCREEN_MODEL", "claude-haiku-5-5"),
+		InvestigateModel:     env("GRAFT_INVESTIGATE_MODEL", "claude-sonnet-5-5"),
+		BuildModel:           env("GRAFT_BUILD_MODEL", "claude-sonnet-5-5"),
+		OrreryURL:            strings.TrimRight(os.Getenv("GRAFT_ORRERY_URL"), "/"),
+		OrreryToken:          os.Getenv("GRAFT_ORRERY_TOKEN"),
+		OrreryPushToken:      os.Getenv("ORRERY_PUSH_TOKEN"),
+		OrreryPublicURL:      strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
+		VantageURL:           strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
+		VantageToken:         os.Getenv("GRAFT_VANTAGE_TOKEN"),
+		AgentTokenDir:        os.Getenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR"),
+		DispatchURL:          strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
+		DispatchToken:        os.Getenv("GRAFT_DISPATCH_TOKEN"),
+		AnnalsURL:            os.Getenv("GRAFT_ANNALS_URL"),
+		AnnalsToken:          os.Getenv("GRAFT_ANNALS_TOKEN"),
+		OTLPEndpoint:         os.Getenv("GRAFT_OTLP_ENDPOINT"),
+		PublicURL:            strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
 	}
 	c.HandleURL = env("GRAFT_HANDLE_URL", "http://"+c.HandleListen)
 	var err error
@@ -243,6 +252,9 @@ func FromEnv() (Config, error) {
 		return c, err
 	}
 	if c.SandboxStartWait, err = durationEnv("GRAFT_SANDBOX_START_WAIT", 5*time.Minute); err != nil {
+		return c, err
+	}
+	if c.SandboxLives, err = durationEnv("GRAFT_SANDBOX_LIVES", 24*time.Hour); err != nil {
 		return c, err
 	}
 	file := os.Getenv("GRAFT_PROGRAM_FILE")
@@ -318,9 +330,11 @@ func (c Config) check() error {
 	case SandboxShared:
 	case SandboxKubernetes:
 		need("GRAFT_SANDBOX_POD_FILE", c.SandboxPodFile)
-	case SandboxClaims:
+	case SandboxStarter:
+		need("GRAFT_SANDBOX_STARTER", c.SandboxStarterSource)
+		need("GRAFT_SANDBOX_IMAGE", c.SandboxImage)
 	default:
-		return fmt.Errorf("GRAFT_SANDBOX %q: want %s, %s, or %s", c.Sandbox, SandboxShared, SandboxKubernetes, SandboxClaims)
+		return fmt.Errorf("GRAFT_SANDBOX %q: want %s, %s, or %s", c.Sandbox, SandboxShared, SandboxKubernetes, SandboxStarter)
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing: %s", strings.Join(missing, ", "))

@@ -30,7 +30,7 @@ never restate it.
 | `internal/forge/` | The forge crossing, with a GitHub and a GitLab adapter |
 | `internal/vantage/` | The Vantage crossing: a request's ticket as an item, with a fake for tests |
 | `internal/runtime/` | The agent runtime crossing, with an Ion adapter |
-| `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a pod per session, and a claim from a warm pool through the Kubernetes agent-sandbox API |
+| `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a run of the hub's job starter (ORY-4005), and a pod per session for an estate with no starter |
 | `internal/web/` | The three ports |
 | `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |
 | `internal/azure/` | Signs in as the pod's Azure workload identity |

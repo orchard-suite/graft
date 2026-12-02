@@ -823,6 +823,16 @@ func (p *Program) TemplateAction(template string) string {
 	return "graft_" + under(p.Name) + "_agent_" + under(template)
 }
 
+// SandboxAction is the job action a sandbox is a run of, where the hub's job
+// starter starts Graft's sandboxes (ORY-4005): Graft's own sessions', or one
+// agent template's.
+func (p *Program) SandboxAction(template string) string {
+	if template == "" {
+		return "graft_" + under(p.Name) + "_sandbox"
+	}
+	return "graft_" + under(p.Name) + "_sandbox_" + under(template)
+}
+
 // TemplateEntity is an agent template's catalog record.
 func TemplateEntity(template string) string { return TemplateBlueprint + ":" + template }
 
