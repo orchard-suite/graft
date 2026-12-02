@@ -1,5 +1,11 @@
 # Changelog
 
+## [10.1.0](https://github.com/orchard-suite/graft/compare/v10.0.0...v10.1.0) (2026-12-02)
+
+### Features
+
+* **graft:** claim sandboxes from an agent-sandbox pool ([2f99056](https://github.com/orchard-suite/graft/commit/2f990569c4ac6300a9ffeec296d9195a44744fd1))
+
 ## [10.0.0](https://github.com/orchard-suite/graft/compare/v9.3.0...v10.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
