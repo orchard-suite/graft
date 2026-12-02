@@ -119,7 +119,9 @@ later starts in a new sandbox from the work so far.
 
 The desk asks one port for a sandbox (`desk.Sandboxes`), and names no
 service: the estate brings the service its sandboxes come from, and an
-adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
+adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three: the
+hub's job starter where the estate runs one, a pod per session where it
+runs none, or the shared kind.
 
 - **`kubernetes`: a pod per session.** Graft makes a pod from a manifest
   the estate owns (`GRAFT_SANDBOX_POD_FILE`), named
@@ -131,35 +133,38 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   the pod, beside its engine. No session can read what another left, and
   ten requests are ten pods the cluster schedules. Graft itself is then
   one small pod: the ports and the workers.
-- **`agent-sandbox`: a claim from a warm pool** (`sandbox.Claims`),
-  through the Kubernetes agent-sandbox API, such as a managed cluster's
-  agent sandbox extension, which runs each sandbox in a micro virtual
-  machine (its runtime class). The estate owns a `SandboxTemplate` and a
-  `SandboxWarmPool` for Graft's own sessions (`GRAFT_SANDBOX_POOL`) and
-  one for each agent template (`<pool>-<template>`), whose template starts
-  the engine from the image the agent template names. Graft reads each
-  pool's template once and refuses one that holds a secret, lacks the
-  engine or the workspace, starts the engine from another image, or whose
-  workspace takes no claim. For each session it makes a `SandboxClaim`
-  named `graft-<request>-<stage>`, waits until it is bound to a ready
-  sandbox, and deletes the claim when the session ends; a claim also
-  ends on its own after a day. A warm sandbox started before its session
-  was named, so Graft claims its workspace with a token made for it alone
-  (the workspace takes one claim, from Graft's first call), and binds
-  the sandbox's address to the session, so the gate takes its engine's
-  model calls from there while the session runs.
+- **`starter`: a run the hub's job starter starts** (`sandbox.Starter`,
+  ORY-4005). Graft asks a run of a sandbox's job action as itself, for the
+  person: `graft_<program>_sandbox` for its own sessions, on its
+  repositories' blueprint, and `graft_<program>_sandbox_<template>` for an
+  agent template's, on the template's entry, which Graft declares for the
+  estate's starter (`GRAFT_SANDBOX_STARTER`) and its template. The starter
+  starts the sandbox from the estate's own template, under its runtime
+  class (such as a micro virtual machine's), hands it no credential
+  (`credential: none`), and reports where it stands and its address as
+  the run's outputs, `sandbox` and `address`. Graft reads the run until
+  `sandbox` is `ready`, claims the workspace at that address with a token
+  made for it alone (the workspace takes one claim, from Graft's first
+  call), binds the sandbox's address to the session, so the gate takes its
+  engine's model calls from there, and drives the agent through the
+  workspace. When the session ends, Graft ends the run, `succeeded`, or
+  `failed` where the sandbox stopped answering, and the starter deletes
+  the sandbox. Graft holds no right to make a pod or a sandbox, and the
+  estate keeps one launcher and one record of runs.
 - **Suspend and resume** (GRF-1002). A service that can suspend a sandbox
   and resume the same one implements `desk.Suspends` beside the port; the
-  agent-sandbox adapter does, by setting the `Sandbox`'s
-  `operatingMode` to `Suspended` and back to `Running`, and moving its
-  claim's end to when the snapshot ends. When a work run waits for its
-  person, the desk suspends its sandbox (`suspend` in `work.go`) and keeps
-  what the service needs to find it (`Work.Suspended`), so any copy
-  resumes it; the next round resumes it (`resumeOrEnter`), or, where it
-  does not resume, drops it and opens a new one with the files the run
-  kept (`stageKept`, from the store). Every end of a request drops its
-  snapshot (`ending`), and the sweep drops one past its end and stalls
-  the run (`pollWork`).
+  starter does where its platform can, by the run's `suspend` and
+  `resume`, read back until `sandbox` is `suspended`, and `ready` with an
+  address that may be new. When a work run waits for its person, the desk
+  suspends its sandbox (`suspend` in `work.go`) and keeps the run and the
+  workspace's token (`Work.Suspended`), so any copy resumes it; the next
+  round resumes it (`resumeOrEnter`), or, where it does not resume, ends
+  its run and opens a new one with the files the run kept (`stageKept`,
+  from the store). Every end of a request ends its suspended run, and the
+  starter deletes the sandbox and every snapshot of it (`ending`); the
+  sweep does the same past the snapshot's end and stalls the run
+  (`pollWork`). A run's ceiling, its template's `lives` and `waits` and an
+  hour, ends it should Graft not.
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's

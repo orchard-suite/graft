@@ -53,6 +53,10 @@ type BoxFor struct {
 	// names that template.
 	Image    string
 	Template string
+	// For is who the session works for, and Entity the catalog entry it
+	// is about: the request's repository, or its template.
+	For    string
+	Entity string
 	// Secret is the session's own secret, the one thing the sandbox
 	// presents to the gate: its engine calls the model with it, and the
 	// agent's handle calls tools with it (GRF-2009). It reaches nothing
@@ -131,9 +135,13 @@ func (d *Desk) install(ctx context.Context, r *store.Request, box *Box, secret s
 // boxFor names one session's box: from a template's image where one is
 // given, with the session's secret.
 func (d *Desk) boxFor(r *store.Request, stage string, t *program.Template, secret string) BoxFor {
-	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret}
+	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret, For: r.Person}
+	if repo := d.prog.Repository(r.Repo); repo != nil {
+		f.Entity = repo.Entity
+	}
 	if t != nil {
 		f.Image, f.Template, f.Reach = t.Image, t.Name, t.Reach
+		f.Entity = program.TemplateEntity(t.Name)
 	}
 	return f
 }

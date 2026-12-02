@@ -122,7 +122,7 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.Temp
 		return fail(err)
 	}
 	defer d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
-	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Template: t.Name, Secret: secret, Reach: t.Reach})
+	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Template: t.Name, Secret: secret, Reach: t.Reach, For: t.Owner, Entity: program.TemplateEntity(t.Name)})
 	if err != nil {
 		return fail(err)
 	}

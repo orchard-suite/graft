@@ -5,12 +5,12 @@
 // cluster network with a token made for that box alone and drives the
 // agent through. Each adapter is one service; the desk names none.
 //
+//   - Starter asks the hub's job starter for each sandbox, as a run of a
+//     job action (ORY-4005): the estate keeps one launcher and one record
+//     of runs, and Graft holds no right to make a pod or a sandbox.
 //   - Kubernetes makes a pod for each session from a manifest the estate
-//     owns, and deletes it when the session ends.
-//   - Claims claims each sandbox from a warm pool through the Kubernetes
-//     agent-sandbox API (SandboxClaim, SandboxWarmPool, SandboxTemplate),
-//     where a cluster offers it, such as a managed cluster's agent sandbox
-//     extension with a micro virtual machine runtime class.
+//     owns, and deletes it when the session ends, for an estate that runs
+//     no starter.
 //
 // Either way no session reads what another left, and nothing an agent
 // wrote runs beside Graft's credentials.

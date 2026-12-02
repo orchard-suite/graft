@@ -1,0 +1,305 @@
+package sandbox
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/desk"
+	"github.com/orchard-suite/graft/internal/hub"
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime/ion"
+	"github.com/orchard-suite/graft/internal/shell"
+	"github.com/orchard-suite/graft/internal/workspace"
+)
+
+// Runs is what Starter asks the catalog hub: a run of a sandbox's job
+// action, where its sandbox stands, and its end, suspend, and resume
+// (ORY-4005). The hub client is one.
+type Runs interface {
+	DeclareSandbox(ctx context.Context, a hub.SandboxAction) error
+	AskSandbox(ctx context.Context, action, entity, person string, inputs map[string]any) (string, error)
+	SandboxRun(ctx context.Context, id string) (hub.SandboxRun, error)
+	EndRun(ctx context.Context, id string, failed bool, summary string) error
+	SuspendRun(ctx context.Context, id string) error
+	ResumeRun(ctx context.Context, id string) error
+}
+
+// Starter gets each session's sandbox from the hub's job starter
+// (ORC-0060, ORY-4005). Graft asks a run of a sandbox's job action as
+// itself, for the person; the starter starts the sandbox from the estate's
+// own template, hands it no credential, and reports its address as an
+// output of the run. Graft claims the sandbox's workspace with a token made
+// for it alone, drives the agent through it, asks the run to suspend and
+// resume the sandbox, and ends the run when the session ends. Graft holds
+// no right to make a pod or a sandbox, and the estate keeps one launcher
+// and one record of runs.
+//
+// Graft's own sessions are runs of one action, on its repositories'
+// blueprints; each agent template's are runs of an action of its own, on
+// the template's entry, starting the engine from the template's image.
+type Starter struct {
+	Runs Runs
+	Prog *program.Program
+	// Source is the starter's source at the hub, and Template the starter's
+	// template Graft's own sessions start from; a template's start from
+	// Template-<template>.
+	Source   string
+	Template string
+	// Image is the image Graft's own sessions' engine starts from.
+	Image string
+	// StartWait is how long a sandbox may take to be ready.
+	StartWait time.Duration
+	// Lives is the longest one of Graft's own sessions may live.
+	Lives time.Duration
+	// WorkDir is the work directory inside the sandbox.
+	WorkDir string
+	Log     *slog.Logger
+	// every is how often a run is read while it is awaited; resolve finds
+	// the addresses a sandbox's host name stands for. Tests set them.
+	every   time.Duration
+	resolve func(ctx context.Context, host string) ([]string, error)
+}
+
+var _ desk.Suspends = (*Starter)(nil)
+
+// action is the job action a session's sandbox is a run of.
+func (s *Starter) action(template string) string {
+	if template == "" {
+		return s.Prog.SandboxAction("")
+	}
+	return s.Prog.SandboxAction(template)
+}
+
+// Declare puts each sandbox's job action on the hub: one for Graft's own
+// sessions, and one for each agent template.
+func (s *Starter) Declare(ctx context.Context) error {
+	var bps []string
+	seen := map[string]bool{}
+	for _, r := range s.Prog.Repositories {
+		bp, _, _ := strings.Cut(r.Entity, ":")
+		if !seen[bp] {
+			seen[bp] = true
+			bps = append(bps, bp)
+		}
+	}
+	if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.action(""), Title: fmt.Sprintf("Graft %s: an agent's sandbox", s.Prog.Name),
+		Description: "One sandbox for one of Graft's agent sessions on a repository, which Graft asks for as itself, drives, and ends. It holds no credential.",
+		Blueprints:  bps, Starter: s.Source, Template: s.Template, Image: s.Image, Ceiling: s.Lives}); err != nil {
+		return err
+	}
+	for _, t := range s.Prog.Agents {
+		if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.action(t.Name), Title: fmt.Sprintf("Graft %s: a sandbox for %s", s.Prog.Name, t.Name),
+			Description: fmt.Sprintf("One sandbox for one run of the agent template %s, which Graft asks for as itself, drives, suspends while the run waits for its person, and ends. It holds no credential.", t.Name),
+			Blueprints:  []string{program.TemplateBlueprint}, Starter: s.Source, Template: s.Template + "-" + t.Name, Image: t.Image,
+			Ceiling: t.RunLives() + t.RunWaits() + time.Hour}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// await reads a run until its sandbox is ready, and answers its address.
+func (s *Starter) await(ctx context.Context, id string) (string, error) {
+	every := s.every
+	if every == 0 {
+		every = 2 * time.Second
+	}
+	wait, cancel := context.WithTimeout(ctx, s.StartWait)
+	defer cancel()
+	for {
+		run, err := s.Runs.SandboxRun(wait, id)
+		switch {
+		case err != nil && wait.Err() == nil:
+			s.Log.Warn("sandbox run not read; reading again", "run", id, "error", err)
+		case err == nil && run.Over():
+			return "", fmt.Errorf("the sandbox's run ended %s: %s", run.State, run.Summary)
+		case err == nil && run.Sandbox == "ready" && run.Address != "":
+			return run.Address, nil
+		}
+		select {
+		case <-wait.Done():
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			return "", fmt.Errorf("the sandbox was not ready within %s", s.StartWait)
+		case <-time.After(every):
+		}
+	}
+}
+
+// box is the box of a ready sandbox at address, whose workspace takes the
+// token, or already took it.
+func (s *Starter) box(ctx context.Context, id, address, token string) (*desk.Box, error) {
+	ws := workspace.NewClient("http://" + address)
+	ws.Token = token
+	if _, err := ws.Run(ctx, io.Discard, shell.Cmd{Dir: s.WorkDir, Args: []string{"true"}}); err != nil {
+		// A workspace that holds no token yet takes this one.
+		if err := ws.Claim(ctx, token); err != nil {
+			return nil, err
+		}
+	}
+	ip, err := s.addressOf(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	// The run ends failed only where the sandbox itself stopped answering.
+	var lost atomic.Bool
+	watched := &watchedWorkspace{Client: ws, lost: &lost}
+	held := map[string]string{"run": id, "token": token}
+	return &desk.Box{WS: watched, RT: &ion.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Close: func(ctx context.Context) {
+		summary := "the session ended"
+		if lost.Load() {
+			summary = "the sandbox stopped answering"
+		}
+		if err := s.Runs.EndRun(ctx, id, lost.Load(), summary); err != nil {
+			s.Log.Error("sandbox run not ended", "run", id, "error", err)
+		}
+	}}, nil
+}
+
+// addressOf is the network address the gate knows the sandbox by: the
+// first its host name stands for.
+func (s *Starter) addressOf(ctx context.Context, address string) (string, error) {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return "", fmt.Errorf("the sandbox's address %q: %w", address, err)
+	}
+	if net.ParseIP(host) != nil {
+		return host, nil
+	}
+	resolve := s.resolve
+	if resolve == nil {
+		resolve = net.DefaultResolver.LookupHost
+	}
+	ips, err := resolve(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return "", fmt.Errorf("the sandbox's address %s stands for nothing: %v", host, err)
+	}
+	return ips[0], nil
+}
+
+// watchedWorkspace notes when the sandbox stops answering.
+type watchedWorkspace struct {
+	*workspace.Client
+	lost *atomic.Bool
+}
+
+func (w *watchedWorkspace) Run(ctx context.Context, out io.Writer, c shell.Cmd) (shell.Result, error) {
+	res, err := w.Client.Run(ctx, out, c)
+	w.note(err)
+	return res, err
+}
+
+func (w *watchedWorkspace) note(err error) {
+	var net net.Error
+	if errors.As(err, &net) {
+		w.lost.Store(true)
+	}
+}
+
+// Open asks a run for the session's sandbox and waits until it is ready.
+func (s *Starter) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
+	if f.Entity == "" {
+		return nil, errors.New("a sandbox's run is on an entity: the session names none")
+	}
+	id, err := s.Runs.AskSandbox(ctx, s.action(f.Template), f.Entity, f.For, map[string]any{"request": f.Request, "stage": f.Stage})
+	if err != nil {
+		return nil, fmt.Errorf("ask the sandbox's run: %w", err)
+	}
+	end := func(failed bool, summary string) {
+		if err := s.Runs.EndRun(context.WithoutCancel(ctx), id, failed, summary); err != nil {
+			s.Log.Error("sandbox run not ended", "run", id, "error", err)
+		}
+	}
+	address, err := s.await(ctx, id)
+	if err != nil {
+		end(true, "the sandbox was not ready")
+		return nil, fmt.Errorf("sandbox run %s: %w", id, err)
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		end(true, "Graft could not make the workspace's token")
+		return nil, err
+	}
+	box, err := s.box(ctx, id, address, hex.EncodeToString(b))
+	if err != nil {
+		end(true, "the sandbox's workspace did not take Graft's claim")
+		return nil, fmt.Errorf("sandbox run %s: %w", id, err)
+	}
+	s.Log.Info("sandbox ready", "run", id, "stage", f.Stage, "template", f.Template)
+	return box, nil
+}
+
+// Suspend asks the run to suspend its sandbox and waits until it is
+// (GRF-1002). A starter that cannot suspend it refuses, and the run goes
+// on to end as any other. The run's ceiling ends it should Graft not.
+func (s *Starter) Suspend(ctx context.Context, held map[string]string, _ time.Time) error {
+	id := held["run"]
+	if id == "" {
+		return errors.New("no sandbox run to suspend")
+	}
+	if err := s.Runs.SuspendRun(ctx, id); err != nil {
+		return err
+	}
+	every := s.every
+	if every == 0 {
+		every = 2 * time.Second
+	}
+	wait, cancel := context.WithTimeout(ctx, s.StartWait)
+	defer cancel()
+	for {
+		run, err := s.Runs.SandboxRun(wait, id)
+		switch {
+		case err == nil && run.Over():
+			return fmt.Errorf("the sandbox's run ended %s while it was suspended", run.State)
+		case err == nil && run.Sandbox == "suspended":
+			s.Log.Info("sandbox suspended", "run", id)
+			return nil
+		}
+		select {
+		case <-wait.Done():
+			return fmt.Errorf("the sandbox was not suspended within %s", s.StartWait)
+		case <-time.After(every):
+		}
+	}
+}
+
+// Resume asks the run to bring the same sandbox back, and answers its box
+// at the address the run reports now.
+func (s *Starter) Resume(ctx context.Context, f desk.BoxFor, held map[string]string) (*desk.Box, error) {
+	id, token := held["run"], held["token"]
+	if id == "" || token == "" {
+		return nil, errors.New("no suspended sandbox run to resume")
+	}
+	if err := s.Runs.ResumeRun(ctx, id); err != nil {
+		return nil, err
+	}
+	address, err := s.await(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	box, err := s.box(ctx, id, address, token)
+	if err != nil {
+		return nil, err
+	}
+	s.Log.Info("sandbox resumed", "run", id, "stage", f.Stage)
+	return box, nil
+}
+
+// Drop ends a suspended sandbox's run; its starter deletes the sandbox and
+// every snapshot of it.
+func (s *Starter) Drop(ctx context.Context, held map[string]string) error {
+	if held["run"] == "" {
+		return nil
+	}
+	return s.Runs.EndRun(ctx, held["run"], false, "the run that waited ended")
+}

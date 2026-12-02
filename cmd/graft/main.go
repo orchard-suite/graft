@@ -212,10 +212,11 @@ func serve(log *slog.Logger) error {
 	if incidents == nil {
 		log.Warn("no incident desk: no incident is checked or opened, and nobody is told", "reason", "GRAFT_DISPATCH_URL or GRAFT_DISPATCH_TOKEN unset")
 	}
-	// Where agent sessions run: beside Graft in this pod, or each in a
-	// pod of its own.
+	// Where agent sessions run: beside Graft in this pod, each in a pod of
+	// its own, or each in a sandbox the hub's job starter starts.
 	rt := ion.New()
 	var boxes desk.Sandboxes = &desk.Shared{Workspace: workspace.NewClient(cfg.WorkspaceURL), Runtime: rt}
+	var starter *sandbox.Starter
 	switch cfg.Sandbox {
 	case config.SandboxKubernetes:
 		k, err := sandbox.InCluster(cfg.SandboxNamespace, cfg.SandboxPodFile, cfg.WorkDir, cfg.HandleURL, cfg.SandboxPort, cfg.SandboxStartWait, log)
@@ -223,12 +224,11 @@ func serve(log *slog.Logger) error {
 			return err
 		}
 		boxes = k
-	case config.SandboxClaims:
-		c, err := sandbox.ClaimsInCluster(cfg.SandboxNamespace, cfg.SandboxPool, cfg.WorkDir, cfg.SandboxPort, cfg.SandboxStartWait, log)
-		if err != nil {
-			return err
-		}
-		boxes = c
+	case config.SandboxStarter:
+		// Each sandbox is a run the hub's job starter starts (ORY-4005).
+		starter = &sandbox.Starter{Runs: h, Prog: prog, Source: cfg.SandboxStarterSource, Template: cfg.SandboxJobTemplate, Image: cfg.SandboxImage,
+			StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Log: log}
+		boxes = starter
 	}
 	provider, sealer, err := gate(cfg)
 	if err != nil {
@@ -252,6 +252,9 @@ func serve(log *slog.Logger) error {
 		run(func() { declare(ctx, log, "lane actions", h.DeclareLanes) })
 		run(func() { declare(ctx, log, "requests in the catalog", d.ShowAll) })
 		run(func() { declare(ctx, log, "agent templates in the catalog", d.DeclareTemplates) })
+		if starter != nil {
+			run(func() { declare(ctx, log, "sandbox actions", starter.Declare) })
+		}
 		run(func() { every(ctx, log, "catalog heartbeat", 30*time.Minute, h.Alive) })
 		if incidents != nil {
 			run(func() {
