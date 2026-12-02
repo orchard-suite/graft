@@ -1,5 +1,11 @@
 # Changelog
 
+## [8.2.0](https://github.com/orchard-suite/graft/compare/v8.1.0...v8.2.0) (2026-12-02)
+
+### Features
+
+* **graft:** declare product areas and features ([89b6ff2](https://github.com/orchard-suite/graft/commit/89b6ff20b6baad622ab4ebe204add1114258fe6d))
+
 ## [8.1.0](https://github.com/orchard-suite/graft/compare/v8.0.4...v8.1.0) (2026-11-30)
 
 ### Features
