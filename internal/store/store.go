@@ -213,6 +213,10 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
+// stamp is now as Postgres keeps it, to the microsecond, so a request held
+// in memory carries the times a read of it gives.
+func stamp() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+
 // Postgres keeps no NUL character in a text, nor a \u0000 in JSONB. None
 // of Graft's texts means anything by one, so the store drops it.
 func text(s string) string { return strings.ReplaceAll(s, "\x00", "") }
@@ -278,7 +282,7 @@ func (s *Store) Create(ctx context.Context, r *Request) error {
 		r.ID = newID()
 	}
 	r.State = StateReceived
-	r.CreatedAt = time.Now().UTC()
+	r.CreatedAt = stamp()
 	r.UpdatedAt = r.CreatedAt
 	doc, err := r.doc()
 	if err != nil {
@@ -303,7 +307,7 @@ func (s *Store) save(ctx context.Context, r *Request, from string) error {
 	if err != nil {
 		return err
 	}
-	r.UpdatedAt = time.Now().UTC()
+	r.UpdatedAt = stamp()
 	query, args := `UPDATE requests SET state=$1, updated_at=$2, doc=$3 WHERE id=$4`, []any{r.State, r.UpdatedAt, doc, r.ID}
 	if from != "" {
 		query += ` AND state=$5`

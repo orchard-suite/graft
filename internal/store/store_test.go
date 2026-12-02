@@ -182,3 +182,19 @@ func TestSwitchReleasesAndTools(t *testing.T) {
 		t.Fatalf("declared: %v", got)
 	}
 }
+
+func TestARequestHeldInMemoryCarriesTheTimesItsReadGives(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	r := &Request{Person: "a@example.com", Repo: "acme/api", App: "graft"}
+	if err := s.Create(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, r.ID)
+	if err != nil || !got.CreatedAt.Equal(r.CreatedAt) || !got.UpdatedAt.Equal(r.UpdatedAt) {
+		t.Fatalf("held %v %v, read %v %v (%v)", r.CreatedAt, r.UpdatedAt, got.CreatedAt, got.UpdatedAt, err)
+	}
+}
