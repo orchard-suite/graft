@@ -2,6 +2,7 @@ package vantage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -101,7 +102,7 @@ func (f *Fake) AllNotes() []string {
 		case c.Type == "run-ended":
 			var events []RunEvent
 			for _, e := range f.items[c.Item].Runs {
-				if e.Run == c.Data.Run {
+				if e.Run == runID(c.Data.Run) {
 					events = append(events, e)
 				}
 			}
@@ -438,7 +439,7 @@ func (f *Fake) Report(_ context.Context, key, id string, e RunEvent) error {
 	it.reported[id] = true
 	it.Runs = append(it.Runs, e)
 	f.mu.Unlock()
-	f.graft(key, "run-"+e.Event, Data{Run: e.Run})
+	f.graft(key, "run-"+e.Event, Data{Run: quoted(e.Run)})
 	return nil
 }
 
@@ -507,7 +508,7 @@ func (f *Fake) Act(key, who, act, words string) {
 	if words != "" {
 		f.add(Change{Item: key, Type: "noted", Actor: who, ActorKind: "person", Data: Data{Text: words, To: []byte(fmt.Sprintf("%q", NextRound))}})
 	}
-	f.add(Change{Item: key, Type: "run-acted", Actor: who, ActorKind: "person", Data: Data{Run: run, Act: act}})
+	f.add(Change{Item: key, Type: "run-acted", Actor: who, ActorKind: "person", Data: Data{Run: quoted(run), Act: act}})
 }
 
 func (f *Fake) Move(_ context.Context, key, to, note string) error {
@@ -584,4 +585,10 @@ func (f *Fake) Changes(_ context.Context, after int64, kinds []string) ([]Change
 		next = out[len(out)-1].Position
 	}
 	return out, next, nil
+}
+
+// quoted names a run by its id, as the hub does.
+func quoted(id string) json.RawMessage {
+	raw, _ := json.Marshal(id)
+	return raw
 }

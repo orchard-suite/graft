@@ -312,19 +312,21 @@ func TestARunIsReportedOnItsItemAndAQuestionOffersItsAnswers(t *testing.T) {
 }
 
 // The feed says whom a note was written to, the answer a person picked,
-// and what a person did about a run, as the hub writes each.
+// and what a person did about a run, as the hub writes each; a run's own
+// record, an object, reads as no act.
 func TestTheFeedSaysWhomANoteIsToAndWhatAPersonPickedOrDid(t *testing.T) {
 	h := &hub{page: `{"changes":[` +
 		`{"position":1,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Use the cache.","to":"r1.2"}},` +
 		`{"position":2,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Next time, smaller.","to":"next"}},` +
 		`{"position":3,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Plain."}},` +
 		`{"position":4,"item":"WORK-7","kind":"WORK","type":"moved","actor":"lead@example.com","actorKind":"person","data":{"type":"moved","from":"waiting","to":"doing","class":"in-progress","note":"Allow act 1","answer":"Allow act 1"}},` +
-		`{"position":5,"item":"WORK-7","kind":"WORK","type":"run-acted","actor":"lead@example.com","actorKind":"person","data":{"type":"run-acted","run":"r1.2","act":"refine"}}` +
-		`],"next":5}`}
+		`{"position":5,"item":"WORK-7","kind":"WORK","type":"run-acted","actor":"lead@example.com","actorKind":"person","data":{"type":"run-acted","run":"r1.2","act":"refine"}},` +
+		`{"position":6,"item":"WORK-7","kind":"WORK","type":"ran","actor":"Graft","agent":"Graft","actorKind":"agent","data":{"type":"ran","run":{"summary":"Done.","proof":["abc123"],"seconds":12}}}` +
+		`],"next":6}`}
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	changes, _, err := New(srv.URL, "vat_test").Changes(context.Background(), 0, []string{"WORK"})
-	if err != nil || len(changes) != 5 {
+	if err != nil || len(changes) != 6 {
 		t.Fatalf("%d changes: %v", len(changes), err)
 	}
 	if changes[0].Addressee() != "r1.2" || changes[1].Addressee() != NextRound || changes[2].Addressee() != "" || changes[3].Addressee() != "" {
@@ -333,7 +335,7 @@ func TestTheFeedSaysWhomANoteIsToAndWhatAPersonPickedOrDid(t *testing.T) {
 	if changes[3].Picked() != "Allow act 1" || changes[0].Picked() != "" {
 		t.Errorf("picked: %q", changes[3].Picked())
 	}
-	if changes[4].Acted() != ActRefine || changes[4].Data.Run != "r1.2" || changes[3].Acted() != "" {
+	if changes[4].Acted() != ActRefine || changes[4].ActedOn() != "r1.2" || changes[5].ActedOn() != "" || changes[3].Acted() != "" {
 		t.Errorf("acted: %+v", changes[4])
 	}
 }
