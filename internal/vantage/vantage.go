@@ -300,9 +300,11 @@ type Change struct {
 
 // Data is what Graft reads of a change: a note's text and whom it is
 // addressed to, a move's note and the answer it picked, a file, whom an
-// item was handed to, or what a person did about a run. To differs in shape
-// from one change type to the next (a note's is a run, a move's a state, a
-// delegation's an object), so it is read by Addressee and Delegated.
+// item was handed to, or what a person did about a run. To and Run differ in
+// shape from one change type to the next (a note's To is a run, a move's a
+// state, a delegation's an object; a person's act names its run by id, a
+// run's record is an object), so they are read by Addressee, Delegated, and
+// ActedOn.
 type Data struct {
 	Text     string          `json:"text,omitempty"`
 	Note     string          `json:"note,omitempty"`
@@ -311,7 +313,7 @@ type Data struct {
 	FileID   string          `json:"fileId,omitempty"`
 	Name     string          `json:"name,omitempty"`
 	To       json.RawMessage `json:"to,omitempty"`
-	Run      string          `json:"run,omitempty"`
+	Run      json.RawMessage `json:"run,omitempty"`
 	Act      string          `json:"act,omitempty"`
 }
 
@@ -344,6 +346,24 @@ func (c Change) Acted() string {
 		return ""
 	}
 	return c.Data.Act
+}
+
+// ActedOn is the run a person acted on, by its id; empty for any other
+// change.
+func (c Change) ActedOn() string {
+	if c.Type != "run-acted" {
+		return ""
+	}
+	return runID(c.Data.Run)
+}
+
+// runID is a run named by its id; empty when it is named any other way.
+func runID(raw json.RawMessage) string {
+	var id string
+	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &id) != nil {
+		return ""
+	}
+	return id
 }
 
 // Delegated is the agent a delegation handed the item to, by id; false
