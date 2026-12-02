@@ -1,5 +1,15 @@
 # Changelog
 
+## [13.0.0](https://github.com/orchard-suite/graft/compare/v12.0.0...v13.0.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** run agents on claude code ([76c397b](https://github.com/orchard-suite/graft/commit/76c397bbc6f52f499dc77fe9cb81ba508bb9749d))
+
+### Features
+
+* **graft:** run agents on claude code ([76c397b](https://github.com/orchard-suite/graft/commit/76c397bbc6f52f499dc77fe9cb81ba508bb9749d))
+
 ## [12.0.0](https://github.com/orchard-suite/graft/compare/v11.2.1...v12.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
