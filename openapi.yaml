@@ -298,6 +298,41 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/consent/{template}:
+    get:
+      operationId: consent
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Let an agent template act for you, once, at the estate's sign-in provider (GRF-2009)
+      parameters:
+        - { name: template, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: To the sign-in provider, to consent. }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/consent/callback:
+    get:
+      operationId: consentCallback
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: The sign-in provider's answer to a consent; Graft seals the grant and keeps it
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Consented, or not, in plain words.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: A consent not asked of this person, or too old.
+          content:
+            text/plain:
+              schema: { type: string }
   /v1/requests:
     post:
       operationId: intakeRequest

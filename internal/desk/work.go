@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -116,7 +117,7 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	}
 	r.Held, r.NotBefore = "", time.Time{}
 	r.Template.Version = t.Version
-	if err := d.enterImage(ctx, r, "work", t.Image); err != nil {
+	if err := d.enterBox(ctx, r, "work", t); err != nil {
 		return err
 	}
 	defer d.shut(ctx, r)
@@ -166,25 +167,13 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	return nil
 }
 
-// enterImage opens the request's box from the template's image.
-func (d *Desk) enterImage(ctx context.Context, r *store.Request, stage, image string) error {
-	d.shut(ctx, r)
-	box, err := d.boxes.Open(ctx, BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Image: image})
-	if err != nil {
-		return err
-	}
-	d.mu.Lock()
-	d.open[r.ID] = box
-	d.mu.Unlock()
-	return nil
-}
-
 // refreshWork takes the acts the agent's tool calls kept on the stored
-// request while the worker held its own copy.
+// request while the worker held its own copy, and whether one waits for the
+// person's consent.
 func (d *Desk) refreshWork(ctx context.Context, r *store.Request) {
 	d.refresh(ctx, r)
 	if cur, err := d.store.Get(context.WithoutCancel(ctx), r.ID); err == nil && cur.Work != nil {
-		r.Work.Acts = cur.Work.Acts
+		r.Work.Acts, r.Work.Consent = cur.Work.Acts, cur.Work.Consent
 	}
 }
 
@@ -399,7 +388,7 @@ func pendingActs(w *store.Work) []store.Act {
 // acceptable says the person may accept the result now: every line has
 // its evidence, nothing is left, and no act waits.
 func acceptable(w *store.Work) bool {
-	return proven(w) == len(w.Lines) && len(w.Left) == 0 && len(pendingActs(w)) == 0
+	return proven(w) == len(w.Lines) && len(w.Left) == 0 && len(pendingActs(w)) == 0 && !w.Consent
 }
 
 // workNote is the run's one note on the item: what it did, the evidence
@@ -447,6 +436,9 @@ func (d *Desk) workNote(r *store.Request) string {
 func (d *Desk) workQuestion(r *store.Request) string {
 	w := r.Work
 	switch {
+	case w.Consent:
+		return fmt.Sprintf("%s needs you to let it act for you, once: open %s and consent at the sign-in page. The run goes on by itself once you have.",
+			r.Template.Name, d.cfg.PublicURL+"/api/consent/"+url.PathEscape(r.Template.Name))
 	case r.State == store.StateStalled:
 		cause := "it stopped"
 		if r.Stall != nil {

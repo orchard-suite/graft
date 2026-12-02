@@ -76,6 +76,13 @@ func (s *Store) OpenRuns(ctx context.Context, template, person, except string) (
 	return n, err
 }
 
+// SetConsent keeps whether a work run waits for its person's consent, and
+// changes nothing else of the request.
+func (s *Store) SetConsent(ctx context.Context, id string, waits bool) error {
+	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{work,consent}', to_jsonb($2::boolean)) WHERE id = $1 AND doc ? 'work'`, id, waits)
+	return err
+}
+
 // SetActs keeps a work run's acts, and changes nothing else of the
 // request, so a worker holding its own copy loses nothing.
 func (s *Store) SetActs(ctx context.Context, id string, acts []Act) error {

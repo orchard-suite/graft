@@ -117,7 +117,12 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.Temp
 		}
 		return res
 	}
-	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image})
+	secret, err := d.openSession(ctx, store.TemplateRequest(t.Name))
+	if err != nil {
+		return fail(err)
+	}
+	defer d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
+	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Secret: secret, Reach: t.Reach})
 	if err != nil {
 		return fail(err)
 	}
@@ -210,8 +215,11 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 	if tool == nil {
 		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
 	}
+	// Annals gets the call's shape: the tool, how it got its authority, the
+	// agent, the item, and how it ended, under the person. Never its inputs
+	// or its answer.
 	step := annals.Step{Verb: "request.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
-		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "stage": r.State}}
+		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "item": item(r), "stage": r.State}}
 	if t.ActWaits(tool) {
 		res, held, err := d.heldAct(ctx, r, t, tool, inputs)
 		if err != nil || held {
@@ -222,12 +230,29 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 			return res, err
 		}
 	}
-	if tool.Authority != program.AsMachine {
-		why := "this tool acts as you, and this Graft has no sign-in provider to give it a pass"
-		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", why)
-		step.Outcome, step.Reason = annals.Refused, why
+	if tool.Authority == program.AsPerson {
+		res, why, err := d.callAsPerson(ctx, r, t, tool, inputs)
+		if err != nil {
+			return nil, err
+		}
+		if res.State == "waiting" {
+			step.Outcome, step.Reason = annals.Refused, why
+			d.annals.Post(ctx, r, "consent", step)
+			return res, nil
+		}
+		title := id + ": " + res.State
+		if why != "" {
+			step.Outcome, step.Reason = annals.Refused, why
+		} else if res.State != "succeeded" {
+			step.Outcome, step.Reason = annals.Failed, "the product answered with a failure"
+		}
+		n, err := d.store.AddEvidence(ctx, r.ID, "tool", title, res.Text)
+		if err != nil {
+			return nil, err
+		}
+		res.Evidence = n
 		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
-		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
+		return res, nil
 	}
 	answer, err := d.hub.CallTool(ctx, tool.Action, inputs, hub.Lend{Person: r.Person, Action: d.prog.TemplateAction(t.Name), Entity: program.TemplateEntity(t.Name)})
 	if err != nil {

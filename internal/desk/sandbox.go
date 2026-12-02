@@ -2,10 +2,14 @@ package desk
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
+	"time"
 
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
@@ -39,6 +43,14 @@ type BoxFor struct {
 	// Image is the image the agent's sandbox starts from, where its
 	// template names one (GRF-5009); empty for the estate's own.
 	Image string
+	// Secret is the session's own secret, the one thing the sandbox
+	// presents to the gate: its engine calls the model with it, and the
+	// agent's handle calls tools with it (GRF-2009). It reaches nothing
+	// but Graft's handle port.
+	Secret string
+	// Reach are the hosts the session's template lets its sandbox reach
+	// besides Graft, for the estate's network policy to read.
+	Reach []string
 }
 
 // Sandboxes opens boxes.
@@ -49,25 +61,74 @@ type Sandboxes interface {
 // enter opens the box for a session of the request. A box left open by a
 // stage that was cut short is shut first.
 func (d *Desk) enter(ctx context.Context, r *store.Request, stage string) error {
+	return d.enterBox(ctx, r, stage, nil)
+}
+
+// sessionLives is the longest a session's secret is taken: past it, the
+// gate refuses the session whatever it says.
+const sessionLives = 24 * time.Hour
+
+// enterBox opens the request's box for one session, from a template's
+// image where one is given, with a secret of the session's own.
+func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *program.Template) error {
 	d.shut(ctx, r)
-	box, err := d.boxes.Open(ctx, BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r)})
+	secret, err := d.openSession(ctx, r.ID)
 	if err != nil {
+		return err
+	}
+	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret}
+	if t != nil {
+		f.Image, f.Reach = t.Image, t.Reach
+	}
+	box, err := d.boxes.Open(ctx, f)
+	if err != nil {
+		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return err
 	}
 	d.mu.Lock()
 	d.open[r.ID] = box
+	d.secrets[r.ID] = secret
 	d.mu.Unlock()
 	return nil
+}
+
+// openSession makes a session's secret and keeps its hash, for owner.
+func (d *Desk) openSession(ctx context.Context, owner string) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	secret := hex.EncodeToString(b)
+	return secret, d.store.OpenSession(ctx, HashSecret(secret), owner, d.now().Add(sessionLives))
+}
+
+// Session is who a session's secret was given for, while the session runs.
+func (d *Desk) Session(ctx context.Context, secret string) (string, error) {
+	if secret == "" {
+		return "", ErrNoHandle
+	}
+	owner, err := d.store.Session(ctx, HashSecret(secret))
+	if errors.Is(err, store.ErrNotFound) {
+		return "", ErrNoHandle
+	}
+	return owner, err
 }
 
 // shut closes the request's box, if one is open.
 func (d *Desk) shut(ctx context.Context, r *store.Request) {
 	d.mu.Lock()
 	box := d.open[r.ID]
+	secret := d.secrets[r.ID]
 	delete(d.open, r.ID)
+	delete(d.secrets, r.ID)
 	d.mu.Unlock()
 	if box != nil {
 		box.Close(context.WithoutCancel(ctx))
+	}
+	if secret != "" {
+		if err := d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret)); err != nil {
+			d.log.Warn("session not closed", "request", r.ID, "error", err)
+		}
 	}
 }
 

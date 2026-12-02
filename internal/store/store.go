@@ -169,6 +169,26 @@ CREATE TABLE moves (
   PRIMARY KEY (name, version)
 );
 CREATE INDEX requests_template ON requests ((doc->'template'->>'name'));`,
+	// A person's sealed grant for each template, and the consents asked
+	// and not yet answered (GRF-2009).
+	`CREATE TABLE grants (
+  person TEXT NOT NULL,
+  template TEXT NOT NULL,
+  sealed JSONB NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (person, template)
+);
+CREATE TABLE consents (
+  state TEXT PRIMARY KEY,
+  person TEXT NOT NULL,
+  template TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE sessions (
+  hash TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  until TIMESTAMPTZ NOT NULL
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

@@ -153,6 +153,24 @@ func (f *fakeDesk) Stop(_ context.Context, repo *program.Repository, by, _ strin
 }
 func (f *fakeDesk) Start(context.Context, *program.Repository, string) error { return nil }
 func (f *fakeDesk) Log(context.Context, string) (string, error)              { return "", nil }
+func (f *fakeDesk) Session(_ context.Context, secret string) (string, error) {
+	if secret == "live-secret" {
+		return "r1", nil
+	}
+	return "", desk.ErrNoHandle
+}
+func (f *fakeDesk) ConsentURL(_ context.Context, person, template string) (string, error) {
+	if template != "writer" {
+		return "", desk.ErrNoTool
+	}
+	return "https://signin.example.com/authorize?for=" + person, nil
+}
+func (f *fakeDesk) Consented(_ context.Context, person, state, code string) (string, error) {
+	if state != "s1" || code != "c1" {
+		return "", desk.ErrConsentRefused
+	}
+	return "writer", nil
+}
 
 func (f *fakeDesk) ByHandle(_ context.Context, secret string) (*store.Request, error) {
 	if r := f.handles[secret]; r != nil {

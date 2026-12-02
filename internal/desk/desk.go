@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,9 @@ import (
 	"github.com/orchard-suite/graft/internal/forge"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/shell"
+	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
@@ -80,7 +83,12 @@ type Deps struct {
 	// Agents are each agent template's own agent in the hub, by the
 	// template's name (GRF-5009): what a template's run writes on its item
 	// reads as that agent.
-	Agents    map[string]vantage.Tracker
+	Agents map[string]vantage.Tracker
+	// SignIn is the estate's sign-in provider, and Seal what seals the
+	// grants a person's consent gives (GRF-2009). Either nil, no tool acts
+	// as a person.
+	SignIn    signin.Provider
+	Seal      seal.Wrapper
 	Sandboxes Sandboxes
 	Hub       Hub
 	Incidents Incidents
@@ -96,12 +104,18 @@ type Desk struct {
 	// vantage keeps each request's ticket as an item.
 	vantage vantage.Tracker
 	agents  map[string]vantage.Tracker
-	boxes   Sandboxes
-	hub     Hub
-	inc     Incidents
-	annals  *annals.Client
-	log     *slog.Logger
-	now     func() time.Time
+	signin  signin.Provider
+	sealer  seal.Wrapper
+	// passes are the passes the gate holds, until shortly before each ends;
+	// products is the client the gate calls a product with.
+	passes   map[passKey]signin.Pass
+	products *http.Client
+	boxes    Sandboxes
+	hub      Hub
+	inc      Incidents
+	annals   *annals.Client
+	log      *slog.Logger
+	now      func() time.Time
 
 	mu sync.Mutex
 	// files are the repository files last read from each main branch.
@@ -110,6 +124,8 @@ type Desk struct {
 	active map[string]bool
 	// open are the sandboxes open now, by request.
 	open map[string]*Box
+	// secrets are the secret of each open box's session.
+	secrets map[string]string
 	// listened is when each waiting request's ticket was last read for
 	// comments.
 	listened map[string]time.Time
@@ -124,8 +140,9 @@ type Desk struct {
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
-	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, boxes: deps.Sandboxes, hub: deps.Hub,
-		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, listened: map[string]time.Time{}, runs: map[string]*live{},
+	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
+		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
+		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, secrets: map[string]string{}, listened: map[string]time.Time{}, runs: map[string]*live{},
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}}
 }
 

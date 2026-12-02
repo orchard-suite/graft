@@ -12,6 +12,7 @@ name: brief-writer
 version: 3
 owner: lead@example.com
 discipline: work
+identity: agent-writer
 image: registry.example.com/agents/brief-writer:1.4.0
 model: claude-sonnet-5-5
 instructions: Write briefs.
@@ -21,7 +22,7 @@ lives: 2h
 waits: 3d
 reach: [registry.npmjs.org]
 tools:
-- { id: files, authority: person, product: files, scopes: [Files.Read.All] }
+- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }
 - { id: lookup, authority: machine, action: acme_lookup }
 - { id: tidy, authority: machine, action: acme_tidy, changes: true, undo: true }
 - { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true }
@@ -45,7 +46,10 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 		"a discipline it does not know":      {"discipline: work", "discipline: chat"},
 		"no version":                         {"version: 3", "version: 0"},
 		"a window below one run":             {"window: 200", "window: 1"},
-		"a person's tool with no scopes":     {"product: files, scopes: [Files.Read.All]", "product: files"},
+		"a person's tool with no scopes":     {"scopes: [Files.Read.All], ", ""},
+		"a person's tool with no paths":      {", paths: [/v1.0/me/drive/]", ""},
+		"a person's tool and no identity":    {"identity: agent-writer\n", ""},
+		"a product that is no address":       {"product: https://graph.example.com", "product: files"},
 		"a machine tool with no action":      {"action: acme_lookup }", "}"},
 		"an authority it does not know":      {"authority: person", "authority: anyone"},
 		"undo on a tool that changes nought": {"action: acme_lookup }", "action: acme_lookup, undo: true }"},

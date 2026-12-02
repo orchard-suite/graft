@@ -262,6 +262,7 @@ func TestParseRefuses(t *testing.T) {
 	cases := map[string][2]string{
 		"an unknown key":              {"trusted: false", "trusted: false\nplan_approval: false"},
 		"a notices word it lacks":     {"trusted: false", "trusted: false\nnotices: mute"},
+		"a trusted program, retired":  {"trusted: false", "trusted: true"},
 		"an approver with no values":  {"{ path: teams, values: [platform] }", "{ path: teams }"},
 		"a lane with no members":      {"  members: [{ path: teams, values: [builders] }]\n", ""},
 		"a member with no values":     {"members: [{ path: teams, values: [builders] }]", "members: [{ path: teams }]"},

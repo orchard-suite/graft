@@ -56,7 +56,11 @@ type Template struct {
 	// Version is raised by each change to the file.
 	Version int `yaml:"version"`
 	// Owner is who answers for it, by sign-in address.
-	Owner        string         `yaml:"owner"`
+	Owner string `yaml:"owner"`
+	// Identity is its agent's own identity at the estate's sign-in
+	// provider, which a pass names (GRF-2009). A template with a tool that
+	// acts as the person names one.
+	Identity     string         `yaml:"identity"`
 	Discipline   string         `yaml:"discipline"`
 	Image        string         `yaml:"image"`
 	Model        string         `yaml:"model"`
@@ -108,10 +112,12 @@ type TemplateTool struct {
 	Description string `yaml:"description"`
 	// Authority is AsPerson or AsMachine.
 	Authority string `yaml:"authority"`
-	// Product is what an AsPerson tool's pass is for, as the sign-in
-	// provider names it; Scopes are what the pass may do there.
+	// Product is the address of what an AsPerson tool's pass is for, as
+	// the sign-in provider names it; Scopes are what the pass may do there,
+	// and Paths the paths under the product a call may reach.
 	Product string   `yaml:"product"`
 	Scopes  []string `yaml:"scopes"`
+	Paths   []string `yaml:"paths"`
 	// Action is the hub action an AsMachine tool calls through the door.
 	Action string `yaml:"action"`
 	// Changes says the tool changes something outside the hub; Undo that
@@ -146,6 +152,16 @@ func (r Risks) All() bool { return r.Strangers && r.Private && r.Acts }
 type TestTask struct {
 	Task   string   `yaml:"task"`
 	Expect []string `yaml:"expect"`
+}
+
+// PersonTools says a tool of the template acts as the person.
+func (t *Template) PersonTools() bool {
+	for _, tool := range t.Tools {
+		if tool.Authority == AsPerson {
+			return true
+		}
+	}
+	return false
 }
 
 // Tool is the template's tool with this id, or nil.
@@ -261,11 +277,19 @@ func (t *Template) check() error {
 		seen[tool.ID] = true
 		switch tool.Authority {
 		case AsPerson:
-			if tool.Product == "" || len(tool.Scopes) == 0 || tool.Action != "" {
-				return fmt.Errorf("tool %s: a tool that acts as the person names its product and scopes, and no action", tool.ID)
+			if !strings.HasPrefix(tool.Product, "https://") || len(tool.Scopes) == 0 || len(tool.Paths) == 0 || tool.Action != "" {
+				return fmt.Errorf("tool %s: a tool that acts as the person names its product's https address, its scopes, and the paths it may reach, and no action", tool.ID)
+			}
+			for _, p := range tool.Paths {
+				if !strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+					return fmt.Errorf("tool %s: path %q: a path under the product, starting with /", tool.ID, p)
+				}
+			}
+			if t.Identity == "" {
+				return fmt.Errorf("tool %s acts as the person, so identity names the template's agent at the sign-in provider", tool.ID)
 			}
 		case AsMachine:
-			if !actionID.MatchString(tool.Action) || tool.Product != "" || len(tool.Scopes) > 0 {
+			if !actionID.MatchString(tool.Action) || tool.Product != "" || len(tool.Scopes) > 0 || len(tool.Paths) > 0 {
 				return fmt.Errorf("tool %s: a tool that acts as a machine identity names its hub action, and no product or scopes", tool.ID)
 			}
 		default:

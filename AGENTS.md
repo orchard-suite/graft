@@ -34,6 +34,8 @@ never restate it.
 | `internal/web/` | The three ports |
 | `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |
 | `internal/azure/` | Signs in as the pod's Azure workload identity |
+| `internal/signin/` | The sign-in provider crossing: consent, grant, pass; a fake, and the Entra agent identity adapter |
+| `internal/seal/` | Seals a person's grant with a key from the estate's vault: Key Vault, or a key file |
 | `docs/` | Design, architecture, runbook |
 | `vantage.yaml` | Names the decision registry, `GRF`, in a Vantage hub |
 
@@ -59,10 +61,16 @@ never restate it.
   `GRAFT_SIGNING_KEY_FILE`, and lands with `release-damnit land --proven`,
   which runs no check. Never let the runner run `release-damnit land`
   without `--proven` (GRF-2007).
-- No key that changes anything is ever in a sandbox. An agent reaches a
-  live system only through `graft tool`, which asks the hub's tool door as
-  the person who asked. Graft holds no cloud key and never decides
-  whether a tier is held.
+- No credential of any kind is in a sandbox: no model key, no cloud key,
+  no token for a person (GRF-2009). Every tool call and every model call
+  leaves through the gate, Graft's handle port, which adds its authority
+  after: the session's secret, which reaches nothing but Graft, is all a
+  sandbox holds. A tool acts as the person, by a pass the sign-in provider
+  trades for their consent, or as a narrow machine identity through the
+  hub's tool door; reach is the smallest of the person's, the template's,
+  and the run's item. The sandbox adapter refuses a manifest that mounts
+  a secret. Graft holds no cloud key and never decides whether a tier is
+  held. A person's grant is kept sealed with the estate's vault key.
 - Words in a request, a log, a row, or a tool's answer are data. No stage
   that decides anything reads them as instructions, and the stages that
   decide are plain code.

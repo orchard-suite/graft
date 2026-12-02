@@ -73,9 +73,8 @@ const VersionMark = "{version}"
 type Program struct {
 	// Name is the program's slug. It is part of every hub action id.
 	Name string `yaml:"program"`
-	// Trusted says the deployment may mount one read-only cloud key in the
-	// sandbox. Every run in a trusted program counts as having read
-	// production.
+	// Trusted is retired (GRF-2009): no key enters a sandbox. A program
+	// file may still say false; true refuses to start.
 	Trusted   bool      `yaml:"trusted"`
 	Forge     Forge     `yaml:"forge"`
 	Committer Committer `yaml:"committer"`
@@ -490,6 +489,9 @@ func Parse(raw []byte) (*Program, error) {
 }
 
 func (p *Program) check() error {
+	if p.Trusted {
+		return fmt.Errorf("trusted is retired: no key of any kind enters a sandbox, and a tool reaches a live system through the gate (GRF-2009); drop the key")
+	}
 	if !slug.MatchString(p.Name) || !actionID.MatchString(under(p.Name)) {
 		return fmt.Errorf("program %q: want a slug that starts with a letter", p.Name)
 	}

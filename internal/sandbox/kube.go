@@ -66,14 +66,17 @@ type Kubernetes struct {
 	StartWait time.Duration
 	// WorkDir is the work directory inside the pod.
 	WorkDir string
-	Log     *slog.Logger
+	// HandleURL is how a sandbox reaches Graft's handle port: the gate its
+	// engine calls the model through, and its agent calls tools through.
+	HandleURL string
+	Log       *slog.Logger
 	// address is how the workspace of a ready pod is reached; tests set it.
 	address func(podIP string, port int) string
 }
 
 // InCluster returns a provider that makes pods in namespace from the
 // manifest at podFile, as the pod Graft itself runs in.
-func InCluster(namespace, podFile, workDir string, port int, startWait time.Duration, log *slog.Logger) (*Kubernetes, error) {
+func InCluster(namespace, podFile, workDir, handleURL string, port int, startWait time.Duration, log *slog.Logger) (*Kubernetes, error) {
 	raw, err := os.ReadFile(podFile)
 	if err != nil {
 		return nil, fmt.Errorf("sandbox pod file: %w", err)
@@ -112,12 +115,16 @@ func InCluster(namespace, podFile, workDir string, port int, startWait time.Dura
 			return strings.TrimSpace(string(b)), err
 		},
 		HTTP:      &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}},
-		Namespace: namespace, Pod: pod, Port: port, StartWait: startWait, WorkDir: workDir, Log: log,
+		Namespace: namespace, Pod: pod, Port: port, StartWait: startWait, WorkDir: workDir, HandleURL: handleURL, Log: log,
 	}, nil
 }
 
 // ParsePod reads a Pod manifest and checks it has what a sandbox needs: a
-// container named workspace.
+// container named workspace, and nothing a sandbox must not hold. No
+// secret of any kind is mounted in a sandbox (GRF-2009): no secret in an
+// environment variable or a volume, no projected service account token,
+// no secrets-store volume, and no model or cloud credential written into
+// the manifest itself.
 func ParsePod(raw []byte) (map[string]any, error) {
 	var pod map[string]any
 	if err := yaml.Unmarshal(raw, &pod); err != nil {
@@ -129,7 +136,63 @@ func ParsePod(raw []byte) (map[string]any, error) {
 	if _, err := container(pod, WorkspaceContainer); err != nil {
 		return nil, err
 	}
+	if err := noSecrets(pod); err != nil {
+		return nil, fmt.Errorf("a sandbox holds no credential (GRF-2009): %w", err)
+	}
 	return pod, nil
+}
+
+// credentialEnv are variables that would hand a sandbox a credential.
+var credentialEnv = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "AZURE_CLIENT_SECRET", "AZURE_FEDERATED_TOKEN_FILE",
+	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS", "GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN"}
+
+func noSecrets(pod map[string]any) error {
+	spec, _ := pod["spec"].(map[string]any)
+	if v, ok := spec["automountServiceAccountToken"]; !ok || v != false {
+		return errors.New("set automountServiceAccountToken: false")
+	}
+	volumes, _ := spec["volumes"].([]any)
+	for _, raw := range volumes {
+		v, _ := raw.(map[string]any)
+		switch {
+		case v["secret"] != nil:
+			return fmt.Errorf("volume %v mounts a secret", v["name"])
+		case v["csi"] != nil:
+			return fmt.Errorf("volume %v is a CSI volume, such as a secrets store", v["name"])
+		case v["projected"] != nil:
+			sources, _ := v["projected"].(map[string]any)["sources"].([]any)
+			for _, s := range sources {
+				if m, _ := s.(map[string]any); m["secret"] != nil || m["serviceAccountToken"] != nil {
+					return fmt.Errorf("volume %v projects a secret or a service account token", v["name"])
+				}
+			}
+		}
+	}
+	for _, list := range []string{"containers", "initContainers"} {
+		items, _ := spec[list].([]any)
+		for _, raw := range items {
+			c, _ := raw.(map[string]any)
+			envFrom, _ := c["envFrom"].([]any)
+			for _, e := range envFrom {
+				if m, _ := e.(map[string]any); m["secretRef"] != nil {
+					return fmt.Errorf("container %v takes its environment from a secret", c["name"])
+				}
+			}
+			env, _ := c["env"].([]any)
+			for _, e := range env {
+				m, _ := e.(map[string]any)
+				if from, _ := m["valueFrom"].(map[string]any); from != nil && from["secretKeyRef"] != nil {
+					return fmt.Errorf("container %v reads %v from a secret", c["name"], m["name"])
+				}
+				for _, name := range credentialEnv {
+					if m["name"] == name {
+						return fmt.Errorf("container %v sets %s: the gate adds every credential after a call leaves the sandbox", c["name"], name)
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func container(pod map[string]any, name string) (map[string]any, error) {
@@ -189,14 +252,30 @@ func (k *Kubernetes) manifest(f desk.BoxFor, token string) (map[string]any, erro
 	ws["env"] = append(kept,
 		map[string]any{"name": TokenEnv, "value": token},
 		map[string]any{"name": ListenEnv, "value": fmt.Sprintf(":%d", k.Port)})
+	engine, err := container(pod, EngineContainer)
+	if err != nil {
+		return nil, fmt.Errorf("the manifest needs its engine container, where the agent runtime runs: %w", err)
+	}
 	if f.Image != "" {
 		// A template's agent runs in the image its template names
 		// (GRF-5009): the engine's container starts from it.
-		engine, err := container(pod, EngineContainer)
-		if err != nil {
-			return nil, fmt.Errorf("a template names its image, so the manifest needs its engine container: %w", err)
-		}
 		engine["image"] = f.Image
+	}
+	// The engine reaches the model only through the gate, with the
+	// session's own secret; the gate adds the credential (GRF-2009).
+	engineEnv, _ := engine["env"].([]any)
+	engine["env"] = append(engineEnv,
+		map[string]any{"name": "ANTHROPIC_BASE_URL", "value": strings.TrimRight(k.HandleURL, "/") + "/model"},
+		map[string]any{"name": "ANTHROPIC_AUTH_TOKEN", "value": f.Secret})
+	if len(f.Reach) > 0 {
+		// The hosts the template lets the sandbox reach, for the estate's
+		// network policy; none of them is given a credential.
+		annotations, _ := meta["annotations"].(map[string]any)
+		if annotations == nil {
+			annotations = map[string]any{}
+		}
+		annotations["graft.reach"] = strings.Join(f.Reach, ",")
+		meta["annotations"] = annotations
 	}
 	return pod, nil
 }

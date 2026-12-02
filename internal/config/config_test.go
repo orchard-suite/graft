@@ -33,6 +33,7 @@ func set(t *testing.T) {
 		"GRAFT_GITHUB_APP_ID": "", "GRAFT_GITHUB_APP_KEY_FILE": "", "GRAFT_BUILD_TIMEOUT": "", "GRAFT_SANDBOX": "", "GRAFT_SANDBOX_POD_FILE": "",
 		"GRAFT_VANTAGE_URL": "https://vantage.example.com", "GRAFT_VANTAGE_TOKEN": "c",
 		"GRAFT_DATABASE_URL": "postgres://graft@db.example.com/graft", "GRAFT_DATABASE_AUTH": "",
+		"GRAFT_MODEL_KEY_FILE": "/run/secrets/model", "GRAFT_SIGNIN": "", "GRAFT_SEAL": "",
 	} {
 		t.Setenv(k, v)
 	}
@@ -51,16 +52,21 @@ func TestFromEnv(t *testing.T) {
 
 func TestFromEnvRefusesAHalfSetup(t *testing.T) {
 	for name, env := range map[string][2]string{
-		"no program file":                {"GRAFT_PROGRAM_FILE", ""},
-		"no hub":                         {"GRAFT_ORRERY_URL", ""},
-		"no source token":                {"ORRERY_PUSH_TOKEN", ""},
-		"no forge credential":            {"GRAFT_FORGE_TOKEN_FILE", ""},
-		"no word on who signs people in": {"GRAFT_AUTH_MODE", ""},
-		"a duration that is not one":     {"GRAFT_BUILD_TIMEOUT", "soon"},
-		"a sandbox it does not know":     {"GRAFT_SANDBOX", "docker"},
-		"pods with no pod to make":       {"GRAFT_SANDBOX", "kubernetes"},
-		"no database":                    {"GRAFT_DATABASE_URL", ""},
-		"a database sign-in it lacks":    {"GRAFT_DATABASE_AUTH", "kerberos"},
+		"no program file":                 {"GRAFT_PROGRAM_FILE", ""},
+		"no hub":                          {"GRAFT_ORRERY_URL", ""},
+		"no source token":                 {"ORRERY_PUSH_TOKEN", ""},
+		"no forge credential":             {"GRAFT_FORGE_TOKEN_FILE", ""},
+		"no word on who signs people in":  {"GRAFT_AUTH_MODE", ""},
+		"a duration that is not one":      {"GRAFT_BUILD_TIMEOUT", "soon"},
+		"a sandbox it does not know":      {"GRAFT_SANDBOX", "docker"},
+		"pods with no pod to make":        {"GRAFT_SANDBOX", "kubernetes"},
+		"no database":                     {"GRAFT_DATABASE_URL", ""},
+		"a database sign-in it lacks":     {"GRAFT_DATABASE_AUTH", "kerberos"},
+		"no model credential":             {"GRAFT_MODEL_KEY_FILE", ""},
+		"a sign-in it has no adapter for": {"GRAFT_SIGNIN", "okta"},
+		"entra with no tenant":            {"GRAFT_SIGNIN", "entra"},
+		"a seal it has no adapter for":    {"GRAFT_SEAL", "rot13"},
+		"a key vault seal with no key":    {"GRAFT_SEAL", "azure"},
 	} {
 		set(t)
 		t.Setenv(env[0], env[1])

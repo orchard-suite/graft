@@ -238,3 +238,52 @@ func TestATemplatesAgentRunsInTheImageItNames(t *testing.T) {
 		t.Fatalf("images %v", images)
 	}
 }
+
+func TestNoSecretIsMountedInASandbox(t *testing.T) {
+	for name, change := range map[string][2]string{
+		"a service account token":       {"automountServiceAccountToken: false", "automountServiceAccountToken: true"},
+		"the model's key from a secret": {"command: [ion, serve]", "command: [ion, serve]\n    env:\n    - { name: MODEL, valueFrom: { secretKeyRef: { name: model, key: key } } }"},
+		"the model's key written in":    {"command: [ion, serve]", "command: [ion, serve]\n    env:\n    - { name: ANTHROPIC_API_KEY, value: sk-ant }"},
+		"a secret's whole environment":  {"command: [ion, serve]", "command: [ion, serve]\n    envFrom:\n    - { secretRef: { name: cloud } }"},
+		"a secret volume":               {"  containers:", "  volumes:\n  - { name: keys, secret: { secretName: keys } }\n  containers:"},
+		"a secrets store volume":        {"  containers:", "  volumes:\n  - { name: keys, csi: { driver: secrets-store.csi.k8s.io } }\n  containers:"},
+		"a projected token":             {"  containers:", "  volumes:\n  - { name: t, projected: { sources: [{ serviceAccountToken: { path: token } }] } }\n  containers:"},
+		"a cloud key file":              {"command: [ion, serve]", "command: [ion, serve]\n    env:\n    - { name: GOOGLE_APPLICATION_CREDENTIALS, value: /keys/k.json }"},
+	} {
+		if _, err := ParsePod([]byte(strings.Replace(podFile, change[0], change[1], 1))); err == nil || !strings.Contains(err.Error(), "GRF-2009") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := ParsePod([]byte(podFile)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheEngineReachesTheModelThroughTheGateWithItsSessionsSecret(t *testing.T) {
+	k, c := newCluster(t)
+	k.HandleURL = "http://graft-handle.graft:8082/"
+	ctx := context.Background()
+	box, err := k.Open(ctx, desk.BoxFor{Request: "abc", Stage: "work", Key: "graft-abc-work", Home: filepath.Join(c.work, "requests", "abc"), Secret: "session-secret", Reach: []string{"registry.npmjs.org"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer box.Close(ctx)
+	pod := c.created[0]
+	var env []any
+	for _, raw := range pod["spec"].(map[string]any)["containers"].([]any) {
+		if ct := raw.(map[string]any); ct["name"] == "engine" {
+			env, _ = ct["env"].([]any)
+		}
+	}
+	got := map[string]string{}
+	for _, e := range env {
+		m := e.(map[string]any)
+		got[m["name"].(string)] = m["value"].(string)
+	}
+	if got["ANTHROPIC_BASE_URL"] != "http://graft-handle.graft:8082/model" || got["ANTHROPIC_AUTH_TOKEN"] != "session-secret" {
+		t.Fatalf("the engine's environment: %v", got)
+	}
+	if a := pod["metadata"].(map[string]any)["annotations"].(map[string]any); a["graft.reach"] != "registry.npmjs.org" {
+		t.Fatalf("annotations %v", a)
+	}
+}
