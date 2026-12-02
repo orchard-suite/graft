@@ -1,5 +1,11 @@
 # Changelog
 
+## [10.2.0](https://github.com/orchard-suite/graft/compare/v10.1.0...v10.2.0) (2026-12-02)
+
+### Features
+
+* **graft:** suspend a waiting run and resume it ([24d9eb5](https://github.com/orchard-suite/graft/commit/24d9eb5cc22aa0a1ef29d0f2373ebe0f436ddb73))
+
 ## [10.1.0](https://github.com/orchard-suite/graft/compare/v10.0.0...v10.1.0) (2026-12-02)
 
 ### Features
