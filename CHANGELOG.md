@@ -1,5 +1,11 @@
 # Changelog
 
+## [11.2.1](https://github.com/orchard-suite/graft/compare/v11.2.0...v11.2.1) (2026-12-02)
+
+### Bug Fixes
+
+* **graft:** read a run named by its record ([76ed9af](https://github.com/orchard-suite/graft/commit/76ed9af4784e71776ee60b751926f221dd66f7c8))
+
 ## [11.2.0](https://github.com/orchard-suite/graft/compare/v11.1.0...v11.2.0) (2026-12-02)
 
 ### Features
