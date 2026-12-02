@@ -78,6 +78,12 @@ never restate it.
   the kind's states by their classes. Who wrote a note is the hub's word,
   by sign-in; an agent's note never counts. A request filed before this
   keeps its forge issue until it ends; never move one (GRF-5007).
+- An item a person hands to Graft's agent is its own ticket: Graft files
+  no second item, never writes over its body, takes its lane from the
+  state it stands in through the program file's `items`, never from who
+  moved it, and sweeps its words for secrets before any model reads them.
+  `Take` is the one seam a handoff reaches, from the sweep or a broker
+  (GRF-5008).
 - A plan is approved, declined, or sent back in the hub, never in Graft.
   No approval moves a request to another lane.
 - A plan is a brief for its approvers and a build plan for its builder

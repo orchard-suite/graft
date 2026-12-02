@@ -50,6 +50,27 @@ no repository. It changes a repository only when asked.
 | Land and watch | Fences on the diff, the repository's own gate, the pipeline and the release pipeline after it, the rollout. Only a green pipeline is a release. | Code |
 | Answer | One message per request, built from the verdict's fields. | Code |
 
+### An item handed to Graft's agent
+
+A request has a second way in (GRF-5008). When a person, or one of their
+agents or routines, hands an item of a work kind the program file names
+(`items`) to Graft's agent in Vantage, Graft opens a request from it. The
+item is the ticket: Graft files no second one, and writes its rounds as
+notes on it, never over the person's body. The request's words are the
+item's title, body, notes, and links. Capture, the quarantine on intake,
+and the screen are for words from outside, and an item is already the
+estate's work, so the request skips them; Graft still sweeps its words
+for secrets and cuts out what it finds before any model reads them, and
+tells the item which kind, never the secret. The lane comes from the
+state the item stands in, mapped for its kind in the program file, never
+from who moved it: a tester who sends an item back to in progress starts
+a developer lane run. Who handed it over is who the request is for. An
+item whose last request on it holds an approved plan that never shipped
+enters at build; any other at investigate. An item in a state no lane is
+mapped to is left, and told why. Graft hears of a handoff by the items'
+sweep of the hub's change feed; once the estate's broker carries the
+hub's events, `vantage.item.delegated` reaches the same seam (`Take`).
+
 A request ends in one of five outcomes: answered, filed, waiting on a
 person, built and released, declined. A stage that fails ends none of
 them: it waits for a retry (below), until nobody answers within its lane's

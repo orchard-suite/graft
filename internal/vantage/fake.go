@@ -25,9 +25,14 @@ type Fake struct {
 	Down bool
 }
 
+// FakeAgent is the id of the agent Graft's token signs in on the fake.
+const FakeAgent = "agt_graft"
+
 // FakeItem is one item as the fake keeps it.
 type FakeItem struct {
-	Key, Ref, Title, Body, State string
+	Key, Ref, Title, Body, State, Owner string
+	// Said are the notes people wrote on it before it was handed over.
+	Said []string
 	// Notes are Graft's notes, and Asked its questions, in order.
 	Notes, Asked []string
 	// Claims counts Graft's claims and renewals; Claimed says it holds one.
@@ -154,6 +159,52 @@ func (f *Fake) graft(key, typ string, d Data) {
 }
 
 func (f *Fake) URL(key string) string { return "https://vantage.example.com/w/work/work/" + key }
+
+func (f *Fake) Agent() string { return FakeAgent }
+
+// Put is a person filing an item of their own in state, with notes.
+func (f *Fake) Put(owner, title, body, state string, notes ...string) string {
+	f.mu.Lock()
+	key := fmt.Sprintf("%s-%d", f.kind.Prefix, len(f.items)+1)
+	f.items[key] = &FakeItem{Key: key, Title: title, Body: body, State: state, Owner: owner, Said: notes, Files: map[string][]byte{}}
+	f.order = append(f.order, key)
+	f.mu.Unlock()
+	f.add(Change{Item: key, Type: "created", Actor: owner, ActorKind: "person"})
+	return key
+}
+
+// Delegate is who handing the item to the agent with id agent.
+func (f *Fake) Delegate(key, who, agent string) {
+	to := fmt.Sprintf(`{"agentId":%q,"userId":"u1","by":"u1"}`, agent)
+	f.add(Change{Item: key, Type: "delegated", Actor: who, ActorKind: "person", Data: Data{To: []byte(to)}})
+}
+
+// MoveAs is a person moving the item to state.
+func (f *Fake) MoveAs(key, who, state string) {
+	f.mu.Lock()
+	f.items[key].State = state
+	f.mu.Unlock()
+	f.add(Change{Item: key, Type: "moved", Actor: who, ActorKind: "person", Data: Data{To: []byte(fmt.Sprintf("%q", state))}})
+}
+
+func (f *Fake) Read(_ context.Context, key string) (Text, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	it, err := f.find(key)
+	if err != nil {
+		return Text{}, err
+	}
+	t := Text{Title: it.Title, Body: it.Body, State: it.State, Owner: it.Owner}
+	for _, n := range it.Said {
+		t.Notes = append(t.Notes, "### "+it.Owner+"\n\n"+n)
+	}
+	for _, c := range f.feed {
+		if c.Item == key {
+			t.Version = c.Position
+		}
+	}
+	return t, nil
+}
 
 func (f *Fake) File(_ context.Context, kind, ref, title, body string) (Item, error) {
 	f.mu.Lock()

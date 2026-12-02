@@ -82,6 +82,12 @@ func (d *Desk) tickets(r *store.Request) ticketing {
 type itemTicket struct{ d *Desk }
 
 func (t *itemTicket) describe(ctx context.Context, r *store.Request, body string) error {
+	if r.Handed != nil {
+		// A person wrote the item handed over; its body stays theirs, and
+		// what Graft would have written there is a note.
+		_, err := t.write(ctx, r, body)
+		return err
+	}
 	return t.d.vantage.Describe(ctx, r.Ticket.Item, body)
 }
 

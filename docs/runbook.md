@@ -126,6 +126,12 @@ hours:
   schedule: platform      # builds and lands only while this on-call schedule has a person on
 incidents:
   needs: [depends_on]     # catalog relations whose targets are also checked for an open incident
+items:                    # work kinds Graft takes an item from when one is handed to its agent (GRF-5008)
+- kind: ACME              # the Vantage work kind
+  repository: acme/api    # the repository its items change
+  lanes:                  # the state an item stands in, to the lane its request takes
+    doing: developer
+    testing: user
 ```
 
 A path under `protected` or an intake app's `paths` that ends in `/`
@@ -512,6 +518,15 @@ ends; nothing moves it.
   It asks when a plan waits for its decision (with the link to decide it
   in the hub), when a review waits, when a stage stalls, and when a
   request ends filed, waiting, or failed for a person.
+- **An item handed to Graft's agent.** A person hands an item of a kind
+  the program file's `items` names to Graft's agent on the item's page
+  (delegate to the agent Graft's token signs in). Within a sweep Graft
+  opens a request with that item as its ticket, in the lane its state
+  maps to, for the person who handed it over. An item in a state the map
+  leaves out is left, and Graft says so on it; move it and hand it over
+  again. Graft writes its plan's rounds as notes, and never changes the
+  item's body. Graft's token must sign in an agent: Graft refuses to
+  start with one that does not.
 - **How Graft hears.** Nothing calls Graft. Every 30 seconds it reads the
   hub's change feed for the program's work kinds, after the mark it keeps
   in its database (`marks`), and reads again the ticket of each request

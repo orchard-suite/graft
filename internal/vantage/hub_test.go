@@ -40,6 +40,12 @@ func TestTheItemPathAgainstARealHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("filed %s", it.URL)
+	if c.Agent() == "" {
+		t.Error("the token's agent is not known")
+	}
+	if text, err := c.Read(ctx, it.Key); err != nil || text.Title != "Graft's integration test: the item path" {
+		t.Errorf("read %+v: %v", text, err)
+	}
 	again, err := c.File(ctx, kind, ref, "Graft's integration test: the item path", "again")
 	if err != nil || again.Key != it.Key {
 		t.Errorf("filing twice by the same key made %q: %v", again.Key, err)

@@ -62,6 +62,25 @@ type Tracker interface {
 	Changes(ctx context.Context, after int64, kinds []string) ([]Change, int64, error)
 	// URL is the item's page.
 	URL(key string) string
+	// Agent is the id of the agent Graft's token signs in: the one an item
+	// is handed to (GRF-5008).
+	Agent() string
+	// Read is what an item says: its title, body, state, notes, and links.
+	Read(ctx context.Context, key string) (Text, error)
+}
+
+// Text is what an item says, as a person wrote it: its words, with the
+// state it stands in and its version.
+type Text struct {
+	Title   string
+	Body    string
+	State   string
+	Owner   string
+	Version int64
+	// Notes are its notes, oldest first, each led by who wrote it.
+	Notes []string
+	// Links are what it links to, one line each.
+	Links []string
 }
 
 // Item is an item Graft filed.
@@ -181,15 +200,33 @@ type Change struct {
 	Data      Data   `json:"data"`
 }
 
-// Data is what Graft reads of a change: a note's text, a move's note, or a
-// file. Other fields differ in shape from one change type to the next (a
-// delegation's `to` is an object), so they are not decoded.
+// Data is what Graft reads of a change: a note's text, a move's note, a
+// file, or whom an item was handed to. To differs in shape from one change
+// type to the next (a move's is a state, a delegation's an object), so it
+// is read by Delegated.
 type Data struct {
-	Text     string `json:"text,omitempty"`
-	Note     string `json:"note,omitempty"`
-	Question bool   `json:"question,omitempty"`
-	FileID   string `json:"fileId,omitempty"`
-	Name     string `json:"name,omitempty"`
+	Text     string          `json:"text,omitempty"`
+	Note     string          `json:"note,omitempty"`
+	Question bool            `json:"question,omitempty"`
+	FileID   string          `json:"fileId,omitempty"`
+	Name     string          `json:"name,omitempty"`
+	To       json.RawMessage `json:"to,omitempty"`
+}
+
+// Delegated is the agent a delegation handed the item to, by id; false
+// for any other change, a delegation to any agent of the owner, or one
+// taken back.
+func (c Change) Delegated() (string, bool) {
+	if c.Type != "delegated" || len(c.Data.To) == 0 || c.Data.To[0] != '{' {
+		return "", false
+	}
+	var to struct {
+		AgentID string `json:"agentId"`
+	}
+	if json.Unmarshal(c.Data.To, &to) != nil || to.AgentID == "" {
+		return "", false
+	}
+	return to.AgentID, true
 }
 
 // Person says a person did it themselves: no agent and no app.
@@ -226,6 +263,7 @@ type Client struct {
 	base, token string
 	http        *http.Client
 	workspace   string
+	agent       string
 }
 
 // New returns the hub at base, signed in with token. A token Graft holds
@@ -248,7 +286,81 @@ func (c *Client) Open(ctx context.Context) error {
 		return fmt.Errorf("vantage: the token reaches %d workspaces; Graft's token is an automation token pinned to the one its work kinds live in", len(out.Workspaces))
 	}
 	c.workspace = out.Workspaces[0].Slug
+	var me struct {
+		Agent *struct {
+			ID string `json:"id"`
+		} `json:"agent"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/me", nil, "", &me); err != nil {
+		return err
+	}
+	if me.Agent == nil || me.Agent.ID == "" {
+		return errors.New("vantage: the token signs in no agent; Graft's token is an automation token made with agent: Graft")
+	}
+	c.agent = me.Agent.ID
 	return nil
+}
+
+func (c *Client) Agent() string { return c.agent }
+
+func (c *Client) Read(ctx context.Context, key string) (Text, error) {
+	var out struct {
+		Card struct {
+			Title   string `json:"title"`
+			State   string `json:"state"`
+			Owner   string `json:"owner"`
+			Version int64  `json:"version"`
+			Related struct {
+				Links []struct {
+					Label   string `json:"label"`
+					Targets []struct {
+						Text  string `json:"text"`
+						URL   string `json:"url"`
+						Title string `json:"title"`
+					} `json:"targets"`
+				} `json:"links"`
+			} `json:"related"`
+		} `json:"card"`
+		Body string `json:"body"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/items/"+url.PathEscape(key), nil, "", &out); err != nil {
+		return Text{}, err
+	}
+	t := Text{Title: out.Card.Title, Body: out.Body, State: out.Card.State, Owner: out.Card.Owner, Version: out.Card.Version}
+	for _, l := range out.Card.Related.Links {
+		for _, target := range l.Targets {
+			line := l.Label + ": " + target.Text
+			if target.Title != "" {
+				line += " (" + target.Title + ")"
+			}
+			if target.URL != "" {
+				line += " " + target.URL
+			}
+			t.Links = append(t.Links, line)
+		}
+	}
+	// The hub answers notes newest first, a page at a time.
+	var notes []string
+	before := ""
+	for range 20 {
+		var page struct {
+			Lines []string `json:"lines"`
+			Next  *int64   `json:"next"`
+		}
+		path := itemPath(key, "notes") + "?limit=100" + before
+		if err := c.do(ctx, http.MethodGet, path, nil, "", &page); err != nil {
+			return Text{}, err
+		}
+		notes = append(notes, page.Lines...)
+		if page.Next == nil || len(page.Lines) == 0 {
+			break
+		}
+		before = fmt.Sprintf("&before=%d", *page.Next)
+	}
+	for i := len(notes) - 1; i >= 0; i-- {
+		t.Notes = append(t.Notes, notes[i])
+	}
+	return t, nil
 }
 
 func (c *Client) URL(key string) string {

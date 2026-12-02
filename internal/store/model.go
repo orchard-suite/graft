@@ -120,7 +120,7 @@ type Doc struct {
 	Context     *Context `json:"context,omitempty"`
 	// Attachments are the files the person sent with the words, and those
 	// the plan's approvers sent on its ticket once the sweep read them. The
-	// files are on the data disk, and go with the context.
+	// files are kept in the database, and go with the context.
 	Attachments []attach.File `json:"attachments,omitempty"`
 	// Incoming are the files the plan's approvers sent on its ticket that
 	// the sweep has not read yet. The next round sweeps each into
@@ -170,7 +170,10 @@ type Doc struct {
 	DecidedAt    string `json:"decidedAt,omitempty"`
 	DecisionNote string `json:"decisionNote,omitempty"`
 
-	Ticket   *Ticket   `json:"ticket,omitempty"`
+	Ticket *Ticket `json:"ticket,omitempty"`
+	// Handed is the handoff of a request opened from an item handed to
+	// Graft's agent (GRF-5008); nil for one a person or an app sent.
+	Handed   *Handed   `json:"handed,omitempty"`
 	Incident *Incident `json:"incident,omitempty"`
 	Links    []Link    `json:"links,omitempty"`
 
@@ -228,6 +231,16 @@ type stored struct {
 	HandleHash string `json:"handleHash,omitempty"`
 	AnnalsKey  string `json:"annalsKey,omitempty"`
 	Seq        int    `json:"seq,omitempty"`
+}
+
+// Handed is how an item came to Graft's agent: its work kind, the state
+// it stood in, which gave the request its lane, who handed it over, and
+// the change on the hub's feed that did.
+type Handed struct {
+	Kind     string `json:"kind"`
+	State    string `json:"state"`
+	By       string `json:"by"`
+	Position int64  `json:"position"`
 }
 
 // Context is what the app captured about where the person was. It holds

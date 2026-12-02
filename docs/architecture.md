@@ -46,6 +46,8 @@ the forge's hook ─secret─▶└───────────────
   `brief.go` writes a plan's brief and build plan as Markdown. `rounds.go`
   takes what the approvers say of a plan, in the hub or on the ticket, and
   asks its next round.
+  `handed.go` opens a request from an item handed to Graft's agent
+  (`Take`, GRF-5008).
   `stall.go` takes a stage that failed: a round that leaves the round
   before standing, a stall, or a failure, and the retry. `tickets.go` is
   the one place a ticket is written and read: a Vantage item, or the
@@ -360,10 +362,21 @@ that agent, and the hub names a person's note by their sign-in.
   state; declined or withdrawn, to a `parked` one. Graft finds each path
   in the kind's own lifecycle (`Kind.Path`), taking only moves an agent
   may make as author, asker, or holder, so any work kind serves.
+- **A handed item.** `Take` is the one seam a handoff reaches: the sweep
+  calls it today, and a subscriber to the estate's broker calls it the
+  same way once the hub's events reach Graft. It reads the item (`Read`:
+  its card, body, notes oldest first, and links), maps its state to a lane
+  through the program file's `items`, sweeps the words, and opens the
+  request at investigate, or at build when the item's last request holds
+  an approved plan that never shipped. It is keyed by the handoff's
+  position, so the same handoff twice opens one request. A handed
+  request's `describe` writes a note: the item's body is the person's.
 - **The sweep.** Nothing calls Graft. Every 30 seconds `SweepItems` reads
-  the hub's change feed for the program's work kinds after a mark kept in
-  the store (`marks`), and reads again the ticket of each request whose
-  item a person wrote on or attached a file to. The mark moves only once
+  the hub's change feed for the program's work kinds, and the kinds it
+  takes handed items from, after a mark kept in the store (`marks`). It
+  takes each item delegated to Graft's own agent (the agent `GET /me`
+  names for Graft's token) with `Take`, and reads again the ticket of each
+  request whose item a person wrote on or attached a file to. The mark moves only once
   each of them was read. Each request reads the feed from its own `Seen`,
   so nothing is read twice.
 
