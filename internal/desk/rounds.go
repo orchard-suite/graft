@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/orrery"
@@ -184,32 +183,19 @@ func (d *Desk) replied(ctx context.Context, r *store.Request, log io.Writer, rep
 	return nil
 }
 
-// locks keeps one hand on a waiting request at a time: the sweep and the
-// page may both reach it.
-type locks struct {
-	mu   sync.Mutex
-	held map[string]*sync.Mutex
-}
-
-func (l *locks) of(id string) *sync.Mutex {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.held == nil {
-		l.held = map[string]*sync.Mutex{}
-	}
-	m := l.held[id]
-	if m == nil {
-		m = &sync.Mutex{}
-		l.held[id] = m
-	}
-	return m
+// lockRequest keeps one hand on a waiting request at a time, across every copy
+// of Graft: the sweep and the page may both reach it.
+func (d *Desk) lockRequest(ctx context.Context, id string) (func(), error) {
+	return d.store.Hold(ctx, "request:"+id)
 }
 
 // Listen reads what was said on a request's ticket now.
 func (d *Desk) Listen(ctx context.Context, id string) error {
-	m := d.locks.of(id)
-	m.Lock()
-	defer m.Unlock()
+	release, herr := d.lockRequest(ctx, id)
+	if herr != nil {
+		return herr
+	}
+	defer release()
 	r, err := d.store.Get(ctx, id)
 	if err != nil {
 		return err
@@ -418,7 +404,7 @@ func (d *Desk) takeFiles(ctx context.Context, r *store.Request, notes []store.No
 				continue
 			}
 			f.From, f.By, f.Round = attach.FromApprover, notes[i].By, notes[i].Round
-			if err := d.stored().Put(r.ID, f.ID, data); err != nil {
+			if err := d.store.PutFile(ctx, r.ID, f.ID, data); err != nil {
 				d.log.Error("an approver's file not kept", "request", r.ID, "error", err)
 				left = append(left, fmt.Sprintf("- %s could not be kept.", name))
 				continue

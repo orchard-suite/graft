@@ -216,13 +216,13 @@ func (s *Store) PutRun(ctx context.Context, request string, r *Run) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO runs (request, n, doc) VALUES (?,?,?) ON CONFLICT (request, n) DO UPDATE SET doc = excluded.doc`, request, r.N, string(raw))
+	_, err = s.exec(ctx, `INSERT INTO runs (request, n, doc) VALUES ($1,$2,$3) ON CONFLICT (request, n) DO UPDATE SET doc = excluded.doc`, request, r.N, jsonText(raw))
 	return err
 }
 
 // Runs are a request's runs, oldest first.
 func (s *Store) Runs(ctx context.Context, request string) ([]Run, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT doc FROM runs WHERE request=? ORDER BY n`, request)
+	rows, err := s.query(ctx, `SELECT doc FROM runs WHERE request=$1 ORDER BY n`, request)
 	if err != nil {
 		return nil, err
 	}

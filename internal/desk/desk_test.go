@@ -27,10 +27,13 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/store/storetest"
 	"github.com/orchard-suite/graft/internal/sweep"
 	"github.com/orchard-suite/graft/internal/vantage"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
+
+func TestMain(m *testing.M) { os.Exit(storetest.Main(m)) }
 
 const testProgram = `
 program: acme
@@ -679,12 +682,8 @@ func newFixtureOf(t *testing.T, programFile string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	cfg := config.Config{Program: prog, WorkDir: t.TempDir(), RepoDir: t.TempDir(), DataDir: t.TempDir(), BuildRounds: 2, PipelineWait: time.Minute,
+	st := storetest.Open(t)
+	cfg := config.Config{Program: prog, WorkDir: t.TempDir(), RepoDir: t.TempDir(), BuildRounds: 2, PipelineWait: time.Minute,
 		HandleURL: "http://127.0.0.1:1", ScreenModel: "s", InvestigateModel: "i", BuildModel: "b", PublicURL: "https://graft.example.com"}
 	srv := httptest.NewServer((&workspace.Server{Root: cfg.WorkDir}).Handler())
 	t.Cleanup(srv.Close)
@@ -776,7 +775,7 @@ func (fx *fixture) work(r *store.Request) *store.Request {
 		fx.t.Fatal(err)
 	}
 	if got.State == store.StateFailed {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		fx.t.Fatalf("the request failed: %s\n%s", got.Error, log)
 	}
 	return got
@@ -996,7 +995,7 @@ func TestASmallFixShipsWithNoPlanApproval(t *testing.T) {
 	fx.commits(map[string]string{"a.txt": "one\ntwo\n", "tests/two.sh": "grep -q two a.txt\n"})
 	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
 	if r.State != store.StateReleased || !r.Small {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s small %v why %q\n%s", r.State, r.Small, r.SmallWhy, log)
 	}
 	if len(fx.hub.asks) != 0 {
@@ -1056,7 +1055,7 @@ func TestACommandTheBuilderLeftRunningIsEndedBeforeTheGate(t *testing.T) {
 	}
 	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
 	if r.State != store.StateReleased {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s, want released: the gate ran beside the builder's command\n%s", r.State, log)
 	}
 }
@@ -1469,7 +1468,7 @@ func TestFilesAreSweptThenShownToTheInvestigatorAsPictures(t *testing.T) {
 	if len(r.Attachments) != 2 || r.Attachments[0].Name != "portal.png" {
 		t.Fatalf("attachments %+v", r.Attachments)
 	}
-	if _, data, err := fx.d.Attachment(r, r.Attachments[1].ID); err != nil || string(data) != string(markup) {
+	if _, data, err := fx.d.Attachment(context.Background(), r, r.Attachments[1].ID); err != nil || string(data) != string(markup) {
 		t.Fatalf("the PDF is kept on disk: %v %q", err, data)
 	}
 	r = fx.work(r)
@@ -1488,7 +1487,7 @@ func TestFilesAreSweptThenShownToTheInvestigatorAsPictures(t *testing.T) {
 			t.Errorf("the brief lacks %q:\n%s", line, prompt)
 		}
 	}
-	log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+	log, _ := fx.d.Log(context.Background(), r.ID)
 	if strings.Contains(string(log), "the save button, circled") {
 		t.Error("what a picture says reached the request's log")
 	}
@@ -1506,8 +1505,8 @@ func TestASecretInAPictureQuarantinesTheRequestAndDeletesItsFiles(t *testing.T) 
 	if r.State != store.StateQuarantined || r.Answer != fixedQuarantinedFile || len(r.Attachments) != 0 || len(r.Secrets) == 0 {
 		t.Fatalf("state %s answer %q files %d secrets %v", r.State, r.Answer, len(r.Attachments), r.Secrets)
 	}
-	if _, err := os.Stat(filepath.Join(fx.d.cfg.DataDir, "attachments", r.ID)); !os.IsNotExist(err) {
-		t.Errorf("the files are still on disk: %v", err)
+	if ids, err := fx.st.FileIDs(context.Background(), r.ID); err != nil || len(ids) != 0 {
+		t.Errorf("the files are still kept: %v %v", ids, err)
 	}
 	if len(fx.rt.prompts) != 0 {
 		t.Error("an agent read a request whose file held a secret")
@@ -1523,7 +1522,7 @@ func TestAFileThatCannotBeReadIsDroppedAndTheRestGoOn(t *testing.T) {
 	if len(r.Attachments) != 1 || r.Attachments[0].Name != "portal.png" {
 		t.Fatalf("attachments %+v", r.Attachments)
 	}
-	if _, _, err := fx.d.Attachment(&store.Request{ID: r.ID, Doc: store.Doc{Attachments: []attach.File{{ID: "x"}}}}, "x"); err == nil {
+	if _, _, err := fx.d.Attachment(context.Background(), &store.Request{ID: r.ID, Doc: store.Doc{Attachments: []attach.File{{ID: "x"}}}}, "x"); err == nil {
 		t.Error("read a file that is not there")
 	}
 	events, _ := fx.st.Events(context.Background(), r.ID)
@@ -1558,8 +1557,8 @@ func TestOldFilesAreDroppedWithTheContext(t *testing.T) {
 	if len(got.Attachments) != 0 || got.Context != nil {
 		t.Errorf("kept after context_days: %+v", got.Attachments)
 	}
-	if _, err := os.Stat(filepath.Join(fx.d.cfg.DataDir, "attachments", r.ID)); !os.IsNotExist(err) {
-		t.Errorf("the file is still on disk: %v", err)
+	if ids, err := fx.st.FileIDs(context.Background(), r.ID); err != nil || len(ids) != 0 {
+		t.Errorf("the file is still kept: %v %v", ids, err)
 	}
 }
 

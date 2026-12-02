@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -107,8 +105,6 @@ type Desk struct {
 	// listened is when each waiting request's ticket was last read for
 	// comments.
 	listened map[string]time.Time
-	// locks keeps one hand on a waiting request at a time.
-	locks locks
 	// runs are each request's open run, by request.
 	runs map[string]*live
 	// kinds are the work kinds' lifecycles, read from the hub once; work
@@ -125,16 +121,13 @@ func New(cfg config.Config, deps Deps) *Desk {
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}}
 }
 
-// LogPath is the request's log file.
-func (d *Desk) LogPath(id string) string {
-	return filepath.Join(d.cfg.DataDir, "logs", id+".log")
+// Log is the request's log as it stands.
+func (d *Desk) Log(ctx context.Context, id string) (string, error) {
+	return d.store.Log(ctx, id)
 }
 
-func (d *Desk) openLog(id string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(d.LogPath(id)), 0o755); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(d.LogPath(id), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+func (d *Desk) openLog(ctx context.Context, id string) (io.WriteCloser, error) {
+	return d.store.LogWriter(ctx, id), nil
 }
 
 type stepFn func(ctx context.Context, r *store.Request, log io.Writer) error
@@ -170,7 +163,7 @@ func (d *Desk) Run(ctx context.Context, id string) {
 		d.log.Error("request not read", "request", id, "error", err)
 		return
 	}
-	f, err := d.openLog(id)
+	f, err := d.openLog(ctx, id)
 	if err != nil {
 		d.fail(ctx, r, err)
 		return

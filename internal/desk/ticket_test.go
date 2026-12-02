@@ -63,7 +63,7 @@ cat "$1" >> `+seen+`
 	}
 	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
 	if r.State != store.StateReleased || r.Rounds != 1 {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s after %d rounds, want released after one\n%s", r.State, r.Rounds, log)
 	}
 	if p := fx.buildPrompt(); !strings.Contains(p, "End every commit message with the trailer `Work: WORK-1`") || !strings.Contains(p, "Graft adds it under any message that lacks it") {
@@ -124,7 +124,7 @@ func TestAHookThatRefusesTheTrailerSendsTheBuilderToNameTheTicketItself(t *testi
 	}
 	r := fx.work(fx.submit("developer", "the orders page is blank when I open it"))
 	if r.State != store.StateReleased || rounds != 2 {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s after %d rounds\n%s", r.State, rounds, log)
 	}
 	if got := run(t, fx.remote, "git", "log", "-1", "--format=%B", "main"); got != "fix: add the second line\n\nReviewed-by: a builder\nWork: WORK-1" {

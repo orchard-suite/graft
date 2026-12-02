@@ -32,7 +32,8 @@ never restate it.
 | `internal/runtime/` | The agent runtime crossing, with an Ion adapter |
 | `internal/sandbox/` | A pod per agent session, in a Kubernetes cluster |
 | `internal/web/` | The three ports |
-| `internal/store/` | Requests, evidence, and events in SQLite |
+| `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |
+| `internal/azure/` | Signs in as the pod's Azure workload identity |
 | `docs/` | Design, architecture, runbook |
 | `vantage.yaml` | Names the decision registry, `GRF`, in a Vantage hub |
 

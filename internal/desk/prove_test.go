@@ -1,6 +1,7 @@
 package desk
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,7 +108,7 @@ func TestALandingWithAKeyCarriesAProofVerifyAccepts(t *testing.T) {
 	fx.rt.build = func(dir, _ string) error { return fx.commitTwo(dir) }
 
 	if r = fx.work(r); r.State != store.StateReleased {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s: %s\n%s", r.State, r.Error, log)
 	}
 	if outside := within(t, runs, fx.d.cfg.WorkDir); len(outside) > 0 {
@@ -173,7 +174,7 @@ cd "`+fx.seed+`" && git pull -q origin main && echo other > b.txt && git add b.t
 	t.Setenv("GIT_CONFIG_VALUE_0", hooks)
 
 	if r = fx.work(r); r.State != store.StateReleased {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s: %s\n%s", r.State, r.Error, log)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -218,7 +219,7 @@ func TestALandingOnARunnerWithNoGitIdentityStillCarriesAProof(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 	if r = fx.work(r); r.State != store.StateReleased {
-		log, _ := os.ReadFile(fx.d.LogPath(r.ID))
+		log, _ := fx.d.Log(context.Background(), r.ID)
 		t.Fatalf("state %s: %s\n%s", r.State, r.Error, log)
 	}
 	ci := filepath.Join(t.TempDir(), "ci")

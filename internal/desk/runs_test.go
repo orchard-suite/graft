@@ -462,8 +462,9 @@ func TestTheAgentNeverSeesTheForgeToken(t *testing.T) {
 	fx := newFixture(t)
 	token := "glpat-" + strings.Repeat("k", 24)
 	// The token lives on the runner's own disk, as GRAFT_FORGE_TOKEN_FILE.
-	tokenFile := filepath.Join(fx.d.cfg.DataDir, "forge-token")
-	write(t, fx.d.cfg.DataDir, "forge-token", token)
+	runner := t.TempDir()
+	tokenFile := filepath.Join(runner, "forge-token")
+	write(t, runner, "forge-token", token)
 	gl := &gitlabSeen{token: token}
 	srv := httptest.NewServer(gl)
 	t.Cleanup(srv.Close)

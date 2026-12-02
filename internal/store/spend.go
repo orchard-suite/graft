@@ -84,12 +84,12 @@ func (s *Store) AddAgentRun(ctx context.Context, a *AgentRun) error {
 	if err != nil {
 		return err
 	}
-	return s.db.QueryRowContext(ctx, `INSERT INTO agent_runs (request, at, doc) VALUES (?,?,?) RETURNING id`, a.Request, a.At.UTC().Format(stamp), string(raw)).Scan(&a.ID)
+	return s.queryRow(ctx, `INSERT INTO agent_runs (request, at, doc) VALUES ($1,$2,$3) RETURNING id`, a.Request, a.At.UTC(), jsonText(raw)).Scan(&a.ID)
 }
 
 // AgentRuns are a request's agent runs, oldest first.
 func (s *Store) AgentRuns(ctx context.Context, request string) ([]AgentRun, error) {
-	all, err := s.agentRuns(ctx, `WHERE request = ?`, request)
+	all, err := s.agentRuns(ctx, `WHERE request = $1`, request)
 	return all[request], err
 }
 
@@ -114,7 +114,7 @@ func (s *Store) Spend(ctx context.Context, request string) (Spend, error) {
 }
 
 func (s *Store) agentRuns(ctx context.Context, where string, args ...any) (map[string][]AgentRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, request, doc FROM agent_runs `+where+` ORDER BY id`, args...)
+	rows, err := s.query(ctx, `SELECT id, request, doc FROM agent_runs `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}

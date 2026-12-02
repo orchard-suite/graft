@@ -114,11 +114,11 @@ func (d *Desk) Submit(ctx context.Context, s Submission) (*store.Request, error)
 		return nil, err
 	}
 	r := &store.Request{ID: store.NewID(), Person: s.Person, Repo: repo.Path, App: s.App, Doc: store.Doc{Environment: s.Environment, Lane: lane, Text: text, Context: trimContext(s.Context), Attachments: files}}
-	// The files are on disk before the request exists, so no worker meets a
+	// The files are kept before the request exists, so no worker meets a
 	// request whose files are not there yet.
 	for i, f := range files {
-		if err := d.stored().Put(r.ID, f.ID, s.Attachments[i].Data); err != nil {
-			_ = d.stored().Drop(r.ID)
+		if err := d.store.PutFile(ctx, r.ID, f.ID, s.Attachments[i].Data); err != nil {
+			_ = d.store.DropFiles(ctx, r.ID)
 			return nil, fmt.Errorf("keep file: %w", err)
 		}
 	}
@@ -129,7 +129,7 @@ func (d *Desk) Submit(ctx context.Context, s Submission) (*store.Request, error)
 		r.Version = r.Context.Version
 	}
 	if err := d.store.Create(ctx, r); err != nil {
-		_ = d.stored().Drop(r.ID)
+		_ = d.store.DropFiles(ctx, r.ID)
 		return nil, err
 	}
 	d.log.Info("request received", "request", r.ID, "repo", r.Repo, "app", r.App, "lane", r.Lane, "environment", r.Environment, "files", len(files))
@@ -280,8 +280,8 @@ func (d *Desk) Serve(ctx context.Context) {
 }
 
 // expire drops the captured context and the files of requests older than
-// the program keeps them. A file is deleted from disk before the request
-// stops naming it, so one that could not be deleted is tried again.
+// the program keeps them. A file is deleted before the request stops
+// naming it, so one that could not be deleted is tried again.
 func (d *Desk) expire(ctx context.Context) {
 	before := d.now().AddDate(0, 0, -d.prog.Limits.ContextDays)
 	n, err := d.store.ExpireContext(ctx, before)
@@ -298,7 +298,7 @@ func (d *Desk) expire(ctx context.Context) {
 		return
 	}
 	for _, id := range ids {
-		if err := d.stored().Drop(id); err != nil {
+		if err := d.store.DropFiles(ctx, id); err != nil {
 			d.log.Error("old files not dropped", "request", id, "error", err)
 			continue
 		}

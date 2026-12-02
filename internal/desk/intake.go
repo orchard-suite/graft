@@ -36,7 +36,7 @@ func (d *Desk) intake(ctx context.Context, r *store.Request, log io.Writer) erro
 		// captured context whole.
 		_, r.Text = sweep.Scan(r.Text)
 		r.Secrets, r.Context = kinds, nil
-		d.dropFiles(r)
+		d.dropFiles(ctx, r)
 		fmt.Fprintf(log, "quarantined: %s\n", strings.Join(kinds, ", "))
 		d.end(ctx, r, store.StateQuarantined, fixedQuarantined, annals.Step{Verb: "request.quarantined", Outcome: annals.Refused,
 			Reason: "the message held what looked like a secret", Labels: map[string]string{"secrets": clip(strings.Join(kinds, ","), 60)}})
