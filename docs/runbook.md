@@ -814,6 +814,17 @@ spec:
   `sandboxtemplates`, in the sandbox namespace, and nothing else.
 - **Network policy.** As for a pod per session, below: only Graft's pod
   reaches a sandbox's workspace port, since the first claim wins.
+- **Suspend and resume** (GRF-1002). Where the cluster keeps pod
+  snapshots for its sandboxes (a pod snapshot extension beside the agent
+  sandbox one), a work run that waits for its person suspends its
+  sandbox, and the person's answer resumes the same one. Graft's service
+  account then also needs `patch` on `sandboxes`
+  (`agents.x-k8s.io`) and on `sandboxclaims`. Graft moves a suspended
+  claim's end to an hour past the template's `waits`, so the sandbox and
+  its snapshot end even if Graft does not drop them; give the snapshot
+  policy one snapshot group per sandbox, so no run restores another's.
+  Where suspend fails, the run ends its session and the next round starts
+  from the files it kept.
 
 ## A pod per session
 

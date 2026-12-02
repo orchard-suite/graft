@@ -27,6 +27,8 @@ const sandboxTemplate = `{"spec":{"podTemplate":{"spec":{"automountServiceAccoun
 // real one that takes a claim.
 type agentCluster struct {
 	mu       sync.Mutex
+	patches  []string
+	warm     *workspace.Server
 	claims   map[string]map[string]any
 	created  []map[string]any
 	released []string
@@ -38,13 +40,24 @@ func newAgentCluster(t *testing.T) (*Claims, *agentCluster) {
 	t.Helper()
 	c := &agentCluster{claims: map[string]map[string]any{}, work: t.TempDir(),
 		image: map[string]string{"graft": "example.com/graft:1", "graft-writer": "registry.example.com/agents/writer:2", "graft-leaky": "x"}}
-	warm := httptest.NewServer((&workspace.Server{Root: c.work, Claimable: true}).Handler())
+	c.warm = &workspace.Server{Root: c.work, Claimable: true}
+	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		ws := c.warm
+		c.mu.Unlock()
+		ws.Handler().ServeHTTP(w, r)
+	}))
 	t.Cleanup(warm.Close)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		base := "/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/sandboxes/"
 		path := strings.TrimPrefix(r.URL.Path, base)
+		if r.Method == http.MethodPatch {
+			raw, _ := io.ReadAll(r.Body)
+			c.patches = append(c.patches, r.URL.Path+" "+r.Header.Get("Content-Type")+" "+string(raw))
+			return
+		}
 		switch {
 		case strings.HasPrefix(path, "sandboxwarmpools/"):
 			pool := strings.TrimPrefix(path, "sandboxwarmpools/")
@@ -145,5 +158,55 @@ func TestAPoolWhoseTemplateHoldsASecretOrAnotherImageIsRefused(t *testing.T) {
 	// Graft's own sessions come from the pool of its own name.
 	if got := k.PoolFor(desk.BoxFor{}); got != "graft" {
 		t.Errorf("own pool %s", got)
+	}
+}
+
+func TestASuspendedSandboxResumesTheSameOneAndDropsWithItsRun(t *testing.T) {
+	k, c := newAgentCluster(t)
+	ctx := context.Background()
+	f := desk.BoxFor{Request: "abc", Stage: "work", Key: "graft-abc-work", Template: "writer", Image: "registry.example.com/agents/writer:2"}
+	box, err := k.Open(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box.Held["claim"] != "graft-abc-work" || box.Held["sandbox"] != "warm-1" || box.Held["token"] == "" {
+		t.Fatalf("held %v", box.Held)
+	}
+	until := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	if err := k.Suspend(ctx, box.Held, until); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.patches) != 2 || !strings.Contains(c.patches[0], "sandboxclaims/graft-abc-work application/merge-patch+json") || !strings.Contains(c.patches[0], "2026-12-05T13:00:00Z") ||
+		!strings.Contains(c.patches[1], "/apis/agents.x-k8s.io/v1beta1/namespaces/sandboxes/sandboxes/warm-1") || !strings.Contains(c.patches[1], `"operatingMode":"Suspended"`) {
+		t.Fatalf("patches %q", c.patches)
+	}
+	// Resumed with its memory, the workspace keeps the token it took.
+	again, err := k.Resume(ctx, f, box.Held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.patches[2], `"operatingMode":"Running"`) {
+		t.Fatalf("patches %q", c.patches)
+	}
+	if _, err := again.WS.Run(ctx, io.Discard, shell.Cmd{Dir: c.work, Args: []string{"true"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Started again with no memory, the workspace takes the same token anew.
+	c.mu.Lock()
+	c.warm = &workspace.Server{Root: c.work, Claimable: true}
+	c.mu.Unlock()
+	if third, err := k.Resume(ctx, f, box.Held); err != nil {
+		t.Fatal(err)
+	} else if _, err := third.WS.Run(ctx, io.Discard, shell.Cmd{Dir: c.work, Args: []string{"true"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Drop(ctx, box.Held); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.claims) != 0 {
+		t.Fatalf("a dropped sandbox's claim is still held: %v", c.claims)
+	}
+	if _, err := k.Resume(ctx, f, box.Held); err == nil {
+		t.Fatal("resumed a dropped sandbox")
 	}
 }
