@@ -2,11 +2,13 @@ package desk
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
 )
@@ -51,7 +53,10 @@ func (c *clock) wait(d time.Duration) {
 
 func price(v float64) *float64 { return &v }
 
-func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheSheet(t *testing.T) {
+// sonnet is a model's prices as its catalog entry gives them.
+var sonnet = hub.ModelPrice{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}
+
+func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheCatalog(t *testing.T) {
 	fx, s := suspendFixture(t)
 	fx.d.boxes = timedSuspending{s}
 	c := &clock{at: time.Now().UTC().Add(-48 * time.Hour)}
@@ -82,7 +87,7 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheSheet(t *
 		t.Fatal("the run did not suspend its sandbox")
 	}
 
-	// With no price sheet, the record has the time and the tokens, and no cost.
+	// With no prices, the record has the time and the tokens, and no cost.
 	first := fx.hub.runEntries[len(fx.hub.runEntries)-1]
 	if len(first.Tasks) != 2 || !first.Tasks[0].Proven || first.Tasks[1].Proven || first.Tasks[0].Text != "A brief is in a file" {
 		t.Fatalf("round 1's tasks: %+v", first.Tasks)
@@ -93,10 +98,8 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheSheet(t *
 
 	// A day suspended, a second round, an hour waiting again, then accepted.
 	c.wait(24 * time.Hour)
-	fx.d.prog.Prices = program.Prices{
-		Models:  map[string]program.ModelPrice{"claude-sonnet-5-5": {Input: price(3), Output: price(15), CacheRead: price(0.3), CacheWrite: price(3.75)}},
-		Sandbox: program.SandboxPrice{Hour: price(0.6)},
-	}
+	fx.hub.models = map[string]hub.ModelPrice{"claude-sonnet-5-5": sonnet}
+	fx.d.prog.Prices = program.Prices{Sandbox: program.SandboxPrice{Hour: price(0.6)}}
 	fx.vantage.Say(key, "lead@example.com", "Shorter, please.")
 	fx.d.SweepItems(context.Background())
 	r = fx.work(fx.reread(r))
@@ -142,7 +145,7 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheSheet(t *
 
 func TestACallWhoseUsageWasNotReadLeavesTheModelCostUnknown(t *testing.T) {
 	fx, _ := workFixture(t, true)
-	fx.d.prog.Prices.Models = map[string]program.ModelPrice{"claude-sonnet-5-5": {Input: price(3), Output: price(15), CacheRead: price(0.3), CacheWrite: price(3.75)}}
+	fx.hub.models = map[string]hub.ModelPrice{"claude-sonnet-5-5": sonnet}
 	ctx := context.Background()
 	r := &store.Request{ID: "r-meter", Template: &store.TemplateRef{Name: "brief-writer", Version: 2}}
 	if err := fx.d.CountCall(ctx, r.ID, ModelCall{Model: "claude-sonnet-5-5", Known: true, Tokens: store.Tokens{Input: 100, Output: 10}}); err != nil {
@@ -166,5 +169,43 @@ func TestACallWhoseUsageWasNotReadLeavesTheModelCostUnknown(t *testing.T) {
 	}
 	if m.RuntimeTokens != 550 {
 		t.Fatalf("runtime tokens %d", m.RuntimeTokens)
+	}
+}
+
+func TestAModelWithNoCatalogEntryOrAFailedReadLeavesTheModelCostUnknownNeverZero(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	ctx := context.Background()
+	r := &store.Request{ID: "r-unpriced", Template: &store.TemplateRef{Name: "brief-writer", Version: 2}}
+	if err := fx.d.CountCall(ctx, r.ID, ModelCall{Model: "claude-sonnet-5-5", Known: true, Tokens: store.Tokens{Input: 1_000_000, Output: 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.CountCall(ctx, r.ID, ModelCall{Model: "model-elsewhere", Known: true, Tokens: store.Tokens{Input: 1_000_000}}); err != nil {
+		t.Fatal(err)
+	}
+	cost := func() *float64 {
+		m, _, err := fx.d.meterOf(ctx, r, store.Spend{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Calls != 2 || m.Input != 2_000_000 {
+			t.Fatalf("the counts: %+v", m)
+		}
+		return m.ModelUSD
+	}
+	// One model is in the catalog, the other is not: the run's model cost is unknown.
+	fx.hub.models = map[string]hub.ModelPrice{"claude-sonnet-5-5": sonnet}
+	if usd := cost(); usd != nil {
+		t.Fatalf("a model with no catalog entry was priced: %v", *usd)
+	}
+	// Both are in the catalog, and it cannot be read.
+	fx.hub.models["model-elsewhere"] = sonnet
+	fx.hub.modelErr = errors.New("hub: 503")
+	if usd := cost(); usd != nil {
+		t.Fatalf("a failed read was priced: %v", *usd)
+	}
+	// Read, both are priced from their entries.
+	fx.hub.modelErr = nil
+	if usd := cost(); usd == nil || math.Abs(*usd-(3+0.00015+3)) > 1e-9 {
+		t.Fatalf("priced from the catalog: %v", usd)
 	}
 }

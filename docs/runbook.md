@@ -132,9 +132,11 @@ items:                    # work kinds Graft takes an item from when one is hand
   lanes:                  # the state an item stands in, to the lane its request takes
     doing: developer
     testing: user
-prices:                   # list prices a run's cost is read from (GRF-6007); left out, costs are unknown, never zero
-  models:                 # by the name the model's answers give; US dollars per million tokens, every kind required
-    claude-sonnet-5-5: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 }
+models:
+  blueprint: llm_model     # the catalog blueprint whose entities are the models, keyed by the id a caller sends (GRF-6007)
+images:
+  blueprint: container_image   # the catalog blueprint whose entities are the images, keyed registry/repository:tag (GRF-5009)
+prices:                   # list prices a run's sandbox cost is read from (GRF-6007); left out, it is unknown, never zero
   sandbox:                # US dollars per hour a sandbox runs; time suspended is free
     hour: 0.12            # every template's sandbox
     templates:            # a template's own, where its size differs; each must be a template in the folder
@@ -203,6 +205,17 @@ tests:
   `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file each, named for the template.
   Graft refuses to start without one, or with one pinned to a workspace
   the template's `offered.workspaces` does not name.
+- **Its model and image in the catalog** (GRF-5009). Where the program
+  file names `models.blueprint`, a template's `model` names an entity
+  there, keyed by the model's id (`claude-sonnet-5-5`); where it names
+  `images.blueprint`, its `image` names one there, keyed by
+  `registry/repository:tag`. A digest pinned after the tag
+  (`...:1.4.0@sha256:...`) is the template's own: the sandbox starts
+  from it, and the catalog is looked up by the tag. The template's entry
+  relates to both instead of copying them; where the program names no
+  blueprint for one, the entry says it as text. A template whose model or
+  image has no entry still runs: its log says so, and so does its entry's
+  `tested`. A model's entry carries its prices (below).
 - **Its image.** A template's image replaces the sandbox's `engine`
   container image, so it carries the agent runtime and `graft` (the
   agent's handle). The shared sandbox runs one image, so a template runs
@@ -413,11 +426,23 @@ where nothing can hide from it:
 - **Sandbox time.** Each start, suspend, resume, and end of a run's
   sandbox is kept. Its time is every span it ran, from when it was asked
   for; time suspended is not in it. The shared engine keeps no time.
-- **Cost.** The program file's `prices` (above) times the tokens and the
-  time. A model with no price, a call of unknown usage, or a sandbox with
-  no price leaves that cost unknown: the field is empty, never zero, and
-  `cost_usd`, their sum, is empty too. Change `prices` and restart: the
-  next write of each run's entry prices it again.
+- **Cost.** The tokens are priced from each model's entry in the
+  catalog blueprint `models.blueprint` names: its
+  `input_usd_per_million_tokens`, `output_usd_per_million_tokens`,
+  `cache_read_usd_per_million_tokens`, and
+  `cache_write_usd_per_million_tokens`, by the model each answer names.
+  Graft keeps what it reads for five minutes. The time is priced from the
+  program file's `prices.sandbox` (above). A model with no entry or a
+  kind with no price, an entry Graft could not read, a call of unknown
+  usage, or a sandbox with no price leaves that cost unknown: the field
+  is empty, never zero, and `cost_usd`, their sum, is empty too. Graft
+  logs each model it could not price as it reads it (`no entry in the
+  catalog`, `catalog entry not read`, `model cost unknown`). Change a
+  price in the catalog and the next write of each run's entry, after at
+  most five minutes, prices it again; change `prices.sandbox` and
+  restart. A program file that still holds `prices.models` does not
+  start: its message says the prices now come from the model's catalog
+  entry.
 
 Graft offers `agent_run` these fields, and writes the entry again at each
 of the run's steps, at each start, suspend, resume, and end of its
@@ -567,7 +592,9 @@ Graft declares; the admin grants. None of this is in Graft's files.
   gains every field Graft offers that it lacks, while one defined in git
   is kept as it is, so give it the fields there. Graft writes each
   template as an `agent_template` entry (its version, owner, discipline,
-  model, image, reach, tools, kinds, and whether its tests passed), and
+  reach, tools, kinds, whether its tests passed, and its `model` and
+  `image`: relations to their entries where the program file names
+  `models.blueprint` and `images.blueprint`, else text), and
   each run of one as an `agent_run` entry that points at it. A new
   template, and each new version, is written marked to vet again. Hold the
   blueprint so a new entry waits for a person (ORY-2005, Orrery 3.13 or
@@ -1115,8 +1142,8 @@ counters of what agents spent, by `program`, `lane`, and `stage` (`screen`,
 | `graft.agent.runs` | Agent runs, also by `outcome` (`done`, `capped`, `timeout`, `failed`) and `cost` (`reported`, `stopped`, `unknown`) |
 
 Three more count what Graft sees itself (GRF-6007). A model is labelled by
-its name where the program names it (a template's model, a stage's, or one
-in `prices`), and `other` otherwise:
+its name where the program names it (a template's model or a stage's), and
+`other` otherwise:
 
 | Metric | Counts |
 |---|---|

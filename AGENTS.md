@@ -177,10 +177,18 @@ never restate it.
   whole readers see it; dollars reach the ticket only with `ticket.cost`
   (GRF-6004).
 - A run's cost is also what Graft counts itself: the gate's tokens from
-  each answer as it passes, and its sandbox's running time, priced from
-  the program file's `prices`. A call whose usage cannot be read and a
-  model or sandbox with no price leave the cost unknown, never zero. The
-  runtime's figure is kept beside it, never added (GRF-6007).
+  each answer as it passes, priced from each model's own catalog entry,
+  and its sandbox's running time, priced from the program file's
+  `prices.sandbox`. A call whose usage cannot be read, a model with no
+  entry or no price, an entry that could not be read, and a sandbox with
+  no price leave the cost unknown, never zero. The program file holds no
+  model price. The runtime's figure is kept beside it, never added
+  (GRF-6007).
+- What a template names that the catalog knows, its entry links: its
+  model and its image are relations to their entities in the program
+  file's `models.blueprint` and `images.blueprint`, never copies. Graft
+  names neither blueprint in code. A template whose link has no entry
+  still runs, and its test says so (GRF-5009).
 - A revision round revises the round before: its investigator starts from
   that round's findings and checks only what the notes change (GRF-5006).
 - Who holds a lane is the program file's, never what the person may see

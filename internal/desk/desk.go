@@ -51,6 +51,8 @@ type Hub interface {
 	SyncTools(ctx context.Context, repo *program.Repository, file *program.RepoFile, was []string) ([]string, error)
 	PutTemplate(ctx context.Context, t *program.Template, tested, vet bool) error
 	PutRun(ctx context.Context, r hub.Run) error
+	// ModelPrice is a model's price from its catalog entry (GRF-6007).
+	ModelPrice(ctx context.Context, model string) (hub.ModelPrice, error)
 	Sees(ctx context.Context, address, entity string) (bool, error)
 	RunURL(run string) string
 }

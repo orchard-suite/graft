@@ -421,6 +421,23 @@ type fakeHub struct {
 	templates  []string
 	runEntries []hub.Run
 	hidden     map[string]bool
+	// models are the models' entries in the catalog, by id; modelErr is
+	// what a read of any model answers, while it is set.
+	models   map[string]hub.ModelPrice
+	modelErr error
+}
+
+func (h *fakeHub) ModelPrice(_ context.Context, model string) (hub.ModelPrice, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.modelErr != nil {
+		return hub.ModelPrice{}, h.modelErr
+	}
+	p, ok := h.models[model]
+	if !ok {
+		return hub.ModelPrice{}, hub.ErrNoEntry
+	}
+	return p, nil
 }
 
 func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, tested, vet bool) error {

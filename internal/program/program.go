@@ -103,7 +103,12 @@ type Program struct {
 	Templates string `yaml:"templates"`
 	// Agents are the templates read from it.
 	Agents []*Template `yaml:"-"`
-	// Prices is the price sheet a run's cost is read from (GRF-6007).
+	// Models and Images name the catalog blueprints of the models and the
+	// images its templates use (GRF-5009, GRF-6007).
+	Models Link `yaml:"models"`
+	Images Link `yaml:"images"`
+	// Prices is the price sheet a run's sandbox cost is read from
+	// (GRF-6007).
 	Prices Prices `yaml:"prices"`
 }
 
@@ -528,6 +533,12 @@ func (p *Program) check() error {
 		return fmt.Errorf("ticket.screenshots needs ticket.runs: screenshots go on a run's comment")
 	}
 	if err := p.Prices.check(); err != nil {
+		return err
+	}
+	if err := p.Models.check("models"); err != nil {
+		return err
+	}
+	if err := p.Images.check("images"); err != nil {
 		return err
 	}
 	p.Forge.URL = strings.TrimRight(p.Forge.URL, "/")
