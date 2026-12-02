@@ -1,5 +1,15 @@
 # Changelog
 
+## [9.0.0](https://github.com/orchard-suite/graft/compare/v8.2.0...v9.0.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** keep graft's data in postgres ([5ea7e66](https://github.com/orchard-suite/graft/commit/5ea7e663069a6e3674b289748c091cf53a1ca8dc))
+
+### Features
+
+* **graft:** keep graft's data in postgres ([5ea7e66](https://github.com/orchard-suite/graft/commit/5ea7e663069a6e3674b289748c091cf53a1ca8dc))
+
 ## [8.2.0](https://github.com/orchard-suite/graft/compare/v8.1.0...v8.2.0) (2026-12-02)
 
 ### Features
