@@ -1,5 +1,15 @@
 # Changelog
 
+## [10.0.0](https://github.com/orchard-suite/graft/compare/v9.3.0...v10.0.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** give every call its authority at a gate ([92ee36b](https://github.com/orchard-suite/graft/commit/92ee36b26dc27db67f5efe27ab0450449eb2f2f2))
+
+### Features
+
+* **graft:** give every call its authority at a gate ([92ee36b](https://github.com/orchard-suite/graft/commit/92ee36b26dc27db67f5efe27ab0450449eb2f2f2))
+
 ## [9.3.0](https://github.com/orchard-suite/graft/compare/v9.2.0...v9.3.0) (2026-12-02)
 
 ### Features
