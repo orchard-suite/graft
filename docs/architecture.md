@@ -24,13 +24,15 @@ the forge's hook ─secret─▶└───────────────
   the forge's credential. `tool` and `evidence` are the agent's handle.
 - `internal/program`: the program file, a repository's `graft.yaml`, and
   the agent templates in the folder the program file names
-  (`template.go`), parsed strictly. An unknown key is an error, so a typo cannot switch a
+  (`template.go`), and the price sheet (`prices.go`), parsed strictly. An unknown key is an error, so a typo cannot switch a
   fence off.
 - `internal/config`: the environment. Where to listen, where to keep
   things, and the addresses and credentials of what Graft talks to.
 - `internal/store`: everything Graft keeps, in Postgres (ORC-3002):
   requests, their numbered evidence, their events, their runs, their agent
-  runs and what each spent (`spend.go`), the files people sent and each
+  runs and what each spent (`spend.go`), what the gate counted of each
+  request's model calls and its sandbox's starts and ends (`meter.go`),
+  the files people sent and each
   request's log (`files.go`), each repository's stop switch and last
   release, and the tool actions declared. A request is a few columns to
   filter by and one JSONB document. Migrations run in order, counted in
@@ -108,8 +110,9 @@ the forge's hook ─secret─▶└───────────────
 - `internal/workspace`: the agent's side. A server over the work directory
   that runs the gate's commands and moves files, and the runner's client.
 - `internal/annals`: each step of a request as an Annals event.
-- `internal/telemetry`: the requests as OTLP gauges. The spend counters
-  are the desk's, sent with the server's own telemetry.
+- `internal/telemetry`: the requests as OTLP gauges. The spend, gate, and
+  sandbox counters are the desk's and the gate's, sent with the server's
+  own telemetry.
 - `internal/shell`: runs commands with output copied to the request's log.
 
 ## Where an agent runs
@@ -198,7 +201,9 @@ compares it with the file's, records the move in `moves`, and commits.
 The file, the files, and the logs are left as they were: going back is
 the release before. A file at another schema than the last SQLite
 release's is refused, and a database that already holds requests the file
-never moved into is refused, so no request is lost between them.
+never moved into is refused, so no request is lost between them. A table
+added since the last SQLite release, such as `gate_usage` or
+`sandbox_events`, has nothing in the file to move.
 
 ## Three containers, one image
 
@@ -278,7 +283,9 @@ every copy of Graft knows it. A pod per session gets it as the engine's
 - **The model's door.** `/model/v1/messages`, its token count, and
   `/v1/models` alone, for a live session's secret. The gate strips the
   caller's credentials and adds the model's, read from
-  `GRAFT_MODEL_KEY_FILE` on each call, then streams the answer back.
+  `GRAFT_MODEL_KEY_FILE` on each call, then streams the answer back. It
+  reads each message's usage as the answer passes (`web/meter.go`), and
+  the desk keeps it against the session's request (below, Spend).
 - **A tool as the person.** `callAsPerson` holds the call to the tool's
   reach (`productCall`: a path under its product and one of its `paths`,
   and a method that reads unless the tool changes something), then gets a
@@ -405,7 +412,14 @@ blueprint keeps it to its vetting audience until a person releases it
 (ORY-2005). Before a template takes an item, Graft asks the hub whether
 the person sees its entry (`Sees`), and only then judges the template's
 `handed_by` and whether its version serves them. A run's entry is written
-whenever its request is shown.
+whenever its request is shown, at each start, suspend, resume, and end of
+its sandbox, and at most every 30 seconds while the gate counts its model
+calls (below, Spend).
+
+Both blueprints are offered in the hub's own shape, an `id` and `fields`
+of the hub's types. The hub creates one it lacks, and adds to one it
+already holds every field that one lacks, however a person made it; one
+defined in git or by the hub itself is kept as it is.
 
 Graft's save of an action never carries access. The admin sets it in the
 hub: a grant that lets Graft's machine token ask the lane, and the tool
@@ -777,6 +791,43 @@ it consumed (GRF-6004).
   program key that gives more room, never an amount.
 - **Counted.** `graft.agent.spend` (US dollars) and `graft.agent.runs`,
   by `program`, `lane`, and `stage`; the runs also by `outcome` and `cost`.
+
+Graft also counts what a run costs where it can see it (GRF-6007,
+`desk/meter.go`). The runtime's figure stays beside it, never added.
+
+- **The gate's tokens.** The model's door wraps each `/v1/messages` answer
+  in a meter that reads the bytes the proxy copies, so the stream is never
+  held: a streamed answer's `message_start` gives the model and the input,
+  cache read, and cache write tokens, and its `message_delta` the output;
+  a plain answer's `usage` gives all four. When the answer is closed the
+  desk keeps it in `gate_usage`, one row a request and model
+  (`CountCall`). An answer whose usage cannot be read in full (a stream cut
+  short, a body with no usage) is a call of unknown usage: it counts as a
+  call and adds no tokens. An error status is the provider refusing, and
+  is no model call. A call from the shared engine names no session, so it
+  is counted in the metrics alone.
+- **The sandbox's time.** A box started for its session is `Timed`: the
+  starter's run (named in `Box.Run`) and a pod per session; the shared
+  engine is not. The desk keeps each `start` (from when the box was asked
+  for), `suspend`, `resume`, and `end` in `sandbox_events`.
+  `store.SandboxTime` sums each span from a start or a resume to the next
+  event; the last, while it runs, until now.
+- **Prices.** The program file's `prices` (`program/prices.go`): per
+  million tokens of each kind for each model, and per hour for a sandbox,
+  one for all templates or one a template. `meterOf` prices the gate's
+  tokens and the sandbox's time; a model with no price, a call of unknown
+  usage, or a sandbox with no price leaves that cost unknown, and the run's
+  `cost_usd` is their sum only while both are known.
+- **The run's entry.** `showRun` writes `agent_run` with the time, the
+  tokens and calls, both costs and their sum, the runtime's figure
+  (`cost_runtime_usd`) and whether it saw more tokens than the gate
+  (`tokens_unseen`), each "done when" line and whether it is proven, the
+  agent's summary, and links to the log, the newest file on the item, and
+  the starter's run.
+- **Counted.** `graft.gate.tokens` by `model` and `kind`,
+  `graft.gate.metered` by `model` and `usage` (`known`, `unknown`), and
+  `graft.sandbox.seconds` by `program` and `template`, added as each span
+  ends. A model the program does not name is labelled `other`.
 
 Each agent run is also started with a limit: its stage's budget from the
 program file, `limits.budget.investigate`, `.revise`, `.build`, or `.prove`

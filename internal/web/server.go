@@ -51,6 +51,7 @@ type Desk interface {
 	MayWithdraw(r *store.Request, person string) bool
 	Session(ctx context.Context, secret string) (string, error)
 	SessionAt(ctx context.Context, address string) (string, error)
+	CountCall(ctx context.Context, request string, c desk.ModelCall) error
 	ConsentURL(ctx context.Context, person, template string) (string, error)
 	Consented(ctx context.Context, person, state, code string) (string, error)
 }

@@ -183,6 +183,11 @@ func TestEachSandboxIsARunTheStarterStartsAndGraftEnds(t *testing.T) {
 	if box.Address != "127.0.0.1" || box.Held["run"] != "run1" || box.Held["token"] == "" {
 		t.Fatalf("box address %q held %v", box.Address, box.Held)
 	}
+	// Graft keeps the time of a sandbox started for the session, and names
+	// the starter's run as its record (GRF-6007).
+	if !box.Timed || box.Run != "run1" {
+		t.Fatalf("box timed %v run %q", box.Timed, box.Run)
+	}
 	if res, err := box.WS.Run(ctx, io.Discard, shell.Cmd{Dir: f.work, Args: []string{"sh", "-c", "echo in the sandbox"}}); err != nil || strings.TrimSpace(res.Output) != "in the sandbox" {
 		t.Fatalf("run: %q %v", res.Output, err)
 	}
@@ -228,7 +233,7 @@ func TestASandboxIsSuspendedAndTheSameOneResumedThroughItsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Held["run"] != "run1" || len(f.asked) != 1 {
+	if again.Held["run"] != "run1" || !again.Timed || again.Run != "run1" || len(f.asked) != 1 {
 		t.Fatalf("resumed another run: %v, asked %q", again.Held, f.asked)
 	}
 	if _, err := again.WS.Run(ctx, io.Discard, shell.Cmd{Dir: f.work, Args: []string{"true"}}); err != nil {

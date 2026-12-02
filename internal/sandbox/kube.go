@@ -383,5 +383,5 @@ func (k *Kubernetes) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error)
 	ws := workspace.NewClient(address(st.Status.PodIP, k.Port))
 	ws.Token = token
 	k.Log.Info("sandbox open", "pod", name, "stage", f.Stage)
-	return &desk.Box{WS: ws, RT: &ion.Remote{In: ws, Scratch: k.WorkDir}, Close: shut}, nil
+	return &desk.Box{WS: ws, RT: &ion.Remote{In: ws, Scratch: k.WorkDir}, Timed: true, Close: shut}, nil
 }

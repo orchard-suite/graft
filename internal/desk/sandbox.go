@@ -35,6 +35,12 @@ type Box struct {
 	// Held is what a service that suspends keeps to find this sandbox
 	// again (GRF-1002); nil from one that cannot.
 	Held map[string]string
+	// Timed says the sandbox was started for this session, so Graft keeps
+	// its time (GRF-6007); false for the one engine beside Graft. Run is
+	// the sandbox service's own record of it, where it keeps one: its run
+	// of the hub's job starter.
+	Timed bool
+	Run   string
 	// Close shuts the sandbox and drops everything in it.
 	Close func(ctx context.Context)
 }
@@ -107,12 +113,20 @@ func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *
 	if err != nil {
 		return err
 	}
+	// The sandbox runs from when it is asked for, not from when it is ready.
+	asked := d.now().UTC()
 	box, err := d.boxes.Open(ctx, d.boxFor(r, stage, t, secret))
 	if err != nil {
 		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return err
 	}
-	return d.install(ctx, r, box, secret)
+	if err := d.install(ctx, r, box, secret); err != nil {
+		return err
+	}
+	if box.Timed {
+		d.sandboxEvent(ctx, r, store.SandboxStart, asked, box.Run)
+	}
+	return nil
 }
 
 // install takes an opened box as the request's, with its session's secret,
@@ -187,6 +201,9 @@ func (d *Desk) shut(ctx context.Context, r *store.Request) {
 	d.mu.Unlock()
 	if box != nil {
 		box.Close(context.WithoutCancel(ctx))
+		if box.Timed {
+			d.sandboxEvent(ctx, r, store.SandboxEnd, d.now().UTC(), box.Run)
+		}
 	}
 	if secret != "" {
 		if err := d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret)); err != nil {

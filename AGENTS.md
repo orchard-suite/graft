@@ -176,6 +176,11 @@ never restate it.
   it spent, never an estimate. A request's spend is read from its runs. Only
   whole readers see it; dollars reach the ticket only with `ticket.cost`
   (GRF-6004).
+- A run's cost is also what Graft counts itself: the gate's tokens from
+  each answer as it passes, and its sandbox's running time, priced from
+  the program file's `prices`. A call whose usage cannot be read and a
+  model or sandbox with no price leave the cost unknown, never zero. The
+  runtime's figure is kept beside it, never added (GRF-6007).
 - A revision round revises the round before: its investigator starts from
   that round's findings and checks only what the notes change (GRF-5006).
 - Who holds a lane is the program file's, never what the person may see

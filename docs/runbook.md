@@ -132,6 +132,13 @@ items:                    # work kinds Graft takes an item from when one is hand
   lanes:                  # the state an item stands in, to the lane its request takes
     doing: developer
     testing: user
+prices:                   # list prices a run's cost is read from (GRF-6007); left out, costs are unknown, never zero
+  models:                 # by the name the model's answers give; US dollars per million tokens, every kind required
+    claude-sonnet-5-5: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 }
+  sandbox:                # US dollars per hour a sandbox runs; time suspended is free
+    hour: 0.12            # every template's sandbox
+    templates:            # a template's own, where its size differs; each must be a template in the folder
+      brief-writer: 0.48
 ```
 
 A path under `protected` or an intake app's `paths` that ends in `/`
@@ -391,6 +398,53 @@ needs the ion 3.8 CLI, which the image carries.
 - **Counted.** `graft.agent.spend` and `graft.agent.runs` (Metrics,
   below).
 
+#### What an agent run cost
+
+A run of an agent template is also counted by Graft itself (GRF-6007),
+where nothing can hide from it:
+
+- **Tokens, at the gate.** Every model call a sandbox makes passes the
+  gate, which reads the answer's usage as it streams through: input,
+  output, cache read, and cache write tokens, by model. A call whose
+  usage cannot be read (a stream cut short) counts as a call of unknown
+  usage and adds no tokens. An error answer from the provider is no model
+  call. Calls from the shared engine (`GRAFT_SANDBOX=shared`) name no
+  session, so they are only counted in the metrics.
+- **Sandbox time.** Each start, suspend, resume, and end of a run's
+  sandbox is kept. Its time is every span it ran, from when it was asked
+  for; time suspended is not in it. The shared engine keeps no time.
+- **Cost.** The program file's `prices` (above) times the tokens and the
+  time. A model with no price, a call of unknown usage, or a sandbox with
+  no price leaves that cost unknown: the field is empty, never zero, and
+  `cost_usd`, their sum, is empty too. Change `prices` and restart: the
+  next write of each run's entry prices it again.
+
+Graft offers `agent_run` these fields, and writes the entry again at each
+of the run's steps, at each start, suspend, resume, and end of its
+sandbox, and at most every 30 seconds while its model calls pass the gate:
+
+| Field | Title | Holds |
+|---|---|---|
+| `sandbox_seconds` | Sandbox time | Seconds its sandboxes ran |
+| `cost_sandbox_usd` | Cost: sandbox | Sandbox time at its price per hour |
+| `cost_model_usd` | Cost: model | The gate's tokens at each model's prices |
+| `cost_usd` | Cost | The two together, while both are known |
+| `cost_runtime_usd` | Cost: runtime's word | What the runtime reported its agents spent, kept beside, never added |
+| `tokens_input`, `tokens_output`, `tokens_cache_read`, `tokens_cache_write` | Tokens | What the gate counted |
+| `model_calls` | Model calls | Calls the gate passed |
+| `model_calls_unknown` | Model calls: usage unknown | Calls whose usage could not be read |
+| `tokens_unseen` | Runtime saw more | The runtime reported more tokens than the gate counted |
+| `agent_runs` | Agent runs | Prompts Graft sent its agent |
+| `tasks` | Tasks | Each "done when" line, proven or not proven |
+| `summary` | Summary | How it ended, in its agent's words |
+| `log_url` | Log | Its log in Graft |
+| `output_url` | Output | The newest file it put on its item |
+| `sandbox_run` | Sandbox | The job starter's run of its newest sandbox, in the hub |
+
+Runs before 11.2 have none of the gate's counts and no sandbox time; none
+is filled in. Hold the cost fields close with a class over `cost_*`
+(below), listing `agent_run` beside `change_request`.
+
 #### Who sees the cost fields in the hub
 
 Graft's offer carries no access: the hub drops any it sends, and a field
@@ -508,7 +562,10 @@ Graft declares; the admin grants. None of this is in Graft's files.
 - **Each runner's `serves` rule**: its tiers, Graft's source under
   `sources`, and the repositories it may be declared from.
 - **Agent templates** (GRF-5009). Graft's source is registered for the
-  `agent_template` and `agent_run` blueprints too. Graft writes each
+  `agent_template` and `agent_run` blueprints too. Graft offers both at
+  its first write; a blueprint a person made by hand, even an empty one,
+  gains every field Graft offers that it lacks, while one defined in git
+  is kept as it is, so give it the fields there. Graft writes each
   template as an `agent_template` entry (its version, owner, discipline,
   model, image, reach, tools, kinds, and whether its tests passed), and
   each run of one as an `agent_run` entry that points at it. A new
@@ -1056,6 +1113,16 @@ counters of what agents spent, by `program`, `lane`, and `stage` (`screen`,
 |---|---|
 | `graft.agent.spend` | US dollars agent runs spent, as the runtime reported |
 | `graft.agent.runs` | Agent runs, also by `outcome` (`done`, `capped`, `timeout`, `failed`) and `cost` (`reported`, `stopped`, `unknown`) |
+
+Three more count what Graft sees itself (GRF-6007). A model is labelled by
+its name where the program names it (a template's model, a stage's, or one
+in `prices`), and `other` otherwise:
+
+| Metric | Counts |
+|---|---|
+| `graft.gate.tokens` | Tokens the gate read from the model's answers, by `model` and `kind` (`input`, `output`, `cache_read`, `cache_write`) |
+| `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
+| `graft.sandbox.seconds` | Seconds agent sandboxes ran, by `program` and `template` (`none` for Graft's own sessions), added as each span ends |
 
 No metric carries anything a person wrote. Graft also checks in at the
 incident desk as the heartbeat `graft`, every minute, expected within

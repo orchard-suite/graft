@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/store"
 )
 
 // modelSite is a handle port whose model's door leads to a stand-in for
@@ -127,5 +128,116 @@ func TestAWarmSandboxCallsTheModelFromTheAddressItsSessionIsBoundTo(t *testing.T
 	}
 	if len(*paths) != 1 {
 		t.Fatalf("calls that reached the provider: %v", *paths)
+	}
+}
+
+// meteredSite is a handle port whose model's door leads to a provider that
+// answers each call with answer, and the desk that keeps what it counted.
+func meteredSite(t *testing.T, answer func(w http.ResponseWriter)) (http.Handler, *fakeDesk) {
+	t.Helper()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w) }))
+	t.Cleanup(provider.Close)
+	key := filepath.Join(t.TempDir(), "model-key")
+	if err := os.WriteFile(key, []byte("sk-the-model-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prog, err := program.Parse([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd := &fakeDesk{}
+	srv := New(nil, fd, prog, discard, "test", "https://graft.example.com")
+	up, _ := url.Parse(provider.URL)
+	srv.WithModel(&Model{Upstream: up, KeyFile: key, Header: "x-api-key"})
+	return srv.Handle(), fd
+}
+
+func callModel(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("POST", path, strings.NewReader(`{"model":"model-a"}`))
+	req.RemoteAddr = "10.0.0.7:5555"
+	req.Header.Set("Authorization", "Bearer live-secret")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+const streamedAnswer = "event: message_start\n" +
+	`data: {"type":"message_start","message":{"id":"msg_1","model":"model-a","usage":{"input_tokens":1200,"output_tokens":1,"cache_read_input_tokens":3000,"cache_creation_input_tokens":400}}}` + "\n\n" +
+	"event: content_block_delta\n" +
+	`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}` + "\n\n" +
+	"event: message_delta\n" +
+	`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":350}}` + "\n\n" +
+	"event: message_stop\n" + `data: {"type":"message_stop"}` + "\n\n"
+
+func TestTheGateCountsAStreamedAnswersTokensAgainstTheSessionsRequest(t *testing.T) {
+	h, fd := meteredSite(t, func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		// Sent in pieces, split inside a line, as a stream arrives.
+		for _, part := range []string{streamedAnswer[:90], streamedAnswer[90:400], streamedAnswer[400:]} {
+			_, _ = io.WriteString(w, part)
+			w.(http.Flusher).Flush()
+		}
+	})
+	rec := callModel(t, h, "/model/v1/messages")
+	if rec.Code != http.StatusOK || rec.Body.String() != streamedAnswer {
+		t.Fatalf("the sandbox got %d %q", rec.Code, rec.Body)
+	}
+	if len(fd.counted) != 1 {
+		t.Fatalf("counted %+v", fd.counted)
+	}
+	got := fd.counted[0]
+	want := store.Tokens{Input: 1200, Output: 350, CacheRead: 3000, CacheWrite: 400}
+	if got.request != "r1" || got.call.Model != "model-a" || !got.call.Known || got.call.Tokens != want {
+		t.Fatalf("counted %+v, want %+v for r1", got, want)
+	}
+}
+
+func TestTheGateCountsAPlainAnswersTokens(t *testing.T) {
+	h, fd := meteredSite(t, func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","model":"model-a","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":12,"output_tokens":34,"cache_read_input_tokens":0,"cache_creation_input_tokens":56}}`)
+	})
+	callModel(t, h, "/model/v1/messages")
+	want := store.Tokens{Input: 12, Output: 34, CacheWrite: 56}
+	if len(fd.counted) != 1 || !fd.counted[0].call.Known || fd.counted[0].call.Tokens != want || fd.counted[0].call.Model != "model-a" {
+		t.Fatalf("counted %+v", fd.counted)
+	}
+	// Counting tokens is no model call.
+	callModel(t, h, "/model/v1/messages/count_tokens")
+	if len(fd.counted) != 1 {
+		t.Fatalf("a token count was counted as a call: %+v", fd.counted)
+	}
+}
+
+func TestACallWhoseUsageCannotBeReadIsCountedAsUnknownNeverZero(t *testing.T) {
+	for name, answer := range map[string]func(w http.ResponseWriter){
+		"a stream cut before its usage": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, streamedAnswer[:strings.Index(streamedAnswer, "event: message_delta")])
+		},
+		"a plain answer with no usage": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"model":"model-a","content":[]}`)
+		},
+		"a plain answer cut short": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"model":"model-a","usage":{"input_tok`)
+		},
+	} {
+		h, fd := meteredSite(t, answer)
+		callModel(t, h, "/model/v1/messages")
+		if len(fd.counted) != 1 || fd.counted[0].call.Known || fd.counted[0].call.Tokens != (store.Tokens{}) {
+			t.Errorf("%s: counted %+v, want one call of unknown usage", name, fd.counted)
+		}
+	}
+	// An error answer is the provider refusing: no model call, no usage.
+	h, fd := meteredSite(t, func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error"}}`)
+	})
+	if rec := callModel(t, h, "/model/v1/messages"); rec.Code != http.StatusTooManyRequests || len(fd.counted) != 0 {
+		t.Fatalf("an error answer: %d, counted %+v", rec.Code, fd.counted)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -102,6 +103,8 @@ type Program struct {
 	Templates string `yaml:"templates"`
 	// Agents are the templates read from it.
 	Agents []*Template `yaml:"-"`
+	// Prices is the price sheet a run's cost is read from (GRF-6007).
+	Prices Prices `yaml:"prices"`
 }
 
 // Template is the agent template named name, or nil.
@@ -126,6 +129,11 @@ func (p *Program) UseTemplates(ts []*Template) error {
 			if p.ItemsOf(k) == nil {
 				return fmt.Errorf("template %s: a change template is offered on %s, which the program file's items do not map to a repository and lanes", t.Name, k)
 			}
+		}
+	}
+	for name := range p.Prices.Sandbox.Templates {
+		if !slices.ContainsFunc(ts, func(t *Template) bool { return t.Name == name }) {
+			return fmt.Errorf("prices.sandbox.templates names %s, which is not a template in the program's folder", name)
 		}
 	}
 	p.Agents = ts
@@ -469,6 +477,8 @@ func Load(file string) (*Program, error) {
 		if err := p.UseTemplates(ts); err != nil {
 			return nil, err
 		}
+	} else if len(p.Prices.Sandbox.Templates) > 0 {
+		return nil, fmt.Errorf("program file %s: prices.sandbox.templates prices templates, and the program names no templates folder", file)
 	}
 	return p, nil
 }
@@ -516,6 +526,9 @@ func (p *Program) check() error {
 	}
 	if !p.Ticket.RunsOn() && p.Ticket.Screenshots != nil && *p.Ticket.Screenshots {
 		return fmt.Errorf("ticket.screenshots needs ticket.runs: screenshots go on a run's comment")
+	}
+	if err := p.Prices.check(); err != nil {
+		return err
 	}
 	p.Forge.URL = strings.TrimRight(p.Forge.URL, "/")
 	if !strings.HasPrefix(p.Forge.URL, "https://") && !strings.HasPrefix(p.Forge.URL, "http://") {
