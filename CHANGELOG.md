@@ -1,5 +1,11 @@
 # Changelog
 
+## [11.2.0](https://github.com/orchard-suite/graft/compare/v11.1.0...v11.2.0) (2026-12-02)
+
+### Features
+
+* **graft:** count what each agent run costs ([8f04ad5](https://github.com/orchard-suite/graft/commit/8f04ad5f76667baa325965476b98733c5b8e9d16))
+
 ## [11.1.0](https://github.com/orchard-suite/graft/compare/v11.0.0...v11.1.0) (2026-12-02)
 
 ### Features
