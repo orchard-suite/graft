@@ -115,8 +115,11 @@ the agent's commands execute, and a workspace, where the runner's checks on
 the agent's work execute. It is opened when the session starts and shut
 when it ends. Nothing in it is needed afterward: the agent's commits cross
 to the runner's clone as a bundle before it shuts, and a round sent back
-later starts in a new sandbox from the work so far. `GRAFT_SANDBOX`
-picks one of two kinds.
+later starts in a new sandbox from the work so far.
+
+The desk asks one port for a sandbox (`desk.Sandboxes`), and names no
+service: the estate brings the service its sandboxes come from, and an
+adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
 
 - **`kubernetes`: a pod per session.** Graft makes a pod from a manifest
   the estate owns (`GRAFT_SANDBOX_POD_FILE`), named
@@ -128,6 +131,23 @@ picks one of two kinds.
   the pod, beside its engine. No session can read what another left, and
   ten requests are ten pods the cluster schedules. Graft itself is then
   one small pod: the ports and the workers.
+- **`agent-sandbox`: a claim from a warm pool** (`sandbox.Claims`),
+  through the Kubernetes agent-sandbox API, such as a managed cluster's
+  agent sandbox extension, which runs each sandbox in a micro virtual
+  machine (its runtime class). The estate owns a `SandboxTemplate` and a
+  `SandboxWarmPool` for Graft's own sessions (`GRAFT_SANDBOX_POOL`) and
+  one for each agent template (`<pool>-<template>`), whose template starts
+  the engine from the image the agent template names. Graft reads each
+  pool's template once and refuses one that holds a secret, lacks the
+  engine or the workspace, starts the engine from another image, or whose
+  workspace takes no claim. For each session it makes a `SandboxClaim`
+  named `graft-<request>-<stage>`, waits until it is bound to a ready
+  sandbox, and deletes the claim when the session ends; a claim also
+  ends on its own after a day. A warm sandbox started before its session
+  was named, so Graft claims its workspace with a token made for it alone
+  (the workspace takes one claim, from Graft's first call), and binds
+  the sandbox's address to the session, so the gate takes its engine's
+  model calls from there while the session runs.
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's

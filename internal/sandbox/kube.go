@@ -1,25 +1,28 @@
-// Package sandbox opens a pod of its own for each agent session, in a
-// Kubernetes cluster. The pod runs the agent runtime's engine and a
-// workspace; Graft reaches the workspace over the cluster network with a
-// token made for that pod alone, and drives the agent through it. The pod
-// is deleted when the session ends, so no session can read what another
-// one left, and nothing an agent wrote runs beside Graft's credentials.
+// Package sandbox holds the adapters for the services an estate brings
+// its sandboxes from (ORC-0060). The desk asks one port, desk.Sandboxes,
+// for a box: a sandbox of its own for each agent session, holding the
+// agent runtime's engine and a workspace, which Graft reaches over the
+// cluster network with a token made for that box alone and drives the
+// agent through. Each adapter is one service; the desk names none.
 //
-// The estate owns the pod's shape: Graft reads a Pod manifest from a file
-// and changes only its name, its labels, and the workspace's token.
+//   - Kubernetes makes a pod for each session from a manifest the estate
+//     owns, and deletes it when the session ends.
+//   - Claims claims each sandbox from a warm pool through the Kubernetes
+//     agent-sandbox API (SandboxClaim, SandboxWarmPool, SandboxTemplate),
+//     where a cluster offers it, such as a managed cluster's agent sandbox
+//     extension with a micro virtual machine runtime class.
+//
+// Either way no session reads what another left, and nothing an agent
+// wrote runs beside Graft's credentials.
 package sandbox
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -47,17 +50,10 @@ const (
 	ListenEnv = "GRAFT_WORKSPACE_LISTEN"
 )
 
-const inCluster = "/var/run/secrets/kubernetes.io/serviceaccount"
-
 // Kubernetes opens one pod per agent session.
 type Kubernetes struct {
-	// API is the cluster's API address and Token reads the credential for
-	// it; HTTP trusts the cluster's certificate.
-	API   string
-	Token func() (string, error)
-	HTTP  *http.Client
-	// Namespace is where the pods are made.
-	Namespace string
+	// Cluster is where the pods are made.
+	Cluster
 	// Pod is the manifest every sandbox starts from.
 	Pod map[string]any
 	// Port is the workspace's port in the pod.
@@ -85,38 +81,11 @@ func InCluster(namespace, podFile, workDir, handleURL string, port int, startWai
 	if err != nil {
 		return nil, fmt.Errorf("sandbox pod file %s: %w", podFile, err)
 	}
-	ca, err := os.ReadFile(inCluster + "/ca.crt")
+	c, err := ThisCluster(namespace)
 	if err != nil {
-		return nil, fmt.Errorf("the cluster's certificate: %w", err)
+		return nil, err
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(ca) {
-		return nil, errors.New("the cluster's certificate is not PEM")
-	}
-	if namespace == "" {
-		ns, err := os.ReadFile(inCluster + "/namespace")
-		if err != nil {
-			return nil, fmt.Errorf("the pod's namespace: %w", err)
-		}
-		namespace = strings.TrimSpace(string(ns))
-	}
-	host, port443 := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
-	if host == "" {
-		return nil, errors.New("not in a cluster: KUBERNETES_SERVICE_HOST is unset")
-	}
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	return &Kubernetes{
-		API: "https://" + host + ":" + port443,
-		// The token rotates; read it on every call.
-		Token: func() (string, error) {
-			b, err := os.ReadFile(inCluster + "/token")
-			return strings.TrimSpace(string(b)), err
-		},
-		HTTP:      &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}},
-		Namespace: namespace, Pod: pod, Port: port, StartWait: startWait, WorkDir: workDir, HandleURL: handleURL, Log: log,
-	}, nil
+	return &Kubernetes{Cluster: c, Pod: pod, Port: port, StartWait: startWait, WorkDir: workDir, HandleURL: handleURL, Log: log}, nil
 }
 
 // ParsePod reads a Pod manifest and checks it has what a sandbox needs: a
@@ -278,49 +247,6 @@ func (k *Kubernetes) manifest(f desk.BoxFor, token string) (map[string]any, erro
 		meta["annotations"] = annotations
 	}
 	return pod, nil
-}
-
-// call sends one request to the cluster's API.
-func (k *Kubernetes) call(ctx context.Context, method, path string, in, out any) (int, error) {
-	var body io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return 0, err
-		}
-		body = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, k.API+path, body)
-	if err != nil {
-		return 0, err
-	}
-	tok, err := k.Token()
-	if err != nil {
-		return 0, fmt.Errorf("the cluster token: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := k.HTTP.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
-	if res.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(raw))
-		if len(msg) > 400 {
-			msg = msg[:400]
-		}
-		return res.StatusCode, fmt.Errorf("%s %s: %d: %s", method, path, res.StatusCode, msg)
-	}
-	if out != nil {
-		if err := json.Unmarshal(raw, out); err != nil {
-			return res.StatusCode, err
-		}
-	}
-	return res.StatusCode, nil
 }
 
 func (k *Kubernetes) pods() string { return "/api/v1/namespaces/" + k.Namespace + "/pods" }

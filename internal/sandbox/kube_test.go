@@ -103,7 +103,7 @@ func newCluster(t *testing.T) (*Kubernetes, *cluster) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := &Kubernetes{API: api.URL, Token: func() (string, error) { return "cluster-token", nil }, HTTP: api.Client(), Namespace: "sandboxes", Pod: manifest,
+	k := &Kubernetes{Cluster: Cluster{API: api.URL, Token: func() (string, error) { return "cluster-token", nil }, HTTP: api.Client(), Namespace: "sandboxes"}, Pod: manifest,
 		Port: 8090, StartWait: 10 * time.Second, WorkDir: c.work, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		address: func(string, int) string { return pod.URL }}
 	return k, c

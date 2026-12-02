@@ -122,9 +122,15 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.Temp
 		return fail(err)
 	}
 	defer d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
-	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Secret: secret, Reach: t.Reach})
+	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Template: t.Name, Secret: secret, Reach: t.Reach})
 	if err != nil {
 		return fail(err)
+	}
+	if box.Address != "" {
+		if err := d.store.BindSession(ctx, HashSecret(secret), box.Address); err != nil {
+			box.Close(context.WithoutCancel(ctx))
+			return fail(err)
+		}
 	}
 	defer box.Close(context.WithoutCancel(ctx))
 	dir := filepath.Join(home, "work")

@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/orchard-suite/graft/internal/shell"
 )
@@ -51,11 +52,25 @@ type Server struct {
 	// sandbox pod's does, sets one: without it anything that can reach the
 	// port can run code here.
 	Token string
+	// Claimable lets a workspace that started with no token take one, once,
+	// from the first runner that claims it: a sandbox that was warm before
+	// any session was named for it. Only Graft's pod reaches its port.
+	Claimable bool
+
+	mu sync.Mutex
+}
+
+// token is the token every call must carry, once one is set.
+func (s *Server) token() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Token
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("POST /claim", s.claim)
 	mux.HandleFunc("POST /run", s.guard(s.run))
 	mux.HandleFunc("PUT /files", s.guard(s.put))
 	mux.HandleFunc("GET /files", s.guard(s.get))
@@ -66,15 +81,61 @@ func (s *Server) Handler() http.Handler {
 // guard refuses a call without the server's token, when it has one.
 func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.Token != "" {
+		token := s.token()
+		if token == "" && s.Claimable {
+			http.Error(w, "the workspace is not claimed yet", http.StatusUnauthorized)
+			return
+		}
+		if token != "" {
 			got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+			if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 				http.Error(w, "the workspace's token is required", http.StatusUnauthorized)
 				return
 			}
 		}
 		next(w, r)
 	}
+}
+
+// claim gives a claimable workspace its token, once.
+func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil || len(in.Token) < 32 {
+		http.Error(w, "a claim names a token of at least 32 characters", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.Claimable || s.Token != "" {
+		http.Error(w, "the workspace is claimed", http.StatusConflict)
+		return
+	}
+	s.Token = in.Token
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Claim gives a claimable workspace its token, and keeps it for every
+// call after.
+func (c *Client) Claim(ctx context.Context, token string) error {
+	raw, _ := json.Marshal(map[string]string{"token": token})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/claim", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		return fmt.Errorf("workspace claim: %d: %s", res.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	c.Token = token
+	return nil
 }
 
 // path resolves a path the runner named and refuses one outside Root.
