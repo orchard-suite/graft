@@ -22,8 +22,9 @@ the forge's hook ─secret─▶└───────────────
 - `cmd/graft`: wiring. `serve` runs the three ports and the workers.
   `workspace` serves the agent's clones. `git-credential` answers git with
   the forge's credential. `tool` and `evidence` are the agent's handle.
-- `internal/program`: the program file and a repository's `graft.yaml`,
-  parsed strictly. An unknown key is an error, so a typo cannot switch a
+- `internal/program`: the program file, a repository's `graft.yaml`, and
+  the agent templates in the folder the program file names
+  (`template.go`), parsed strictly. An unknown key is an error, so a typo cannot switch a
   fence off.
 - `internal/config`: the environment. Where to listen, where to keep
   things, and the addresses and credentials of what Graft talks to.
@@ -46,8 +47,12 @@ the forge's hook ─secret─▶└───────────────
   `brief.go` writes a plan's brief and build plan as Markdown. `rounds.go`
   takes what the approvers say of a plan, in the hub or on the ticket, and
   asks its next round.
-  `handed.go` opens a request from an item handed to Graft's agent
-  (`Take`, GRF-5008).
+  `handed.go` opens a request from an item handed to Graft's agent or to
+  a template's (`Take`, GRF-5008, GRF-5009). `work.go` runs a work run:
+  its caps, its agent in a sandbox of the template's image, the evidence
+  for each "done when" line, the acts that wait, and what the person says
+  on the item. `templates.go` is who a template's version serves, its test
+  tasks, and its tools through the handle.
   `stall.go` takes a stage that failed: a round that leaves the round
   before standing, a stall, or a failure, and the retry. `tickets.go` is
   the one place a ticket is written and read: a Vantage item, or the
@@ -362,6 +367,11 @@ that agent, and the hub names a person's note by their sign-in.
   state; declined or withdrawn, to a `parked` one. Graft finds each path
   in the kind's own lifecycle (`Kind.Path`), taking only moves an agent
   may make as author, asker, or holder, so any work kind serves.
+- **A template's agent.** Each template has an agent of its own in the
+  hub, signed in by its own token (`GRAFT_VANTAGE_AGENT_TOKEN_DIR`). The
+  desk writes on a template's items as that agent (`tracker`), and the
+  sweep reads each template agent's feed after a mark of its own
+  (`vantage:<template>`), for the kinds the template is offered on.
 - **A handed item.** `Take` is the one seam a handoff reaches: the sweep
   calls it today, and a subscriber to the estate's broker calls it the
   same way once the hub's events reach Graft. It reads the item (`Read`:

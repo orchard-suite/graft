@@ -37,6 +37,10 @@ import (
 // `graft workspace`. It is given the pod's token.
 const WorkspaceContainer = "workspace"
 
+// EngineContainer is the container the agent runtime runs in. A template
+// that names an image starts it from that image.
+const EngineContainer = "engine"
+
 // The settings a sandbox's workspace reads from its environment.
 const (
 	TokenEnv  = "GRAFT_WORKSPACE_TOKEN"
@@ -185,6 +189,15 @@ func (k *Kubernetes) manifest(f desk.BoxFor, token string) (map[string]any, erro
 	ws["env"] = append(kept,
 		map[string]any{"name": TokenEnv, "value": token},
 		map[string]any{"name": ListenEnv, "value": fmt.Sprintf(":%d", k.Port)})
+	if f.Image != "" {
+		// A template's agent runs in the image its template names
+		// (GRF-5009): the engine's container starts from it.
+		engine, err := container(pod, EngineContainer)
+		if err != nil {
+			return nil, fmt.Errorf("a template names its image, so the manifest needs its engine container: %w", err)
+		}
+		engine["image"] = f.Image
+	}
 	return pod, nil
 }
 

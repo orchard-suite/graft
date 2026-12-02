@@ -20,6 +20,8 @@ const (
 	StateBuilding      = "building"
 	StateLanding       = "landing"
 	StateWatching      = "watching"
+	// StateWorking runs a work run's agent (GRF-5009).
+	StateWorking = "working"
 
 	// Waiting states.
 	// StateHolding waits for an incident to close.
@@ -31,6 +33,9 @@ const (
 	// StateStalled waits for one of its approvers to retry a stage that
 	// failed. Its Stall says which, and why.
 	StateStalled = "stalled"
+	// StateAwaitingAcceptance waits for a person to accept a work run's
+	// result, or to allow an act it asked for, on its item.
+	StateAwaitingAcceptance = "awaiting_acceptance"
 
 	// End states.
 	StateAnswered    = "answered"
@@ -40,16 +45,18 @@ const (
 	StateDeclined    = "declined"
 	StateQuarantined = "quarantined"
 	StateFailed      = "failed"
+	// StateAccepted is a work run whose result a person accepted.
+	StateAccepted = "accepted"
 )
 
 // WorkStates are the states a worker runs, in the order a request meets them.
-var WorkStates = []string{StateReceived, StateScreening, StateChecking, StateInvestigating, StatePlanning, StateBuilding, StateLanding, StateWatching}
+var WorkStates = []string{StateReceived, StateScreening, StateChecking, StateInvestigating, StatePlanning, StateBuilding, StateLanding, StateWatching, StateWorking}
 
 // WaitStates are the states read again on a timer.
-var WaitStates = []string{StateHolding, StateAwaitingPlan, StateAwaitingReview, StateStalled}
+var WaitStates = []string{StateHolding, StateAwaitingPlan, StateAwaitingReview, StateStalled, StateAwaitingAcceptance}
 
 // EndStates are where a request stops.
-var EndStates = []string{StateAnswered, StateFiled, StateWaiting, StateReleased, StateDeclined, StateQuarantined, StateFailed}
+var EndStates = []string{StateAnswered, StateFiled, StateWaiting, StateReleased, StateDeclined, StateQuarantined, StateFailed, StateAccepted}
 
 func in(states []string, s string) bool {
 	for _, x := range states {
@@ -173,7 +180,12 @@ type Doc struct {
 	Ticket *Ticket `json:"ticket,omitempty"`
 	// Handed is the handoff of a request opened from an item handed to
 	// Graft's agent (GRF-5008); nil for one a person or an app sent.
-	Handed   *Handed   `json:"handed,omitempty"`
+	Handed *Handed `json:"handed,omitempty"`
+	// Template is the agent template the request runs under, at the
+	// version it was handed (GRF-5009); nil for Graft's own agent.
+	Template *TemplateRef `json:"template,omitempty"`
+	// Work is a work run's contract and what it brought.
+	Work     *Work     `json:"work,omitempty"`
 	Incident *Incident `json:"incident,omitempty"`
 	Links    []Link    `json:"links,omitempty"`
 
@@ -241,6 +253,70 @@ type Handed struct {
 	State    string `json:"state"`
 	By       string `json:"by"`
 	Position int64  `json:"position"`
+}
+
+// TemplateRef is the template a request runs under.
+type TemplateRef struct {
+	Name       string `json:"name"`
+	Version    int    `json:"version"`
+	Discipline string `json:"discipline"`
+}
+
+// Work is a work run (GRF-5009): its "done when" lines and the evidence
+// for each, what its agent said of it, the files it made, the acts that
+// waited for a person, and what the person said sending it back.
+type Work struct {
+	Lines   []Line `json:"lines"`
+	Round   int    `json:"round"`
+	Summary string `json:"summary,omitempty"`
+	// Left is what the agent said is not done, when it stopped short.
+	Left  []string   `json:"left,omitempty"`
+	Files []WorkFile `json:"files,omitempty"`
+	Acts  []Act      `json:"acts,omitempty"`
+	// Asked is what a person said sending the result back, oldest first.
+	Asked []Note `json:"asked,omitempty"`
+	// AcceptedBy accepted the result, at AcceptedAt.
+	AcceptedBy string    `json:"acceptedBy,omitempty"`
+	AcceptedAt time.Time `json:"acceptedAt,omitzero"`
+}
+
+// Line is one "done when" line of a work run, and what proves it.
+type Line struct {
+	Text     string        `json:"text"`
+	Evidence *LineEvidence `json:"evidence,omitempty"`
+}
+
+// LineEvidence is what proves a line: a file the run made, a link, a tool's
+// answer kept as numbered evidence, or the person's yes.
+type LineEvidence struct {
+	Kind string `json:"kind"`
+	// Ref is the file's name, the link, or the evidence's number.
+	Ref  string `json:"ref"`
+	Note string `json:"note,omitempty"`
+	// URL is where a person opens it.
+	URL string `json:"url,omitempty"`
+}
+
+// WorkFile is a file a work run made and put on its item.
+type WorkFile struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Size int    `json:"size"`
+}
+
+// Act is one tool call that waits for a person before it may act
+// (GRF-5009): its tool, the shape of its inputs, and whether a person
+// allowed it. An allowed act is let through once, for the same inputs.
+type Act struct {
+	N     int    `json:"n"`
+	Tool  string `json:"tool"`
+	Shape string `json:"shape"`
+	// Inputs are what it would send, cut short, for the person to read.
+	Inputs  string    `json:"inputs"`
+	Why     string    `json:"why"`
+	At      time.Time `json:"at"`
+	Allowed string    `json:"allowed,omitempty"`
+	Used    bool      `json:"used,omitempty"`
 }
 
 // Context is what the app captured about where the person was. It holds

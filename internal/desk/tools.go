@@ -159,7 +159,7 @@ func (d *Desk) ByHandle(ctx context.Context, secret string) (*store.Request, err
 	if err != nil {
 		return nil, err
 	}
-	if r.State != store.StateInvestigating && r.State != store.StateBuilding {
+	if r.State != store.StateInvestigating && r.State != store.StateBuilding && r.State != store.StateWorking {
 		return nil, ErrNoHandle
 	}
 	return r, nil
@@ -193,6 +193,13 @@ func (d *Desk) defaultEnv(r *store.Request) string {
 // Tools lists the tools the request's repository declares on main. Whether
 // the request holds a tool's tier is the hub's to say, on the call.
 func (d *Desk) Tools(ctx context.Context, r *store.Request) (ToolList, error) {
+	if r.Work != nil {
+		t, err := d.template(r)
+		if err != nil {
+			return ToolList{}, err
+		}
+		return templateTools(t), nil
+	}
 	repo, err := d.repo(r)
 	if err != nil {
 		return ToolList{}, err
@@ -225,6 +232,13 @@ type ToolResult struct {
 // the repository declared. Annals gets the shape of the call, never
 // its values.
 func (d *Desk) CallTool(ctx context.Context, r *store.Request, id, env string, inputs map[string]any) (*ToolResult, error) {
+	if r.Work != nil {
+		t, err := d.template(r)
+		if err != nil {
+			return nil, err
+		}
+		return d.callTemplateTool(ctx, r, t, id, inputs)
+	}
 	repo, err := d.repo(r)
 	if err != nil {
 		return nil, err

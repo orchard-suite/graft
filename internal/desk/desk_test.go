@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -286,6 +287,8 @@ type fakeRuntime struct {
 	screen      string
 	investigate func(dir, prompt string) error
 	build       func(dir, prompt string) error
+	// work is a work run's agent, and a template's test task.
+	work func(dir, prompt string) error
 	// prove is the prover; nil proves every criterion by the plan's tests.
 	prove func(dir, prompt string) error
 	// unsaid keeps the builder from saying its work is finished; otherwise
@@ -321,6 +324,8 @@ func (f *fakeRuntime) Run(_ context.Context, s runtime.Session, _ io.Writer) (ru
 	f.mu.Unlock()
 	var err error
 	switch {
+	case strings.HasSuffix(s.Key, "-work"), strings.HasPrefix(s.Key, "graft-test-"):
+		err = f.work(s.Dir, s.Prompt)
 	case strings.HasSuffix(s.Key, "-investigate"):
 		err = f.investigate(s.Dir, s.Prompt)
 	case strings.HasSuffix(s.Key, "-prove") && f.prove != nil:
@@ -384,6 +389,8 @@ type fakeHub struct {
 	answer string
 	// members are who the approvers' grants let in, as the hub judges them.
 	members map[string]bool
+	// byValues also lets in an address a grant names by its values alone.
+	byValues bool
 	// drops says the hub holds no run to the approvers asked for, as one
 	// that does not know them would.
 	drops   bool
@@ -468,9 +475,23 @@ func (h *fakeHub) AskPlan(_ context.Context, ask hub.PlanAsk) (*hub.PlanRun, err
 	return &cp, nil
 }
 
-func (h *fakeHub) LetsIn(_ context.Context, address string, _ []program.Grant) (bool, error) {
+func (h *fakeHub) LetsIn(_ context.Context, address string, grants []program.Grant) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.byValues {
+		// A grant by address alone lets in those it names; any other is
+		// the members the hub lets in.
+		for _, g := range grants {
+			if g.Path == "" && g.Field == "" {
+				if slices.Contains(g.Values, strings.ToLower(address)) {
+					return true, nil
+				}
+			} else if h.members[strings.ToLower(address)] {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
 	return h.members[strings.ToLower(address)], nil
 }
 

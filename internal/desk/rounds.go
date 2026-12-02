@@ -216,6 +216,9 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	d.mu.Lock()
 	d.listened[r.ID] = d.now()
 	d.mu.Unlock()
+	if r.Work != nil {
+		return d.listenWork(ctx, r)
+	}
 	t := d.tickets(r)
 	if t == nil {
 		return nil

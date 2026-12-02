@@ -288,7 +288,7 @@ func (d *Desk) seenChange(ctx context.Context, r *store.Request, dir, head strin
 func (d *Desk) prove(ctx context.Context, r *store.Request, dir, head string, open []string, seen []string, log io.Writer) (stopped bool, err error) {
 	budget := d.prog.Limits.Budget.Prove
 	d.step(r, store.StepDid, fmt.Sprintf("The prover started: %s to prove.", count(len(open), "thing")), nil)
-	s := runtime.Session{Dir: dir, Key: d.key(r, "prove"), Model: d.cfg.BuildModel, MaxTurns: d.cfg.BuildTurns, Timeout: d.cfg.BuildTimeout, Budget: budget,
+	s := runtime.Session{Dir: dir, Key: d.key(r, "prove"), Model: d.modelFor(r, d.cfg.BuildModel), MaxTurns: d.cfg.BuildTurns, Timeout: d.cfg.BuildTimeout, Budget: budget,
 		Prompt: d.proveBrief(r, open, seen) + d.reportBrief(r) + spends(budget)}
 	fmt.Fprintln(log, "\n---- prover ----")
 	wound, err := d.runAgent(ctx, r, agentPart{stage: store.SpendProve, round: r.PlanRound, try: 1}, s, proveWindDown, log)

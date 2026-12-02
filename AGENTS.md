@@ -24,7 +24,7 @@ never restate it.
 | Path | Holds |
 |---|---|
 | `cmd/graft/` | The one binary: the ports, the workers, the workspace, and the agent's handle CLI |
-| `internal/program/` | The program file and a repository's `graft.yaml` |
+| `internal/program/` | The program file, a repository's `graft.yaml`, and the agent templates |
 | `internal/desk/` | The stages a request moves through |
 | `internal/hub/` | Graft's side of the catalog hub: lanes, plan runs, the tool door |
 | `internal/forge/` | The forge crossing, with a GitHub and a GitLab adapter |
@@ -84,6 +84,15 @@ never restate it.
   moved it, and sweeps its words for secrets before any model reads them.
   `Take` is the one seam a handoff reaches, from the sweep or a broker
   (GRF-5008).
+- An agent template is one file in the folder the program file names,
+  parsed strictly; Graft ships none. Its agent writes on its items as
+  itself. A `work` run brings evidence for each "done when" line, and only
+  the person it is for accepts it; an agent never accepts its own. An act
+  that cannot be undone, that sends something out, that the template
+  holds, or of a template with all three risks waits for that person, held
+  by the gate and let through once for the inputs they read. Runs per
+  person, a run's budget, and the template's window hold every run. A
+  version serves its first group until its test tasks pass (GRF-5009).
 - A plan is approved, declined, or sent back in the hub, never in Graft.
   No approval moves a request to another lane.
 - A plan is a brief for its approvers and a build plan for its builder

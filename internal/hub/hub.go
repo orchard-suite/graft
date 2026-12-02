@@ -427,6 +427,9 @@ func (h *Hub) Withdraw(ctx context.Context, id, reason string) error {
 type Lend struct {
 	Person string
 	Lane   string
+	// Action, where set, is the action the person is judged on in place of
+	// the lane's: an agent template's (GRF-5009).
+	Action string
 	Entity string
 	// Run is the approved plan's run, which may carry more tiers.
 	Run string
@@ -437,7 +440,11 @@ func (h *Hub) lend(l Lend) (orrery.EntityRef, *orrery.Lend, error) {
 	if err != nil {
 		return ref, nil, err
 	}
-	return ref, &orrery.Lend{Person: l.Person, Action: h.prog.LaneAction(l.Lane), Entity: ref, Run: l.Run}, nil
+	action := l.Action
+	if action == "" {
+		action = h.prog.LaneAction(l.Lane)
+	}
+	return ref, &orrery.Lend{Person: l.Person, Action: action, Entity: ref, Run: l.Run}, nil
 }
 
 // Tools lists the hub actions a lent call may reach on the entity.

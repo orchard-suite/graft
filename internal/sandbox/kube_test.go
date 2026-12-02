@@ -220,3 +220,21 @@ func TestParsePodNeedsAWorkspace(t *testing.T) {
 		t.Error("a Deployment parsed as a Pod")
 	}
 }
+
+func TestATemplatesAgentRunsInTheImageItNames(t *testing.T) {
+	k, c := newCluster(t)
+	ctx := context.Background()
+	box, err := k.Open(ctx, desk.BoxFor{Request: "abc", Stage: "work", Key: "graft-abc-work", Home: filepath.Join(c.work, "requests", "abc"), Image: "registry.example.com/agents/writer:2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer box.Close(ctx)
+	images := map[string]string{}
+	for _, raw := range c.created[0]["spec"].(map[string]any)["containers"].([]any) {
+		ct := raw.(map[string]any)
+		images[ct["name"].(string)] = ct["image"].(string)
+	}
+	if images["engine"] != "registry.example.com/agents/writer:2" || images["workspace"] != "example.com/graft:1" {
+		t.Fatalf("images %v", images)
+	}
+}

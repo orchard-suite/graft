@@ -108,6 +108,10 @@ type Config struct {
 	// (GRF-5007).
 	VantageURL   string
 	VantageToken string
+	// AgentTokenDir holds one file for each agent template, named for it,
+	// holding an automation token that signs in the template's own agent
+	// (GRF-5009). Required when the program names templates.
+	AgentTokenDir string
 	// DispatchURL is the incident desk's API port and DispatchToken a token
 	// it issued. Either empty, Graft checks no incident and tells nobody.
 	DispatchURL   string
@@ -157,6 +161,7 @@ func FromEnv() (Config, error) {
 		OrreryPublicURL:  strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
 		VantageURL:       strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
 		VantageToken:     os.Getenv("GRAFT_VANTAGE_TOKEN"),
+		AgentTokenDir:    os.Getenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR"),
 		DispatchURL:      strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
 		DispatchToken:    os.Getenv("GRAFT_DISPATCH_TOKEN"),
 		AnnalsURL:        os.Getenv("GRAFT_ANNALS_URL"),
@@ -223,6 +228,9 @@ func (c Config) check() error {
 	need("ORRERY_PUSH_TOKEN", c.OrreryPushToken)
 	need("GRAFT_VANTAGE_URL", c.VantageURL)
 	need("GRAFT_VANTAGE_TOKEN", c.VantageToken)
+	if len(c.Program.Agents) > 0 {
+		need("GRAFT_VANTAGE_AGENT_TOKEN_DIR", c.AgentTokenDir)
+	}
 	app := c.GitHubAppID != "" && c.GitHubAppKeyFile != ""
 	switch {
 	case app && c.ForgeTokenFile != "":

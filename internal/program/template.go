@@ -1,0 +1,326 @@
+package program
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// An agent template says what one kind of agent is (GRF-5009): its image,
+// its tools and how each gets its authority, what its sandbox reaches, its
+// instructions, its model and budget, how long a run lives and waits, the
+// proof it owes, which acts wait for a person, who may hand it work, and
+// where it is offered. The program file names the folder an estate keeps
+// its templates in; each is one file, changed by review. Graft ships none.
+
+// Disciplines a template works under.
+const (
+	// DisciplineChange is the desk as it stands for a repository: every
+	// stage, gate, fence, and landing rule.
+	DisciplineChange = "change"
+	// DisciplineWork does the work, proves each "done when" line, and a
+	// person accepts it: no clone, no forge, no landing.
+	DisciplineWork = "work"
+)
+
+// How a tool gets its authority (GRF-2009).
+const (
+	// AsPerson trades the person's consent at the estate's sign-in
+	// provider for a pass naming the agent and the person, for one product.
+	AsPerson = "person"
+	// AsMachine goes through the hub's tool door as a narrow machine
+	// identity, for the person.
+	AsMachine = "machine"
+)
+
+// Kinds of evidence a "done when" line may carry.
+const (
+	ProofFile   = "file"
+	ProofLink   = "link"
+	ProofAnswer = "answer"
+	ProofYes    = "yes"
+)
+
+var proofKinds = []string{ProofFile, ProofLink, ProofAnswer, ProofYes}
+
+// Template is one kind of agent.
+type Template struct {
+	// Name is its slug, and the name of its agent in the hub.
+	Name string `yaml:"name"`
+	// Version is raised by each change to the file.
+	Version int `yaml:"version"`
+	// Owner is who answers for it, by sign-in address.
+	Owner        string         `yaml:"owner"`
+	Discipline   string         `yaml:"discipline"`
+	Image        string         `yaml:"image"`
+	Model        string         `yaml:"model"`
+	Instructions string         `yaml:"instructions"`
+	Budget       TemplateBudget `yaml:"budget"`
+	// RunsPerPerson is how many runs one person may have open at once.
+	RunsPerPerson int `yaml:"runs_per_person"`
+	// Lives is how long one run may work; Waits how long it may wait for
+	// a person before it ends.
+	Lives Wait `yaml:"lives"`
+	Waits Wait `yaml:"waits"`
+	// Reach are the hosts its sandbox reaches besides Graft, such as the
+	// package registries a build needs. None of them gets a credential.
+	Reach []string       `yaml:"reach"`
+	Tools []TemplateTool `yaml:"tools"`
+	// Proof are the kinds of evidence a "done when" line may carry.
+	Proof []string `yaml:"proof"`
+	// WaitsFor are the tools whose every act waits for a person, beside
+	// those that cannot be undone or send something out.
+	WaitsFor []string `yaml:"waits_for"`
+	// HandedBy are who may hand it work, as the hub's grants on a person.
+	HandedBy []Grant `yaml:"handed_by"`
+	// Offered are the work kinds whose items it may be handed, and the
+	// workspaces that offer it.
+	Offered Offered `yaml:"offered"`
+	// Risks are the three that together make every act wait (GRF-5009).
+	Risks Risks `yaml:"risks"`
+	// Release is the small group a released version serves first, until
+	// its test tasks pass.
+	Release []Grant `yaml:"release"`
+	// Tests are the version's test tasks, each with a known answer.
+	Tests []TestTask `yaml:"tests"`
+
+	// File is where the template was read from.
+	File string `yaml:"-"`
+}
+
+// TemplateBudget caps what its runs spend, in US dollars: one run, and
+// every run of the template in a window.
+type TemplateBudget struct {
+	Run    float64 `yaml:"run"`
+	Window float64 `yaml:"window"`
+	Per    Wait    `yaml:"per"`
+}
+
+// TemplateTool is one tool a template's agent may call.
+type TemplateTool struct {
+	ID          string `yaml:"id"`
+	Description string `yaml:"description"`
+	// Authority is AsPerson or AsMachine.
+	Authority string `yaml:"authority"`
+	// Product is what an AsPerson tool's pass is for, as the sign-in
+	// provider names it; Scopes are what the pass may do there.
+	Product string   `yaml:"product"`
+	Scopes  []string `yaml:"scopes"`
+	// Action is the hub action an AsMachine tool calls through the door.
+	Action string `yaml:"action"`
+	// Changes says the tool changes something outside the hub; Undo that
+	// what it changes can be undone; SendsOut that it sends something out
+	// of the estate.
+	Changes  bool `yaml:"changes"`
+	Undo     bool `yaml:"undo"`
+	SendsOut bool `yaml:"sends_out"`
+	// Inputs names the tool's inputs, for the agent.
+	Inputs map[string]string `yaml:"inputs"`
+}
+
+// Offered says where a template may be handed work.
+type Offered struct {
+	Kinds      []string `yaml:"kinds"`
+	Workspaces []string `yaml:"workspaces"`
+}
+
+// Risks are the three a template declares: it reads text from strangers,
+// it reaches private data, and it can change or send something.
+type Risks struct {
+	Strangers bool `yaml:"strangers"`
+	Private   bool `yaml:"private"`
+	Acts      bool `yaml:"acts"`
+}
+
+// All says the template carries all three.
+func (r Risks) All() bool { return r.Strangers && r.Private && r.Acts }
+
+// TestTask is one test of a template's version: a task, and words its
+// answer must hold.
+type TestTask struct {
+	Task   string   `yaml:"task"`
+	Expect []string `yaml:"expect"`
+}
+
+// Tool is the template's tool with this id, or nil.
+func (t *Template) Tool(id string) *TemplateTool {
+	for i := range t.Tools {
+		if t.Tools[i].ID == id {
+			return &t.Tools[i]
+		}
+	}
+	return nil
+}
+
+// Waits says an act of the tool waits for a person: it cannot be undone,
+// it sends something out, the template names it, or the template carries
+// all three risks and the tool acts (GRF-5009).
+func (t *Template) ActWaits(tool *TemplateTool) bool {
+	acts := tool.Changes || tool.SendsOut
+	return (tool.Changes && !tool.Undo) || tool.SendsOut || slices.Contains(t.WaitsFor, tool.ID) || (t.Risks.All() && acts)
+}
+
+// Offers says an item of kind may be handed to the template.
+func (t *Template) Offers(kind string) bool { return slices.Contains(t.Offered.Kinds, kind) }
+
+// Key is the template's name and version, as the catalog names it.
+func (t *Template) Key() string { return fmt.Sprintf("%s@%d", t.Name, t.Version) }
+
+// RunLives is how long one run may work.
+func (t *Template) RunLives() time.Duration { return time.Duration(t.Lives) }
+
+// RunWaits is how long a run may wait for a person.
+func (t *Template) RunWaits() time.Duration { return time.Duration(t.Waits) }
+
+// ParseTemplate reads and checks one template. A key it does not know is
+// an error.
+func ParseTemplate(raw []byte) (*Template, error) {
+	var t Template
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&t); err != nil {
+		return nil, err
+	}
+	if err := t.check(); err != nil {
+		return nil, fmt.Errorf("template %s: %w", t.Name, err)
+	}
+	return &t, nil
+}
+
+func (t *Template) check() error {
+	switch {
+	case !slug.MatchString(t.Name):
+		return fmt.Errorf("name %q: want a slug", t.Name)
+	case t.Version <= 0:
+		return fmt.Errorf("version: a whole number above 0, raised by each change")
+	case !email.MatchString(t.Owner):
+		return fmt.Errorf("owner: the sign-in address of who answers for it")
+	case t.Discipline != DisciplineChange && t.Discipline != DisciplineWork:
+		return fmt.Errorf("discipline %q: want %s or %s", t.Discipline, DisciplineChange, DisciplineWork)
+	case strings.TrimSpace(t.Image) == "":
+		return fmt.Errorf("image: the image its sandbox starts from")
+	case strings.TrimSpace(t.Model) == "":
+		return fmt.Errorf("model: the model its runs use")
+	case strings.TrimSpace(t.Instructions) == "":
+		return fmt.Errorf("instructions: what its agent is told")
+	case t.Budget.Run <= 0:
+		return fmt.Errorf("budget.run: the most one run may spend, in US dollars")
+	case t.Budget.Window < t.Budget.Run:
+		return fmt.Errorf("budget.window: what every run in a window may spend, at least budget.run")
+	case t.Budget.Per <= 0:
+		return fmt.Errorf("budget.per: the window, as 7d")
+	case t.RunsPerPerson <= 0:
+		return fmt.Errorf("runs_per_person: how many runs one person may have open at once")
+	case t.Lives <= 0 || t.Waits <= 0:
+		return fmt.Errorf("lives and waits: how long a run may work, and wait for a person")
+	case len(t.HandedBy) == 0:
+		return fmt.Errorf("handed_by: who may hand it work")
+	case len(t.Offered.Kinds) == 0:
+		return fmt.Errorf("offered.kinds: the work kinds whose items it may be handed")
+	case len(t.Tests) == 0:
+		return fmt.Errorf("tests: at least one test task with a known answer")
+	}
+	if err := checkGrants("handed_by", t.HandedBy); err != nil {
+		return err
+	}
+	if err := checkGrants("release", t.Release); err != nil {
+		return err
+	}
+	for i, k := range t.Offered.Kinds {
+		k = strings.ToUpper(strings.TrimSpace(k))
+		if !workKind.MatchString(k) {
+			return fmt.Errorf("offered.kinds: %q is not a Vantage kind's prefix", k)
+		}
+		t.Offered.Kinds[i] = k
+	}
+	if len(t.Proof) == 0 {
+		t.Proof = []string{ProofFile, ProofLink, ProofAnswer, ProofYes}
+	}
+	for _, p := range t.Proof {
+		if !slices.Contains(proofKinds, p) {
+			return fmt.Errorf("proof %q: want %s", p, strings.Join(proofKinds, ", "))
+		}
+	}
+	for _, h := range t.Reach {
+		if h == "" || strings.ContainsAny(h, "/:* ") {
+			return fmt.Errorf("reach %q: a host name, such as registry.npmjs.org", h)
+		}
+	}
+	seen := map[string]bool{}
+	acts := false
+	for _, tool := range t.Tools {
+		if !slug.MatchString(tool.ID) || seen[tool.ID] {
+			return fmt.Errorf("tool %q: want a slug, once", tool.ID)
+		}
+		seen[tool.ID] = true
+		switch tool.Authority {
+		case AsPerson:
+			if tool.Product == "" || len(tool.Scopes) == 0 || tool.Action != "" {
+				return fmt.Errorf("tool %s: a tool that acts as the person names its product and scopes, and no action", tool.ID)
+			}
+		case AsMachine:
+			if !actionID.MatchString(tool.Action) || tool.Product != "" || len(tool.Scopes) > 0 {
+				return fmt.Errorf("tool %s: a tool that acts as a machine identity names its hub action, and no product or scopes", tool.ID)
+			}
+		default:
+			return fmt.Errorf("tool %s: authority %q: want %s or %s", tool.ID, tool.Authority, AsPerson, AsMachine)
+		}
+		if tool.Undo && !tool.Changes {
+			return fmt.Errorf("tool %s: undo says what it changes can be undone, and it changes nothing", tool.ID)
+		}
+		acts = acts || tool.Changes || tool.SendsOut
+	}
+	if acts && !t.Risks.Acts {
+		return fmt.Errorf("risks.acts: a tool changes or sends something, so the template declares it can")
+	}
+	for _, id := range t.WaitsFor {
+		if !seen[id] {
+			return fmt.Errorf("waits_for: %s is not one of its tools", id)
+		}
+	}
+	for i, tt := range t.Tests {
+		if strings.TrimSpace(tt.Task) == "" || len(tt.Expect) == 0 {
+			return fmt.Errorf("test %d: a task and the words its answer must hold", i+1)
+		}
+	}
+	return nil
+}
+
+// LoadTemplates reads every template in dir: each .yaml or .yml file is
+// one. Two of one name is an error.
+func LoadTemplates(dir string) ([]*Template, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("templates: %w", err)
+	}
+	var out []*Template
+	names := map[string]string{}
+	for _, e := range entries {
+		ext := filepath.Ext(e.Name())
+		if e.IsDir() || (ext != ".yaml" && ext != ".yml") {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		t, err := ParseTemplate(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if other, ok := names[t.Name]; ok {
+			return nil, fmt.Errorf("template %s is in both %s and %s", t.Name, other, path)
+		}
+		names[t.Name] = path
+		t.File = path
+		out = append(out, t)
+	}
+	return out, nil
+}

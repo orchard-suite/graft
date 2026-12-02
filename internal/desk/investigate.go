@@ -205,8 +205,8 @@ func (d *Desk) investigate(ctx context.Context, r *store.Request, log io.Writer)
 	// from the hub says it does not.
 	mayReply := revising && allFrom(open, store.FromTicket)
 	budget, key := d.budget("investigate", revising)
-	session := runtime.Session{Dir: dir, Key: d.key(r, "investigate"), Model: d.cfg.InvestigateModel, MaxTurns: d.cfg.InvestigateTurns,
-		Timeout: d.cfg.InvestigateTimeout, Budget: budget, Prompt: d.investigateBrief(ctx, r, in, file, filesBrief(files, dir), mayReply) + d.reportBrief(r) + d.investigateShots(r) +
+	session := runtime.Session{Dir: dir, Key: d.key(r, "investigate"), Model: d.modelFor(r, d.cfg.InvestigateModel), MaxTurns: d.cfg.InvestigateTurns,
+		Timeout: d.cfg.InvestigateTimeout, Budget: budget, Prompt: d.instructionsFor(r) + d.investigateBrief(ctx, r, in, file, filesBrief(files, dir), mayReply) + d.reportBrief(r) + d.investigateShots(r) +
 			failuresBrief(d.earlierFailures(ctx, r, kind)) + spends(budget)}
 	windDown := investigateWindDown(revising, mayReply)
 	var problem error

@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -195,6 +197,10 @@ func serve(log *slog.Logger) error {
 	if err := vt.Open(ctx); err != nil {
 		return fmt.Errorf("vantage: %w", err)
 	}
+	agents, err := templateAgents(ctx, cfg)
+	if err != nil {
+		return err
+	}
 	if cfg.SigningKeyFile == "" {
 		log.Warn("no landing key: a repository whose release config names a check does not land", "reason", "GRAFT_SIGNING_KEY_FILE unset")
 	}
@@ -213,7 +219,7 @@ func serve(log *slog.Logger) error {
 		}
 		boxes = k
 	}
-	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Sandboxes: boxes, Hub: h, Incidents: incidents,
+	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, Sandboxes: boxes, Hub: h, Incidents: incidents,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Log: log})
 
 	if cfg.OTLPEndpoint == "" {
@@ -288,6 +294,29 @@ func serve(log *slog.Logger) error {
 	err = <-errs
 	stop()
 	return err
+}
+
+// templateAgents signs in each agent template's own agent at the hub, with
+// the token kept for it, so what its runs write reads as that agent and the
+// items handed to it are heard (GRF-5009). A template its token's workspace
+// is not offered in is refused.
+func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, error) {
+	out := map[string]vantage.Tracker{}
+	for _, t := range cfg.Program.Agents {
+		raw, err := os.ReadFile(filepath.Join(cfg.AgentTokenDir, t.Name))
+		if err != nil {
+			return nil, fmt.Errorf("template %s: its agent's token: %w", t.Name, err)
+		}
+		c := vantage.New(cfg.VantageURL, strings.TrimSpace(string(raw)))
+		if err := c.Open(ctx); err != nil {
+			return nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
+		}
+		if len(t.Offered.Workspaces) > 0 && !slices.Contains(t.Offered.Workspaces, c.Workspace()) {
+			return nil, fmt.Errorf("template %s: its agent's token is pinned to workspace %s, which offered.workspaces does not name", t.Name, c.Workspace())
+		}
+		out[t.Name] = c
+	}
+	return out, nil
 }
 
 // openStore opens the database the environment names, signed in with the
