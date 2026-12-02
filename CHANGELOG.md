@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.0.1](https://github.com/orchard-suite/graft/compare/v9.0.0...v9.0.1) (2026-12-02)
+
+### Bug Fixes
+
+* **graft:** stamp requests to postgres's microsecond ([c1def12](https://github.com/orchard-suite/graft/commit/c1def128a07bd4d365ea97d654698d0a984c131e))
+
 ## [9.0.0](https://github.com/orchard-suite/graft/compare/v8.2.0...v9.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
