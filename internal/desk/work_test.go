@@ -416,3 +416,42 @@ func TestAChangeTemplateRunsTheDeskAsItStandsUnderItsOwnModelAndInstructions(t *
 		t.Fatalf("agent runs %+v", runs)
 	}
 }
+
+func TestEachTemplateAndRunIsACatalogEntryAndANewVersionIsVettedAgain(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	ctx := context.Background()
+	if err := fx.d.DeclareTemplates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.DeclareTemplates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.prog.Agents[0].Version = 3
+	if err := fx.d.DeclareTemplates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"brief-writer@2 tested=true vet=true", "brief-writer@2 tested=true vet=false", "brief-writer@3 tested=false vet=true"}
+	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
+	}
+	fx.d.prog.Agents[0].Version = 2
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}})
+		return nil
+	}
+	_, r := fx.hand("lead@example.com")
+	fx.work(r)
+	last := fx.hub.runEntries[len(fx.hub.runEntries)-1]
+	if last.ID != r.ID || last.Template != "brief-writer" || last.Version != 2 || last.Person != "lead@example.com" || last.State != store.StateAwaitingAcceptance || last.Item == "" {
+		t.Fatalf("run entry %+v", last)
+	}
+}
+
+func TestATemplateTheCatalogHoldsFromAPersonIsNotOfferedToThem(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.hub.hidden = map[string]bool{"agent_template:brief-writer": true}
+	key, r := fx.hand("lead@example.com")
+	if r != nil || !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "the catalog does not offer it to you yet") {
+		t.Fatalf("a held template took the item: %+v", r)
+	}
+}

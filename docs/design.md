@@ -566,6 +566,13 @@ an act and answers `waiting`, and the item asks the person. `/graft allow
 runtime stops a run at it), and a budget for each template in a window.
 Past a cap the run waits, and its item says why.
 
+**In the catalog.** Each template is a catalog entry, with its version,
+its owner, and what it may reach, and so is each of its runs. A new
+template, and each new version, is written marked to vet again, so a hub
+that holds the blueprint shows it only to its vetting audience until a
+person releases it (ORY-2005). Graft offers a template to a person only
+while the hub shows them its entry.
+
 **Versions and test tasks.** A template carries a version and test tasks,
 each with words its answer must hold. Graft runs a version's tests once, in
 a sandbox of its image, and keeps how they went. A version serves its

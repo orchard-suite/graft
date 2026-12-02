@@ -41,6 +41,39 @@ func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (
 	return fmt.Sprintf("version %d of %s serves only its first group until its test tasks pass", t.Version, t.Name), nil
 }
 
+// catalogMark names the mark that keeps which version of a template Graft
+// last wrote to the catalog.
+func catalogMark(template string) string { return "catalog:" + template }
+
+// DeclareTemplates writes each template as its catalog entry: a new
+// template, or a new version, marked to vet again, so a hub that holds the
+// blueprint keeps it to its vetting audience until a person releases it
+// (ORY-2005). A version already written is written again unmarked, with
+// whether its tests passed.
+func (d *Desk) DeclareTemplates(ctx context.Context) error {
+	for _, t := range d.prog.Agents {
+		was, err := d.store.Mark(ctx, catalogMark(t.Name))
+		if err != nil {
+			return err
+		}
+		res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
+		if err != nil {
+			return err
+		}
+		vet := was != int64(t.Version)
+		if err := d.hub.PutTemplate(ctx, t, res != nil && res.Passed, vet); err != nil {
+			return err
+		}
+		if vet {
+			if err := d.store.SetMark(ctx, catalogMark(t.Name), int64(t.Version)); err != nil {
+				return err
+			}
+			d.log.Info("template written to the catalog to be vetted", "template", t.Key())
+		}
+	}
+	return nil
+}
+
 // TestTemplates runs the test tasks of each template version that has
 // none kept yet, and keeps how each went. A version serves everyone only
 // once they pass.
@@ -63,6 +96,9 @@ func (d *Desk) TestTemplates(ctx context.Context) {
 			continue
 		}
 		d.log.Info("template tested", "template", t.Key(), "passed", got.Passed, "tasks", len(got.Tasks))
+		if err := d.DeclareTemplates(ctx); err != nil {
+			d.log.Warn("templates not written to the catalog", "error", err)
+		}
 	}
 }
 

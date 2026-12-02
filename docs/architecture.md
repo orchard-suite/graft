@@ -322,6 +322,17 @@ backend.
   shown on the page to the person who asked, and written to the catalog
   record.
 
+Each agent template is an `agent_template` entry, and each run of one an
+`agent_run` entry that points at it (ORC-0060, `hub/templates.go`). The
+copy that leads writes them at start and after a version's tests run; a
+template whose version differs from the one Graft last wrote (its mark
+`catalog:<template>`) is written with `vet: true`, so a hub that holds the
+blueprint keeps it to its vetting audience until a person releases it
+(ORY-2005). Before a template takes an item, Graft asks the hub whether
+the person sees its entry (`Sees`), and only then judges the template's
+`handed_by` and whether its version serves them. A run's entry is written
+whenever its request is shown.
+
 Graft's save of an action never carries access. The admin sets it in the
 hub: a grant that lets Graft's machine token ask the lane, and the tool
 tiers the lane carries.

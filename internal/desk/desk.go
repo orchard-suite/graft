@@ -46,6 +46,9 @@ type Hub interface {
 	PutRequest(ctx context.Context, r hub.Request) error
 	PutRequests(ctx context.Context, rs []hub.Request) (int, error)
 	SyncTools(ctx context.Context, repo *program.Repository, file *program.RepoFile, was []string) ([]string, error)
+	PutTemplate(ctx context.Context, t *program.Template, tested, vet bool) error
+	PutRun(ctx context.Context, r hub.Run) error
+	Sees(ctx context.Context, address, entity string) (bool, error)
 	RunURL(run string) string
 }
 
@@ -280,6 +283,20 @@ func (d *Desk) show(ctx context.Context, r *store.Request) {
 		// A record without its spend would show less than it did.
 		d.log.Warn("request not shown in the catalog: its spend was not read", "request", r.ID, "error", err)
 		return
+	}
+	if r.Template != nil {
+		// Each run of a template is an entry of its own (ORC-0060).
+		run := hub.Run{ID: r.ID, Template: r.Template.Name, Version: r.Template.Version, State: r.State, Person: r.Person, URL: d.requestURL(r),
+			RequestedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Spend: hub.Spend{TotalUSD: spend.TotalUSD, AgentRuns: spend.Runs}}
+		if r.Ticket != nil {
+			run.Item = r.Ticket.URL
+		}
+		if store.Ended(r.State) {
+			run.EndedAt = r.UpdatedAt
+		}
+		if err := d.hub.PutRun(context.WithoutCancel(ctx), run); err != nil {
+			d.log.Debug("run not shown in the catalog", "request", r.ID, "error", err)
+		}
 	}
 	hr, ok := d.catalogRecord(r, spend)
 	if !ok {

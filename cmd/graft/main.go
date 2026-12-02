@@ -236,6 +236,7 @@ func serve(log *slog.Logger) error {
 		// tried again until it lands; requests are worked meanwhile.
 		run(func() { declare(ctx, log, "lane actions", h.DeclareLanes) })
 		run(func() { declare(ctx, log, "requests in the catalog", d.ShowAll) })
+		run(func() { declare(ctx, log, "agent templates in the catalog", d.DeclareTemplates) })
 		run(func() { every(ctx, log, "catalog heartbeat", 30*time.Minute, h.Alive) })
 		if incidents != nil {
 			run(func() {

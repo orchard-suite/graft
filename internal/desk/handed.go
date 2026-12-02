@@ -160,9 +160,18 @@ func (d *Desk) Take(ctx context.Context, h Handoff) error {
 }
 
 // mayHand says why the person may not hand the template work, or nothing
-// when they may: the template's handed_by lets them in, as the hub judges
-// it now, and its version serves them.
+// when they may: the hub shows them its entry, its handed_by lets them in,
+// as the hub judges it now, and its version serves them.
 func (d *Desk) mayHand(ctx context.Context, t *program.Template, person string) (string, error) {
+	// The catalog shows a template to a person only once it is vetted and
+	// released to them (ORY-2005).
+	sees, err := d.hub.Sees(ctx, person, program.TemplateEntity(t.Name))
+	if err != nil {
+		return "", err
+	}
+	if !sees {
+		return "the catalog does not offer it to you yet: a new template, or a new version of one, waits until a person who vets it releases it", nil
+	}
 	ok, err := d.hub.Admits(ctx, person, t.HandedBy)
 	if err != nil {
 		return "", err
