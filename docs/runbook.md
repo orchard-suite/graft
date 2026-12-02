@@ -2,10 +2,42 @@
 
 ## Where it runs
 
-As one pod, one replica. With `GRAFT_SANDBOX=shared` that pod has three
-containers from one image: the agent runtime's engine, `graft workspace`,
-and `graft`. With `GRAFT_SANDBOX=kubernetes` it has `graft` alone,
-and each agent session gets a pod of its own (A pod per session, below).
+As one or more copies of one pod, on one Postgres database (ORC-3002).
+Every copy answers the ports; the copy that holds the lead runs the
+workers and the sweeps, and another takes the lead within seconds when it
+stops, so a release rolls with no downtime. With `GRAFT_SANDBOX=shared`
+each pod has three containers from one image: the agent runtime's engine,
+`graft workspace`, and `graft`. With `GRAFT_SANDBOX=kubernetes` it has
+`graft` alone, and each agent session gets a pod of its own (A pod per
+session, below).
+
+## The database
+
+The estate makes a database and a role named `graft` on its Postgres
+server, and gives Graft the URL in `GRAFT_DATABASE_URL`. Graft makes its
+tables at start and migrates them, one copy at a time.
+
+- **Signing in.** `GRAFT_DATABASE_AUTH=password` signs in with the URL's
+  own password. `azure` signs in as the pod's Azure workload identity:
+  the URL names the role and carries `sslmode=require`, and the pod
+  carries the workload identity webhook's `AZURE_TENANT_ID`,
+  `AZURE_CLIENT_ID`, and `AZURE_FEDERATED_TOKEN_FILE`. Graft trades that
+  token for an Entra token for Azure Database for PostgreSQL and uses it
+  as the password, a fresh one for each new connection.
+- **The move from SQLite.** A Graft that kept a SQLite file moves it
+  once. Take the release with the database set and the old data volume
+  still mounted at `GRAFT_DATA_DIR`. At start Graft copies the file, the
+  files people sent, and every request's log into the database, checks
+  every row, logs `moved the SQLite file into the database` with what it
+  counted, and leaves the volume as it was. Run one copy for that start.
+  Going back is the release before, on the same volume. Once moved,
+  later starts move nothing, and the volume may be dropped. A file older
+  than the last SQLite release (8.2.0) is refused: run that release once
+  first. A database that already holds requests the file never moved into
+  is refused too.
+- **Tests.** `make check` needs Postgres. It starts a throwaway server
+  from `initdb` and `postgres` on the path, `pg_config --bindir`, or
+  `/usr/lib/postgresql/*/bin`, or uses `GRAFT_TEST_DATABASE_URL`.
 The manifests live with the estate that runs it, not in this repository.
 One Graft serves one program; a second program is a second Graft.
 
@@ -536,7 +568,9 @@ approvers let in (GRF-2008).
 | `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only |
 | `GRAFT_HANDLE_URL` | `http://<GRAFT_HANDLE_LISTEN>` | How the agent's CLI reaches the handle port from the engine's container |
 | `GRAFT_PUBLIC_URL` | | Where a person opens Graft. It is the origin a change on the page must come from, and the link in notices, tickets, and the hub |
-| `GRAFT_DATA_DIR` | `data` | The database and the request logs. The runner's alone |
+| `GRAFT_DATABASE_URL` | required | The Postgres database Graft keeps everything in (The database, above) |
+| `GRAFT_DATABASE_AUTH` | `password` | `password`: the URL's own. `azure`: the pod's Azure workload identity |
+| `GRAFT_DATA_DIR` | `data` | Where a Graft before Postgres kept its SQLite file, files, and logs. Read once by the move |
 | `GRAFT_REPO_DIR` | `repos` | The runner's own clones, the ones it pushes from. The runner's alone |
 | `GRAFT_WORK_DIR` | `work` | The agents' clones, as the engine and the workspace see them. The runner only needs the paths to exist |
 | `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft) or `kubernetes` (a pod per session) |
@@ -794,8 +828,8 @@ five, and at the catalog hub as its source, every 30 minutes.
 
 A request may carry up to 5 files, 10 MiB each and 25 MiB together:
 pictures of the page (PNG, JPEG, GIF, WebP) and PDFs, judged by their
-bytes. They are kept under `$GRAFT_DATA_DIR/attachments/<request>/`, one
-file an id, and deleted after `context_days`, with the captured context.
+bytes. They are kept in the database, one row a file, and deleted after
+`context_days`, with the captured context.
 
 At intake each file is read for text in a sandbox: `pdftotext` for a PDF's
 own text, `pdftoppm` to draw its pages, and `tesseract` to read the words
@@ -1032,8 +1066,8 @@ was cancelled or skipped, or waits for a click stalls the request at
 
 ## State
 
-The SQLite database, the request logs, and the files people sent are the
-only state. What matters
-is on the forge: the tickets, the commits, and the pull requests. A
+The Postgres database is the only state: the requests, their logs, and
+the files people sent. What matters beyond it is in Vantage, the tickets,
+and on the forge, the commits and the pull requests. A
 request's clones are removed when it ends. Captured context and the files
 a person sent are dropped after `context_days`.

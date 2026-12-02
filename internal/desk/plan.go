@@ -333,9 +333,11 @@ func (d *Desk) retitle(ctx context.Context, r *store.Request, log io.Writer) {
 // issue, when the sweep is due, and its run. An item is read by the items'
 // sweep (SweepItems).
 func (d *Desk) pollPlan(ctx context.Context, r *store.Request) error {
-	m := d.locks.of(r.ID)
-	m.Lock()
-	defer m.Unlock()
+	release, herr := d.lockRequest(ctx, r.ID)
+	if herr != nil {
+		return herr
+	}
+	defer release()
 	r, err := d.store.Get(ctx, r.ID)
 	if err != nil || r.State != store.StateAwaitingPlan {
 		return err

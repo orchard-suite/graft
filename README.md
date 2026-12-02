@@ -94,8 +94,10 @@ make                       # ./graft for this machine
 make image                 # the image, for linux/amd64
 ```
 
-The tests need git and no network. `make run` serves the page with sign-in
-off; it needs a program file and the hubs' and the forge's settings.
+The tests need git, Postgres's binaries (`initdb` and `postgres`) or
+`GRAFT_TEST_DATABASE_URL`, and no network. `make run` serves the page
+with sign-in off; it needs a program file, `GRAFT_DATABASE_URL`, and the
+hubs' and the forge's settings.
 
 ## Operate
 

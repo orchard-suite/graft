@@ -1,5 +1,8 @@
-// Package store keeps requests in a SQLite file: each request, its numbered
-// evidence, its events, and the few things Graft remembers per repository.
+// Package store keeps Graft's data in Postgres (ORC-3002): each request,
+// its numbered evidence, its events, its runs, its files and its log, and
+// the few things Graft remembers per repository. Every copy of Graft opens
+// the same database, so any copy answers a port, and only the copy that
+// holds the lead runs background work (Lead).
 package store
 
 import (
@@ -13,7 +16,9 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 type Store struct {
@@ -26,163 +31,167 @@ var ErrNotFound = errors.New("not found")
 // was read in.
 var ErrConflict = errors.New("the request moved on")
 
-func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+// Options say where the database is and how Graft signs in to it.
+type Options struct {
+	// URL is a Postgres connection URL.
+	URL string
+	// Password, when set, gives the password for each new connection: a
+	// workload identity's token, which outlives no connection's start.
+	Password func(context.Context) (string, error)
+}
+
+// Open connects to the database and brings its schema up to date. Copies
+// that start together migrate one at a time.
+func Open(ctx context.Context, o Options) (*Store, error) {
+	cfg, err := pgx.ParseConfig(o.URL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("database url: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	var opts []stdlib.OptionOpenDB
+	if o.Password != nil {
+		opts = append(opts, stdlib.OptionBeforeConnect(func(ctx context.Context, c *pgx.ConnConfig) error {
+			p, err := o.Password(ctx)
+			if err != nil {
+				return fmt.Errorf("database password: %w", err)
+			}
+			c.Password = p
+			return nil
+		}))
+	}
+	db := stdlib.OpenDB(*cfg, opts...)
+	db.SetMaxOpenConns(40)
+	db.SetMaxIdleConns(8)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	s := &Store{db: db}
+	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
-	return &Store{db: db}, nil
+	return s, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrations run in order, once each; the database's user_version counts
-// how many have run. A shipped migration is never edited; add the next one.
+// migrations run in order, once each; schema_migrations counts how many
+// have run. A shipped migration is never edited; add the next one.
 var migrations = []string{
-	`CREATE TABLE IF NOT EXISTS jobs (
+	`CREATE TABLE requests (
   id TEXT PRIMARY KEY,
-  idea TEXT NOT NULL,
-  state TEXT NOT NULL,
-  step TEXT NOT NULL,
-  error TEXT NOT NULL DEFAULT '',
-  title TEXT NOT NULL DEFAULT '',
-  slug TEXT NOT NULL DEFAULT '',
-  description TEXT NOT NULL DEFAULT '',
-  kind TEXT NOT NULL DEFAULT '',
-  stack TEXT NOT NULL DEFAULT '',
-  repo_url TEXT NOT NULL DEFAULT '',
-  app_url TEXT NOT NULL DEFAULT '',
-  version TEXT NOT NULL DEFAULT '',
-  rounds INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  at TEXT NOT NULL,
-  step TEXT NOT NULL,
-  message TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS events_job ON events(job_id, id);`,
-	`ALTER TABLE jobs RENAME COLUMN idea TO brief;
-ALTER TABLE jobs ADD COLUMN mode TEXT NOT NULL DEFAULT 'new';
-ALTER TABLE jobs ADD COLUMN repo TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN base TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN commit_sha TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN feedback TEXT NOT NULL DEFAULT '';`,
-	`ALTER TABLE jobs ADD COLUMN protected TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN pr_url TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN summary TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN review_head TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN approved_head TEXT NOT NULL DEFAULT '';
-ALTER TABLE jobs ADD COLUMN asked_at TEXT NOT NULL DEFAULT '';`,
-	`ALTER TABLE jobs ADD COLUMN orrery_run TEXT NOT NULL DEFAULT '';`,
-	`DROP TABLE IF EXISTS events;
-DROP TABLE IF EXISTS jobs;
-CREATE TABLE requests (
-  id TEXT PRIMARY KEY,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
   state TEXT NOT NULL,
   person TEXT NOT NULL,
   repo TEXT NOT NULL,
   app TEXT NOT NULL,
-  doc TEXT NOT NULL
+  doc JSONB NOT NULL
 );
-CREATE INDEX requests_person ON requests(person, created_at);
-CREATE INDEX requests_repo ON requests(repo, created_at);
-CREATE INDEX requests_state ON requests(state);
+CREATE INDEX requests_person ON requests (lower(person), created_at);
+CREATE INDEX requests_repo ON requests (repo, created_at);
+CREATE INDEX requests_state ON requests (state);
+CREATE INDEX requests_handle ON requests ((doc->>'handleHash'));
+CREATE INDEX requests_item ON requests ((doc->'ticket'->>'item'));
 CREATE TABLE evidence (
   request TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
   n INTEGER NOT NULL,
   kind TEXT NOT NULL,
   title TEXT NOT NULL,
   body TEXT NOT NULL,
-  at TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (request, n)
 );
 CREATE TABLE request_events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   request TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
-  at TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
   stage TEXT NOT NULL,
   message TEXT NOT NULL
 );
-CREATE INDEX request_events_request ON request_events(request, id);
+CREATE INDEX request_events_request ON request_events (request, id);
 CREATE TABLE switches (
   repo TEXT PRIMARY KEY,
-  stopped INTEGER NOT NULL,
+  stopped BOOLEAN NOT NULL,
   reason TEXT NOT NULL,
   by TEXT NOT NULL,
-  at TEXT NOT NULL
+  at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE releases (
   repo TEXT NOT NULL,
   request TEXT NOT NULL,
   commit_sha TEXT NOT NULL,
-  at TEXT NOT NULL
+  at TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX releases_repo ON releases(repo, at);
+CREATE INDEX releases_repo ON releases (repo, at);
 CREATE TABLE tools (
   repo TEXT NOT NULL,
   action TEXT NOT NULL,
   PRIMARY KEY (repo, action)
-);`,
-	// A plan is a brief and a build plan: a plan kept before is its build
-	// plan. A note a plan was sent back with is the first of its thread.
-	`UPDATE requests SET doc = json_set(doc, '$.plan', json_object('brief', json_object(), 'build', json(json_extract(doc, '$.plan'))))
-  WHERE json_type(doc, '$.plan') = 'object' AND json_type(doc, '$.plan.build') IS NULL;
-UPDATE requests SET doc = json_remove(json_set(doc, '$.thread', json_array(json_object(
-    'round', coalesce(json_extract(doc, '$.planRound'), 0), 'from', 'hub',
-    'by', coalesce(json_extract(doc, '$.decidedBy'), ''), 'at', coalesce(json_extract(doc, '$.decidedAt'), ''),
-    'text', json_extract(doc, '$.planNote')))), '$.planNote')
-  WHERE coalesce(json_extract(doc, '$.planNote'), '') != '';
-UPDATE requests SET doc = json_remove(doc, '$.planNote') WHERE json_type(doc, '$.planNote') IS NOT NULL;`,
-	// Each run of a stage is one record, and one comment on the ticket.
-	`CREATE TABLE IF NOT EXISTS runs (
+);
+CREATE TABLE runs (
   request TEXT NOT NULL,
   n INTEGER NOT NULL,
-  doc TEXT NOT NULL,
+  doc JSONB NOT NULL,
   PRIMARY KEY (request, n)
-);`,
-	// Each prompt an agent runtime ran, with what the runtime said it spent.
-	`CREATE TABLE IF NOT EXISTS agent_runs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+);
+CREATE TABLE agent_runs (
+  id BIGSERIAL PRIMARY KEY,
   request TEXT NOT NULL,
-  at TEXT NOT NULL,
-  doc TEXT NOT NULL
+  at TIMESTAMPTZ NOT NULL,
+  doc JSONB NOT NULL
 );
-CREATE INDEX IF NOT EXISTS agent_runs_request ON agent_runs(request, id);`,
-	// How far a sweep has read a feed, by name: the Vantage change feed's
-	// position, for the items Graft keeps (GRF-5007).
-	`CREATE TABLE IF NOT EXISTS marks (
+CREATE INDEX agent_runs_request ON agent_runs (request, id);
+CREATE TABLE marks (
   name TEXT PRIMARY KEY,
-  position INTEGER NOT NULL
+  position BIGINT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS requests_item ON requests(json_extract(doc, '$.ticket.item'));`,
+CREATE TABLE files (
+  request TEXT NOT NULL,
+  id TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  PRIMARY KEY (request, id)
+);
+CREATE TABLE request_logs (
+  id BIGSERIAL PRIMARY KEY,
+  request TEXT NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE INDEX request_logs_request ON request_logs (request, id);
+CREATE TABLE moves (
+  source TEXT PRIMARY KEY,
+  at TIMESTAMPTZ NOT NULL,
+  counts JSONB NOT NULL
+);`,
 }
 
-func migrate(db *sql.DB) error {
+// migrateLock is the advisory lock the copies of Graft migrate under.
+const migrateLock = 0x67726166740001
+
+func (s *Store) migrate(ctx context.Context) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, migrateLock); err != nil {
+		return err
+	}
+	defer conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrateLock)
+	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER NOT NULL)`); err != nil {
+		return err
+	}
 	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		return err
 	}
 	for i := version; i < len(migrations); i++ {
-		tx, err := db.Begin()
+		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(migrations[i]); err != nil {
+		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migration %d: %w", i+1, err)
 		}
-		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, i+1); err != nil {
 			tx.Rollback()
 			return err
 		}
@@ -204,18 +213,62 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-const stamp = time.RFC3339Nano
+// Postgres keeps no NUL character in a text, nor a \u0000 in JSONB. None
+// of Graft's texts means anything by one, so the store drops it.
+func text(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-func now() string { return time.Now().UTC().Format(stamp) }
+// texts drops NUL from every string argument of a statement.
+func texts(args []any) []any {
+	for i, a := range args {
+		if s, ok := a.(string); ok {
+			args[i] = text(s)
+		}
+	}
+	return args
+}
 
-func parseTime(s string) time.Time {
-	t, _ := time.Parse(stamp, s)
-	return t
+// jsonText drops every \u0000 escape from a JSON document. Only a string
+// holds a backslash, so an escaped backslash is skipped whole.
+func jsonText(raw []byte) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '\\' && i+1 < len(raw) {
+			if raw[i+1] == 'u' && i+5 < len(raw) && string(raw[i+2:i+6]) == "0000" {
+				i += 5
+				continue
+			}
+			b.WriteByte(raw[i])
+			b.WriteByte(raw[i+1])
+			i++
+			continue
+		}
+		b.WriteByte(raw[i])
+	}
+	return b.String()
+}
+
+func (s *Store) exec(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	return s.db.ExecContext(ctx, q, texts(args)...)
+}
+
+func (s *Store) query(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	return s.db.QueryContext(ctx, q, texts(args)...)
+}
+
+func (s *Store) queryRow(ctx context.Context, q string, args ...any) *sql.Row {
+	return s.db.QueryRowContext(ctx, q, texts(args)...)
+}
+
+// unique says err is a duplicate key.
+func unique(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
 }
 
 func (r *Request) doc() (string, error) {
 	b, err := json.Marshal(stored{Doc: r.Doc, Feedback: r.Feedback, HandleHash: r.HandleHash, AnnalsKey: r.AnnalsKey, Seq: r.Seq})
-	return string(b), err
+	return jsonText(b), err
 }
 
 // Create keeps a new request, in the received state. A request with no id
@@ -231,8 +284,8 @@ func (s *Store) Create(ctx context.Context, r *Request) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO requests (id, created_at, updated_at, state, person, repo, app, doc) VALUES (?,?,?,?,?,?,?,?)`,
-		r.ID, r.CreatedAt.Format(stamp), r.UpdatedAt.Format(stamp), r.State, r.Person, r.Repo, r.App, doc)
+	_, err = s.exec(ctx, `INSERT INTO requests (id, created_at, updated_at, state, person, repo, app, doc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		r.ID, r.CreatedAt, r.UpdatedAt, r.State, r.Person, r.Repo, r.App, doc)
 	return err
 }
 
@@ -251,12 +304,12 @@ func (s *Store) save(ctx context.Context, r *Request, from string) error {
 		return err
 	}
 	r.UpdatedAt = time.Now().UTC()
-	query, args := `UPDATE requests SET state=?, updated_at=?, doc=? WHERE id=?`, []any{r.State, r.UpdatedAt.Format(stamp), doc, r.ID}
+	query, args := `UPDATE requests SET state=$1, updated_at=$2, doc=$3 WHERE id=$4`, []any{r.State, r.UpdatedAt, doc, r.ID}
 	if from != "" {
-		query += ` AND state=?`
+		query += ` AND state=$5`
 		args = append(args, from)
 	}
-	res, err := s.db.ExecContext(ctx, query, args...)
+	res, err := s.exec(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -279,22 +332,22 @@ type scanner interface {
 
 func scan(row scanner) (*Request, error) {
 	var r Request
-	var created, updated, doc string
-	if err := row.Scan(&r.ID, &created, &updated, &r.State, &r.Person, &r.Repo, &r.App, &doc); err != nil {
+	var doc []byte
+	if err := row.Scan(&r.ID, &r.CreatedAt, &r.UpdatedAt, &r.State, &r.Person, &r.Repo, &r.App, &doc); err != nil {
 		return nil, err
 	}
 	var st stored
-	if err := json.Unmarshal([]byte(doc), &st); err != nil {
+	if err := json.Unmarshal(doc, &st); err != nil {
 		return nil, fmt.Errorf("request %s: %w", r.ID, err)
 	}
 	r.Doc = st.Doc
 	r.Feedback, r.HandleHash, r.AnnalsKey, r.Seq = st.Feedback, st.HandleHash, st.AnnalsKey, st.Seq
-	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)
+	r.CreatedAt, r.UpdatedAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC()
 	return &r, nil
 }
 
 func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
-	r, err := scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM requests WHERE id=?`, id))
+	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -316,30 +369,25 @@ type Filter struct {
 func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
 	var where []string
 	var args []any
-	marks := func(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
 	var who []string
 	if f.Person != "" {
-		who = append(who, `person = ? COLLATE NOCASE`)
-		args = append(args, f.Person)
+		who = append(who, `lower(person) = lower(`+arg(f.Person)+`)`)
 	}
 	if len(f.Repos) > 0 {
-		who = append(who, `repo IN (`+marks(len(f.Repos))+`)`)
-		for _, r := range f.Repos {
-			args = append(args, r)
-		}
+		who = append(who, `repo = ANY(`+arg(f.Repos)+`)`)
 	}
 	if len(who) > 0 {
 		where = append(where, `(`+strings.Join(who, ` OR `)+`)`)
 	}
 	if len(f.States) > 0 {
-		where = append(where, `state IN (`+marks(len(f.States))+`)`)
-		for _, st := range f.States {
-			args = append(args, st)
-		}
+		where = append(where, `state = ANY(`+arg(f.States)+`)`)
 	}
 	if !f.Since.IsZero() {
-		where = append(where, `created_at >= ?`)
-		args = append(args, f.Since.UTC().Format(stamp))
+		where = append(where, `created_at >= `+arg(f.Since.UTC()))
 	}
 	q := `SELECT ` + cols + ` FROM requests`
 	if len(where) > 0 {
@@ -349,7 +397,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
 	if f.Limit > 0 {
 		q += fmt.Sprintf(` LIMIT %d`, f.Limit)
 	}
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +416,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
 // CountSince counts the requests a person made at or after t.
 func (s *Store) CountSince(ctx context.Context, person string, t time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM requests WHERE person=? COLLATE NOCASE AND created_at>=?`, person, t.UTC().Format(stamp)).Scan(&n)
+	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE lower(person) = lower($1) AND created_at >= $2`, person, t.UTC()).Scan(&n)
 	return n, err
 }
 
@@ -377,7 +425,7 @@ func (s *Store) ByHandle(ctx context.Context, hash string) (*Request, error) {
 	if hash == "" {
 		return nil, ErrNotFound
 	}
-	r, err := scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM requests WHERE json_extract(doc, '$.handleHash') = ?`, hash))
+	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc->>'handleHash' = $1`, hash))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -388,14 +436,19 @@ func (s *Store) ByHandle(ctx context.Context, hash string) (*Request, error) {
 // It changes that one field alone, so a worker holding its own copy of the
 // request loses nothing.
 func (s *Store) MarkReadProduction(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE requests SET doc = json_set(doc, '$.readProduction', json('true')) WHERE id = ?`, id)
+	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{readProduction}', 'true') WHERE id = $1`, id)
 	return err
+}
+
+// present is SQL for a document field that holds something other than null.
+func present(field string) string {
+	return `coalesce(jsonb_typeof(doc->'` + field + `'), 'null') <> 'null'`
 }
 
 // ExpireContext drops the captured context of every request made before t,
 // and says how many it dropped.
 func (s *Store) ExpireContext(ctx context.Context, t time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE requests SET doc = json_remove(doc, '$.context') WHERE created_at < ? AND json_extract(doc, '$.context') IS NOT NULL`, t.UTC().Format(stamp))
+	res, err := s.exec(ctx, `UPDATE requests SET doc = doc - 'context' WHERE created_at < $1 AND `+present("context"), t.UTC())
 	if err != nil {
 		return 0, err
 	}
@@ -404,7 +457,7 @@ func (s *Store) ExpireContext(ctx context.Context, t time.Time) (int64, error) {
 
 // Attached lists the requests made before t that still name files.
 func (s *Store) Attached(ctx context.Context, t time.Time) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM requests WHERE created_at < ? AND (json_extract(doc, '$.attachments') IS NOT NULL OR json_extract(doc, '$.incoming') IS NOT NULL)`, t.UTC().Format(stamp))
+	rows, err := s.query(ctx, `SELECT id FROM requests WHERE created_at < $1 AND (`+present("attachments")+` OR `+present("incoming")+`)`, t.UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -420,24 +473,31 @@ func (s *Store) Attached(ctx context.Context, t time.Time) ([]string, error) {
 	return out, rows.Err()
 }
 
-// ForgetAttachments takes the files off a request, once they are gone from
-// the disk. It changes that one field alone.
+// ForgetAttachments takes the files off a request, once they are gone. It
+// changes that one field alone.
 func (s *Store) ForgetAttachments(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE requests SET doc = json_remove(doc, '$.attachments', '$.incoming') WHERE id = ?`, id)
+	_, err := s.exec(ctx, `UPDATE requests SET doc = doc - 'attachments' - 'incoming' WHERE id = $1`, id)
 	return err
 }
 
 // AddEvidence keeps one thing an investigation read and returns its number.
+// Two copies numbering at once each take the next free number.
 func (s *Store) AddEvidence(ctx context.Context, request, kind, title, body string) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `INSERT INTO evidence (request, n, kind, title, body, at)
-		VALUES (?, (SELECT coalesce(max(n), 0) + 1 FROM evidence WHERE request = ?), ?, ?, ?, ?) RETURNING n`,
-		request, request, kind, title, body, now()).Scan(&n)
+	var err error
+	for range 10 {
+		err = s.queryRow(ctx, `INSERT INTO evidence (request, n, kind, title, body, at)
+		VALUES ($1, (SELECT coalesce(max(n), 0) + 1 FROM evidence WHERE request = $1), $2, $3, $4, $5) RETURNING n`,
+			request, kind, title, body, time.Now().UTC()).Scan(&n)
+		if !unique(err) {
+			break
+		}
+	}
 	return n, err
 }
 
 func (s *Store) Evidence(ctx context.Context, request string) ([]Evidence, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT n, kind, title, body, at FROM evidence WHERE request=? ORDER BY n`, request)
+	rows, err := s.query(ctx, `SELECT n, kind, title, body, at FROM evidence WHERE request=$1 ORDER BY n`, request)
 	if err != nil {
 		return nil, err
 	}
@@ -445,23 +505,22 @@ func (s *Store) Evidence(ctx context.Context, request string) ([]Evidence, error
 	var out []Evidence
 	for rows.Next() {
 		var e Evidence
-		var at string
-		if err := rows.Scan(&e.N, &e.Kind, &e.Title, &e.Body, &at); err != nil {
+		if err := rows.Scan(&e.N, &e.Kind, &e.Title, &e.Body, &e.At); err != nil {
 			return nil, err
 		}
-		e.At = parseTime(at)
+		e.At = e.At.UTC()
 		out = append(out, e)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) AddEvent(ctx context.Context, request, stage, message string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO request_events (request, at, stage, message) VALUES (?,?,?,?)`, request, now(), stage, message)
+	_, err := s.exec(ctx, `INSERT INTO request_events (request, at, stage, message) VALUES ($1,$2,$3,$4)`, request, time.Now().UTC(), stage, message)
 	return err
 }
 
 func (s *Store) Events(ctx context.Context, request string) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT at, stage, message FROM request_events WHERE request=? ORDER BY id`, request)
+	rows, err := s.query(ctx, `SELECT at, stage, message FROM request_events WHERE request=$1 ORDER BY id`, request)
 	if err != nil {
 		return nil, err
 	}
@@ -469,11 +528,10 @@ func (s *Store) Events(ctx context.Context, request string) ([]Event, error) {
 	var out []Event
 	for rows.Next() {
 		var e Event
-		var at string
-		if err := rows.Scan(&at, &e.Stage, &e.Message); err != nil {
+		if err := rows.Scan(&e.At, &e.Stage, &e.Message); err != nil {
 			return nil, err
 		}
-		e.At = parseTime(at)
+		e.At = e.At.UTC()
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -482,20 +540,19 @@ func (s *Store) Events(ctx context.Context, request string) ([]Event, error) {
 // Switch is the repository's stop switch; a repository never stopped is on.
 func (s *Store) Switch(ctx context.Context, repo string) (Switch, error) {
 	sw := Switch{Repo: repo}
-	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT stopped, reason, by, at FROM switches WHERE repo=?`, repo).Scan(&sw.Stopped, &sw.Reason, &sw.By, &at)
+	err := s.queryRow(ctx, `SELECT stopped, reason, by, at FROM switches WHERE repo=$1`, repo).Scan(&sw.Stopped, &sw.Reason, &sw.By, &sw.At)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sw, nil
 	}
-	sw.At = parseTime(at)
+	sw.At = sw.At.UTC()
 	return sw, err
 }
 
 // SetSwitch stops or starts a repository.
 func (s *Store) SetSwitch(ctx context.Context, sw Switch) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO switches (repo, stopped, reason, by, at) VALUES (?,?,?,?,?)
+	_, err := s.exec(ctx, `INSERT INTO switches (repo, stopped, reason, by, at) VALUES ($1,$2,$3,$4,$5)
 		ON CONFLICT (repo) DO UPDATE SET stopped=excluded.stopped, reason=excluded.reason, by=excluded.by, at=excluded.at`,
-		sw.Repo, sw.Stopped, sw.Reason, sw.By, now())
+		sw.Repo, sw.Stopped, sw.Reason, sw.By, time.Now().UTC())
 	return err
 }
 
@@ -503,7 +560,7 @@ func (s *Store) SetSwitch(ctx context.Context, sw Switch) error {
 // never has.
 func (s *Store) Mark(ctx context.Context, name string) (int64, error) {
 	var pos int64
-	err := s.db.QueryRowContext(ctx, `SELECT position FROM marks WHERE name=?`, name).Scan(&pos)
+	err := s.queryRow(ctx, `SELECT position FROM marks WHERE name=$1`, name).Scan(&pos)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -512,13 +569,13 @@ func (s *Store) Mark(ctx context.Context, name string) (int64, error) {
 
 // SetMark keeps how far the sweep called name has read its feed.
 func (s *Store) SetMark(ctx context.Context, name string, position int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO marks (name, position) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET position=excluded.position`, name, position)
+	_, err := s.exec(ctx, `INSERT INTO marks (name, position) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET position=excluded.position`, name, position)
 	return err
 }
 
 // ByItem returns the request whose ticket is the Vantage item key.
 func (s *Store) ByItem(ctx context.Context, key string) (*Request, error) {
-	r, err := scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM requests WHERE json_extract(doc, '$.ticket.item') = ? ORDER BY created_at DESC LIMIT 1`, key))
+	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc->'ticket'->>'item' = $1 ORDER BY created_at DESC LIMIT 1`, key))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -527,24 +584,25 @@ func (s *Store) ByItem(ctx context.Context, key string) (*Request, error) {
 
 // AddRelease records that a request's change shipped to a repository.
 func (s *Store) AddRelease(ctx context.Context, repo, request, sha string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO releases (repo, request, commit_sha, at) VALUES (?,?,?,?)`, repo, request, sha, now())
+	_, err := s.exec(ctx, `INSERT INTO releases (repo, request, commit_sha, at) VALUES ($1,$2,$3,$4)`, repo, request, sha, time.Now().UTC())
 	return err
 }
 
 // LastRelease is when Graft last shipped to a repository, and for which
 // request; the zero time when it never has.
 func (s *Store) LastRelease(ctx context.Context, repo string) (time.Time, string, error) {
-	var at, request string
-	err := s.db.QueryRowContext(ctx, `SELECT at, request FROM releases WHERE repo=? ORDER BY at DESC LIMIT 1`, repo).Scan(&at, &request)
+	var at time.Time
+	var request string
+	err := s.queryRow(ctx, `SELECT at, request FROM releases WHERE repo=$1 ORDER BY at DESC LIMIT 1`, repo).Scan(&at, &request)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, "", nil
 	}
-	return parseTime(at), request, err
+	return at.UTC(), request, err
 }
 
 // DeclaredTools are the hub actions Graft declared for a repository.
 func (s *Store) DeclaredTools(ctx context.Context, repo string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT action FROM tools WHERE repo=? ORDER BY action`, repo)
+	rows, err := s.query(ctx, `SELECT action FROM tools WHERE repo=$1 ORDER BY action`, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -567,11 +625,11 @@ func (s *Store) SetDeclaredTools(ctx context.Context, repo string, actions []str
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM tools WHERE repo=?`, repo); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tools WHERE repo=$1`, text(repo)); err != nil {
 		return err
 	}
 	for _, a := range actions {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO tools (repo, action) VALUES (?,?)`, repo, a); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tools (repo, action) VALUES ($1,$2)`, text(repo), text(a)); err != nil {
 			return err
 		}
 	}

@@ -439,9 +439,11 @@ func Retryable(r *store.Request) *store.Stall {
 // Retry runs the stage of a request that failed again, as by asked: the
 // person who asked, or the request's approvers as the hub judges them now.
 func (d *Desk) Retry(ctx context.Context, id, by string) (*store.Request, error) {
-	m := d.locks.of(id)
-	m.Lock()
-	defer m.Unlock()
+	release, herr := d.lockRequest(ctx, id)
+	if herr != nil {
+		return nil, herr
+	}
+	defer release()
 	r, err := d.store.Get(ctx, id)
 	if err != nil {
 		return nil, err

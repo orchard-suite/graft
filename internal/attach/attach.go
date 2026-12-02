@@ -14,7 +14,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -214,74 +213,5 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// Files keeps each request's files on disk, one folder a request, one file
-// an id. It never reads a file's name to find it.
-type Files struct {
-	Root string
-}
-
-var idShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
-
-// ErrNotFound is a file the disk does not hold, or an id that names none.
+// ErrNotFound is a file the store does not hold.
 var ErrNotFound = errors.New("no such file")
-
-func (f Files) dir(request string) (string, error) {
-	if !idShape.MatchString(request) {
-		return "", ErrNotFound
-	}
-	return filepath.Join(f.Root, request), nil
-}
-
-func (f Files) path(request, id string) (string, error) {
-	dir, err := f.dir(request)
-	if err != nil || !idShape.MatchString(id) {
-		return "", ErrNotFound
-	}
-	return filepath.Join(dir, id), nil
-}
-
-// Put writes one file of a request.
-func (f Files) Put(request, id string, data []byte) error {
-	p, err := f.path(request, id)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(p, data, 0o600)
-}
-
-// Read reads one file of a request.
-func (f Files) Read(request, id string) ([]byte, error) {
-	p, err := f.path(request, id)
-	if err != nil {
-		return nil, err
-	}
-	b, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, ErrNotFound
-	}
-	return b, err
-}
-
-// Remove deletes one file of a request.
-func (f Files) Remove(request, id string) error {
-	p, err := f.path(request, id)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// Drop removes every file of a request. A request with none is no error.
-func (f Files) Drop(request string) error {
-	dir, err := f.dir(request)
-	if err != nil {
-		return nil
-	}
-	return os.RemoveAll(dir)
-}

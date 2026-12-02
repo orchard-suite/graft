@@ -25,9 +25,11 @@ const (
 // issue, where a person may have written a command. An item is read by the
 // items' sweep (SweepItems).
 func (d *Desk) pollStalled(ctx context.Context, r *store.Request) error {
-	m := d.locks.of(r.ID)
-	m.Lock()
-	defer m.Unlock()
+	release, herr := d.lockRequest(ctx, r.ID)
+	if herr != nil {
+		return herr
+	}
+	defer release()
 	r, err := d.store.Get(ctx, r.ID)
 	if err != nil || r.State != store.StateStalled || r.Stall == nil {
 		return err
@@ -181,9 +183,11 @@ func (d *Desk) MayWithdraw(r *store.Request, person string) bool {
 
 // Withdraw ends a request for the person who asked, declined (GRF-2008).
 func (d *Desk) Withdraw(ctx context.Context, id, by, via string) (*store.Request, error) {
-	m := d.locks.of(id)
-	m.Lock()
-	defer m.Unlock()
+	release, herr := d.lockRequest(ctx, id)
+	if herr != nil {
+		return nil, herr
+	}
+	defer release()
 	r, err := d.store.Get(ctx, id)
 	if err != nil {
 		return nil, err

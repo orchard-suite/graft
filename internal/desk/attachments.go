@@ -46,26 +46,21 @@ const readTimeout = 2 * time.Minute
 // fixedQuarantinedFile is the answer to a request whose file held a secret.
 const fixedQuarantinedFile = "A file you sent looked like it held a secret (a password, a key, or a token), so nobody and nothing read your request or its files, and the files were deleted. Change that secret now, then send your request again without it."
 
-// stored is where the desk keeps every request's files.
-func (d *Desk) stored() attach.Files {
-	return attach.Files{Root: filepath.Join(d.cfg.DataDir, "attachments")}
-}
-
 // Attachment reads one file a request kept.
-func (d *Desk) Attachment(r *store.Request, id string) (attach.File, []byte, error) {
+func (d *Desk) Attachment(ctx context.Context, r *store.Request, id string) (attach.File, []byte, error) {
 	for _, f := range r.Attachments {
 		if f.ID == id {
-			data, err := d.stored().Read(r.ID, f.ID)
+			data, err := d.store.File(ctx, r.ID, f.ID)
 			return f, data, err
 		}
 	}
-	return attach.File{}, nil, attach.ErrNotFound
+	return attach.File{}, nil, store.ErrNoFile
 }
 
-// dropFiles deletes every file of the request, from disk and from the
+// dropFiles deletes every file of the request, from the store and from the
 // request.
-func (d *Desk) dropFiles(r *store.Request) {
-	if err := d.stored().Drop(r.ID); err != nil {
+func (d *Desk) dropFiles(ctx context.Context, r *store.Request) {
+	if err := d.store.DropFiles(ctx, r.ID); err != nil {
 		d.log.Error("files not dropped", "request", r.ID, "error", err)
 	}
 	r.Attachments, r.Incoming = nil, nil
@@ -86,7 +81,7 @@ func (d *Desk) stage(ctx context.Context, r *store.Request, files []attach.File,
 	ws := d.box(r).WS
 	var out []staged
 	for i, f := range files {
-		data, err := d.stored().Read(r.ID, f.ID)
+		data, err := d.store.File(ctx, r.ID, f.ID)
 		if err != nil {
 			return nil, fmt.Errorf("file %s: %w", f.ID, err)
 		}
@@ -241,7 +236,7 @@ func (d *Desk) sweepSent(ctx context.Context, r *store.Request, log io.Writer) (
 		if s.unreadable {
 			fmt.Fprintf(log, "file %d could not be read for secrets; dropped\n", i+1)
 			d.note(ctx, r, r.State, "the file "+s.file.Name+" could not be read, so it was dropped: no agent sees it")
-			if err := d.stored().Remove(r.ID, s.file.ID); err != nil {
+			if err := d.store.RemoveFile(ctx, r.ID, s.file.ID); err != nil {
 				return nil, err
 			}
 			continue
@@ -279,7 +274,7 @@ func (d *Desk) sweepIncoming(ctx context.Context, r *store.Request, log io.Write
 			r.Attachments = append(r.Attachments, s.file)
 			continue
 		}
-		if err := d.stored().Remove(r.ID, s.file.ID); err != nil {
+		if err := d.store.RemoveFile(ctx, r.ID, s.file.ID); err != nil {
 			return err
 		}
 		fmt.Fprintf(log, "an approver's file was deleted: %s\n", why)
@@ -325,7 +320,7 @@ func squeezed(text string) string {
 // quarantineFiles ends a request whose file held a secret: the files go,
 // and so does the captured context, as for a secret in the words.
 func (d *Desk) quarantineFiles(ctx context.Context, r *store.Request, kinds []string, log io.Writer) {
-	d.dropFiles(r)
+	d.dropFiles(ctx, r)
 	r.Secrets, r.Context = kinds, nil
 	fmt.Fprintf(log, "quarantined, from a file: %s\n", strings.Join(kinds, ", "))
 	d.end(ctx, r, store.StateQuarantined, fixedQuarantinedFile, annals.Step{Verb: "request.quarantined", Outcome: annals.Refused,

@@ -18,8 +18,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,6 +28,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/auth"
+	"github.com/orchard-suite/graft/internal/azure"
 	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/forge"
@@ -137,19 +138,24 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	for _, dir := range []string{cfg.DataDir, cfg.WorkDir, cfg.RepoDir} {
+	for _, dir := range []string{cfg.WorkDir, cfg.RepoDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
-	st, err := store.Open(filepath.Join(cfg.DataDir, "graft.db"))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	// A Graft that kept a SQLite file moves it in once, and leaves it as
+	// it was (ORC-3002).
+	if _, err := st.Move(ctx, cfg.DataDir, log); err != nil {
+		return fmt.Errorf("move the SQLite file: %w", err)
+	}
 
 	flush, err := kittelemetry.Setup(ctx, "graft", version)
 	if err != nil {
@@ -210,25 +216,37 @@ func serve(log *slog.Logger) error {
 	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Sandboxes: boxes, Hub: h, Incidents: incidents,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Log: log})
 
-	// What Graft declares to the suite: its lanes to the hub, its notice
-	// kinds and its heartbeat to the incident desk. Each is tried again
-	// until it lands; requests are worked meanwhile.
-	go declare(ctx, log, "lane actions", h.DeclareLanes)
-	go declare(ctx, log, "requests in the catalog", d.ShowAll)
-	go every(ctx, log, "catalog heartbeat", 30*time.Minute, h.Alive)
-	if incidents != nil {
-		go declare(ctx, log, "notice kinds", func(ctx context.Context) error { return incidents.DeclareKinds(ctx, desk.Kinds) })
-		// A Graft that stops is noticed at the incident desk.
-		go every(ctx, log, "incident desk heartbeat", time.Minute, func(ctx context.Context) error { return incidents.Heartbeat(ctx, "graft", 5*time.Minute) })
-	}
-	go d.Serve(ctx)
-
-	if cfg.OTLPEndpoint != "" {
-		p := &telemetry.Pusher{Endpoint: cfg.OTLPEndpoint, Every: cfg.MetricsEvery, Store: st, Log: log, HTTP: &http.Client{Timeout: 15 * time.Second}}
-		go p.Run(ctx)
-	} else {
+	if cfg.OTLPEndpoint == "" {
 		log.Info("request metrics off", "reason", "GRAFT_OTLP_ENDPOINT unset")
 	}
+	// Every copy answers the ports. Only the copy that holds the lead runs
+	// the background work: the workers, the sweeps, and what Graft
+	// declares to the suite (ORC-3002).
+	go st.Lead(ctx, log, func(ctx context.Context) {
+		var wg sync.WaitGroup
+		run := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
+		// What Graft declares to the suite: its lanes to the hub, its
+		// notice kinds and its heartbeat to the incident desk. Each is
+		// tried again until it lands; requests are worked meanwhile.
+		run(func() { declare(ctx, log, "lane actions", h.DeclareLanes) })
+		run(func() { declare(ctx, log, "requests in the catalog", d.ShowAll) })
+		run(func() { every(ctx, log, "catalog heartbeat", 30*time.Minute, h.Alive) })
+		if incidents != nil {
+			run(func() {
+				declare(ctx, log, "notice kinds", func(ctx context.Context) error { return incidents.DeclareKinds(ctx, desk.Kinds) })
+			})
+			// A Graft that stops is noticed at the incident desk.
+			run(func() {
+				every(ctx, log, "incident desk heartbeat", time.Minute, func(ctx context.Context) error { return incidents.Heartbeat(ctx, "graft", 5*time.Minute) })
+			})
+		}
+		run(func() { d.Serve(ctx) })
+		if cfg.OTLPEndpoint != "" {
+			p := &telemetry.Pusher{Endpoint: cfg.OTLPEndpoint, Every: cfg.MetricsEvery, Store: st, Log: log, HTTP: &http.Client{Timeout: 15 * time.Second}}
+			run(func() { p.Run(ctx) })
+		}
+		wg.Wait()
+	})
 
 	site := web.New(st, d, prog, log, version, cfg.PublicURL)
 	servers := []*http.Server{
@@ -270,6 +288,20 @@ func serve(log *slog.Logger) error {
 	err = <-errs
 	stop()
 	return err
+}
+
+// openStore opens the database the environment names, signed in with the
+// URL's password or as the pod's workload identity.
+func openStore(ctx context.Context, cfg config.Config) (*store.Store, error) {
+	opts := store.Options{URL: cfg.DatabaseURL}
+	if cfg.DatabaseAuth == config.DatabaseAzure {
+		w, err := azure.FromEnv()
+		if err != nil {
+			return nil, fmt.Errorf("GRAFT_DATABASE_AUTH=azure: %w", err)
+		}
+		opts.Password = func(ctx context.Context) (string, error) { return w.Token(ctx, azure.PostgresScope) }
+	}
+	return store.Open(ctx, opts)
 }
 
 // declare runs one declaration until it lands, a minute apart.

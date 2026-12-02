@@ -1,24 +1,19 @@
-package store
+package store_test
 
 import (
 	"context"
 	"errors"
-	"path/filepath"
-	"reflect"
-	"strings"
+	"os"
 	"testing"
 	"time"
+
+	. "github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/store/storetest"
 )
 
-func open(t *testing.T) *Store {
-	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
+func TestMain(m *testing.M) { os.Exit(storetest.Main(m)) }
+
+func open(t *testing.T) *Store { return storetest.Open(t) }
 
 func TestRequestKeepsItsDocument(t *testing.T) {
 	ctx := context.Background()
@@ -185,45 +180,5 @@ func TestSwitchReleasesAndTools(t *testing.T) {
 	}
 	if got, _ := s.DeclaredTools(ctx, "acme/api"); len(got) != 1 || got[0] != "c" {
 		t.Fatalf("declared: %v", got)
-	}
-}
-
-func TestAPlanKeptBeforeBriefsBecomesItsBuildPlanAndItsNoteItsThread(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "t.db")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A request as the store before kept it.
-	old := `{"lane":"user","text":"add a line","planRound":1,"decidedBy":"lead@example.com","decidedAt":"2026-11-18T15:00:00Z","planNote":"Keep the old line.",` +
-		`"ticket":{"number":7,"url":"https://gitlab.example.com/acme/api/-/issues/7"},` +
-		`"plan":{"understood":"needs a line","changes":[{"path":"a.txt","what":"add it"}],"untouched":[],"tests":"two.sh","size":{"lines":2,"files":1},"tiers":[],"kind":"feature"}}`
-	if _, err := s.db.Exec(`INSERT INTO requests (id, created_at, updated_at, state, person, repo, app, doc) VALUES ('r1', ?, ?, 'investigating', 'a@example.com', 'acme/api', 'graft', ?)`, now(), now(), old); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`PRAGMA user_version = 5`); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	if s, err = Open(path); err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	r, err := s.Get(ctx, "r1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := r.Plan.Build
-	if b.Kind != KindFeature || b.Understood != "needs a line" || b.Changes[0].Path != "a.txt" || b.Size.Lines != 2 || r.Plan.Brief.Asked != "" {
-		t.Errorf("plan: %+v", r.Plan)
-	}
-	if len(r.Thread) != 1 || !reflect.DeepEqual(r.Thread[0], Note{Round: 1, From: FromHub, By: "lead@example.com", At: "2026-11-18T15:00:00Z", Text: "Keep the old line."}) {
-		t.Errorf("thread: %+v", r.Thread)
-	}
-	raw := ""
-	_ = s.db.QueryRow(`SELECT doc FROM requests WHERE id = 'r1'`).Scan(&raw)
-	if strings.Contains(raw, "planNote") {
-		t.Errorf("the note is still kept apart: %s", raw)
 	}
 }

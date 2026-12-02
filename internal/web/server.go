@@ -16,7 +16,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -44,8 +43,8 @@ type Desk interface {
 	Tools(ctx context.Context, r *store.Request) (desk.ToolList, error)
 	CallTool(ctx context.Context, r *store.Request, id, env string, inputs map[string]any) (*desk.ToolResult, error)
 	AddEvidence(ctx context.Context, r *store.Request, ref, note string) (int, error)
-	LogPath(id string) string
-	Attachment(r *store.Request, id string) (attach.File, []byte, error)
+	Log(ctx context.Context, id string) (string, error)
+	Attachment(ctx context.Context, r *store.Request, id string) (attach.File, []byte, error)
 	Retry(ctx context.Context, id, by string) (*store.Request, error)
 	MayRetry(ctx context.Context, r *store.Request, person string) (bool, error)
 	Withdraw(ctx context.Context, id, by, via string) (*store.Request, error)
@@ -478,7 +477,7 @@ const fileCSP = "default-src 'none'; img-src 'self'; object-src 'self'; style-sr
 // nothing and loads nothing else. Bytes that are neither are only ever
 // downloaded, as bytes.
 func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, req *store.Request) {
-	f, data, err := s.desk.Attachment(req, r.PathValue("attachmentId"))
+	f, data, err := s.desk.Attachment(r.Context(), req, r.PathValue("attachmentId"))
 	if errors.Is(err, attach.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "no such file")
 		return
@@ -648,13 +647,15 @@ func (s *Server) requestLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	f, err := os.Open(s.desk.LogPath(req.ID))
+	log, err := s.desk.Log(r.Context(), req.ID)
 	if err != nil {
-		_, _ = w.Write([]byte("no log yet\n"))
+		s.fail(w, r, err)
 		return
 	}
-	defer f.Close()
-	_, _ = io.Copy(w, f)
+	if log == "" {
+		log = "no log yet\n"
+	}
+	_, _ = io.WriteString(w, log)
 }
 
 // switchable reads the repository a stop or a start names, for someone who

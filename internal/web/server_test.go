@@ -22,7 +22,10 @@ import (
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/store/storetest"
 )
+
+func TestMain(m *testing.M) { os.Exit(storetest.Main(m)) }
 
 const file = `
 program: acme
@@ -135,7 +138,7 @@ func (f *fakeDesk) Submit(ctx context.Context, s desk.Submission) (*store.Reques
 	return r, f.st.Create(ctx, r)
 }
 
-func (f *fakeDesk) Attachment(r *store.Request, id string) (attach.File, []byte, error) {
+func (f *fakeDesk) Attachment(_ context.Context, r *store.Request, id string) (attach.File, []byte, error) {
 	for _, a := range r.Attachments {
 		if a.ID == id {
 			return a, f.files[id], nil
@@ -149,7 +152,7 @@ func (f *fakeDesk) Stop(_ context.Context, repo *program.Repository, by, _ strin
 	return nil
 }
 func (f *fakeDesk) Start(context.Context, *program.Repository, string) error { return nil }
-func (f *fakeDesk) LogPath(string) string                                    { return "" }
+func (f *fakeDesk) Log(context.Context, string) (string, error)              { return "", nil }
 
 func (f *fakeDesk) ByHandle(_ context.Context, secret string) (*store.Request, error) {
 	if r := f.handles[secret]; r != nil {
@@ -186,11 +189,7 @@ type site struct {
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t)
 	prog, err := program.Parse([]byte(file))
 	if err != nil {
 		t.Fatal(err)
@@ -567,11 +566,7 @@ func TestThePersonWhoAskedSeesWhereTheirPlanIsDecidedAndHowItWas(t *testing.T) {
 // desk and the real hub client against a hub that lets the person into no
 // lane's members and would show them nothing.
 func TestAPersonTheHubShowsNothingIsTakenFromAnAppInTheUserLane(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t)
 	prog, err := program.Parse([]byte(file))
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +586,7 @@ func TestAPersonTheHubShowsNothingIsTakenFromAnAppInTheUserLane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := desk.New(config.Config{Program: prog, DataDir: t.TempDir()}, desk.Deps{Store: st, Hub: h, Log: discard})
+	d := desk.New(config.Config{Program: prog}, desk.Deps{Store: st, Hub: h, Log: discard})
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "acme-web"), []byte("web-token"), 0o600); err != nil {
 		t.Fatal(err)
@@ -615,11 +610,7 @@ func TestAPersonTheHubShowsNothingIsTakenFromAnAppInTheUserLane(t *testing.T) {
 // program's approvers. The approver holds no lane above the lowest: what
 // lets them read the request is that they decide its plan.
 func TestWhoeverDecidesAPlanReadsTheRequestAndItsFiles(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t)
 	prog, err := program.Parse([]byte(file))
 	if err != nil {
 		t.Fatal(err)
@@ -643,7 +634,7 @@ func TestWhoeverDecidesAPlanReadsTheRequestAndItsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := desk.New(config.Config{Program: prog, DataDir: t.TempDir()}, desk.Deps{Store: st, Hub: h, Log: discard})
+	d := desk.New(config.Config{Program: prog}, desk.Deps{Store: st, Hub: h, Log: discard})
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "acme-web"), []byte("web-token"), 0o600); err != nil {
 		t.Fatal(err)

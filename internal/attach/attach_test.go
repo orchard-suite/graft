@@ -1,10 +1,7 @@
 package attach
 
 import (
-	"bytes"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,37 +60,6 @@ func TestSlugIsSafeInAPath(t *testing.T) {
 	}
 	if got := Slug(File{Name: "..."}, 1); got != "1-file" {
 		t.Errorf("slug %q", got)
-	}
-}
-
-func TestFilesKeepOneFolderARequestAndReachNothingElse(t *testing.T) {
-	root := t.TempDir()
-	f := Files{Root: root}
-	if err := f.Put("0123456789abcdef", "fedcba9876543210", []byte("x")); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := f.Read("0123456789abcdef", "fedcba9876543210"); err != nil || !bytes.Equal(b, []byte("x")) {
-		t.Fatalf("read %q %v", b, err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "graft.db"), []byte("db"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"../graft.db", "..", "FEDCBA9876543210", ""} {
-		if _, err := f.Read("0123456789abcdef", id); !errors.Is(err, ErrNotFound) {
-			t.Errorf("id %q: %v", id, err)
-		}
-	}
-	if err := f.Drop(".."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "graft.db")); err != nil {
-		t.Error("a drop of a request that is no id reached outside its folder")
-	}
-	if err := f.Drop("0123456789abcdef"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.Read("0123456789abcdef", "fedcba9876543210"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("after the drop: %v", err)
 	}
 }
 

@@ -171,7 +171,7 @@ func (d *Desk) pollReview(ctx context.Context, r *store.Request) error {
 	}
 	switch {
 	case pr.State == forge.PRMerged:
-		f, err := d.openLog(r.ID)
+		f, err := d.openLog(ctx, r.ID)
 		if err != nil {
 			return err
 		}

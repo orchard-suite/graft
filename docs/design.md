@@ -346,9 +346,8 @@ A person may send pictures of the page and PDFs with their words: at most
 5 files, 10 MiB each, 25 MiB together. A file is taken only when its own
 first bytes say it is a PNG, JPEG, GIF, or WebP picture, or a PDF. What
 the sender calls it does not count. Anything else is refused at capture in
-words the person reads. The files live on Graft's data disk, beside the
-database and never in it, and go with the captured context after the
-program's `context_days`.
+words the person reads. The files are kept in Graft's database, and go
+with the captured context after the program's `context_days`.
 
 The investigator, who also writes the plan, sees them. Each is copied into
 its sandbox, inside its clone under `.graft-in/`, and each PDF's first 20

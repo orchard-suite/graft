@@ -32,6 +32,7 @@ func set(t *testing.T) {
 		"GRAFT_ORRERY_TOKEN": "a", "ORRERY_PUSH_TOKEN": "b", "GRAFT_FORGE_TOKEN_FILE": "/run/secrets/forge",
 		"GRAFT_GITHUB_APP_ID": "", "GRAFT_GITHUB_APP_KEY_FILE": "", "GRAFT_BUILD_TIMEOUT": "", "GRAFT_SANDBOX": "", "GRAFT_SANDBOX_POD_FILE": "",
 		"GRAFT_VANTAGE_URL": "https://vantage.example.com", "GRAFT_VANTAGE_TOKEN": "c",
+		"GRAFT_DATABASE_URL": "postgres://graft@db.example.com/graft", "GRAFT_DATABASE_AUTH": "",
 	} {
 		t.Setenv(k, v)
 	}
@@ -58,6 +59,8 @@ func TestFromEnvRefusesAHalfSetup(t *testing.T) {
 		"a duration that is not one":     {"GRAFT_BUILD_TIMEOUT", "soon"},
 		"a sandbox it does not know":     {"GRAFT_SANDBOX", "docker"},
 		"pods with no pod to make":       {"GRAFT_SANDBOX", "kubernetes"},
+		"no database":                    {"GRAFT_DATABASE_URL", ""},
+		"a database sign-in it lacks":    {"GRAFT_DATABASE_AUTH", "kerberos"},
 	} {
 		set(t)
 		t.Setenv(env[0], env[1])

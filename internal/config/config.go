@@ -15,6 +15,12 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 )
 
+// How Graft signs in to its database.
+const (
+	DatabasePassword = "password"
+	DatabaseAzure    = "azure"
+)
+
 // Where an agent session runs.
 const (
 	SandboxShared     = "shared"
@@ -38,7 +44,15 @@ type Config struct {
 	// whose content is the app's token. Empty serves no token port.
 	IntakeTokenDir string
 
-	// DataDir holds the database and the logs. RepoDir holds the runner's
+	// DatabaseURL is the Postgres database Graft keeps everything in
+	// (ORC-3002). DatabaseAuth says how it signs in: with the URL's own
+	// password, or as the pod's Azure workload identity, whose token is
+	// the password.
+	DatabaseURL  string
+	DatabaseAuth string
+
+	// DataDir is where a Graft before Postgres kept its SQLite file, its
+	// files, and its logs; the mover reads it once. RepoDir holds the runner's
 	// own clones, the only place it runs git. WorkDir is the agent's: the
 	// runner reaches it only through the workspace at WorkspaceURL.
 	DataDir      string
@@ -121,6 +135,8 @@ func FromEnv() (Config, error) {
 		APIListen:        env("GRAFT_API_LISTEN", ":8081"),
 		HandleListen:     env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
 		IntakeTokenDir:   os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
+		DatabaseURL:      os.Getenv("GRAFT_DATABASE_URL"),
+		DatabaseAuth:     env("GRAFT_DATABASE_AUTH", DatabasePassword),
 		DataDir:          env("GRAFT_DATA_DIR", "data"),
 		RepoDir:          env("GRAFT_REPO_DIR", "repos"),
 		WorkDir:          env("GRAFT_WORK_DIR", "work"),
@@ -197,6 +213,10 @@ func (c Config) check() error {
 		if value == "" {
 			missing = append(missing, name)
 		}
+	}
+	need("GRAFT_DATABASE_URL", c.DatabaseURL)
+	if c.DatabaseAuth != DatabasePassword && c.DatabaseAuth != DatabaseAzure {
+		return fmt.Errorf("GRAFT_DATABASE_AUTH %q: want %s or %s", c.DatabaseAuth, DatabasePassword, DatabaseAzure)
 	}
 	need("GRAFT_ORRERY_URL", c.OrreryURL)
 	need("GRAFT_ORRERY_TOKEN", c.OrreryToken)

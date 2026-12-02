@@ -1,6 +1,6 @@
 # Architecture
 
-One Go binary, one SQLite file, one program file, one agent runtime. The
+One Go binary, one Postgres database, one program file, one agent runtime. The
 unit of work is a request. `docs/design.md` says what a request goes
 through and why; this file says where that lives in the code.
 
@@ -27,11 +27,18 @@ the forge's hook ─secret─▶└───────────────
   fence off.
 - `internal/config`: the environment. Where to listen, where to keep
   things, and the addresses and credentials of what Graft talks to.
-- `internal/store`: requests, their numbered evidence, their events, their
-  runs, their agent runs and what each spent (`spend.go`), each
-  repository's stop switch and last release, and the tool actions declared.
-  A request is a few columns to filter by and one JSON document.
-  Migrations run in order, counted by the database's `user_version`.
+- `internal/store`: everything Graft keeps, in Postgres (ORC-3002):
+  requests, their numbered evidence, their events, their runs, their agent
+  runs and what each spent (`spend.go`), the files people sent and each
+  request's log (`files.go`), each repository's stop switch and last
+  release, and the tool actions declared. A request is a few columns to
+  filter by and one JSONB document. Migrations run in order, counted in
+  `schema_migrations`, under a lock so copies that start together migrate
+  once. `lead.go` is the lead and the per-request lock across copies.
+  `move.go` is the mover from an older Graft's SQLite file.
+  `storetest` gives each test a database of its own.
+- `internal/azure`: signs in as the pod's Azure workload identity, for
+  the database's password.
 - `internal/desk`: the stages. `desk.go` runs a request through them.
   `intake.go` sweeps, matches, screens, and checks for incidents.
   `investigate.go` runs the investigator and checks its verdict and plan.
@@ -76,9 +83,9 @@ the forge's hook ─secret─▶└───────────────
 - `internal/sweep`: finds secrets in what a person sent.
 - `internal/attach`: the files a request keeps: those the person sends,
   and those its plan's approvers attach to its ticket, each marked with who
-  sent it. Which kinds are taken, read from their bytes, the limits on a
-  request's files together (`Take`), and the files themselves on the data
-  disk, one folder a request, beside the database and never in it.
+  sent it. Which kinds are taken, read from their bytes, and the limits on
+  a request's files together (`Take`). The files themselves are kept in
+  the database.
   `desk/attachments.go` sweeps them and shows them to the investigator and
   the builder.
 - `internal/web`: the three ports. `reaches` and `readerOf` are the one
@@ -120,8 +127,29 @@ picks one of two kinds.
   files while both run, so this fits an estate where everyone who may ask
   is trusted with everything any request reads.
 
-Graft keeps its state in one SQLite file, so it runs as one replica. A
-restart loses no request: each stage runs again from its start.
+Graft keeps its state in Postgres, so it runs as more than one copy
+(ORC-3002). Every copy answers the three ports. Only the copy that holds
+the lead, an advisory lock on one database connection, runs the
+background work: the workers, the sweeps, the declarations, and the
+heartbeats (`Store.Lead`). A copy that stops, or loses its connection,
+lets the lead go, and another takes it within seconds. A request a person
+and the sweep reach at once, on any copies, is held by a lock in the
+database (`Store.Hold`). A restart or a new lead loses no request: each
+stage runs again from its start.
+
+### The move from SQLite
+
+A Graft before Postgres kept one SQLite file, the files people sent, and
+each request's log under its data directory. At start, under the
+migration lock, Graft looks for that file in `GRAFT_DATA_DIR`. It copies
+the file's tables, the files, and the logs into the database in one
+transaction, from a copy of the file, so SQLite's replay of its
+write-ahead log never touches the original. It reads every row back and
+compares it with the file's, records the move in `moves`, and commits.
+The file, the files, and the logs are left as they were: going back is
+the release before. A file at another schema than the last SQLite
+release's is refused, and a database that already holds requests the file
+never moved into is refused, so no request is lost between them.
 
 ## Three containers, one image
 
@@ -147,8 +175,8 @@ pod. Either way they are the same image.
   hold.
 
 The engine and the workspace share the work volume. The runner cannot see
-it; its database, its logs, and its own clones are on a volume only it
-mounts.
+it; its own clones are on a volume only it mounts, and its database is
+Postgres.
 
 Each request has two clones. The agent works in its own, in its sandbox at
 `<work>/requests/<id>/repo`. The runner clones, pushes, and lands from its

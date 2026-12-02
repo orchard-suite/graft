@@ -118,9 +118,9 @@ func TestAFileOverALimitOrOfAnotherKindIsLeftOutAndTheRoundGoesOn(t *testing.T) 
 			t.Errorf("the ticket is not told %q:\n%s", why, said)
 		}
 	}
-	entries, _ := os.ReadDir(filepath.Join(fx.d.cfg.DataDir, "attachments", r.ID))
+	entries, _ := fx.st.FileIDs(context.Background(), r.ID)
 	if len(entries) != 1 {
-		t.Errorf("%d files kept on disk, want 1", len(entries))
+		t.Errorf("%d files kept, want 1", len(entries))
 	}
 	r = fx.work(r)
 	if r.State != store.StateAwaitingPlan || r.PlanRound != 2 || len(r.Attachments) != 1 {
@@ -137,9 +137,9 @@ func TestASecretInAnApproversFileDropsThatFileAlone(t *testing.T) {
 	if r.State != store.StateAwaitingPlan || r.PlanRound != 2 || len(r.Attachments) != 1 || r.Attachments[0].Name != "logo.png" || len(r.Incoming) != 0 || len(r.Secrets) != 0 {
 		t.Fatalf("state %s round %d attachments %+v incoming %+v secrets %v", r.State, r.PlanRound, r.Attachments, r.Incoming, r.Secrets)
 	}
-	entries, _ := os.ReadDir(filepath.Join(fx.d.cfg.DataDir, "attachments", r.ID))
+	entries, _ := fx.st.FileIDs(context.Background(), r.ID)
 	if len(entries) != 1 {
-		t.Errorf("%d files on disk, want the logo alone", len(entries))
+		t.Errorf("%d files kept, want the logo alone", len(entries))
 	}
 	var told bool
 	for _, c := range fx.notes() {
