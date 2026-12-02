@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.1.0](https://github.com/orchard-suite/graft/compare/v9.0.1...v9.1.0) (2026-12-02)
+
+### Features
+
+* **graft:** take an item handed to graft's agent ([90c4651](https://github.com/orchard-suite/graft/commit/90c46517aa42b0c74e237cef3f291e17abadfd85))
+
 ## [9.0.1](https://github.com/orchard-suite/graft/compare/v9.0.0...v9.0.1) (2026-12-02)
 
 ### Bug Fixes
