@@ -1,5 +1,15 @@
 # Changelog
 
+## [11.0.0](https://github.com/orchard-suite/graft/compare/v10.2.0...v11.0.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** get sandboxes from the job starter ([a2146c7](https://github.com/orchard-suite/graft/commit/a2146c7176eccbce96eccda7de37a44ff7492acc))
+
+### Features
+
+* **graft:** get sandboxes from the job starter ([a2146c7](https://github.com/orchard-suite/graft/commit/a2146c7176eccbce96eccda7de37a44ff7492acc))
+
 ## [10.2.0](https://github.com/orchard-suite/graft/compare/v10.1.0...v10.2.0) (2026-12-02)
 
 ### Features
