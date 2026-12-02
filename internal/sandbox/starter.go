@@ -16,7 +16,7 @@ import (
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
-	"github.com/orchard-suite/graft/internal/runtime/ion"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
@@ -155,7 +155,7 @@ func (s *Starter) box(ctx context.Context, id, address, token string) (*desk.Box
 	var lost atomic.Bool
 	watched := &watchedWorkspace{Client: ws, lost: &lost}
 	held := map[string]string{"run": id, "token": token}
-	return &desk.Box{WS: watched, RT: &ion.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Timed: true, Run: id, Close: func(ctx context.Context) {
+	return &desk.Box{WS: watched, RT: &claude.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Timed: true, Run: id, Close: func(ctx context.Context) {
 		summary := "the session ended"
 		if lost.Load() {
 			summary = "the sandbox stopped answering"

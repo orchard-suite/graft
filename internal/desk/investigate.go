@@ -52,9 +52,7 @@ func cmdMkdir(root, dir string) shell.Cmd {
 // for this request alone. A handle from an earlier session stops working
 // at once.
 func (d *Desk) giveHandle(ctx context.Context, r *store.Request) error {
-	d.mu.Lock()
-	secret := d.secrets[r.ID]
-	d.mu.Unlock()
+	secret := d.secret(r)
 	if secret == "" {
 		return errNoBox
 	}
@@ -97,7 +95,7 @@ func (d *Desk) budget(stage string, revising bool) (float64, string) {
 }
 
 // windDownShare is the part of an agent run's budget Graft holds back. The
-// runtime stops a run at its budget between turns and keeps the session, so
+// gate stops a run at its budget and the session stays (GRF-4001), so
 // a run that reaches the rest is told, in the same session and with what is
 // held back, to write what it must now: what it found is not lost.
 const windDownShare = 0.2

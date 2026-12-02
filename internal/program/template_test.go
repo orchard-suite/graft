@@ -125,3 +125,15 @@ func TestAChangeTemplateIsOfferedOnlyOnKindsTheProgramMaps(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestATemplateWhoseModelIsNotAClaudeModelRefusesToLoad(t *testing.T) {
+	for _, model := range []string{"gpt-5", "gemini-3-pro", "sonnet"} {
+		_, err := ParseTemplate([]byte(strings.Replace(writer, "model: claude-sonnet-5-5", "model: "+model, 1)))
+		if err == nil || !strings.Contains(err.Error(), "is not a Claude model") || !strings.Contains(err.Error(), "Claude Code") {
+			t.Errorf("%s: %v", model, err)
+		}
+	}
+	if _, err := ParseTemplate([]byte(writer)); err != nil {
+		t.Fatal(err)
+	}
+}

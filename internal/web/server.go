@@ -52,6 +52,7 @@ type Desk interface {
 	Session(ctx context.Context, secret string) (string, error)
 	SessionAt(ctx context.Context, address string) (string, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error
+	Admit(ctx context.Context, request string) error
 	ConsentURL(ctx context.Context, person, template string) (string, error)
 	Consented(ctx context.Context, person, state, code string) (string, error)
 }

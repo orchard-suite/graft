@@ -108,7 +108,7 @@ func TestTemplatesNeedTheirAgentsTokens(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tmpl := "name: writer\nversion: 1\nowner: lead@example.com\ndiscipline: work\nimage: registry.example.com/writer:1\nmodel: m\ninstructions: Write.\n" +
+	tmpl := "name: writer\nversion: 1\nowner: lead@example.com\ndiscipline: work\nimage: registry.example.com/writer:1\nmodel: claude-sonnet-5-5\ninstructions: Write.\n" +
 		"budget: { run: 1, window: 5, per: 7d }\nruns_per_person: 1\nlives: 1h\nwaits: 1d\nhanded_by: [{ values: [lead@example.com] }]\noffered: { kinds: [WORK] }\ntests: [{ task: Say hi., expect: [hi] }]\n"
 	if err := os.WriteFile(filepath.Join(dir, "agents", "writer.yaml"), []byte(tmpl), 0o600); err != nil {
 		t.Fatal(err)

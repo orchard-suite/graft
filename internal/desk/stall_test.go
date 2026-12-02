@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/store"
 )
@@ -222,18 +224,43 @@ func TestARevisionStartsFromTheRoundBefore(t *testing.T) {
 	}
 }
 
-func TestARunStoppedAtItsBudgetKeepsWhatItWrote(t *testing.T) {
+// throughTheGate is an agent that calls the model through the gate until
+// the gate refuses it, as Claude Code does: each call is asked of the
+// gate, and its answer's tokens counted. A refused call ends its turn in
+// the gate's words.
+func (fx *fixture) throughTheGate(request *string, tokens store.Tokens) func() error {
+	return func() error {
+		ctx := context.Background()
+		for range 100 {
+			if err := fx.d.Admit(ctx, *request); err != nil {
+				return fmt.Errorf("claude code: API Error: 400 %v", err)
+			}
+			if err := fx.d.CountCall(ctx, *request, ModelCall{Model: "claude-sonnet-5-5", Known: true, Tokens: tokens}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func TestTheGateStopsARunAtItsBudgetAndTheRunKeepsWhatItWrote(t *testing.T) {
 	fx := newFixtureOf(t, testProgram)
+	fx.hub.models = map[string]hub.ModelPrice{"claude-sonnet-5-5": sonnet}
 	fx.findings(feature(), featurePlan("a.txt"))
+	var id string
+	// Each call is 100k input tokens: $0.30 at its catalog price.
+	call := fx.throughTheGate(&id, store.Tokens{Input: 100_000})
 	write := fx.rt.investigate
 	fx.rt.investigate = func(dir, p string) error {
 		// Its files are whole, and it reached its budget all the same.
 		if err := write(dir, p); err != nil {
 			return err
 		}
-		return runtime.ErrBudget
+		return call()
 	}
-	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
+	r := fx.submit("user", "please add a second line to the orders file")
+	id = r.ID
+	r = fx.work(r)
 	if r.State != store.StateAwaitingPlan || r.PlanRound != 1 {
 		t.Fatalf("state %s round %d", r.State, r.PlanRound)
 	}
@@ -245,6 +272,56 @@ func TestARunStoppedAtItsBudgetKeepsWhatItWrote(t *testing.T) {
 	}
 	if b := fx.rt.budgets["graft-"+r.ID+"-investigate"]; b < 0.39 || b > 0.41 {
 		t.Errorf("the wind-down runs on the fifth held back: %v", b)
+	}
+	usage, err := fx.st.GateUsage(context.Background(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// $1.60 is reached at the sixth call, and the seventh is refused; the
+	// wind-down's $0.40 at its second, and its third refused.
+	if len(usage) != 1 || usage[0].Calls != 8 {
+		t.Fatalf("the gate passed %+v; want 6 calls, then 2", usage)
+	}
+	runs, err := fx.st.AgentRuns(context.Background(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs = runs[1:] // the screen's, then the investigator's
+	if len(runs) != 2 || runs[0].Outcome != store.AgentCapped || runs[1].Outcome != store.AgentCapped || !runs[1].WindDown {
+		t.Fatalf("the runs: %+v", runs)
+	}
+	if b, _ := fx.st.Budget(context.Background(), r.ID); b != nil {
+		t.Errorf("the gate still holds a run that ended: %+v", b)
+	}
+}
+
+func TestAModelWithNoPriceIsHeldToTheTokenCeiling(t *testing.T) {
+	fx := newFixtureOf(t, strings.Replace(testProgram, "limits:\n", "limits:\n  budget: { tokens: 250000 }\n", 1))
+	fx.findings(feature(), featurePlan("a.txt"))
+	var id string
+	call := fx.throughTheGate(&id, store.Tokens{Input: 60_000, Output: 40_000})
+	write := fx.rt.investigate
+	fx.rt.investigate = func(dir, p string) error {
+		if err := write(dir, p); err != nil {
+			return err
+		}
+		return call()
+	}
+	r := fx.submit("user", "please add a second line to the orders file")
+	id = r.ID
+	fx.work(r)
+	usage, err := fx.st.GateUsage(context.Background(), r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 250k tokens is reached at the third call of 100k, in the run and in
+	// its wind-down alike.
+	if len(usage) != 1 || usage[0].Calls != 6 {
+		t.Fatalf("the gate passed %+v; want 3 calls, then 3", usage)
+	}
+	runs, _ := fx.st.AgentRuns(context.Background(), r.ID)
+	if runs = runs[1:]; len(runs) != 2 || runs[0].Outcome != store.AgentCapped {
+		t.Fatalf("the runs: %+v", runs)
 	}
 }
 

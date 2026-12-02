@@ -1,6 +1,8 @@
 package web
 
 import (
+	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -137,6 +139,12 @@ func meteredSite(t *testing.T, answer func(w http.ResponseWriter)) (http.Handler
 	t.Helper()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w) }))
 	t.Cleanup(provider.Close)
+	return meteredSiteAt(t, provider.URL)
+}
+
+// meteredSiteAt is meteredSite whose provider is at providerURL.
+func meteredSiteAt(t *testing.T, providerURL string) (http.Handler, *fakeDesk) {
+	t.Helper()
 	key := filepath.Join(t.TempDir(), "model-key")
 	if err := os.WriteFile(key, []byte("sk-the-model-key\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -147,7 +155,7 @@ func meteredSite(t *testing.T, answer func(w http.ResponseWriter)) (http.Handler
 	}
 	fd := &fakeDesk{}
 	srv := New(nil, fd, prog, discard, "test", "https://graft.example.com")
-	up, _ := url.Parse(provider.URL)
+	up, _ := url.Parse(providerURL)
 	srv.WithModel(&Model{Upstream: up, KeyFile: key, Header: "x-api-key"})
 	return srv.Handle(), fd
 }
@@ -239,5 +247,125 @@ func TestACallWhoseUsageCannotBeReadIsCountedAsUnknownNeverZero(t *testing.T) {
 	})
 	if rec := callModel(t, h, "/model/v1/messages"); rec.Code != http.StatusTooManyRequests || len(fd.counted) != 0 {
 		t.Fatalf("an error answer: %d, counted %+v", rec.Code, fd.counted)
+	}
+}
+
+func TestAKeylessEngineCallsTheModelFromItsBoundAddressWithTheHelpersKey(t *testing.T) {
+	h, _, paths := modelSite(t, false)
+	// Claude Code with no key presents the engine's helper key, which is no
+	// session's secret: the sandbox's bound address is what the gate takes.
+	for addr, want := range map[string]int{"10.0.0.42:5000": http.StatusOK, "10.0.0.43:5000": http.StatusUnauthorized} {
+		req := httptest.NewRequest("POST", "/model/v1/messages", strings.NewReader(`{}`))
+		req.RemoteAddr = addr
+		req.Header.Set("Authorization", "Bearer graft-gate")
+		req.Header.Set("X-Api-Key", "graft-gate")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", addr, rec.Code, want)
+		}
+	}
+	if len(*paths) != 1 {
+		t.Fatalf("calls that reached the provider: %v", *paths)
+	}
+}
+
+func TestTheGateRefusesTheNextCallOnceTheRunsBudgetIsSpent(t *testing.T) {
+	calls := 0
+	h, fd := meteredSite(t, func(w http.ResponseWriter) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"model":"model-a","usage":{"input_tokens":1,"output_tokens":1}}`)
+	})
+	if rec := callModel(t, h, "/model/v1/messages"); rec.Code != http.StatusOK {
+		t.Fatalf("a call within the budget: %d", rec.Code)
+	}
+	fd.spent = map[string]string{"r1": "Graft: this run's budget is spent: $1.61 of $1.60."}
+	rec := callModel(t, h, "/model/v1/messages")
+	var answer struct {
+		Type  string `json:"type"`
+		Error struct{ Type, Message string }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	// In the model's own error shape, which Claude Code shows and ends its turn on.
+	if rec.Code != http.StatusBadRequest || answer.Type != "error" || answer.Error.Type != "invalid_request_error" || answer.Error.Message != fd.spent["r1"] {
+		t.Fatalf("the refusal: %d %s", rec.Code, rec.Body)
+	}
+	if calls != 1 || len(fd.counted) != 1 {
+		t.Fatalf("a refused call reached the provider: %d calls, %d counted", calls, len(fd.counted))
+	}
+	// Counting tokens costs nothing, and is never refused.
+	if rec := callModel(t, h, "/model/v1/messages/count_tokens"); rec.Code != http.StatusOK {
+		t.Fatalf("a token count past the budget: %d", rec.Code)
+	}
+}
+
+func TestASubscriptionsTokenCrossesTheGateWithItsOAuthBeta(t *testing.T) {
+	var got []http.Header
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Clone())
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(provider.Close)
+	prog, err := program.Parse([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ key, sent, want string }{
+		{"sk-ant-oat01-subscription", "claude-code-20250219,effort-2025-11-24", "claude-code-20250219,effort-2025-11-24,oauth-2025-04-20"},
+		{"sk-ant-oat01-subscription", "", "oauth-2025-04-20"},
+		{"sk-ant-api03-a-key", "claude-code-20250219", "claude-code-20250219"},
+	} {
+		keyFile := filepath.Join(t.TempDir(), "model-key")
+		if err := os.WriteFile(keyFile, []byte(c.key+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		srv := New(nil, &fakeDesk{}, prog, discard, "test", "https://graft.example.com")
+		up, _ := url.Parse(provider.URL)
+		srv.WithModel(&Model{Upstream: up, KeyFile: keyFile, Header: "authorization"})
+		req := httptest.NewRequest("POST", "/model/v1/messages", strings.NewReader(`{}`))
+		req.RemoteAddr = "10.0.0.7:5555"
+		req.Header.Set("Authorization", "Bearer live-secret")
+		if c.sent != "" {
+			req.Header.Set("Anthropic-Beta", c.sent)
+		}
+		srv.Handle().ServeHTTP(httptest.NewRecorder(), req)
+		h := got[len(got)-1]
+		if h.Get("Authorization") != "Bearer "+c.key || h.Get("Anthropic-Beta") != c.want {
+			t.Errorf("%s with %q: the provider saw %q, %q", c.key, c.sent, h.Get("Authorization"), h.Get("Anthropic-Beta"))
+		}
+	}
+}
+
+func TestTheGateReadsTheUsageOfAnAnswerTheEngineAskedCompressed(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			_, _ = io.WriteString(w, streamedAnswer)
+			return
+		}
+		// The provider compresses whatever may be compressed.
+		w.Header().Set("Content-Encoding", "gzip")
+		z := gzip.NewWriter(w)
+		_, _ = io.WriteString(z, streamedAnswer)
+		_ = z.Close()
+	}))
+	t.Cleanup(provider.Close)
+	h, fd := meteredSiteAt(t, provider.URL)
+	req := httptest.NewRequest("POST", "/model/v1/messages", strings.NewReader(`{"model":"model-a","stream":true}`))
+	req.RemoteAddr = "10.0.0.7:5555"
+	req.Header.Set("Authorization", "Bearer live-secret")
+	// As Claude Code asks.
+	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != streamedAnswer || rec.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("the engine got %d %q %q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Body)
+	}
+	want := store.Tokens{Input: 1200, Output: 350, CacheRead: 3000, CacheWrite: 400}
+	if len(fd.counted) != 1 || !fd.counted[0].call.Known || fd.counted[0].call.Tokens != want || fd.counted[0].call.Model != "model-a" {
+		t.Fatalf("counted %+v, want %+v", fd.counted, want)
 	}
 }

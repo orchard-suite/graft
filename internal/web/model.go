@@ -93,6 +93,21 @@ func (s *Server) modelDoor() http.Handler {
 			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret")
 			return
 		}
+		if path == "/v1/messages" && session != "" {
+			// The gate holds the run to its budget: once it is spent, the
+			// next call is refused in the model's own words, and the run
+			// ends at it (GRF-4001).
+			if err := s.desk.Admit(r.Context(), session); desk.IsSpent(err) {
+				count("budget")
+				writeModelError(w, http.StatusBadRequest, err.Error())
+				return
+			} else if err != nil {
+				count("failed")
+				s.log.ErrorContext(r.Context(), "the run's budget could not be read", "error", err)
+				writeModelError(w, http.StatusServiceUnavailable, "Graft could not read this run's budget.")
+				return
+			}
+		}
 		key, err := os.ReadFile(s.model.KeyFile)
 		credential := strings.TrimSpace(string(key))
 		if err != nil || credential == "" {
@@ -112,8 +127,15 @@ func (s *Server) modelDoor() http.Handler {
 				for _, h := range []string{"Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization"} {
 					pr.Out.Header.Del(h)
 				}
+				// The gate reads each answer's usage as it passes, so it must
+				// pass plain: the gate's own transport asks for it compressed
+				// and opens it, where the engine's ask would pass it sealed.
+				pr.Out.Header.Del("Accept-Encoding")
 				if strings.EqualFold(s.model.Header, "authorization") {
 					pr.Out.Header.Set("Authorization", "Bearer "+credential)
+					if strings.HasPrefix(credential, oauthPrefix) {
+						pr.Out.Header.Set("Anthropic-Beta", withBeta(pr.Out.Header.Get("Anthropic-Beta"), oauthBeta))
+					}
 				} else {
 					pr.Out.Header.Set(s.model.Header, credential)
 				}
@@ -162,38 +184,57 @@ func (s *Server) counted(ctx context.Context, session, model string, t store.Tok
 	}
 }
 
-// fromSession says the call comes from an agent session that runs now,
-// and answers whom the session is for: it carries that session's secret,
-// or it comes from the address of a sandbox a session runs in. In the
-// shared kind, a call from the pod's own loopback is taken too, and names
-// no session.
-func (s *Server) fromSession(r *http.Request) (string, bool) {
-	if s.model.Shared {
-		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-			if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-				return "", true
-			}
+// A Claude subscription's token (claude setup-token) is a bearer token the
+// provider takes only with its OAuth beta, which an engine that holds no
+// key never sends: the gate adds it with the token.
+const (
+	oauthPrefix = "sk-ant-oat"
+	oauthBeta   = "oauth-2025-04-20"
+)
+
+// withBeta is a beta header's list with beta in it.
+func withBeta(list, beta string) string {
+	for _, b := range strings.Split(list, ",") {
+		if strings.TrimSpace(b) == beta {
+			return list
 		}
 	}
+	if strings.TrimSpace(list) == "" {
+		return beta
+	}
+	return list + "," + beta
+}
+
+// fromSession says the call comes from an agent session that runs now,
+// and answers whom the session is for: it carries that session's secret,
+// or it comes from the address of a sandbox a session runs in. A sandbox
+// claimed warm from a pool holds no secret, and its engine presents a key
+// that is none; its address is bound to its session while the session
+// runs. In the shared kind, a call from the pod's own loopback that names
+// no session is taken too.
+func (s *Server) fromSession(r *http.Request) (string, bool) {
 	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
 	}
-	var owner string
-	var err error
-	if secret != "" {
-		owner, err = s.desk.Session(r.Context(), secret)
-	} else {
-		// A sandbox claimed warm from a pool holds no secret: its address
-		// is bound to its session while the session runs.
-		host, _, splitErr := net.SplitHostPort(r.RemoteAddr)
-		if splitErr != nil {
-			return "", false
-		}
+	owner, err := s.desk.Session(r.Context(), secret)
+	host, _, splitErr := net.SplitHostPort(r.RemoteAddr)
+	if errors.Is(err, desk.ErrNoHandle) && splitErr == nil {
 		owner, err = s.desk.SessionAt(r.Context(), host)
+	}
+	if errors.Is(err, desk.ErrNoHandle) && s.model.Shared && splitErr == nil {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return "", true
+		}
 	}
 	if err != nil && !errors.Is(err, desk.ErrNoHandle) {
 		s.log.ErrorContext(r.Context(), "session not read", "error", err)
 	}
 	return owner, err == nil
+}
+
+// writeModelError answers in the model provider's own error shape, so the
+// engine shows the words and ends the turn.
+func writeModelError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]any{"type": "error", "error": map[string]string{"type": "invalid_request_error", "message": msg}})
 }

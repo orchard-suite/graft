@@ -400,6 +400,10 @@ type Budget struct {
 	// out while building never spends it. It defaults to a fifth of
 	// spend_usd.
 	Prove float64 `yaml:"prove"`
+	// Tokens is the most tokens of every kind one run may spend on models
+	// whose price the catalog does not give, which the gate counts in place
+	// of dollars (GRF-4001). It defaults to ten million.
+	Tokens int64 `yaml:"tokens"`
 }
 
 // Env names one thing per environment tier.
@@ -657,7 +661,7 @@ func (p *Program) check() error {
 	}
 	l := &p.Limits
 	b := &l.Budget
-	if l.SmallFixLines < 0 || l.SpendUSD < 0 || l.Working < 0 || l.PlanRounds < 0 || l.RequestsPerHour < 0 || l.ContextDays < 0 || b.Investigate < 0 || b.Revise < 0 || b.Build < 0 || b.Prove < 0 {
+	if l.SmallFixLines < 0 || l.SpendUSD < 0 || l.Working < 0 || l.PlanRounds < 0 || l.RequestsPerHour < 0 || l.ContextDays < 0 || b.Investigate < 0 || b.Revise < 0 || b.Build < 0 || b.Prove < 0 || b.Tokens < 0 {
 		return fmt.Errorf("limits: no limit may be negative")
 	}
 	def := func(v *int, d int) {
@@ -681,6 +685,9 @@ func (p *Program) check() error {
 	}
 	if b.Prove == 0 {
 		b.Prove = l.SpendUSD / 5
+	}
+	if b.Tokens == 0 {
+		b.Tokens = 10_000_000
 	}
 	switch {
 	case b.Revise == 0:

@@ -7,6 +7,7 @@
 //	graft git-credential   answer git with the forge's credential
 //	graft tool ...         an agent's handle on the repository's tools
 //	graft evidence ...     an agent's way to keep what it found
+//	graft engine ...       the agents' engine: Claude Code behind a socket
 //	graft version
 package main
 
@@ -39,7 +40,7 @@ import (
 	"github.com/orchard-suite/graft/internal/forge/gitlab"
 	"github.com/orchard-suite/graft/internal/ghapp"
 	"github.com/orchard-suite/graft/internal/hub"
-	"github.com/orchard-suite/graft/internal/runtime/ion"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/sandbox"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
@@ -72,6 +73,8 @@ func main() {
 		err = evidenceCommand(os.Args[2:], os.Stdout)
 	case "report":
 		err = reportCommand(os.Args[2:], os.Stdout)
+	case "engine":
+		err = engineCommand(os.Args[2:], os.Stdin, os.Stdout)
 	case "version":
 		fmt.Println(version)
 	default:
@@ -214,7 +217,7 @@ func serve(log *slog.Logger) error {
 	}
 	// Where agent sessions run: beside Graft in this pod, each in a pod of
 	// its own, or each in a sandbox the hub's job starter starts.
-	rt := ion.New()
+	rt := claude.New(cfg.EngineSocket, filepath.Join(cfg.DataDir, "engine"))
 	var boxes desk.Sandboxes = &desk.Shared{Workspace: workspace.NewClient(cfg.WorkspaceURL), Runtime: rt}
 	var starter *sandbox.Starter
 	switch cfg.Sandbox {

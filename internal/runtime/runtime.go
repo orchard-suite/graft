@@ -1,8 +1,9 @@
 // Package runtime is the crossing to whatever runs an agent. Graft asks a
 // runtime for four things: run a prompt in a directory under a model, a
-// turn limit, a time limit, and a spend limit; hand a person's words to the
-// run a session is working now; ask a model one question; and stop a
-// session. Each run answers what the runtime says it consumed.
+// turn limit, and a time limit; hand a person's words to the run a session
+// is working now; ask a model one question; and stop a session. Each run
+// answers what the runtime says it consumed. A run's spend limit is held
+// by the gate, not the runtime (GRF-4001).
 package runtime
 
 import (
@@ -15,9 +16,9 @@ import (
 // ErrTimeout is a run that hit its time limit. What it left is still there.
 var ErrTimeout = errors.New("runtime: the run hit its time limit")
 
-// ErrBudget is a run the runtime stopped at its spend limit. The runtime
-// stops a run between turns, so what it wrote is still there, and a later
-// prompt with the same key continues the same conversation.
+// ErrBudget is a run stopped at its spend limit: the gate refused its next
+// model call (GRF-4001). What it wrote is still there, and a later prompt
+// with the same key continues the same conversation.
 var ErrBudget = errors.New("runtime: the run reached its spend limit")
 
 // Session is one prompt to a keyed session. A later prompt with the same
@@ -30,25 +31,24 @@ type Session struct {
 	Timeout  time.Duration
 	// Budget is the most this one prompt's run may spend, in US dollars; 0
 	// sets none. A later prompt to the same session has a budget of its own.
+	// The gate holds it; the runtime is never told.
 	Budget float64
 	Prompt string
+	// Token is the session's secret: the engine's key to the gate, which
+	// knows the session by it.
+	Token string
 }
 
-// Where a run's spend came from.
-const (
-	// FromRun is the runtime's own report of the run, as it closed it.
-	FromRun = "run"
-	// FromStop is the runtime's words when it stopped the run at its
-	// budget, which name what it had spent; they carry nothing else.
-	FromStop = "stop"
-)
+// FromRun says a run's spend is the runtime's own report of the run, as it
+// closed it.
+const FromRun = "run"
 
 // Usage is what the runtime says one prompt's run consumed. Graft never
 // estimates it: a run whose end the runtime did not report has no From and
 // no spend.
 type Usage struct {
-	// From says where the figures came from: FromRun, FromStop, or empty
-	// when the runtime reported nothing.
+	// From says where the figures came from: FromRun, or empty when the
+	// runtime reported nothing.
 	From string
 	// Model is the model the runtime ran, as it names it.
 	Model   string

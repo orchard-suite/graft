@@ -214,6 +214,15 @@ CREATE TABLE sandbox_events (
   run TEXT NOT NULL
 );
 CREATE INDEX sandbox_events_request ON sandbox_events (request, at);`,
+	// The budget the gate holds the agent run now working each request to,
+	// with what the gate had counted when it began (GRF-4001).
+	`CREATE TABLE run_budgets (
+  request TEXT PRIMARY KEY,
+  usd DOUBLE PRECISION NOT NULL,
+  tokens BIGINT NOT NULL,
+  baseline JSONB NOT NULL,
+  spent TEXT NOT NULL DEFAULT ''
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

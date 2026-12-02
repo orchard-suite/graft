@@ -143,7 +143,7 @@ version: 1
 owner: lead@example.com
 discipline: work
 image: registry.example.com/agents/writer:2
-model: m
+model: claude-sonnet-5-5
 instructions: Write.
 budget: { run: 1, window: 5, per: 7d }
 runs_per_person: 1
