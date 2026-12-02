@@ -62,12 +62,16 @@ work lives: an item in the repository's work kind in Vantage, filed
 before any change. Graft writes no forge issue. It claims the item while
 it works, asks on it when it needs a person, and moves it through the
 kind's states. Each run (an investigation, a round, a build, a landing, a
-release) writes one note there as it ends: its steps, tests, commits, and
-pipelines, why it stopped if it did, and, when it changes what people
-see, before-and-after screenshots from the sandbox that prove each
-criterion of the plan. Approvers answer on the item, and a person retries
-or withdraws there. Every commit names the item as `Work: <item>`.
-Nothing calls Graft: it reads the hub's change feed by a sweep.
+release, a template's work) reports on the item as it goes: its start,
+each step, and its end, with its tests, commits, pull requests, and
+pipelines, why it stopped if it did, the evidence for each criterion, and,
+when it changes what people see, before-and-after screenshots from the
+sandbox. A person can write to the run while it works, and the note
+reaches the agent. A question offers its answers where they are known.
+Approvers answer on the item, and a person retries, refines, or withdraws
+a failed run there. Every commit names the item as `Work: <item>`.
+Nothing calls Graft: it reads the hub's change feed by a sweep, and a
+broker's events reach the same seam.
 
 `docs/design.md` has the whole design. `docs/architecture.md` says how the
 code is laid out.

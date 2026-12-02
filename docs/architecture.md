@@ -57,9 +57,12 @@ the forge's hook ─secret─▶└───────────────
   before standing, a stall, or a failure, and the retry. `tickets.go` is
   the one place a ticket is written and read: a Vantage item, or the
   forge issue of a request filed before items. `item.go` files the item,
-  claims it, asks on it, moves it through its kind's states, and runs the
-  items' sweep. `runs.go` keeps each run's record and its note on the
-  ticket, `render.go` writes the note, and `report.go` reads what the agent reported and takes its
+  claims it, asks on it with the answers it offers, moves it through its
+  kind's states, and runs the items' sweep. `hear.go` is `Hear`, the one
+  seam the sweep and a broker reach, and hands a person's note to the
+  live run. `runs.go` keeps each run's record on the ticket, `live.go`
+  reports it on an item as it goes, `render.go` writes a forge issue's
+  comment, and `report.go` reads what the agent reported and takes its
   screenshots. `spend.go` runs every agent prompt and keeps what it spent.
   `build.go` runs the builder, the gate, and the fences. `finish.go` is
   what a build must be to land: the builder's word that it is finished,
@@ -78,15 +81,17 @@ the forge's hook ─secret─▶└───────────────
   item, its issue and comments. `forge/github` and `forge/gitlab` are the
   adapters, both plain REST.
 - `internal/vantage`: the Vantage crossing (GRF-5007): file an item,
-  describe it, note, attach and read a file, claim and release, ask, move,
-  a kind's lifecycle, and what changed after a mark. `Fake` is a hub in
-  memory for tests.
+  describe it, note, attach and read a file, claim and release, ask with
+  options, move, report a run's events (VAN-3065), a kind's lifecycle,
+  and what changed after a mark, with a note's addressee, a picked answer,
+  and an act on a run. `Fake` is a hub in memory for tests.
 - `internal/ghapp`: signs in to GitHub as a GitHub App and mints one short
   token per repository.
 - `internal/runtime`: the agent runtime crossing: run a prompt in a
   directory under a model, a turn limit, a time limit, and a spend limit,
-  and answer what the run consumed (`Usage`); ask one question; stop a
-  session. `runtime/ion` is the adapter.
+  and answer what the run consumed (`Usage`); hand words to the run a
+  session works now (`Tell`); ask one question; stop a session.
+  `runtime/ion` is the adapter.
 - `internal/sweep`: finds secrets in what a person sent.
 - `internal/attach`: the files a request keeps: those the person sends,
   and those its plan's approvers attach to its ticket, each marked with who
@@ -452,9 +457,16 @@ that agent, and the hub names a person's note by their sign-in.
   desk writes on a template's items as that agent (`tracker`), and the
   sweep reads each template agent's feed after a mark of its own
   (`vantage:<template>`), for the kinds the template is offered on.
-- **A handed item.** `Take` is the one seam a handoff reaches: the sweep
-  calls it today, and a subscriber to the estate's broker calls it the
-  same way once the hub's events reach Graft. It reads the item (`Read`:
+- **One seam.** `Hear` (`hear.go`) takes what changed on Graft's items,
+  as `vantage.Change`s: the sweep calls it with the feed after its mark,
+  and a subscriber to the estate's broker calls it the same way, with each
+  `vantage.item.*` event as the change it names. It hands each delegation
+  to the agent to `Take`, each note a person wrote to the run working an
+  item to `tellRun`, and every other item a person wrote on, answered,
+  attached a file to, or acted on a run of to `Listen`. A change is a
+  hint: each of those reads the item and the request again.
+- **A handed item.** `Take` is the one seam a handoff reaches, through
+  `Hear`. It reads the item (`Read`:
   its card, body, notes oldest first, and links), maps its state to a lane
   through the program file's `items`, sweeps the words, and opens the
   request at investigate, or at build when the item's last request holds
@@ -463,12 +475,25 @@ that agent, and the hub names a person's note by their sign-in.
   request's `describe` writes a note: the item's body is the person's.
 - **The sweep.** Nothing calls Graft. Every 30 seconds `SweepItems` reads
   the hub's change feed for the program's work kinds, and the kinds it
-  takes handed items from, after a mark kept in the store (`marks`). It
-  takes each item delegated to Graft's own agent (the agent `GET /me`
-  names for Graft's token) with `Take`, and reads again the ticket of each
-  request whose item a person wrote on or attached a file to. The mark moves only once
-  each of them was read. Each request reads the feed from its own `Seen`,
-  so nothing is read twice.
+  takes handed items from, after a mark kept in the store (`marks`), and
+  hands it all to `Hear`; a delegation counts when it names the agent
+  `GET /me` names for the token. The mark moves only once `Hear` acted on
+  all of it. Each request reads the feed from its own `Seen`, so nothing
+  is read twice.
+- **A note to a run.** A note a person wrote to the run working an item
+  names the run by its id on the hub (`runID`: the request and the run's
+  number). `tellRun` takes it only for the request's open run, from
+  someone who may direct it (`mayTell`: an approver for a change, the
+  person for a work run), swept for secrets. While a prompt works, the
+  open run holds its agent session (`live.agent`, set by `prompt`), and
+  `runtime.Tell` hands the note to it; the Ion adapter sends the engine's
+  `steer_agent` command over its socket with `ion rpc`, and the run reads
+  it at its next turn. Between prompts it waits in `live.pending` for the
+  next prompt. The run keeps the note's feed position in `Run.Told`, and
+  `listen` passes over those positions, so no round reads it again. A run
+  that ends with notes no prompt read drops their positions, and the next
+  round reads them as words. A note to the next round on a stalled
+  request goes to `Doc.Told`, and the next prompt takes it (`toldNow`).
 
 ## Notes on the ticket
 
@@ -493,9 +518,15 @@ withdrawn, and once it ended while a retry may still bring it back.
   writes on the ticket; the round stands and still waits.
 - A note that is exactly `/graft retry`, from the person who asked or one
   of the request's approvers, tries again the stage that failed
-  (GRF-6001, GRF-2008), as the page's button does.
-- A note that is exactly `/graft withdraw`, from the person who asked,
-  ends the request declined while it waits (`withdraw` in `withdraw.go`).
+  (GRF-6001, GRF-2008), as the page's button does. A retry or a refine
+  of the failed run on the item is the same (`commandOf`); a refine's
+  note to the next round, from an approver, goes to the retry's prompt.
+- A note that is exactly `/graft withdraw`, or a withdraw of the failed
+  run on the item, from the person who asked, ends the request declined
+  while it waits (`withdraw` in `withdraw.go`).
+- On a work run's item, a picked answer is its command (`pickCommand`):
+  "Accept", "Allow act n", and "Withdraw". `options` in `item.go` gives
+  the answers a question offers; a plan's offers none.
   The person who asked is matched before any approver check; everyone
   else is held to the approvers by `approverOf`.
 - The files a person attaches to the item come with their next note
@@ -520,17 +551,25 @@ stage held, goes on in its run.
 
 - **The record.** `store.Run`, one row a run in `runs`: its kind, round,
   attempt, the run it retries or revises, its steps, the criteria of the
-  plan and what proves each, its screenshots, its failure, and its note.
-  The request lists them in `Doc.Runs`.
-- **The note.** On an item, which keeps each note as it was written, the
-  run's note is written once, as the run ends (GRF-5007); a note longer
-  than the hub takes goes on the item as a file, its start as the note. On
-  a forge issue, the comment is written when the run opens, or when the
-  ticket is written for a first investigation, by the worker alone, and a
-  ticker per open run edits it when a step waits and the last edit is 30
+  plan and what proves each, its screenshots, its failure, its note, how
+  much of it the item holds (`On`, `Stepped`, `Reported`), and the notes
+  that reached it (`Told`). The request lists them in `Doc.Runs`. A work
+  run's round is a run too (`RunWork`).
+- **On an item** (`live.go`, VAN-3065), a ticker per open run reports
+  what the item does not hold yet, every 5 seconds: the start
+  (`startOf`), each step since (`stepOf`), and, as the run ends, its end
+  (`runEnd`, `endSummary`, `evidenceOf`). Each event goes to `POST
+  /items/<key>/runs`, keyed `graft:<run>:started`, `:step:<n>`, or
+  `:ended`, so one sent again after a restart or a refusal lands once. A
+  run reports its start once its ticket exists; a revision or a retry
+  says first what it revises or retries (`openingSteps`). No note is
+  written a run.
+- **On a forge issue**, the comment is written when the run opens, or when
+  the ticket is written for a first investigation, by the worker alone,
+  and the ticker edits it when a step waits and the last edit is 30
   seconds behind; the run's start, end, and failure are written at once.
-  Either way a ticker per open run reads the agent's report every 5
-  seconds, and every write keeps the run in the store.
+  Either way the ticker reads the agent's report every 5 seconds, and
+  every write keeps the run in the store.
   `note` puts Graft's own steps on the open run, and the stages add their
   clones, gate verdicts, commits, and pipelines.
 - **The agent's report.** A folder beside the clone, `report/`, cleared at
@@ -733,9 +772,9 @@ it consumed (GRF-6004).
   twice: `store.Spend` is its total and each stage of each round.
 - **Where it shows.** The catalog record, written again as each run ends
   (`show`). The page's detail, for whole readers alone (`Full.Spend`). The
-  ticket, only with `ticket.cost`: otherwise a run's note says its
-  prompts and turns, and no dollar, and causes name the program key that
-  gives more room, never an amount.
+  ticket, only with `ticket.cost`: otherwise a run says its prompts and
+  turns, and no dollar, its end carries no cost, and causes name the
+  program key that gives more room, never an amount.
 - **Counted.** `graft.agent.spend` (US dollars) and `graft.agent.runs`,
   by `program`, `lane`, and `stage`; the runs also by `outcome` and `cost`.
 

@@ -82,7 +82,14 @@ never restate it.
   headers. The token port trusts an intake app's token. The handle port
   trusts the secret of a request an agent is on now. Never let one port
   read another's credential. Nothing calls Graft to say a ticket changed:
-  the items' sweep reads the hub's change feed (GRF-5007).
+  the items' sweep reads the hub's change feed (GRF-5007) and hands it to
+  `Hear`, the one seam a broker's events reach too.
+- A note a person writes to the run working an item reaches its live
+  agent session only from someone who may direct the request, swept for
+  secrets, as data; one sent while no run works joins the next round. A
+  plan's question on its item offers no answers: a plan is decided in the
+  hub. Retry, refine, and withdraw on a failed run are the stall's own
+  retry and withdraw, under the lane's rules (VAN-3065, GRF-2008).
 - A request's ticket is an item in its repository's Vantage work kind
   (`work` in its `vantage.yaml`, else the program file's), filed before
   any change. Graft writes no forge issue. It claims the item while a
@@ -157,10 +164,11 @@ never restate it.
 - Only a green pipeline is a release, and where a release job writes a
   release commit, that commit's pipeline is the release. Anything else
   stalls at watching (GRF-6006).
-- Each run of a stage keeps one note on the ticket: on an item, written
-  once as the run ends; on a forge issue, written once and edited in place
-  as it goes, throttled. Its failure goes into it, and the next attempt
-  reads it. The agent writes its report and screenshots as files beside
+- Each run of a stage is its record on the ticket: on an item, reported as
+  it goes, its start, each step, and its end, in the suite's one run shape
+  (VAN-3065, ORC-4007), in place of a note; on a forge issue, one comment
+  written once and edited in place as it goes, throttled. Its failure goes
+  into its end, and the next attempt reads it. The agent writes its report and screenshots as files beside
   its clone; Graft reads them as data and makes every write on the
   ticket. A screenshot shows the sandbox's test or demo data, never
   production, and is checked before it is uploaded (GRF-6003).

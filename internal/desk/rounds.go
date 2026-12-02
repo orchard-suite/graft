@@ -209,9 +209,12 @@ func (d *Desk) Listen(ctx context.Context, id string) error {
 // counts only from someone the plan's approvers let in, as the hub judges
 // them now: Graft's own, an agent's, a bot's, and anyone else's change
 // nothing. The hub names who wrote each note on an item by their sign-in
-// (GRF-5007). The retry command tries the stage that failed again. On a
-// plan that waits, any other word that counts is a note on the plan, and
-// the request is planned again as the next round.
+// (GRF-5007). The retry command, or a retry or refine of the failed run on
+// its item, tries the stage that failed again, and a withdraw of it is the
+// withdraw command (VAN-3065). A note to the next round of a stalled
+// request joins the retry. On a plan that waits, any other word that counts
+// is a note on the plan, and the request is planned again as the next
+// round. A note that reached a run while it worked is not read again.
 func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	d.mu.Lock()
 	d.listened[r.ID] = d.now()
@@ -227,6 +230,10 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 	if r.State != store.StateAwaitingPlan && stall == nil && withdrawable(r) != nil {
 		d.log.Info("ticket not read: the request's plan does not wait for a decision, nothing waits for a retry, and it cannot be withdrawn", "request", r.ID, "state", r.State)
 		return nil
+	}
+	told, err := d.toldOn(ctx, r)
+	if err != nil {
+		return err
 	}
 	seen := r.Seen
 	comments, err := t.words(ctx, r)
@@ -260,6 +267,10 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 		if c.Seen > r.Seen {
 			r.Seen = c.Seen
 		}
+		if told[c.Seen] {
+			continue
+		}
+		c.Body = commandOf(c)
 		who, why := c.Who, c.Why
 		if why != "" {
 			d.log.Info("ticket note not taken", "request", r.ID, "note", c.Ref, "why", why)
@@ -312,6 +323,14 @@ func (d *Desk) listen(ctx context.Context, r *store.Request) error {
 				d.log.Info("ticket note taken: a retry by one of the request's approvers", "request", r.ID, "note", c.Ref, "stage", stall.Stage)
 				retryBy = who
 			}
+			continue
+		}
+		if c.To != "" && stall != nil && r.State != store.StateAwaitingPlan {
+			if why := keepTold(r, c); why != "" {
+				d.comment(ctx, r, io.Discard, why)
+				continue
+			}
+			d.log.Info("ticket note taken: a note to the next round, from one of the request's approvers", "request", r.ID, "note", c.Ref)
 			continue
 		}
 		if r.State != store.StateAwaitingPlan {

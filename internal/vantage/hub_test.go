@@ -84,7 +84,7 @@ func TestTheItemPathAgainstARealHub(t *testing.T) {
 	if err != nil || !strings.Contains(shot, "/api/v1/items/"+it.Key+"/files/") {
 		t.Errorf("attached at %q: %v", shot, err)
 	}
-	if err := c.Ask(ctx, it.Key, "Round 1 of the plan waits for its decision. This is a test: nothing waits."); err != nil {
+	if err := c.Ask(ctx, it.Key, "Round 1 of the plan waits for its decision. This is a test: nothing waits.", nil); err != nil {
 		t.Fatal(err)
 	}
 	at, _, err := c.State(ctx, it.Key)

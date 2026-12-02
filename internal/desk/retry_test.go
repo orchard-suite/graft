@@ -235,7 +235,7 @@ func TestAPersonsRetryAndWithdrawOnTheItemActAsOnThePage(t *testing.T) {
 	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
 	it := fx.item(r)
-	if r.State != store.StateStalled || it.State != "waiting" || it.Claimed || !strings.Contains(last(it.Asked), "Note `/graft retry` here to try again") {
+	if r.State != store.StateStalled || it.State != "waiting" || it.Claimed || !strings.Contains(last(it.Asked), "Retry, refine, or withdraw its run here, or note `/graft retry` to try again") {
 		t.Fatalf("a stall asks on its item: state %s, item %s claimed %v asked %q", r.State, it.State, it.Claimed, it.Asked)
 	}
 	// Nobody answers; the request ends, and may still be tried again.

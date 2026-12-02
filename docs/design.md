@@ -68,8 +68,9 @@ a developer lane run. Who handed it over is who the request is for. An
 item whose last request on it holds an approved plan that never shipped
 enters at build; any other at investigate. An item in a state no lane is
 mapped to is left, and told why. Graft hears of a handoff by the items'
-sweep of the hub's change feed; once the estate's broker carries the
-hub's events, `vantage.item.delegated` reaches the same seam (`Take`).
+sweep of the hub's change feed, through `Hear`; once the estate's broker
+carries the hub's events, `vantage.item.delegated` reaches the same seam,
+which hands it to `Take`.
 
 A request ends in one of five outcomes: answered, filed, waiting on a
 person, built and released, declined. A stage that fails ends none of
@@ -92,18 +93,56 @@ note by their sign-in, so no forge username is mapped. Nothing calls
 Graft: a sweep reads the hub's change feed every 30 seconds. A request
 filed before items keeps its forge issue until it ends.
 
-Each run keeps one note on the request's ticket (GRF-6003). An item keeps
-its notes as written, so the run's note is written once, as it ends; while
-it runs, Graft's page and the item's claim show it. On a forge issue the
-comment is written when the run starts and edited in place as it goes, at
-most every 30 seconds. At the top it says what the run is, its round and attempt, how it
-stands, how long it took, its agent prompts and turns, and what it is doing
-now (dollars only where the program shows cost, below); then what
-proves each criterion of the plan, the screenshots of the finished work,
-why it stopped, and what comes next; and every step folded below:
-Graft's (clones, the gate, commits with their SHAs, each pipeline and its
-state) and the agent's (steps, findings, tests and their results, and what
-stops it).
+Each run is the record of it on the request's ticket (GRF-6003). On an
+item, a run is live (VAN-3065): Graft reports its start (its runtime,
+agent, stage, lane, plan round, and what started it), then each step as it
+happens, and then its end, in the suite's one run shape (ORC-4007). The
+end says how it ended (done, failed, or out of budget), whether trying
+again can help, its commits, pull requests, pipelines, and tests, the
+evidence for each criterion or "done when" line with the screenshots as
+files on the item, how long it took, and, only where the program shows
+cost, what it spent and its tokens. Its words say why it stopped, where,
+what it tried, what its agent said, what comes next, and what was left
+off. A person watches the run step by step on the item, in place of a
+note a run. On a forge issue the run is one comment, written when the run
+starts and edited in place as it goes, at most every 30 seconds. At the
+top it says what the run is, its round and attempt, how it stands, how
+long it took, its agent prompts and turns, and what it is doing now
+(dollars only where the program shows cost, below); then what proves each
+criterion of the plan, the screenshots of the finished work, why it
+stopped, and what comes next; and every step folded below: Graft's
+(clones, the gate, commits with their SHAs, each pipeline and its state)
+and the agent's (steps, findings, tests and their results, and what stops
+it).
+
+**A person steers a run from the item** (VAN-3065). A note written to the
+run working the item reaches its live agent session: the runtime hands it
+to the run, which reads it at its next turn, inside the same run, budget,
+and turns. Between prompts it waits for the run's next prompt. A note to
+the next round, or to a run that no longer works, joins the next round:
+on a plan that waits it is a word on the plan, and on a stalled request
+it goes to the prompt of the run that tries again. Only those who may
+direct the request count: an approver for a change (GRF-2005), the person
+a work run is for (GRF-5009). Each note is swept for secrets first. A note
+that reached a run is never read again as a word on the plan.
+
+**A question offers its answers where Graft knows them.** A work run's
+item offers "Allow act n" and "Withdraw" while an act waits, and "Accept"
+and "Withdraw" when the result is ready; the person picks one, or answers
+in words. A plan's question offers none: a plan is approved, declined, or
+sent back in the hub, never on its item.
+
+**A failed run asks for a person.** Its end says whether trying again can
+help, and the item offers retry, refine (a note to the next round, then a
+retry), and withdraw. Each drives the stall and retry above (GRF-6001),
+under the lane's rules (GRF-2008): the person who asked or an approver
+retries, and only the person who asked withdraws.
+
+**One seam hears the items.** `Hear` takes what changed on Graft's items:
+handoffs, notes to a run, words, answers, files, and acts. The sweep of
+the hub's change feed calls it; a subscriber to the estate's broker calls
+it the same way. An event is a hint: Graft reads the item and the request
+again before it acts.
 
 - **The agent writes files, never the ticket.** It reports in a folder
   beside its clone, as progress lines and screenshots with a manifest, with
@@ -121,12 +160,12 @@ stops it).
 - **Never production data.** The screenshots show only the sandbox's
   fixtures, and say which. A check that looks at an environment after a
   release uses Test with demo data, never production.
-- **A failure is in its run's note**, with where it stopped, what it
+- **A failure is in its run's end**, with where it stopped, what it
   tried, and what its agent said stopped it; the next attempt of that stage
-  is told all of it. A retry's note links the attempt it retries, and a
-  revision's the round it revises.
+  is told all of it. A retry's first step names the attempt it retries and
+  why that one stopped, and a revision's the round it revises.
 - **The plan stays in the ticket's description.** The catalog's record of
-  the request and Graft's page link every run's note.
+  the request and Graft's page link every run.
 - **Every commit names the item**, as `Work: <item>` under its message
   (GRF-5005, GRF-5007), so the estate reads those commits as the item's
   proof, and the revert finds a request's commits by it.
@@ -206,7 +245,7 @@ on the ticket from someone the plan's approvers let in, both join the request's 
 and Graft plans the next round from them. The new round revises the run
 of the round before, so the hub keeps one approval, and opens with what
 changed since the round before, quoting what it answers. The ticket's
-description becomes the new round; the round's own run note says it is
+description becomes the new round; the round's own run says it is
 ready, where to decide it, and folds the round before. A note that only asks a question
 is answered on the ticket, and the round stands. A note from anyone else,
 an agent, or Graft itself changes nothing.
@@ -239,8 +278,8 @@ request, ticket, or approval.
   the failed run's own note, whatever the program does with its notices. The person who
   asked retries it as often as they like, and so does one of the
   request's approvers, judged as the hub judges them at that moment, by
-  the note `/graft retry` on the ticket or the **Retry** button on
-  Graft's page.
+  the note `/graft retry` on the ticket, **Retry** or **Refine** on the
+  failed run on its item, or the **Retry** button on Graft's page.
 - Who else tries again is the lane's (GRF-2008). People and agents are
   treated apart: the limit is there to stop an agent spending its budget
   on the same attempt again and again, which a person does not do. An
@@ -254,7 +293,8 @@ request, ticket, or approval.
   lane's `retries.waits` (seven days when unset) ends the request
   declined, and the ticket says why and how to ask again.
 - The person who asked may withdraw their own request while it waits, by
-  `/graft withdraw` on the ticket or **Withdraw** on the page. It ends
+  `/graft withdraw` on the ticket, **Withdraw** on its failed run, or
+  **Withdraw** on the page. It ends
   declined, and its runs that wait in the hub are withdrawn.
 - Only a stage before the investigation, or a failure no ticket could be
   written for, ends the request as failed. The person is told a person
@@ -283,7 +323,7 @@ what an agent writes in prose.
   of file it changes, needs a screenshot after it. A builder that proved
   everything as it went needs no prover.
 - **Unfinished work stalls, kept off main.** Its commits are kept on the
-  request, in Graft's own clone, and never pushed. The run's note
+  request, in Graft's own clone, and never pushed. The run's end
   says exactly what is left and why. A retry goes on from that work, with
   the list; where only the proof is left, only the prover runs again.
 - **An approver may waive a proof**, one criterion or the screenshots, by
@@ -304,8 +344,9 @@ release, and it must succeed too.
   the change. Graft watches it, and the change is released when that
   pipeline succeeds.
 
-- **Not green stalls the request at watching.** The run's note links
-  each run and each failed job, by name.
+- **Not green stalls the request at watching.** The run's steps link
+  each pipeline and each failed job, by name, and its end lists the
+  pipelines.
 - **A retry reads the pipeline again.** Green now, it is released. Still
   failing, the builder is given each failed job's log to fix forward, and
   the fix is built, proven, landed, and watched again. A pipeline with no
@@ -547,11 +588,11 @@ A template names its discipline.
   `.graft-out/evidence.json`: a file it made in `out/`, a link, a tool's
   answer kept as numbered evidence, or the person's yes. Graft checks each
   one: a file is swept for secrets and put on the item, a link must be an
-  http address, an answer must be the run's own. The run's note on the item
+  http address, an answer must be the run's own. The run's end on the item
   lists every line with what proves it. Only the person it is for accepts
-  it, with `/graft accept` once every line is proven; their words send it
-  back for another run, and `/graft withdraw` ends it. An agent never
-  accepts its own.
+  it, by picking "Accept" or writing `/graft accept` once every line is
+  proven; their words send it back for another run, and "Withdraw" or
+  `/graft withdraw` ends it. An agent never accepts its own.
 
 **Acts that wait.** Each tool says whether it changes something, whether
 that can be undone, and whether it sends something out of the estate. An
@@ -559,8 +600,9 @@ act that cannot be undone or that sends something out always waits for a
 person, as does every act of a tool the template names in `waits_for`, and
 every act of a template that reads text from strangers, reaches private
 data, and can act. The gate holds it, not the prompt: the call is kept as
-an act and answers `waiting`, and the item asks the person. `/graft allow
-<n>` lets exactly that call, with exactly those inputs, through once.
+an act and answers `waiting`, and the item asks the person, offering
+"Allow act n". That pick, or `/graft allow <n>`, lets exactly that call,
+with exactly those inputs, through once.
 
 **A run that waits keeps its place** (GRF-1002). Where the estate's
 sandbox service can suspend a sandbox, a work run that waits for its
@@ -645,9 +687,9 @@ lanes:                    # lowest first; each held on every repository or none
   protected: true         # may pass a protected path, at the plan
   review: true            # lands through a pull request
 ticket:
-  runs: true              # each run keeps one note on the ticket
+  runs: true              # each run is reported on the ticket as it goes
   screenshots: true       # a run that changes what people see ends with screenshots on it
-  cost: false             # true: a run's note shows its budget and what its agents spent
+  cost: false             # true: a run shows its budget and what its agents spent
 limits:
   small_fix_lines: 150
   spend_usd: 5            # the base each agent stage's budget is a share of

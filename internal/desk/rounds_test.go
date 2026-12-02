@@ -248,7 +248,7 @@ func TestAnApproversNoteOnTheItemPlansTheNextRoundAndAnyoneElsesChangesNothing(t
 		t.Errorf("the ticket is round 2 now:\n%s", body)
 	}
 	said := last(fx.notes())
-	if !strings.HasPrefix(said, "### Round 2 of the plan: a revision") || !strings.Contains(said, "**Round 2 of the plan is ready for a decision.** [Decide it in the hub](https://hub.example.com/actions/runs/run2).") ||
+	if !strings.Contains(firstLine(said), ": revise, round 2") || !strings.Contains(said, "**Round 2 of the plan is ready for a decision.** [Decide it in the hub](https://hub.example.com/actions/runs/run2).") ||
 		!strings.Contains(said, "> Keep the old line") || !strings.Contains(said, "<details><summary>Round 1, as it was</summary>") {
 		t.Errorf("the reply on the ticket:\n%s", said)
 	}

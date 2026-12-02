@@ -152,6 +152,10 @@ type Doc struct {
 	// Thread is what the plan's approvers said of it, oldest first: a note
 	// a plan was sent back with in the hub, and a comment on the ticket.
 	Thread []Note `json:"thread,omitempty"`
+	// Told are the notes people wrote to the request's next run on its
+	// item (VAN-3065), while no run of it worked: the next agent prompt
+	// reads them, and they go.
+	Told []Note `json:"told,omitempty"`
 	// Earlier are the plans of the rounds before this one, oldest first.
 	Earlier []Round `json:"earlier,omitempty"`
 	// Stall is the stage that failed last and waits to be tried again, while

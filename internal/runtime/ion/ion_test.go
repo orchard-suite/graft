@@ -1,6 +1,9 @@
 package ion
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +130,28 @@ func TestWhatIon380PrintsIsRead(t *testing.T) {
 	}
 	if u := usage(ion380Capped, time.Second); u.From != runtime.FromRun || u.CostUSD < 0.0038 || u.CostUSD > 0.004 || u.Turns != 2 {
 		t.Errorf("a capped run: %+v", u)
+	}
+}
+
+// A person's words reach the session's live run as the engine's steer,
+// sent over its socket by the CLI's rpc command.
+func TestTellSteersTheSessionsLiveRun(t *testing.T) {
+	t.Setenv("ION_SOCKET_PATH", "")
+	dir := t.TempDir()
+	got := filepath.Join(dir, "got")
+	bin := filepath.Join(dir, "ion")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\" > "+got+".args\ncat > "+got+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Client{Binary: bin}).Tell(context.Background(), "graft-r1-build", "Use the \"cache\".\nThen stop."); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(got + ".args")
+	line, _ := os.ReadFile(got)
+	if strings.TrimSpace(string(args)) != "rpc" {
+		t.Errorf("args %q", args)
+	}
+	if want := `{"cmd":"steer_agent","key":"graft-r1-build","message":"Use the \"cache\".\nThen stop."}` + "\n"; string(line) != want {
+		t.Errorf("the engine was sent %q, want %q", line, want)
 	}
 }
