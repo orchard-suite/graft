@@ -3,7 +3,6 @@ package desk
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -48,14 +47,17 @@ func cmdMkdir(root, dir string) shell.Cmd {
 	return shell.Cmd{Dir: root, Args: []string{"mkdir", "-p", dir}}
 }
 
-// giveHandle writes a new handle for the request beside its clone, and
-// keeps the secret's hash. The old handle stops working at once.
+// giveHandle writes the session's handle for the request beside its
+// clone, and keeps the secret's hash on the request, so its tools answer
+// for this request alone. A handle from an earlier session stops working
+// at once.
 func (d *Desk) giveHandle(ctx context.Context, r *store.Request) error {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return err
+	d.mu.Lock()
+	secret := d.secrets[r.ID]
+	d.mu.Unlock()
+	if secret == "" {
+		return errNoBox
 	}
-	secret := hex.EncodeToString(b)
 	raw, err := json.Marshal(Handle{URL: d.cfg.HandleURL, Secret: secret})
 	if err != nil {
 		return err
@@ -177,9 +179,6 @@ func (d *Desk) investigate(ctx context.Context, r *store.Request, log io.Writer)
 		}
 		fmt.Fprintf(log, "reading the code at %s, the version the person was on\n", v)
 		d.step(r, store.StepDid, "Reading the code at "+strings.TrimPrefix(v, "refs/tags/")+", the version the person was on.", nil)
-	}
-	if d.prog.Trusted {
-		r.ReadProduction = true
 	}
 	files, err := d.stage(ctx, r, r.Attachments, filepath.Join(dir, inDir), log)
 	if err != nil {
@@ -400,9 +399,6 @@ The request is about %s, which is the default. Graft keeps each tool's answer as
     graft evidence add <file:line, commit, or command> "<what it shows>"
 
 `, env)
-	if d.prog.Trusted {
-		b.WriteString("This sandbox also holds a read-only cloud sign-in. It reads; it cannot change anything.\n\n")
-	}
 	if revising {
 		fmt.Fprintf(&b, "## What you write\n\nWhen you are done, write the plan and stop. Write `%s/verdict.json` only if the verdict changes: without it, round %d's verdict stands.\n\n`%s/verdict.json`:\n\n", outDir, r.PlanRound, outDir)
 	} else {

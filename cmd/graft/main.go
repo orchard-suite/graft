@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -40,6 +41,9 @@ import (
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/runtime/ion"
 	"github.com/orchard-suite/graft/internal/sandbox"
+	"github.com/orchard-suite/graft/internal/seal"
+	"github.com/orchard-suite/graft/internal/signin"
+	"github.com/orchard-suite/graft/internal/signin/entra"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/telemetry"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -213,13 +217,17 @@ func serve(log *slog.Logger) error {
 	rt := ion.New()
 	var boxes desk.Sandboxes = &desk.Shared{Workspace: workspace.NewClient(cfg.WorkspaceURL), Runtime: rt}
 	if cfg.Sandbox == config.SandboxKubernetes {
-		k, err := sandbox.InCluster(cfg.SandboxNamespace, cfg.SandboxPodFile, cfg.WorkDir, cfg.SandboxPort, cfg.SandboxStartWait, log)
+		k, err := sandbox.InCluster(cfg.SandboxNamespace, cfg.SandboxPodFile, cfg.WorkDir, cfg.HandleURL, cfg.SandboxPort, cfg.SandboxStartWait, log)
 		if err != nil {
 			return err
 		}
 		boxes = k
 	}
-	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, Sandboxes: boxes, Hub: h, Incidents: incidents,
+	provider, sealer, err := gate(cfg)
+	if err != nil {
+		return err
+	}
+	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h, Incidents: incidents,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Log: log})
 
 	if cfg.OTLPEndpoint == "" {
@@ -256,6 +264,11 @@ func serve(log *slog.Logger) error {
 	})
 
 	site := web.New(st, d, prog, log, version, cfg.PublicURL)
+	upstream, err := url.Parse(cfg.ModelURL)
+	if err != nil || upstream.Host == "" {
+		return fmt.Errorf("GRAFT_MODEL_URL %q is not an address", cfg.ModelURL)
+	}
+	site.WithModel(&web.Model{Upstream: upstream, KeyFile: cfg.ModelKeyFile, Header: cfg.ModelKeyHeader, Shared: cfg.Sandbox == config.SandboxShared})
 	servers := []*http.Server{
 		{Addr: cfg.Listen, Handler: kittelemetry.Handler(site.Session(auth.Middleware(cfg.AuthMode, log)), "session"), ReadHeaderTimeout: 10 * time.Second},
 		// The agent's CLI reaches this one from inside the sandbox.
@@ -285,7 +298,7 @@ func serve(log *slog.Logger) error {
 		}()
 	}
 	log.Info("listening", "session", cfg.Listen, "intake", cfg.IntakeTokenDir != "", "intakeAddr", cfg.APIListen, "handle", cfg.HandleListen, "version", version,
-		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "lanes", len(prog.Lanes), "trusted", prog.Trusted, "sandbox", cfg.Sandbox,
+		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "lanes", len(prog.Lanes), "templates", len(prog.Agents), "sandbox", cfg.Sandbox,
 		"notices", prog.Notices)
 	if prog.Holding() {
 		log.Warn("notices held: nothing is sent to the incident desk; each notice is kept on its request as an event", "notices", prog.Notices)
@@ -295,6 +308,44 @@ func serve(log *slog.Logger) error {
 	err = <-errs
 	stop()
 	return err
+}
+
+// gate builds the sign-in provider and the seal the gate trades a person's
+// consent with (GRF-2009), each nil where the estate set none.
+func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
+	var provider signin.Provider
+	var sealer seal.Wrapper
+	var w *azure.Workload
+	workload := func() (*azure.Workload, error) {
+		if w != nil {
+			return w, nil
+		}
+		var err error
+		w, err = azure.FromEnv()
+		return w, err
+	}
+	if cfg.SignIn == config.SignInEntra {
+		wl, err := workload()
+		if err != nil {
+			return nil, nil, fmt.Errorf("GRAFT_SIGNIN=entra: the blueprint's managed identity: %w", err)
+		}
+		provider = entra.FromWorkload(wl, cfg.SignInTenant, cfg.SignInAuthority, cfg.SignInBlueprint, cfg.SignInScope)
+	}
+	switch cfg.Seal {
+	case config.SealFile:
+		f, err := seal.FromFile(cfg.SealKeyFile)
+		if err != nil {
+			return nil, nil, err
+		}
+		sealer = f
+	case config.SealAzure:
+		wl, err := workload()
+		if err != nil {
+			return nil, nil, fmt.Errorf("GRAFT_SEAL=azure: %w", err)
+		}
+		sealer = &seal.KeyVault{KeyURL: cfg.SealKeyURL, Token: wl.Token}
+	}
+	return provider, sealer, nil
 }
 
 // templateAgents signs in each agent template's own agent at the hub, with

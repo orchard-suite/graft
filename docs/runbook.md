@@ -59,7 +59,6 @@ it once at start and refuses to start on a key it does not know.
 
 ```yaml
 program: acme
-trusted: false            # true: the deployment may mount one read-only cloud key in the sandbox
 notices: send             # hold: send no notice; keep each on its request instead
 forge:
   kind: gitlab            # github or gitlab
@@ -155,6 +154,7 @@ name: brief-writer          # the template's slug, and its agent's name in the h
 version: 3                  # raise it with each change; a new version is tested again
 owner: lead@example.com     # who answers for it
 discipline: work            # work: do it, prove it, a person accepts; change: the desk for a repository
+identity: 00000000-0000-0000-0000-000000000001   # its agent's own identity at the sign-in provider, for a tool that acts as the person
 image: registry.example.com/agents/brief-writer:1.4.0   # its sandbox's engine image, built from a pack
 model: claude-sonnet-5-5
 instructions: |
@@ -172,8 +172,9 @@ tools:
   inputs: { customer: the customer's name }
 - id: send-mail
   authority: person
-  product: mail             # person: the product the pass is for, as the sign-in provider names it
-  scopes: [Mail.Send]
+  product: https://graph.example.com   # person: the product the pass is for, as the sign-in provider names it
+  scopes: [Mail.Send]       # what the pass may do there
+  paths: [/v1.0/me/sendMail]          # where under the product a call may reach
   changes: true             # it changes something outside the hub
   undo: false               # what it changes cannot be undone, so every act waits
   sends_out: true           # it sends something out of the estate, so every act waits
@@ -415,7 +416,7 @@ About your request: Orders page is blank
 
 The incident checks, the incidents Graft opens, its releases recorded as
 changes, and its heartbeat all go on as before: only notices are held.
-Graft logs `notices=hold` at start, beside `trusted` and `sandbox`, and
+Graft logs `notices=hold` at start, beside `templates` and `sandbox`, and
 warns once that notices are held.
 
 Turning it back to `send` (or leaving the key out) sends the notices that
@@ -704,6 +705,17 @@ approvers let in (GRF-2008).
 | `GRAFT_FORGE_TOKEN_FILE` | | A file holding the forge token: a GitLab project or group access token, or a GitHub token. Read on every use. Set this or the GitHub App, not both |
 | `GRAFT_GITHUB_APP_ID` | | A GitHub App, for a GitHub forge |
 | `GRAFT_GITHUB_APP_KEY_FILE` | | The App's private key (PEM) |
+| `GRAFT_MODEL_URL` | `https://api.anthropic.com` | The model provider's API the gate passes a sandbox's model calls to |
+| `GRAFT_MODEL_KEY_FILE` | required | The model's credential, mounted in Graft's container alone; read on each call |
+| `GRAFT_MODEL_KEY_HEADER` | `x-api-key` | Where the gate puts the credential: `x-api-key`, or `authorization` as a bearer token |
+| `GRAFT_SIGNIN` | | The estate's sign-in provider, for a tool that acts as the person: `entra`. Unset, no tool acts as a person |
+| `GRAFT_SIGNIN_TENANT` | | With `entra`: the tenant |
+| `GRAFT_SIGNIN_AUTHORITY` | `https://login.microsoftonline.com/` | With `entra`: the sign-in host |
+| `GRAFT_SIGNIN_BLUEPRINT` | | With `entra`: the agent identity blueprint's client id; its credential is the pod's managed identity |
+| `GRAFT_SIGNIN_SCOPE` | | With `entra`: the blueprint's delegated scope a person consents to |
+| `GRAFT_SEAL` | | What seals a person's grants: `azure` (a Key Vault key) or `file`. Required with `GRAFT_SIGNIN` |
+| `GRAFT_SEAL_KEY_URL` | | With `azure`: the Key Vault key's address |
+| `GRAFT_SEAL_KEY_FILE` | | With `file`: a 32-byte key, hex or base64 |
 | `GRAFT_SIGNING_KEY_FILE` | | The SSH private key Graft signs landing proofs with, a mounted file (The landing key, below). Unset, a repository whose release config names a check does not land |
 | `GRAFT_ORRERY_URL` | required | The catalog hub's machine port |
 | `GRAFT_ORRERY_TOKEN` | required | The machine access token |
@@ -783,16 +795,24 @@ spec:
 - `GRAFT_WORK_DIR` in the pod must equal Graft's own.
 - The pod is ready when its probes say so. Give the engine a readiness
   probe, or the first prompt may find no engine.
-- The engine's model credential, its resource limits, its node pool, and a
-  read-only cloud key for a trusted program are the estate's to add here.
+- No secret of any kind goes in the manifest (GRF-2009): Graft refuses one
+  that mounts a secret, reads an environment variable from one, projects
+  a service account token, mounts a secrets store, sets a model or cloud
+  credential, or leaves `automountServiceAccountToken` unset. Graft sets
+  the container named `engine` to reach the model through the gate
+  (`ANTHROPIC_BASE_URL` and the session's own `ANTHROPIC_AUTH_TOKEN`).
+  Its resource limits and its node pool are the estate's to add here.
 - Graft's service account needs `create`, `get`, and `delete` on `pods`
   in the sandbox namespace, and nothing else.
 - Set `GRAFT_HANDLE_LISTEN` to `:8082` and `GRAFT_HANDLE_URL` to a
   Service for that port, so the agent's `graft tool` reaches Graft.
 - Network policy: only Graft's pod reaches a sandbox's workspace port.
-  A sandbox reaches Graft's handle port, the model, the forge for reads,
-  the package registries its builds need, and Playwright's download host.
-  It reaches no other pod.
+  A sandbox reaches Graft's handle port, which is the gate to the model and
+  every tool, the forge for reads, the package registries its builds
+  need, and Playwright's download host; a template's sandbox reaches the
+  hosts its `reach` names, which Graft writes on the pod as the
+  annotation `graft.reach`. It reaches no other pod, and not the model
+  provider: the gate does that for it.
 - **The package caches.** The image points every package cache at
   `/cache`: `NUGET_PACKAGES` and `NUGET_HTTP_CACHE_PATH`,
   `npm_config_cache`, `PLAYWRIGHT_BROWSERS_PATH`, `GOMODCACHE` and
@@ -896,9 +916,32 @@ Graft cannot do these itself.
 - **The landing key.** For a repository whose release verifies landing
   proofs: a key in `GRAFT_SIGNING_KEY_FILE`, and its public half in the
   estate's allowed signers (The landing key, above).
-- **A trusted program's read key.** With `trusted: true`, mount one
-  read-only cloud sign-in in the engine's container. Never a key that
-  changes anything.
+- **The model's credential.** Mount it in Graft's container alone, at
+  `GRAFT_MODEL_KEY_FILE`; never in the engine's, the workspace's, or a
+  sandbox pod's. In the shared kind, set the engine container's
+  `ANTHROPIC_BASE_URL` to `http://127.0.0.1:8082/model` and no key: the
+  gate takes calls from the pod's own loopback there. `trusted` is
+  retired; a program file that says `trusted: true` refuses to start.
+- **A sign-in provider**, for a template with a tool that acts as the
+  person (GRF-2009). With Microsoft Entra: an agent identity blueprint
+  (`GRAFT_SIGNIN_BLUEPRINT`) in the tenant (`GRAFT_SIGNIN_TENANT`) whose
+  credential is a federated identity credential of the managed identity
+  Graft's pod signs in as; a delegated scope on it that a person consents
+  to, with `offline_access` (`GRAFT_SIGNIN_SCOPE`, such as
+  `api://<blueprint>/access_as_user`); a redirect URI of
+  `<GRAFT_PUBLIC_URL>/api/consent/callback`; and one agent identity under
+  the blueprint for each such template, named in the template's
+  `identity`, granted the product scopes its tools name. A person
+  consents once for each template at `/api/consent/<template>`; Graft asks
+  on the item when a run first needs it.
+- **The seal key**, for the grants a person's consent gives. With
+  `GRAFT_SEAL=azure`, a Key Vault RSA key (`GRAFT_SEAL_KEY_URL`, such as
+  `https://<vault>.vault.azure.net/keys/graft-seal`) that Graft's managed
+  identity may `wrapKey` and `unwrapKey` (the Key Vault Crypto User
+  role); the key never leaves the vault. With `GRAFT_SEAL=file`, 32 bytes
+  (hex or base64) the estate's vault mounts into Graft's container alone.
+  A grant sealed under another key is dropped, and the person consents
+  again.
 - **The intake tokens.** Mount a secret at `GRAFT_INTAKE_TOKEN_DIR` with
   one key per intake app. Give each app its own token and nothing else.
 - **A browser for screenshots.** The image carries the system libraries

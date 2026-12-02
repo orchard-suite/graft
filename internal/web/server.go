@@ -49,6 +49,9 @@ type Desk interface {
 	MayRetry(ctx context.Context, r *store.Request, person string) (bool, error)
 	Withdraw(ctx context.Context, id, by, via string) (*store.Request, error)
 	MayWithdraw(r *store.Request, person string) bool
+	Session(ctx context.Context, secret string) (string, error)
+	ConsentURL(ctx context.Context, person, template string) (string, error)
+	Consented(ctx context.Context, person, state, code string) (string, error)
 }
 
 type Server struct {
@@ -60,6 +63,9 @@ type Server struct {
 	// origin is the page's own origin; a change on the page's port must
 	// come from it. Empty checks nothing, as in local development.
 	origin string
+	// model is the model's door on the handle port; nil answers that none
+	// is set.
+	model *Model
 }
 
 func New(st *store.Store, d Desk, prog *program.Program, log *slog.Logger, version, publicURL string) *Server {
@@ -88,6 +94,8 @@ func (s *Server) sessionRoutes() []route {
 		{"POST /api/requests/{id}/withdraw", s.withdrawRequest},
 		{"POST /api/repositories/stop", s.stopRepository},
 		{"POST /api/repositories/start", s.startRepository},
+		{"GET /api/consent/callback", s.consentCallback},
+		{"GET /api/consent/{template}", s.consent},
 	}
 }
 

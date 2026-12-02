@@ -21,6 +21,13 @@ const (
 	DatabaseAzure    = "azure"
 )
 
+// The sign-in providers and seals Graft has adapters for.
+const (
+	SignInEntra = "entra"
+	SealFile    = "file"
+	SealAzure   = "azure"
+)
+
 // Where an agent session runs.
 const (
 	SandboxShared     = "shared"
@@ -80,6 +87,27 @@ type Config struct {
 	// with, a mounted file. Empty, a repository whose release config names
 	// a check does not land.
 	SigningKeyFile string
+
+	// The gate (GRF-2009). ModelURL is the model provider's API, and
+	// ModelKeyFile its credential, which only Graft's container mounts;
+	// ModelKeyHeader carries it, x-api-key or authorization. A sandbox's
+	// engine calls the model through the handle port.
+	ModelURL       string
+	ModelKeyFile   string
+	ModelKeyHeader string
+	// SignIn is the estate's sign-in provider, for a tool that acts as the
+	// person: entra, or empty for none. SignInTenant, SignInAuthority,
+	// SignInBlueprint, and SignInScope describe it.
+	SignIn          string
+	SignInTenant    string
+	SignInAuthority string
+	SignInBlueprint string
+	SignInScope     string
+	// Seal is what seals a person's grants: azure (a Key Vault key at
+	// SealKeyURL) or file (a key at SealKeyFile).
+	Seal        string
+	SealKeyFile string
+	SealKeyURL  string
 
 	ScreenModel        string
 	InvestigateModel   string
@@ -152,6 +180,17 @@ func FromEnv() (Config, error) {
 		GitHubAppKeyFile: os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
 		ForgeTokenFile:   os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
 		SigningKeyFile:   os.Getenv("GRAFT_SIGNING_KEY_FILE"),
+		ModelURL:         strings.TrimRight(env("GRAFT_MODEL_URL", "https://api.anthropic.com"), "/"),
+		ModelKeyFile:     os.Getenv("GRAFT_MODEL_KEY_FILE"),
+		ModelKeyHeader:   strings.ToLower(env("GRAFT_MODEL_KEY_HEADER", "x-api-key")),
+		SignIn:           os.Getenv("GRAFT_SIGNIN"),
+		SignInTenant:     os.Getenv("GRAFT_SIGNIN_TENANT"),
+		SignInAuthority:  os.Getenv("GRAFT_SIGNIN_AUTHORITY"),
+		SignInBlueprint:  os.Getenv("GRAFT_SIGNIN_BLUEPRINT"),
+		SignInScope:      os.Getenv("GRAFT_SIGNIN_SCOPE"),
+		Seal:             os.Getenv("GRAFT_SEAL"),
+		SealKeyFile:      os.Getenv("GRAFT_SEAL_KEY_FILE"),
+		SealKeyURL:       os.Getenv("GRAFT_SEAL_KEY_URL"),
 		ScreenModel:      env("GRAFT_SCREEN_MODEL", "claude-haiku-5-5"),
 		InvestigateModel: env("GRAFT_INVESTIGATE_MODEL", "claude-sonnet-5-5"),
 		BuildModel:       env("GRAFT_BUILD_MODEL", "claude-sonnet-5-5"),
@@ -222,6 +261,33 @@ func (c Config) check() error {
 	need("GRAFT_DATABASE_URL", c.DatabaseURL)
 	if c.DatabaseAuth != DatabasePassword && c.DatabaseAuth != DatabaseAzure {
 		return fmt.Errorf("GRAFT_DATABASE_AUTH %q: want %s or %s", c.DatabaseAuth, DatabasePassword, DatabaseAzure)
+	}
+	need("GRAFT_MODEL_KEY_FILE", c.ModelKeyFile)
+	if c.ModelKeyHeader != "x-api-key" && c.ModelKeyHeader != "authorization" {
+		return fmt.Errorf("GRAFT_MODEL_KEY_HEADER %q: want x-api-key or authorization", c.ModelKeyHeader)
+	}
+	switch c.SignIn {
+	case "":
+	case SignInEntra:
+		need("GRAFT_SIGNIN_TENANT", c.SignInTenant)
+		need("GRAFT_SIGNIN_BLUEPRINT", c.SignInBlueprint)
+		need("GRAFT_SIGNIN_SCOPE", c.SignInScope)
+	default:
+		return fmt.Errorf("GRAFT_SIGNIN %q: want %s, or leave it unset", c.SignIn, SignInEntra)
+	}
+	switch c.Seal {
+	case "":
+	case SealFile:
+		need("GRAFT_SEAL_KEY_FILE", c.SealKeyFile)
+	case SealAzure:
+		need("GRAFT_SEAL_KEY_URL", c.SealKeyURL)
+	default:
+		return fmt.Errorf("GRAFT_SEAL %q: want %s or %s", c.Seal, SealAzure, SealFile)
+	}
+	for _, t := range c.Program.Agents {
+		if t.PersonTools() && (c.SignIn == "" || c.Seal == "") {
+			return fmt.Errorf("template %s has a tool that acts as the person, so GRAFT_SIGNIN and GRAFT_SEAL are required", t.Name)
+		}
 	}
 	need("GRAFT_ORRERY_URL", c.OrreryURL)
 	need("GRAFT_ORRERY_TOKEN", c.OrreryToken)

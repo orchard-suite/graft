@@ -275,6 +275,9 @@ type Work struct {
 	Acts  []Act      `json:"acts,omitempty"`
 	// Asked is what a person said sending the result back, oldest first.
 	Asked []Note `json:"asked,omitempty"`
+	// Consent says a tool waits for the person to let the template act for
+	// them at the estate's sign-in provider (GRF-2009).
+	Consent bool `json:"consent,omitempty"`
 	// AcceptedBy accepted the result, at AcceptedAt.
 	AcceptedBy string    `json:"acceptedBy,omitempty"`
 	AcceptedAt time.Time `json:"acceptedAt,omitzero"`

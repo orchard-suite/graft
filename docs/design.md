@@ -605,7 +605,6 @@ One Graft runs one program. The admin mounts one file.
 
 ```yaml
 program: acme
-trusted: false            # true: the sandbox may hold one read-only cloud key
 notices: send             # hold: send no notice; keep each on its request
 forge:
   kind: gitlab            # github or gitlab
@@ -704,8 +703,8 @@ Rules that hold for every tool:
 - Annals gets the shape of a call, never its values.
 - A run that read production has no open internet, and sends no free
   text back to an outside reporter.
-- A read-only cloud key may sit in the sandbox only in a program the
-  admin marks trusted. No key that changes anything is ever in a sandbox.
+- No credential of any kind is in a sandbox (GRF-2009). Every tool call
+  and model call leaves through the gate, which adds its authority after.
 
 ### One tool call
 
@@ -728,6 +727,35 @@ the runner that holds the key (the hands)
    v
 the answer goes back the same way
 ```
+
+### The gate
+
+The handle is the gate (GRF-2009). No credential of any kind enters a
+sandbox: no model key, no cloud key, no token for a person. A sandbox
+holds its session's secret, which reaches nothing but Graft's handle
+port, and every tool call and every model call leaves through it.
+
+- **The model.** The sandbox's engine calls the model at the handle
+  port's `/model/`, with its session's secret; the gate passes the
+  model's messages alone to the provider and adds the credential, which
+  only Graft's container holds.
+- **A tool that acts as the person.** For a product that already judges
+  each person: their files, their mail, their tracked work. The person
+  consents once for each template, at the estate's sign-in provider,
+  which shows what the template asks for. Graft keeps the renewing grant
+  that yields, sealed with a key from the estate's vault, and trades it
+  for a pass that names the template's agent and the person, for that one
+  product, for minutes. The gate makes the call with the pass and hands
+  back the answer. The person takes it back at the provider.
+- **A tool that acts as a narrow machine identity.** For a shared system,
+  through the hub's tool door, lent to the person, as below.
+- **Reach is the smallest of three.** The person's own (a pass never
+  widens what they may do), the template's (its scopes, its paths, and
+  whether it may change anything), and the item's (the secret names one
+  run, live only while it works).
+- **Every call's shape goes to Annals**: the tool, how it got its
+  authority, the person, the agent, the item, and how it ended. Never its
+  inputs or its answer.
 
 Graft holds no cloud key and makes none of the hub's checks. It declares
 each repository's tools to the hub, read from the main branch. No hub
@@ -868,9 +896,8 @@ It departs from one rule in two places:
   one identity per operation. A program has one operator key per
   environment tier, with a custom role that lists only the operations
   its tools use.
-- The same rule gives each environment tier its own identity. In a
-  trusted program, the sandbox's read key reads both tiers. It is
-  read-only and sees no secret and no real data.
+- The same rule gives each environment tier its own identity. No key of
+  any kind is in a sandbox (GRF-2009).
 
 New to the standard: a tool as a kind of its own beside an action, a tool
 call lent to the person a request is for, a runner that holds a line open,

@@ -167,8 +167,8 @@ pod. Either way they are the same image.
 
 - The engine container runs the agent runtime. The agents' shell commands
   execute there, with the toolchains the repositories need. It holds no
-  forge credential and no key that changes anything. In a program marked
-  `trusted`, the deployment may mount one read-only cloud key there.
+  forge credential and no credential of any kind (GRF-2009): it calls the
+  model through the gate, Graft's handle port, with its session's secret.
 - The workspace container runs `graft workspace` on the pod's loopback.
   Every command that reads an agent's clone runs there: the gate's git and
   the repository's check, the landing's check of the tree that lands, the
@@ -212,7 +212,7 @@ Each port trusts one thing and reads no other port's credential.
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin` |
 | Token | `:8081` | `/v1/...` | An intake app's bearer token, matched against the token directory. The app says who is signed in to it |
-| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence` | The secret of a request an agent is working on now. With a pod per session it listens on the pod's address, and only sandbox pods may reach it |
+| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence`, `/model/` | The secret of an agent session that runs now. With a pod per session it listens on the pod's address, and only sandbox pods may reach it. In the shared kind, `/model/` also takes the pod's own loopback |
 
 The page shows a person their own requests: what they sent, the files
 they sent with it, where it stands, where its plan is decided and how it
@@ -223,6 +223,38 @@ evidence, the steps, and the log, and may stop and start the repository.
 An intake app sees what it sent itself for the person it names, and
 what that person sent on Graft's own page. It never sees what another app
 sent. The address matches in any case.
+
+## The gate
+
+The handle port is the gate (GRF-2009, `desk/gate.go`, `web/model.go`).
+Each sandbox session gets a secret of its own when its box opens
+(`enterBox`): its hash is kept in `sessions` until the box shuts, so
+every copy of Graft knows it. A pod per session gets it as the engine's
+`ANTHROPIC_AUTH_TOKEN`, with `ANTHROPIC_BASE_URL` at the handle port's
+`/model`; the agent's handle file carries the same secret for its tools.
+
+- **The model's door.** `/model/v1/messages`, its token count, and
+  `/v1/models` alone, for a live session's secret. The gate strips the
+  caller's credentials and adds the model's, read from
+  `GRAFT_MODEL_KEY_FILE` on each call, then streams the answer back.
+- **A tool as the person.** `callAsPerson` holds the call to the tool's
+  reach (`productCall`: a path under its product and one of its `paths`,
+  and a method that reads unless the tool changes something), then gets a
+  pass (`personPass`): kept until two minutes before it ends, else traded
+  for the person's grant for the template, which `seal` opens with the
+  vault's key, and which is sealed again when the provider renews it. A
+  person with no grant, or one the provider ended, is asked on the item
+  to consent, at `/api/consent/<template>` on the page's port; the
+  provider answers at `/api/consent/callback`, where the answer must come
+  from the person it was asked of and name who signed in at the provider.
+  Their runs of the template that waited go on.
+- **The sign-in provider** is an adapter (`internal/signin`): the Entra
+  agent identity adapter (`signin/entra`) trades consent with the
+  blueprint, whose credential is the pod's managed identity, and each
+  pass by the agent on-behalf-of flow. `signin.Fake` is one in memory.
+- **The seal** (`internal/seal`) encrypts each grant with a key of its
+  own and wraps that key with the vault's: a Key Vault key that never
+  leaves it (`wrapkey`, `unwrapkey`), or a key file.
 
 ## The handle
 
