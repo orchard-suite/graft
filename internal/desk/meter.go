@@ -9,14 +9,14 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/orchard-suite/graft/internal/hub"
-	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
 )
 
 // Graft counts what a run costs where it can see it (GRF-6007): the gate
 // counts each model call's tokens against the session's request, and the
 // desk keeps each start, suspend, resume, and end of the request's
-// sandbox. The run's catalog record prices both from the program's sheet.
+// sandbox. The run's catalog record prices the tokens from each model's
+// catalog entry and the time from the program's sheet.
 
 var sandboxSeconds, _ = otel.Meter("graft").Float64Counter("graft.sandbox.seconds",
 	metric.WithDescription("Seconds agent sandboxes ran, counted as each span ends at a suspend or an end, by program and template."),
@@ -98,9 +98,11 @@ func (d *Desk) countSandboxSpan(ctx context.Context, r *store.Request, at time.T
 	sandboxSeconds.Add(ctx, at.Sub(last.At).Seconds(), metric.WithAttributes(attribute.String("program", d.prog.Name), attribute.String("template", template)))
 }
 
-// meterOf is what Graft counted of a request, priced from the program's
-// sheet: the gate's calls and tokens, its sandbox's time until now, and
-// each cost where every part of it has a price.
+// meterOf is what Graft counted of a request, priced: the gate's calls and
+// tokens at each model's prices on its catalog entry, its sandbox's time
+// until now at the program's sheet, and each cost where every part of it
+// has a price. A model whose entry is missing, unpriced, or not read leaves
+// the model cost unknown; the hub logs which.
 func (d *Desk) meterOf(ctx context.Context, r *store.Request, spend store.Spend) (hub.Meter, string, error) {
 	var m hub.Meter
 	for _, a := range spend.AgentRuns {
@@ -115,9 +117,9 @@ func (d *Desk) meterOf(ctx context.Context, r *store.Request, spend store.Spend)
 		m.Calls += u.Calls
 		m.UnknownCalls += u.Unknown
 		m.Input, m.Output, m.CacheRead, m.CacheWrite = m.Input+u.Input, m.Output+u.Output, m.CacheRead+u.CacheRead, m.CacheWrite+u.CacheWrite
-		usd, ok := d.prog.Prices.ModelCost(u.Model, program.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
-		priced = priced && ok && u.Unknown == 0
-		model += usd
+		price, err := d.hub.ModelPrice(ctx, u.Model)
+		priced = priced && err == nil && u.Unknown == 0
+		model += price.Cost(hub.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
 	}
 	if m.Calls > 0 && priced {
 		m.ModelUSD = &model

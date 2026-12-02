@@ -2,6 +2,10 @@ package hub
 
 import (
 	"context"
+	"errors"
+	"math"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,4 +167,164 @@ func TestARunsRecordCarriesItsCostsTokensTasksAndLinks(t *testing.T) {
 	if fields["cost_sandbox_usd"] != 0.2 || fields["tokens_unseen"] != false {
 		t.Errorf("the rest: %v", fields)
 	}
+}
+
+// linked is a program file that names the catalog blueprints of its
+// templates' models and images.
+const linked = file + `
+models: { blueprint: llm_model }
+images: { blueprint: container_image }
+`
+
+const (
+	modelPath = "GET /v1/entities/llm_model/claude-sonnet-5-5"
+	imagePath = "GET /v1/entities/container_image/registry.example.com/agents/brief-writer:1"
+)
+
+func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWritten(t *testing.T) {
+	h, fk, _ := setupFile(t, linked, nil)
+	fk.answers = map[string]string{modelPath: `{"blueprint":"llm_model","key":"claude-sonnet-5-5","fields":{"input_usd_per_million_tokens":3,"output_usd_per_million_tokens":15,"cache_read_usd_per_million_tokens":0.3,"cache_write_usd_per_million_tokens":3.75}}`,
+		imagePath: `{"blueprint":"container_image","key":"registry.example.com/agents/brief-writer:1"}`}
+	// The template pins a digest after its tag; the catalog keys the tag.
+	tm, err := program.ParseTemplate([]byte(strings.Replace(tmpl, "brief-writer:1\n", "brief-writer:1@sha256:0f1e2d\n", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PutTemplate(context.Background(), tm, true, true); err != nil {
+		t.Fatal(err)
+	}
+	var offered map[string]any
+	for _, b := range fk.bodies["PUT /v1/ingest/blueprints"]["blueprints"].([]any) {
+		if bp := b.(map[string]any); bp["id"] == program.TemplateBlueprint {
+			offered = bp
+		}
+	}
+	rels, _ := offered["relations"].(map[string]any)
+	model, _ := rels["model"].(map[string]any)
+	image, _ := rels["image"].(map[string]any)
+	if model["target"] != "llm_model" || image["target"] != "container_image" {
+		t.Fatalf("offered relations %v", rels)
+	}
+	fields := offered["fields"].(map[string]any)
+	if _, ok := fields["model"]; ok {
+		t.Error("the model is offered as text beside its relation")
+	}
+	if _, ok := fields["image"]; ok {
+		t.Error("the image is offered as text beside its relation")
+	}
+	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
+	wrote, _ := put["relations"].(map[string]any)
+	if wrote["model"] != "llm_model:claude-sonnet-5-5" || wrote["image"] != "container_image:registry.example.com/agents/brief-writer:1" {
+		t.Fatalf("the entry's relations %v", wrote)
+	}
+	if f := put["fields"].(map[string]any); f["model"] != nil || f["image"] != nil || f["tested"] != "passed" {
+		t.Fatalf("the entry's fields %v", f)
+	}
+}
+
+func TestATemplateWhoseModelOrImageHasNoEntryStillRunsAndItsTestSaysSo(t *testing.T) {
+	h, fk, _ := setupFile(t, linked, nil)
+	fk.codes[modelPath], fk.codes[imagePath] = http.StatusNotFound, http.StatusNotFound
+	tm, err := program.ParseTemplate([]byte(tmpl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PutTemplate(context.Background(), tm, true, false); err != nil {
+		t.Fatalf("a template whose links have no entry was not written: %v", err)
+	}
+	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
+	tested, _ := put["fields"].(map[string]any)["tested"].(string)
+	if !strings.HasPrefix(tested, "passed") || !strings.Contains(tested, "model claude-sonnet-5-5 has no entry in the catalog, so its runs' model cost is unknown") ||
+		!strings.Contains(tested, "image registry.example.com/agents/brief-writer:1 has no entry in the catalog") {
+		t.Fatalf("tested %q", tested)
+	}
+	// The relations are written all the same: the catalog links them when the entries arrive.
+	if rels, _ := put["relations"].(map[string]any); rels["model"] != "llm_model:claude-sonnet-5-5" {
+		t.Fatalf("relations %v", rels)
+	}
+}
+
+func TestAProgramThatNamesNoBlueprintsSaysTheModelAndImageAsText(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	tm, err := program.ParseTemplate([]byte(tmpl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PutTemplate(context.Background(), tm, true, false); err != nil {
+		t.Fatal(err)
+	}
+	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
+	f := put["fields"].(map[string]any)
+	if f["model"] != "claude-sonnet-5-5" || f["image"] != "registry.example.com/agents/brief-writer:1" || put["relations"] != nil || f["tested"] != "passed" {
+		t.Fatalf("the entry %v", put)
+	}
+	for _, c := range fk.calls {
+		if strings.HasPrefix(c, "GET /v1/entities/") {
+			t.Fatalf("read the catalog for a link the program does not name: %s", c)
+		}
+	}
+}
+
+func TestAModelsPriceIsReadFromItsCatalogEntryAndKeptAWhile(t *testing.T) {
+	h, fk, _ := setupFile(t, linked, nil)
+	fk.answers = map[string]string{modelPath: `{"blueprint":"llm_model","key":"claude-sonnet-5-5","fields":{"input_usd_per_million_tokens":3,"output_usd_per_million_tokens":15,"cache_read_usd_per_million_tokens":0.3,"cache_write_usd_per_million_tokens":3.75}}`,
+		"GET /v1/entities/llm_model/model-half": `{"blueprint":"llm_model","key":"model-half","fields":{"input_usd_per_million_tokens":3}}`}
+	ctx := context.Background()
+	for range 3 {
+		p, err := h.ModelPrice(ctx, "claude-sonnet-5-5")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := p.Cost(Tokens{Input: 1_000_000, Output: 200_000, CacheRead: 2_000_000, CacheWrite: 100_000})
+		if want := 3 + 3 + 0.6 + 0.375; math.Abs(got-want) > 1e-9 {
+			t.Fatalf("cost %v, want %v", got, want)
+		}
+	}
+	if n := countCalls(fk, modelPath); n != 1 {
+		t.Fatalf("the entry was read %d times; want once, then kept", n)
+	}
+	// An entry that lacks a kind's price prices nothing: no kind is free.
+	if _, err := h.ModelPrice(ctx, "model-half"); !errors.Is(err, ErrNoPrice) {
+		t.Fatalf("an entry missing prices: %v", err)
+	}
+	// No entry is unknown, and so is a program that names no blueprint.
+	fk.codes["GET /v1/entities/llm_model/model-gone"] = http.StatusNotFound
+	if _, err := h.ModelPrice(ctx, "model-gone"); !errors.Is(err, ErrNoEntry) {
+		t.Fatalf("a model with no entry: %v", err)
+	}
+	bare, _, _ := setup(t, nil)
+	if _, err := bare.ModelPrice(ctx, "claude-sonnet-5-5"); !errors.Is(err, ErrNoEntry) {
+		t.Fatalf("no models blueprint: %v", err)
+	}
+}
+
+func TestAFailedReadOfAModelsEntryIsAnErrorAndIsNotKept(t *testing.T) {
+	h, fk, _ := setupFile(t, linked, nil)
+	fk.codes[modelPath] = http.StatusForbidden
+	ctx := context.Background()
+	for range 2 {
+		if _, err := h.ModelPrice(ctx, "claude-sonnet-5-5"); err == nil || errors.Is(err, ErrNoEntry) {
+			t.Fatalf("a failed read answered %v; want the read's error", err)
+		}
+	}
+	if n := countCalls(fk, modelPath); n != 2 {
+		t.Fatalf("a failed read was kept: read %d times", n)
+	}
+	delete(fk.codes, modelPath)
+	fk.answers = map[string]string{modelPath: `{"blueprint":"llm_model","key":"claude-sonnet-5-5","fields":{"input_usd_per_million_tokens":3,"output_usd_per_million_tokens":15,"cache_read_usd_per_million_tokens":0.3,"cache_write_usd_per_million_tokens":3.75}}`}
+	if _, err := h.ModelPrice(ctx, "claude-sonnet-5-5"); err != nil {
+		t.Fatalf("the read after a failure: %v", err)
+	}
+}
+
+func countCalls(fk *fakeHub, key string) int {
+	fk.mu.Lock()
+	defer fk.mu.Unlock()
+	n := 0
+	for _, c := range fk.calls {
+		if c == key {
+			n++
+		}
+	}
+	return n
 }

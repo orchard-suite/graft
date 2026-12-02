@@ -278,7 +278,7 @@ func serve(log *slog.Logger) error {
 	if err != nil || upstream.Host == "" {
 		return fmt.Errorf("GRAFT_MODEL_URL %q is not an address", cfg.ModelURL)
 	}
-	models := prog.Models()
+	models := prog.ModelNames()
 	for _, m := range []string{cfg.ScreenModel, cfg.InvestigateModel, cfg.BuildModel} {
 		if m != "" {
 			models[m] = true
@@ -318,6 +318,9 @@ func serve(log *slog.Logger) error {
 		"notices", prog.Notices)
 	if prog.Holding() {
 		log.Warn("notices held: nothing is sent to the incident desk; each notice is kept on its request as an event", "notices", prog.Notices)
+	}
+	if prog.Models.Blueprint == "" {
+		log.Warn("model costs unknown: the program file names no models.blueprint, whose entries carry each model's prices")
 	}
 	// The first server to stop ends the process; a port that fails to bind
 	// is an error, not a half-served Graft.

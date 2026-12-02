@@ -53,6 +53,9 @@ type Hub struct {
 	offered bool
 	// offeredTemplates says the template and run blueprints were offered.
 	offeredTemplates bool
+	// entries keeps the catalog entries a template links, as read, by
+	// entity.
+	entries map[string]entryRead
 }
 
 type held struct {
@@ -72,7 +75,7 @@ func New(prog *program.Program, url, machineToken, sourceToken, public string, l
 	}
 	machine := orrery.New(url, machineToken, orrery.WithLogger(log))
 	source := orrery.New(url, sourceToken, orrery.WithLogger(log))
-	return &Hub{prog: prog, machine: machine, source: source, public: strings.TrimRight(public, "/"), log: log, lanes: map[string]held{}, admits: map[string]admitted{}}, nil
+	return &Hub{prog: prog, machine: machine, source: source, public: strings.TrimRight(public, "/"), log: log, lanes: map[string]held{}, admits: map[string]admitted{}, entries: map[string]entryRead{}}, nil
 }
 
 // RunURL is the hub page of a run, or empty when Graft was not told

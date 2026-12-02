@@ -29,11 +29,16 @@ const RunBlueprint = "agent_run"
 // fields that one lacks, however it was made, unless it is defined in git
 // or by the hub itself.
 
-func templateBlueprint() orrery.Blueprint {
+// templateBlueprint is the template's blueprint. Its model and its image
+// are relations to their entities in the blueprints the program file
+// names for them (GRF-5009), which Graft never offers: the hub relates
+// only to a blueprint it holds. Where the program names none, the template
+// says it as text instead.
+func (h *Hub) templateBlueprint() orrery.Blueprint {
 	text := func(title, description string) map[string]any {
 		return map[string]any{"type": "string", "title": title, "description": description}
 	}
-	return orrery.Blueprint{
+	bp := orrery.Blueprint{
 		"id":          program.TemplateBlueprint,
 		"title":       "Agent template",
 		"description": "One kind of agent an estate runs through Graft: its version, who answers for it, its model and image, its tools and how each gets its authority, and what its sandbox may reach. Who may hand it work is the access of its action.",
@@ -42,14 +47,29 @@ func templateBlueprint() orrery.Blueprint {
 			"version":    map[string]any{"type": "number", "title": "Version", "description": "Raised by each change to the template's file; each new version waits to be vetted again where the hub holds this blueprint."},
 			"owner":      map[string]any{"type": "user", "title": "Owner", "description": "Who answers for the template, by sign-in."},
 			"discipline": text("Discipline", "change: the desk for a repository, with every gate. work: does the work, proves each line it is done when, and a person accepts it."),
-			"model":      text("Model", "The model its runs use."),
-			"image":      text("Image", "The image its sandbox starts from."),
 			"reach":      text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
 			"tools":      text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
 			"offered":    text("Offered on", "The work kinds whose items it may be handed."),
-			"tested":     text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group."),
+			"tested":     text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says so when its model has no entry or no price in the catalog."),
 		},
 	}
+	fields, relations := bp["fields"].(map[string]any), map[string]any{}
+	if models := h.prog.Models.Blueprint; models != "" {
+		relations["model"] = map[string]any{"target": models, "title": "Model", "inverseTitle": "Agent templates",
+			"description": "The model its runs use. Its runs' model cost is read from the prices on that entry."}
+	} else {
+		fields["model"] = text("Model", "The model its runs use.")
+	}
+	if images := h.prog.Images.Blueprint; images != "" {
+		relations["image"] = map[string]any{"target": images, "title": "Image", "inverseTitle": "Agent templates",
+			"description": "The image its sandbox starts from, by its tag. A digest the template pins is its own."}
+	} else {
+		fields["image"] = text("Image", "The image its sandbox starts from.")
+	}
+	if len(relations) > 0 {
+		bp["relations"] = relations
+	}
+	return bp
 }
 
 func runBlueprint() orrery.Blueprint {
@@ -62,7 +82,7 @@ func runBlueprint() orrery.Blueprint {
 	return orrery.Blueprint{
 		"id":          RunBlueprint,
 		"title":       "Agent run",
-		"description": "One run of an agent template on an item handed to it: who it is for, where it stands, what it was asked and proved, how long its sandbox ran, the tokens Graft's gate counted, and what it cost at the program's prices.",
+		"description": "One run of an agent template on an item handed to it: who it is for, where it stands, what it was asked and proved, how long its sandbox ran, the tokens Graft's gate counted, and what it cost at list prices: each model's from its catalog entry, the sandbox's from the program.",
 		"icon":        "play",
 		"fields": map[string]any{
 			"state":               map[string]any{"type": "string", "title": "State", "description": "Where the run stands in Graft."},
@@ -80,8 +100,8 @@ func runBlueprint() orrery.Blueprint {
 			"sandbox_run":         link("Sandbox", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
 			"sandbox_seconds":     num("Sandbox time", "How long the run's sandboxes ran, in seconds: every span from a start or a resume to the suspend or end after it. Time suspended is not in it."),
 			"cost_sandbox_usd":    costField("Cost: sandbox", "Sandbox time at the program's price per hour, in US dollars. Empty while the program gives the template's sandbox no price."),
-			"cost_model_usd":      costField("Cost: model", "The tokens Graft's gate counted, at the program's price for each model, in US dollars. Empty while a model has no price, or a call's usage could not be read."),
-			"cost_usd":            costField("Cost", "The run's sandbox and model costs together, in US dollars, while both are known; empty otherwise. A list price from the program's sheet, never the bill."),
+			"cost_model_usd":      costField("Cost: model", "The tokens Graft's gate counted, at each model's prices on its catalog entry, in US dollars. Empty while a model has no entry or no price, its entry could not be read, or a call's usage could not be read."),
+			"cost_usd":            costField("Cost", "The run's sandbox and model costs together, in US dollars, while both are known; empty otherwise. List prices, never the bill."),
 			"cost_runtime_usd":    costField("Cost: runtime's word", "What the run's agents spent, in US dollars, as the agent runtime reported. Kept beside the gate's count, never added to it."),
 			"tokens_input":        num("Tokens in", "Input tokens the gate counted, uncached."),
 			"tokens_output":       num("Tokens out", "Output tokens the gate counted."),
@@ -104,7 +124,7 @@ func (h *Hub) offerTemplates(ctx context.Context) error {
 	if offered {
 		return nil
 	}
-	if _, err := h.source.OfferBlueprints(ctx, []orrery.Blueprint{templateBlueprint(), runBlueprint()}); err != nil {
+	if _, err := h.source.OfferBlueprints(ctx, []orrery.Blueprint{h.templateBlueprint(), runBlueprint()}); err != nil {
 		return fmt.Errorf("offer %s and %s: %w", program.TemplateBlueprint, RunBlueprint, err)
 	}
 	h.mu.Lock()
@@ -147,10 +167,23 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested bool,
 	if tested {
 		state = "passed"
 	}
-	body := map[string]any{
-		"title": t.Name,
-		"fields": map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "model": t.Model, "image": t.Image,
-			"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state},
+	state += h.missingLinks(ctx, t)
+	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline,
+		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state}
+	relations := map[string]any{}
+	if model := h.prog.ModelEntity(t.Model); model != "" {
+		relations["model"] = model
+	} else {
+		fields["model"] = t.Model
+	}
+	if image := h.prog.ImageEntity(t.Image); image != "" {
+		relations["image"] = image
+	} else {
+		fields["image"] = t.Image
+	}
+	body := map[string]any{"title": t.Name, "fields": fields}
+	if len(relations) > 0 {
+		body["relations"] = relations
 	}
 	if vet {
 		body["vet"] = true
@@ -187,7 +220,7 @@ type Task struct {
 }
 
 // Meter is what Graft counted of a run: the gate's model calls and their
-// tokens, its sandbox's time, and their costs at the program's prices. A
+// tokens, its sandbox's time, and their costs at list prices. A
 // nil cost is unknown, never zero.
 type Meter struct {
 	Calls, UnknownCalls                  int64

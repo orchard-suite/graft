@@ -43,6 +43,8 @@ type fakeHub struct {
 	auth    map[string]string
 	teams   map[string][]string
 	answers map[string]string
+	// codes are the statuses the hub answers with, by method and path.
+	codes map[string]int
 	// store, when set, keeps each entity's fields as the hub would, by
 	// blueprint/key.
 	store map[string]map[string]any
@@ -50,11 +52,17 @@ type fakeHub struct {
 
 func setup(t *testing.T, teams map[string][]string) (*Hub, *fakeHub, *program.Program) {
 	t.Helper()
-	prog, err := program.Parse([]byte(file))
+	return setupFile(t, file, teams)
+}
+
+// setupFile is setup with a program file of the test's own.
+func setupFile(t *testing.T, doc string, teams map[string][]string) (*Hub, *fakeHub, *program.Program) {
+	t.Helper()
+	prog, err := program.Parse([]byte(doc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	fk := &fakeHub{bodies: map[string]map[string]any{}, raw: map[string]string{}, auth: map[string]string{}, teams: teams}
+	fk := &fakeHub{bodies: map[string]map[string]any{}, raw: map[string]string{}, auth: map[string]string{}, teams: teams, codes: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fk.mu.Lock()
 		defer fk.mu.Unlock()
@@ -69,6 +77,11 @@ func setup(t *testing.T, teams map[string][]string) (*Hub, *fakeHub, *program.Pr
 		}
 		if fk.store != nil {
 			fk.keep(r.Method, r.URL.Path, fk.raw[key])
+		}
+		if code, ok := fk.codes[key]; ok {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":"answered by the test"}`))
+			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/targets") {
 			t.Errorf("a lane is never read from where the hub lets a person ask: %s", r.URL)

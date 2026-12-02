@@ -24,7 +24,8 @@ the forge's hook ─secret─▶└───────────────
   the forge's credential. `tool` and `evidence` are the agent's handle.
 - `internal/program`: the program file, a repository's `graft.yaml`, and
   the agent templates in the folder the program file names
-  (`template.go`), and the price sheet (`prices.go`), parsed strictly. An unknown key is an error, so a typo cannot switch a
+  (`template.go`), the catalog blueprints a template's model and image
+  link to (`links.go`), and the price sheet (`prices.go`), parsed strictly. An unknown key is an error, so a typo cannot switch a
   fence off.
 - `internal/config`: the environment. Where to listen, where to keep
   things, and the addresses and credentials of what Graft talks to.
@@ -416,8 +417,21 @@ whenever its request is shown, at each start, suspend, resume, and end of
 its sandbox, and at most every 30 seconds while the gate counts its model
 calls (below, Spend).
 
+A template's model and image are links, not copies (GRF-5009,
+`hub/links.go`). Where the program file names `models.blueprint`, the
+`agent_template` blueprint is offered with a relation `model` to it, and
+each entry relates to `<blueprint>:<model>`; `images.blueprint` gives the
+relation `image`, to `<blueprint>:<registry/repository:tag>`, a pinned
+digest left out (`program.ImageKey`). Graft never offers either target:
+the hub relates only to a blueprint it holds, and an entry's relation to
+an entity not yet there waits for it. Where the program names no
+blueprint for one, the template says it as a text field instead. Each
+write of a template reads both entries (`missingLinks`), and a missing one
+is said in its `tested` field and logged; the template runs all the same.
+
 Both blueprints are offered in the hub's own shape, an `id` and `fields`
-of the hub's types. The hub creates one it lacks, and adds to one it
+of the hub's types, and relations as the hub reads them: a `target`
+blueprint, with a title. The hub creates one it lacks, and adds to one it
 already holds every field that one lacks, however a person made it; one
 defined in git or by the hub itself is kept as it is.
 
@@ -812,12 +826,17 @@ Graft also counts what a run costs where it can see it (GRF-6007,
   for), `suspend`, `resume`, and `end` in `sandbox_events`.
   `store.SandboxTime` sums each span from a start or a resume to the next
   event; the last, while it runs, until now.
-- **Prices.** The program file's `prices` (`program/prices.go`): per
-  million tokens of each kind for each model, and per hour for a sandbox,
-  one for all templates or one a template. `meterOf` prices the gate's
-  tokens and the sandbox's time; a model with no price, a call of unknown
-  usage, or a sandbox with no price leaves that cost unknown, and the run's
-  `cost_usd` is their sum only while both are known.
+- **Prices.** A model's are its catalog entry's (`hub.ModelPrice`): the
+  entity keyed by the model each gate row names, in the blueprint
+  `models.blueprint` names, read with the machine token and kept five
+  minutes, an entry's absence too; a failed read is never kept. A
+  sandbox's are the program file's `prices.sandbox`
+  (`program/prices.go`), per hour, one for all templates or one a
+  template. `meterOf` prices the gate's tokens and the sandbox's time; a
+  model with no entry or no price, an entry not read, a call of unknown
+  usage, or a sandbox with no price leaves that cost unknown, and the
+  run's `cost_usd` is their sum only while both are known. The retired
+  `prices.models` is refused at parse.
 - **The run's entry.** `showRun` writes `agent_run` with the time, the
   tokens and calls, both costs and their sum, the runtime's figure
   (`cost_runtime_usd`) and whether it saw more tokens than the gate
