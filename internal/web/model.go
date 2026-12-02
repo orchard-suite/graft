@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/orchard-suite/graft/internal/desk"
+	"github.com/orchard-suite/graft/internal/store"
 )
 
 // Model is the model's door on the handle port (GRF-2009). No model
@@ -31,10 +33,28 @@ type Model struct {
 	// its loopback, which presents no session's secret: a call from the
 	// loopback is taken.
 	Shared bool
+	// Models are the models the program names: a metric labels a call by
+	// one of them, and any other as "other", so its labels stay a fixed set.
+	Models map[string]bool
 }
 
-var modelCalls, _ = otel.Meter("graft").Int64Counter("graft.gate.model_calls",
-	metric.WithDescription("Model calls the gate passed from a sandbox to the model provider, by how each was taken."))
+var (
+	modelCalls, _ = otel.Meter("graft").Int64Counter("graft.gate.model_calls",
+		metric.WithDescription("Model calls the gate passed from a sandbox to the model provider, by how each was taken."))
+	gateTokens, _ = otel.Meter("graft").Int64Counter("graft.gate.tokens",
+		metric.WithDescription("Tokens the gate read from the model's answers, by model and kind (input, output, cache_read, cache_write)."))
+	gateMetered, _ = otel.Meter("graft").Int64Counter("graft.gate.metered",
+		metric.WithDescription("Model answers the gate read, by model and whether their usage was read (known) or not (unknown)."))
+)
+
+// modelLabel is a model as a metric labels it: one the program names, or
+// other.
+func (m *Model) modelLabel(model string) string {
+	if m.Models[model] {
+		return model
+	}
+	return "other"
+}
 
 // modelPaths are the model's paths a sandbox may reach.
 func modelPath(method, path string) bool {
@@ -66,7 +86,8 @@ func (s *Server) modelDoor() http.Handler {
 			writeError(w, http.StatusNotFound, "the gate passes the model's messages alone")
 			return
 		}
-		if !s.fromSession(r) {
+		session, ok := s.fromSession(r)
+		if !ok {
 			count("refused")
 			s.log.WarnContext(r.Context(), "model call refused: no session's secret")
 			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret")
@@ -97,6 +118,14 @@ func (s *Server) modelDoor() http.Handler {
 					pr.Out.Header.Set(s.model.Header, credential)
 				}
 			},
+			// A message's answer is counted against the session's request
+			// as it passes; nothing else the gate passes costs tokens.
+			ModifyResponse: func(resp *http.Response) error {
+				if path == "/v1/messages" {
+					meterAnswer(resp, func(model string, t store.Tokens, known bool) { s.counted(r.Context(), session, model, t, known) })
+				}
+				return nil
+			},
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 				s.log.WarnContext(r.Context(), "model call failed at the gate", "error", err)
 				writeError(w, http.StatusBadGateway, "the model did not answer")
@@ -107,15 +136,42 @@ func (s *Server) modelDoor() http.Handler {
 	})
 }
 
-// fromSession says the call comes from an agent session that runs now:
-// it carries that session's secret, it comes from the address of a
-// sandbox a session runs in, or, in the shared kind, it comes from the
-// pod's own loopback.
-func (s *Server) fromSession(r *http.Request) bool {
+// counted keeps what the gate read of one model call: against the
+// session's request where the call names one, and in the metrics always.
+func (s *Server) counted(ctx context.Context, session, model string, t store.Tokens, known bool) {
+	ctx = context.WithoutCancel(ctx)
+	label := s.model.modelLabel(model)
+	usage := "unknown"
+	if known {
+		usage = "known"
+		for kind, n := range map[string]int64{"input": t.Input, "output": t.Output, "cache_read": t.CacheRead, "cache_write": t.CacheWrite} {
+			gateTokens.Add(ctx, n, metric.WithAttributes(attribute.String("model", label), attribute.String("kind", kind)))
+		}
+	}
+	gateMetered.Add(ctx, 1, metric.WithAttributes(attribute.String("model", label), attribute.String("usage", usage)))
+	if session == "" {
+		// The shared engine's calls name no session: they are counted here
+		// alone, and each run's record says the runtime saw more.
+		return
+	}
+	if model == "" {
+		model = "unknown"
+	}
+	if err := s.desk.CountCall(ctx, session, desk.ModelCall{Model: model, Tokens: t, Known: known}); err != nil {
+		s.log.ErrorContext(ctx, "a model call's usage was not kept", "error", err)
+	}
+}
+
+// fromSession says the call comes from an agent session that runs now,
+// and answers whom the session is for: it carries that session's secret,
+// or it comes from the address of a sandbox a session runs in. In the
+// shared kind, a call from the pod's own loopback is taken too, and names
+// no session.
+func (s *Server) fromSession(r *http.Request) (string, bool) {
 	if s.model.Shared {
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 			if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-				return true
+				return "", true
 			}
 		}
 	}
@@ -123,20 +179,21 @@ func (s *Server) fromSession(r *http.Request) bool {
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
 	}
+	var owner string
 	var err error
 	if secret != "" {
-		_, err = s.desk.Session(r.Context(), secret)
+		owner, err = s.desk.Session(r.Context(), secret)
 	} else {
 		// A sandbox claimed warm from a pool holds no secret: its address
 		// is bound to its session while the session runs.
 		host, _, splitErr := net.SplitHostPort(r.RemoteAddr)
 		if splitErr != nil {
-			return false
+			return "", false
 		}
-		_, err = s.desk.SessionAt(r.Context(), host)
+		owner, err = s.desk.SessionAt(r.Context(), host)
 	}
 	if err != nil && !errors.Is(err, desk.ErrNoHandle) {
 		s.log.ErrorContext(r.Context(), "session not read", "error", err)
 	}
-	return err == nil
+	return owner, err == nil
 }

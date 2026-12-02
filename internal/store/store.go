@@ -193,6 +193,27 @@ CREATE TABLE sessions (
 	// warm before the session was named, so its engine holds no secret.
 	`ALTER TABLE sessions ADD COLUMN address TEXT NOT NULL DEFAULT '';
 CREATE INDEX sessions_address ON sessions (address) WHERE address <> '';`,
+	// What the gate counted of each request's model calls, by model, and
+	// each start, suspend, resume, and end of its sandbox (GRF-6007).
+	`CREATE TABLE gate_usage (
+  request TEXT NOT NULL,
+  model TEXT NOT NULL,
+  calls BIGINT NOT NULL,
+  unknown BIGINT NOT NULL,
+  input BIGINT NOT NULL,
+  output BIGINT NOT NULL,
+  cache_read BIGINT NOT NULL,
+  cache_write BIGINT NOT NULL,
+  PRIMARY KEY (request, model)
+);
+CREATE TABLE sandbox_events (
+  id BIGSERIAL PRIMARY KEY,
+  request TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
+  event TEXT NOT NULL,
+  run TEXT NOT NULL
+);
+CREATE INDEX sandbox_events_request ON sandbox_events (request, at);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

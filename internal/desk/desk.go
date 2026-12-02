@@ -137,13 +137,16 @@ type Desk struct {
 	kinds   map[string]vantage.Kind
 	work    map[string]string
 	claimed map[string]time.Time
+	// metered is when each request's run record was last written for a
+	// model call the gate counted.
+	metered map[string]time.Time
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
 		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, secrets: map[string]string{}, listened: map[string]time.Time{}, runs: map[string]*live{},
-		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}}
+		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}}
 }
 
 // tracker is the hub as the agent that works the request signs in to it:
@@ -303,17 +306,7 @@ func (d *Desk) show(ctx context.Context, r *store.Request) {
 	}
 	if r.Template != nil {
 		// Each run of a template is an entry of its own (ORC-0060).
-		run := hub.Run{ID: r.ID, Template: r.Template.Name, Version: r.Template.Version, State: r.State, Person: r.Person, URL: d.requestURL(r),
-			RequestedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Spend: hub.Spend{TotalUSD: spend.TotalUSD, AgentRuns: spend.Runs}}
-		if r.Ticket != nil {
-			run.Item = r.Ticket.URL
-		}
-		if store.Ended(r.State) {
-			run.EndedAt = r.UpdatedAt
-		}
-		if err := d.hub.PutRun(context.WithoutCancel(ctx), run); err != nil {
-			d.log.Debug("run not shown in the catalog", "request", r.ID, "error", err)
-		}
+		d.showRun(ctx, r, spend)
 	}
 	hr, ok := d.catalogRecord(r, spend)
 	if !ok {

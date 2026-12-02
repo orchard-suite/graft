@@ -155,7 +155,7 @@ func (s *Starter) box(ctx context.Context, id, address, token string) (*desk.Box
 	var lost atomic.Bool
 	watched := &watchedWorkspace{Client: ws, lost: &lost}
 	held := map[string]string{"run": id, "token": token}
-	return &desk.Box{WS: watched, RT: &ion.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Close: func(ctx context.Context) {
+	return &desk.Box{WS: watched, RT: &ion.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Timed: true, Run: id, Close: func(ctx context.Context) {
 		summary := "the session ended"
 		if lost.Load() {
 			summary = "the sandbox stopped answering"

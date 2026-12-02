@@ -214,10 +214,14 @@ func (d *Desk) resumeOrEnter(ctx context.Context, r *store.Request, t *program.T
 		if err != nil {
 			return false, err
 		}
+		asked := d.now().UTC()
 		box, err := s.Resume(ctx, d.boxFor(r, "work", t, secret), held.Held)
 		if err == nil {
 			if err := d.install(ctx, r, box, secret); err != nil {
 				return false, err
+			}
+			if box.Timed {
+				d.sandboxEvent(ctx, r, store.SandboxResume, asked, box.Run)
 			}
 			fmt.Fprintf(log, "resumed the run's own sandbox, suspended at %s\n", held.At.Format(time.RFC3339))
 			d.note(ctx, r, r.State, "resumed the run's own sandbox")
@@ -229,6 +233,7 @@ func (d *Desk) resumeOrEnter(ctx context.Context, r *store.Request, t *program.T
 		if err := s.Drop(context.WithoutCancel(ctx), held.Held); err != nil {
 			d.log.Warn("suspended sandbox not dropped", "request", r.ID, "error", err)
 		}
+		d.sandboxEvent(ctx, r, store.SandboxEnd, d.now().UTC(), held.Held["run"])
 	}
 	return false, d.enterBox(ctx, r, "work", t)
 }
@@ -251,6 +256,9 @@ func (d *Desk) suspend(ctx context.Context, r *store.Request, t *program.Templat
 		return
 	}
 	r.Work.Suspended = &store.Suspended{Held: box.Held, At: at, Until: until}
+	if box.Timed {
+		d.sandboxEvent(ctx, r, store.SandboxSuspend, d.now().UTC(), box.Run)
+	}
 	// The sandbox stays, suspended; its session ends with the stage.
 	d.mu.Lock()
 	delete(d.open, r.ID)
@@ -271,6 +279,8 @@ func (d *Desk) dropSnapshot(ctx context.Context, r *store.Request) {
 			return
 		}
 	}
+	// A suspended sandbox ran no time since its suspend; its end closes it.
+	d.sandboxEvent(ctx, r, store.SandboxEnd, d.now().UTC(), r.Work.Suspended.Held["run"])
 	r.Work.Suspended = nil
 }
 

@@ -278,7 +278,13 @@ func serve(log *slog.Logger) error {
 	if err != nil || upstream.Host == "" {
 		return fmt.Errorf("GRAFT_MODEL_URL %q is not an address", cfg.ModelURL)
 	}
-	site.WithModel(&web.Model{Upstream: upstream, KeyFile: cfg.ModelKeyFile, Header: cfg.ModelKeyHeader, Shared: cfg.Sandbox == config.SandboxShared})
+	models := prog.Models()
+	for _, m := range []string{cfg.ScreenModel, cfg.InvestigateModel, cfg.BuildModel} {
+		if m != "" {
+			models[m] = true
+		}
+	}
+	site.WithModel(&web.Model{Upstream: upstream, KeyFile: cfg.ModelKeyFile, Header: cfg.ModelKeyHeader, Shared: cfg.Sandbox == config.SandboxShared, Models: models})
 	servers := []*http.Server{
 		{Addr: cfg.Listen, Handler: kittelemetry.Handler(site.Session(auth.Middleware(cfg.AuthMode, log)), "session"), ReadHeaderTimeout: 10 * time.Second},
 		// The agent's CLI reaches this one from inside the sandbox.

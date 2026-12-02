@@ -52,6 +52,7 @@ var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 // fakeDesk keeps what was submitted and answers lanes from a table of
 // person to lanes.
 type fakeDesk struct {
+	counted  []countedCall
 	st       *store.Store
 	lanes    map[string][]string
 	subs     []desk.Submission
@@ -159,6 +160,16 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 	}
 	return "", desk.ErrNoHandle
 }
+func (f *fakeDesk) CountCall(_ context.Context, request string, c desk.ModelCall) error {
+	f.counted = append(f.counted, countedCall{request, c})
+	return nil
+}
+
+type countedCall struct {
+	request string
+	call    desk.ModelCall
+}
+
 func (f *fakeDesk) Session(_ context.Context, secret string) (string, error) {
 	if secret == "live-secret" {
 		return "r1", nil

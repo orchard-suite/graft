@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -23,18 +24,23 @@ import (
 // RunBlueprint is the catalog blueprint of a run of an agent template.
 const RunBlueprint = "agent_run"
 
+// The blueprints are offered in the hub's own shape: an id, and fields of
+// its types. The hub creates one it lacks, and adds to one it holds the
+// fields that one lacks, however it was made, unless it is defined in git
+// or by the hub itself.
+
 func templateBlueprint() orrery.Blueprint {
 	text := func(title, description string) map[string]any {
 		return map[string]any{"type": "string", "title": title, "description": description}
 	}
 	return orrery.Blueprint{
-		"identifier":  program.TemplateBlueprint,
+		"id":          program.TemplateBlueprint,
 		"title":       "Agent template",
 		"description": "One kind of agent an estate runs through Graft: its version, who answers for it, its model and image, its tools and how each gets its authority, and what its sandbox may reach. Who may hand it work is the access of its action.",
 		"icon":        "bot",
-		"schema": map[string]any{
+		"fields": map[string]any{
 			"version":    map[string]any{"type": "number", "title": "Version", "description": "Raised by each change to the template's file; each new version waits to be vetted again where the hub holds this blueprint."},
-			"owner":      text("Owner", "Who answers for the template, by sign-in."),
+			"owner":      map[string]any{"type": "user", "title": "Owner", "description": "Who answers for the template, by sign-in."},
 			"discipline": text("Discipline", "change: the desk for a repository, with every gate. work: does the work, proves each line it is done when, and a person accepts it."),
 			"model":      text("Model", "The model its runs use."),
 			"image":      text("Image", "The image its sandbox starts from."),
@@ -47,25 +53,44 @@ func templateBlueprint() orrery.Blueprint {
 }
 
 func runBlueprint() orrery.Blueprint {
-	text := func(title, description string) map[string]any {
-		return map[string]any{"type": "string", "title": title, "description": description}
+	num := func(title, description string) map[string]any {
+		return map[string]any{"type": "number", "title": title, "description": description}
+	}
+	link := func(title, description string) map[string]any {
+		return map[string]any{"type": "url", "title": title, "description": description}
 	}
 	return orrery.Blueprint{
-		"identifier":  RunBlueprint,
+		"id":          RunBlueprint,
 		"title":       "Agent run",
-		"description": "One run of an agent template on an item handed to it: who it is for, where it stands, and what its agents spent.",
+		"description": "One run of an agent template on an item handed to it: who it is for, where it stands, what it was asked and proved, how long its sandbox ran, the tokens Graft's gate counted, and what it cost at the program's prices.",
 		"icon":        "play",
-		"schema": map[string]any{
-			"state":        text("State", "Where the run stands in Graft."),
-			"version":      map[string]any{"type": "number", "title": "Version", "description": "The template's version the run took."},
-			"requested_by": text("For", "Who handed the item over, by sign-in."),
-			"item":         text("Item", "The item the run works, in the hub that tracks it."),
-			"url":          text("In Graft", "The run's request in Graft."),
-			"requested_at": map[string]any{"type": "string", "format": "date-time", "title": "Handed over"},
-			"updated_at":   map[string]any{"type": "string", "format": "date-time", "title": "Updated"},
-			"ended_at":     map[string]any{"type": "string", "format": "date-time", "title": "Ended"},
-			"cost_usd":     costField("Spent", "What the run's agents spent, in US dollars, as the runtime reported."),
-			"agent_runs":   map[string]any{"type": "number", "title": "Agent runs", "description": "How many agent runs it took."},
+		"fields": map[string]any{
+			"state":               map[string]any{"type": "string", "title": "State", "description": "Where the run stands in Graft."},
+			"version":             num("Version", "The template's version the run took."),
+			"requested_by":        map[string]any{"type": "user", "title": "For", "description": "Who handed the item over, by sign-in."},
+			"item":                link("Item", "The item the run works, in the hub that tracks it."),
+			"url":                 link("In Graft", "The run's request in Graft."),
+			"requested_at":        map[string]any{"type": "datetime", "title": "Handed over"},
+			"updated_at":          map[string]any{"type": "datetime", "title": "Updated"},
+			"ended_at":            map[string]any{"type": "datetime", "title": "Ended"},
+			"tasks":               map[string]any{"type": "markdown", "title": "Tasks", "description": "Each line of the item the run was asked to do, and whether it was proven."},
+			"summary":             map[string]any{"type": "markdown", "title": "Summary", "description": "How the run ended, in its agent's own words."},
+			"log_url":             link("Log", "The run's log in Graft."),
+			"output_url":          link("Output", "The newest file the run made, on its item."),
+			"sandbox_run":         link("Sandbox", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
+			"sandbox_seconds":     num("Sandbox time", "How long the run's sandboxes ran, in seconds: every span from a start or a resume to the suspend or end after it. Time suspended is not in it."),
+			"cost_sandbox_usd":    costField("Cost: sandbox", "Sandbox time at the program's price per hour, in US dollars. Empty while the program gives the template's sandbox no price."),
+			"cost_model_usd":      costField("Cost: model", "The tokens Graft's gate counted, at the program's price for each model, in US dollars. Empty while a model has no price, or a call's usage could not be read."),
+			"cost_usd":            costField("Cost", "The run's sandbox and model costs together, in US dollars, while both are known; empty otherwise. A list price from the program's sheet, never the bill."),
+			"cost_runtime_usd":    costField("Cost: runtime's word", "What the run's agents spent, in US dollars, as the agent runtime reported. Kept beside the gate's count, never added to it."),
+			"tokens_input":        num("Tokens in", "Input tokens the gate counted, uncached."),
+			"tokens_output":       num("Tokens out", "Output tokens the gate counted."),
+			"tokens_cache_read":   num("Tokens: cache read", "Input tokens the gate counted read from the model's cache."),
+			"tokens_cache_write":  num("Tokens: cache write", "Input tokens the gate counted written to the model's cache."),
+			"model_calls":         num("Model calls", "Model calls the gate passed for the run."),
+			"model_calls_unknown": num("Model calls: usage unknown", "Calls whose answer's usage could not be read. They add no tokens, and leave the model cost unknown."),
+			"tokens_unseen":       map[string]any{"type": "boolean", "title": "Runtime saw more", "description": "The agent runtime reported more tokens than the gate counted: some of the run's model calls were not counted against it."},
+			"agent_runs":          num("Agent runs", "How many agent runs it took."),
 		},
 		"relations": map[string]any{"template": map[string]any{"target": program.TemplateBlueprint}},
 	}
@@ -142,7 +167,37 @@ type Run struct {
 	ID, Template, State, Person, Item, URL string
 	Version                                int
 	RequestedAt, UpdatedAt, EndedAt        time.Time
-	Spend                                  Spend
+	// Spend is what its agents spent, as the runtime reported (GRF-6004).
+	Spend Spend
+	// Tasks are the item's lines it was asked to do; Summary how it ended,
+	// in its agent's words.
+	Tasks   []Task
+	Summary string
+	// LogURL, OutputURL, and SandboxRun are where to look: its log, the
+	// newest file it made, and the sandbox service's record of its sandbox.
+	LogURL, OutputURL, SandboxRun string
+	// Meter is what Graft counted of it itself (GRF-6007).
+	Meter Meter
+}
+
+// Task is one line of the item a run was asked to do.
+type Task struct {
+	Text   string
+	Proven bool
+}
+
+// Meter is what Graft counted of a run: the gate's model calls and their
+// tokens, its sandbox's time, and their costs at the program's prices. A
+// nil cost is unknown, never zero.
+type Meter struct {
+	Calls, UnknownCalls                  int64
+	Input, Output, CacheRead, CacheWrite int64
+	// RuntimeTokens are every token the runtime reported, to say whether it
+	// saw more than the gate.
+	RuntimeTokens int64
+	// SandboxSeconds is nil while no sandbox of the run was counted.
+	SandboxSeconds       *float64
+	ModelUSD, SandboxUSD *float64
 }
 
 // PutRun writes a run of a template as its catalog entry. The entry is a
@@ -153,13 +208,47 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 	}
 	fields := map[string]any{"state": r.State, "version": r.Version}
 	for k, v := range map[string]string{"requested_by": r.Person, "item": r.Item, "url": r.URL,
-		"requested_at": stamp(r.RequestedAt), "updated_at": stamp(r.UpdatedAt), "ended_at": stamp(r.EndedAt)} {
+		"requested_at": stamp(r.RequestedAt), "updated_at": stamp(r.UpdatedAt), "ended_at": stamp(r.EndedAt),
+		"summary": r.Summary, "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun} {
 		if v != "" {
 			fields[k] = v
 		}
 	}
+	if len(r.Tasks) > 0 {
+		var b strings.Builder
+		for _, t := range r.Tasks {
+			mark := "not proven"
+			if t.Proven {
+				mark = "proven"
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", mark, strings.Join(strings.Fields(t.Text), " "))
+		}
+		fields["tasks"] = b.String()
+	}
 	if r.Spend.AgentRuns > 0 {
-		fields["cost_usd"], fields["agent_runs"] = cents(r.Spend.TotalUSD), r.Spend.AgentRuns
+		fields["cost_runtime_usd"], fields["agent_runs"] = cents(r.Spend.TotalUSD), r.Spend.AgentRuns
+	}
+	m := r.Meter
+	gate := m.Input + m.Output + m.CacheRead + m.CacheWrite
+	if m.Calls > 0 {
+		fields["model_calls"], fields["model_calls_unknown"] = m.Calls, m.UnknownCalls
+		fields["tokens_input"], fields["tokens_output"], fields["tokens_cache_read"], fields["tokens_cache_write"] = m.Input, m.Output, m.CacheRead, m.CacheWrite
+	}
+	if m.Calls > 0 || m.RuntimeTokens > 0 {
+		fields["tokens_unseen"] = m.RuntimeTokens > gate
+	}
+	if m.SandboxSeconds != nil {
+		fields["sandbox_seconds"] = math.Round(*m.SandboxSeconds)
+	}
+	if m.ModelUSD != nil {
+		fields["cost_model_usd"] = cents(*m.ModelUSD)
+	}
+	if m.SandboxUSD != nil {
+		fields["cost_sandbox_usd"] = cents(*m.SandboxUSD)
+	}
+	if m.ModelUSD != nil && m.SandboxUSD != nil {
+		// The sum of the two as the record shows them, to the cent.
+		fields["cost_usd"] = cents(cents(*m.ModelUSD) + cents(*m.SandboxUSD))
 	}
 	return h.source.Put(ctx, orrery.Entity{Blueprint: RunBlueprint, Key: h.prog.Name + "-" + r.ID, Title: r.Template + " for " + r.Person, Fields: fields,
 		Relations: map[string]any{"template": program.TemplateEntity(r.Template)}})
