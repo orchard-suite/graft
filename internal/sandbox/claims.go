@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/runtime/ion"
+	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
 
@@ -143,6 +145,10 @@ func (c *Claims) check(ctx context.Context, pool, image string) error {
 	return nil
 }
 
+// Claims suspends a sandbox and resumes the same one, where the cluster's
+// agent sandbox service keeps pod snapshots (GRF-1002).
+var _ desk.Suspends = (*Claims)(nil)
+
 // ClaimableEnv is the setting that lets a sandbox's workspace take its
 // token from Graft's first call.
 const ClaimableEnv = "GRAFT_WORKSPACE_CLAIMABLE"
@@ -267,5 +273,101 @@ func (c *Claims) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
 		return nil, fmt.Errorf("sandbox %s: %w", name, err)
 	}
 	c.Log.Info("sandbox claimed", "claim", name, "sandbox", cl.Status.Sandbox.Name, "pool", pool, "stage", f.Stage)
-	return &desk.Box{WS: ws, RT: &ion.Remote{In: ws, Scratch: c.WorkDir}, Address: ip, Close: shut}, nil
+	held := map[string]string{"claim": name, "sandbox": cl.Status.Sandbox.Name, "token": ws.Token}
+	return &desk.Box{WS: ws, RT: &ion.Remote{In: ws, Scratch: c.WorkDir}, Address: ip, Held: held, Close: shut}, nil
+}
+
+func (c *Claims) sandboxes() string {
+	return "/apis/" + sandboxGroup + "/namespaces/" + c.Namespace + "/sandboxes"
+}
+
+// mode sets a sandbox's operating mode: Suspended keeps its disk and its
+// memory in a snapshot and runs nothing; Running restores the latest.
+func (c *Claims) mode(ctx context.Context, sandbox, mode string) error {
+	_, err := c.callAs(ctx, http.MethodPatch, c.sandboxes()+"/"+sandbox, "application/merge-patch+json",
+		map[string]any{"spec": map[string]any{"operatingMode": mode}}, nil)
+	return err
+}
+
+// Suspend suspends a claimed sandbox (GRF-1002), and moves its claim's end
+// to until, so the sandbox and its snapshot end then should Graft not
+// delete them first. The service restores a sandbox only from its own
+// snapshots, so no other run starts from this one.
+func (c *Claims) Suspend(ctx context.Context, held map[string]string, until time.Time) error {
+	if held["claim"] == "" || held["sandbox"] == "" {
+		return fmt.Errorf("no claimed sandbox to suspend")
+	}
+	if _, err := c.callAs(ctx, http.MethodPatch, c.ext("sandboxclaims")+"/"+held["claim"], "application/merge-patch+json",
+		map[string]any{"spec": map[string]any{"lifecycle": map[string]any{"shutdownTime": until.Add(time.Hour).UTC().Format(time.RFC3339), "shutdownPolicy": "Delete"}}}, nil); err != nil {
+		return fmt.Errorf("claim %s: %w", held["claim"], err)
+	}
+	if err := c.mode(ctx, held["sandbox"], "Suspended"); err != nil {
+		return fmt.Errorf("sandbox %s: %w", held["sandbox"], err)
+	}
+	c.Log.Info("sandbox suspended", "claim", held["claim"], "until", until)
+	return nil
+}
+
+// Resume runs the same sandbox again and answers its box. Its workspace
+// kept the token it took, where its memory was restored; one started
+// again takes the same token anew.
+func (c *Claims) Resume(ctx context.Context, f desk.BoxFor, held map[string]string) (*desk.Box, error) {
+	name := held["claim"]
+	if name == "" || held["sandbox"] == "" || held["token"] == "" {
+		return nil, fmt.Errorf("no suspended sandbox to resume")
+	}
+	if err := c.mode(ctx, held["sandbox"], "Running"); err != nil {
+		return nil, fmt.Errorf("sandbox %s: %w", held["sandbox"], err)
+	}
+	wait, cancel := context.WithTimeout(ctx, c.StartWait)
+	defer cancel()
+	var cl claim
+	for !cl.ready() {
+		code, err := c.call(wait, http.MethodGet, c.ext("sandboxclaims")+"/"+name, nil, &cl)
+		if code == http.StatusNotFound {
+			return nil, fmt.Errorf("claim %s is gone", name)
+		}
+		if err != nil && wait.Err() == nil {
+			c.Log.Warn("claim not read; reading again", "claim", name, "error", err)
+		}
+		if cl.ready() {
+			break
+		}
+		select {
+		case <-wait.Done():
+			return nil, fmt.Errorf("sandbox %s did not run again within %s", held["sandbox"], c.StartWait)
+		case <-time.After(2 * time.Second):
+		}
+	}
+	if cl.Status.Sandbox.Name != held["sandbox"] {
+		return nil, fmt.Errorf("claim %s is bound to another sandbox now", name)
+	}
+	ip := cl.Status.Sandbox.PodIPs[0]
+	address := c.address
+	if address == nil {
+		address = podAddress
+	}
+	ws := workspace.NewClient(address(ip, c.Port))
+	ws.Token = held["token"]
+	if _, err := ws.Run(ctx, io.Discard, shell.Cmd{Dir: c.WorkDir, Args: []string{"true"}}); err != nil {
+		// A workspace started again holds no token: it takes the same one.
+		if err := ws.Claim(ctx, held["token"]); err != nil {
+			return nil, fmt.Errorf("sandbox %s: %w", held["sandbox"], err)
+		}
+	}
+	c.Log.Info("sandbox resumed", "claim", name, "stage", f.Stage)
+	shut := func(ctx context.Context) {
+		if err := c.release(ctx, name); err != nil {
+			c.Log.Error("sandbox not released", "claim", name, "error", err)
+		}
+	}
+	return &desk.Box{WS: ws, RT: &ion.Remote{In: ws, Scratch: c.WorkDir}, Address: ip, Held: held, Close: shut}, nil
+}
+
+// Drop lets a suspended sandbox go, and its snapshot with it.
+func (c *Claims) Drop(ctx context.Context, held map[string]string) error {
+	if held["claim"] == "" {
+		return nil
+	}
+	return c.release(ctx, held["claim"])
 }

@@ -32,6 +32,9 @@ type Box struct {
 	// the gate takes the engine's calls from that address while the
 	// session runs (GRF-2009). Empty where the engine holds the secret.
 	Address string
+	// Held is what a service that suspends keeps to find this sandbox
+	// again (GRF-1002); nil from one that cannot.
+	Held map[string]string
 	// Close shuts the sandbox and drops everything in it.
 	Close func(ctx context.Context)
 }
@@ -65,6 +68,23 @@ type Sandboxes interface {
 	Open(ctx context.Context, f BoxFor) (*Box, error)
 }
 
+// Suspends is a sandbox service that can suspend a sandbox, keeping its
+// disk and memory, and resume the same one later (GRF-1002). What it keeps
+// to find the sandbox again is Held, which Graft keeps on the run, so any
+// copy of Graft resumes it. A service that cannot suspend leaves this
+// out, and a run that waits ends its session.
+type Suspends interface {
+	// Suspend suspends the box's sandbox until at most until: it uses no
+	// compute until resumed, and the service deletes it and its snapshot
+	// past until, should Graft not.
+	Suspend(ctx context.Context, held map[string]string, until time.Time) error
+	// Resume runs the same sandbox again, for a new session's secret, and
+	// answers its box.
+	Resume(ctx context.Context, f BoxFor, held map[string]string) (*Box, error)
+	// Drop deletes a suspended sandbox and its snapshot.
+	Drop(ctx context.Context, held map[string]string) error
+}
+
 // enter opens the box for a session of the request. A box left open by a
 // stage that was cut short is shut first.
 func (d *Desk) enter(ctx context.Context, r *store.Request, stage string) error {
@@ -83,15 +103,17 @@ func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *
 	if err != nil {
 		return err
 	}
-	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret}
-	if t != nil {
-		f.Image, f.Template, f.Reach = t.Image, t.Name, t.Reach
-	}
-	box, err := d.boxes.Open(ctx, f)
+	box, err := d.boxes.Open(ctx, d.boxFor(r, stage, t, secret))
 	if err != nil {
 		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return err
 	}
+	return d.install(ctx, r, box, secret)
+}
+
+// install takes an opened box as the request's, with its session's secret,
+// and binds the session to the sandbox's address where it has one.
+func (d *Desk) install(ctx context.Context, r *store.Request, box *Box, secret string) error {
 	if box.Address != "" {
 		if err := d.store.BindSession(ctx, HashSecret(secret), box.Address); err != nil {
 			box.Close(context.WithoutCancel(ctx))
@@ -104,6 +126,16 @@ func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *
 	d.secrets[r.ID] = secret
 	d.mu.Unlock()
 	return nil
+}
+
+// boxFor names one session's box: from a template's image where one is
+// given, with the session's secret.
+func (d *Desk) boxFor(r *store.Request, stage string, t *program.Template, secret string) BoxFor {
+	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret}
+	if t != nil {
+		f.Image, f.Template, f.Reach = t.Image, t.Name, t.Reach
+	}
+	return f
 }
 
 // openSession makes a session's secret and keeps its hash, for owner.

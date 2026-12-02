@@ -562,6 +562,18 @@ data, and can act. The gate holds it, not the prompt: the call is kept as
 an act and answers `waiting`, and the item asks the person. `/graft allow
 <n>` lets exactly that call, with exactly those inputs, through once.
 
+**A run that waits keeps its place** (GRF-1002). Where the estate's
+sandbox service can suspend a sandbox, a work run that waits for its
+person suspends its own: it keeps its disk and memory in a snapshot and
+uses no compute, and the person's answer resumes the same sandbox, so the
+run picks up exactly where it stopped. The snapshot belongs to that run
+alone, and ends with it, or when the template's wait runs out; a run
+whose snapshot ran out says so and waits for a retry. Where the service
+cannot suspend, or a sandbox does not resume, the session ends and the
+next round starts in a new sandbox from the work kept: the files the run
+put on its item go back in its `out/`. A change run keeps its place in
+its commits, as before.
+
 **Three caps.** Runs at once for each person, a budget for each run (the
 runtime stops a run at it), and a budget for each template in a window.
 Past a cap the run waits, and its item says why.

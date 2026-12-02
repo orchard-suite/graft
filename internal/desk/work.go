@@ -1,6 +1,7 @@
 package desk
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -117,14 +118,20 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	}
 	r.Held, r.NotBefore = "", time.Time{}
 	r.Template.Version = t.Version
-	if err := d.enterBox(ctx, r, "work", t); err != nil {
+	resumed, err := d.resumeOrEnter(ctx, r, t, log)
+	if err != nil {
 		return err
 	}
 	defer d.shut(ctx, r)
 	ws := d.box(r).WS
 	dir := d.dir(r)
-	for _, sub := range []string{"out", outDir} {
-		if _, err := ws.Run(ctx, log, cmdMkdir(d.cfg.WorkDir, filepath.Join(dir, sub))); err != nil {
+	if !resumed {
+		for _, sub := range []string{"out", outDir} {
+			if _, err := ws.Run(ctx, log, cmdMkdir(d.cfg.WorkDir, filepath.Join(dir, sub))); err != nil {
+				return err
+			}
+		}
+		if err := d.stageKept(ctx, r, log); err != nil {
 			return err
 		}
 	}
@@ -164,6 +171,109 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	d.record(ctx, r, fmt.Sprintf("work run round %d: %d of %d lines proven", r.Work.Round, proven(r.Work), len(r.Work.Lines)),
 		annals.Step{Verb: "request.worked", Model: t.Model, Session: session.Key, Labels: map[string]string{"template": t.Key(), "round": fmt.Sprint(r.Work.Round)}})
 	r.State = store.StateAwaitingAcceptance
+	d.suspend(ctx, r, t, log)
+	return nil
+}
+
+// resumeOrEnter resumes the run's own suspended sandbox, where it has one
+// and the service can, and otherwise opens a new one (GRF-1002). A
+// sandbox that does not resume is dropped, and the new one starts from
+// the work kept. It says whether it resumed.
+func (d *Desk) resumeOrEnter(ctx context.Context, r *store.Request, t *program.Template, log io.Writer) (bool, error) {
+	held := r.Work.Suspended
+	r.Work.Suspended = nil
+	s, ok := d.boxes.(Suspends)
+	if held != nil && ok {
+		secret, err := d.openSession(ctx, r.ID)
+		if err != nil {
+			return false, err
+		}
+		box, err := s.Resume(ctx, d.boxFor(r, "work", t, secret), held.Held)
+		if err == nil {
+			if err := d.install(ctx, r, box, secret); err != nil {
+				return false, err
+			}
+			fmt.Fprintf(log, "resumed the run's own sandbox, suspended at %s\n", held.At.Format(time.RFC3339))
+			d.note(ctx, r, r.State, "resumed the run's own sandbox")
+			return true, nil
+		}
+		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
+		fmt.Fprintf(log, "the run's sandbox did not resume (%v); a new one starts from the work kept\n", err)
+		d.log.Warn("suspended sandbox not resumed; starting from the work kept", "request", r.ID, "error", err)
+		if err := s.Drop(context.WithoutCancel(ctx), held.Held); err != nil {
+			d.log.Warn("suspended sandbox not dropped", "request", r.ID, "error", err)
+		}
+	}
+	return false, d.enterBox(ctx, r, "work", t)
+}
+
+// suspend suspends the run's sandbox while it waits for its person, where
+// the service can: it keeps its disk and memory and uses no compute, and
+// its snapshot ends when the template's wait does. Where the service
+// cannot, the session ends and the next round starts from the work kept.
+func (d *Desk) suspend(ctx context.Context, r *store.Request, t *program.Template, log io.Writer) {
+	s, ok := d.boxes.(Suspends)
+	box := d.box(r)
+	if !ok || box.Held == nil {
+		return
+	}
+	at := d.now().UTC()
+	until := at.Add(t.RunWaits())
+	if err := s.Suspend(ctx, box.Held, until); err != nil {
+		fmt.Fprintf(log, "the sandbox was not suspended (%v); it ends, and the next round starts from the work kept\n", err)
+		d.log.Warn("sandbox not suspended", "request", r.ID, "error", err)
+		return
+	}
+	r.Work.Suspended = &store.Suspended{Held: box.Held, At: at, Until: until}
+	// The sandbox stays, suspended; its session ends with the stage.
+	d.mu.Lock()
+	delete(d.open, r.ID)
+	d.mu.Unlock()
+	fmt.Fprintf(log, "suspended the sandbox until %s\n", r.Work.Suspended.Until.Format(time.RFC3339))
+	d.note(ctx, r, r.State, "suspended the run's sandbox while it waits")
+}
+
+// dropSnapshot deletes a run's suspended sandbox: the run ended, or its
+// wait ran out. A snapshot outlives no run.
+func (d *Desk) dropSnapshot(ctx context.Context, r *store.Request) {
+	if r.Work == nil || r.Work.Suspended == nil {
+		return
+	}
+	if s, ok := d.boxes.(Suspends); ok {
+		if err := s.Drop(context.WithoutCancel(ctx), r.Work.Suspended.Held); err != nil {
+			d.log.Warn("suspended sandbox not dropped", "request", r.ID, "error", err)
+			return
+		}
+	}
+	r.Work.Suspended = nil
+}
+
+// keptID is the id a run's file is kept under in the store, so a new
+// sandbox starts from it.
+func keptID(name string) string { return "work:" + name }
+
+// stageKept puts the files the run kept back in a new sandbox's out/, so
+// a round that could not resume its own sandbox starts from the work kept.
+func (d *Desk) stageKept(ctx context.Context, r *store.Request, log io.Writer) error {
+	seen := map[string]bool{}
+	for i := len(r.Work.Files) - 1; i >= 0; i-- {
+		name := r.Work.Files[i].Name
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		data, err := d.store.File(ctx, r.ID, keptID(name))
+		if errors.Is(err, store.ErrNoFile) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := d.box(r).WS.Put(ctx, filepath.Join(d.dir(r), "out", name), bytes.NewReader(data)); err != nil {
+			return err
+		}
+		fmt.Fprintf(log, "kept file %s put back in out/\n", name)
+	}
 	return nil
 }
 
@@ -317,6 +427,9 @@ func (d *Desk) takeFile(ctx context.Context, r *store.Request, name string, log 
 	if err != nil {
 		fmt.Fprintf(log, "file %s not put on the item: %v\n", clean, err)
 		return "", fmt.Sprintf("%s could not be put on the item", clean)
+	}
+	if err := d.store.PutFile(ctx, r.ID, keptID(clean), data); err != nil {
+		d.log.Warn("a work run's file not kept for the next round", "request", r.ID, "error", err)
 	}
 	r.Work.Files = append(r.Work.Files, store.WorkFile{Name: clean, URL: url, Size: len(data)})
 	return url, ""
@@ -547,9 +660,31 @@ func (d *Desk) allow(r *store.Request, n int, who string) bool {
 	return false
 }
 
-// pollWork ends a work run that waited longer than its template lets it.
+// pollWork drops a waiting run's snapshot once its end comes, and stalls
+// the run, which a retry starts again from the work kept (GRF-1002); it
+// ends a work run that waited longer than its template lets it.
 func (d *Desk) pollWork(ctx context.Context, r *store.Request) error {
 	t := d.prog.Template(templateOf(r))
+	if r.Work.Suspended != nil && !d.now().Before(r.Work.Suspended.Until) && r.State == store.StateAwaitingAcceptance {
+		release, err := d.lockRequest(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		defer release()
+		cur, err := d.store.Get(ctx, r.ID)
+		if err != nil || cur.State != r.State || cur.Work.Suspended == nil {
+			return err
+		}
+		d.dropSnapshot(ctx, cur)
+		cur.Stall = &store.Stall{Stage: store.StateWorking, Cause: "it waited for you as long as its template lets it, so its sandbox's snapshot ended", At: d.now().UTC(), Tries: 1}
+		cur.State = store.StateStalled
+		d.record(ctx, cur, "snapshot ended; the run waits for a retry", annals.Step{Verb: "request.stalled", Outcome: annals.Refused, Reason: "its snapshot ran out"})
+		if err := d.saveIf(ctx, cur, r.State); err != nil {
+			return err
+		}
+		d.settleItem(ctx, cur)
+		return nil
+	}
 	if t == nil || d.now().Sub(r.UpdatedAt) < t.RunWaits() {
 		return nil
 	}

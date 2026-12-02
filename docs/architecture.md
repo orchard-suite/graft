@@ -148,6 +148,18 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   (the workspace takes one claim, from Graft's first call), and binds
   the sandbox's address to the session, so the gate takes its engine's
   model calls from there while the session runs.
+- **Suspend and resume** (GRF-1002). A service that can suspend a sandbox
+  and resume the same one implements `desk.Suspends` beside the port; the
+  agent-sandbox adapter does, by setting the `Sandbox`'s
+  `operatingMode` to `Suspended` and back to `Running`, and moving its
+  claim's end to when the snapshot ends. When a work run waits for its
+  person, the desk suspends its sandbox (`suspend` in `work.go`) and keeps
+  what the service needs to find it (`Work.Suspended`), so any copy
+  resumes it; the next round resumes it (`resumeOrEnter`), or, where it
+  does not resume, drops it and opens a new one with the files the run
+  kept (`stageKept`, from the store). Every end of a request drops its
+  snapshot (`ending`), and the sweep drops one past its end and stalls
+  the run (`pollWork`).
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's

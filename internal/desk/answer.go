@@ -102,6 +102,8 @@ func (d *Desk) end(ctx context.Context, r *store.Request, state, answer string, 
 func (d *Desk) ending(ctx context.Context, r *store.Request, state string, step annals.Step, say func(ownerTold bool) string) {
 	ctx = context.WithoutCancel(ctx)
 	r.State, r.HandleHash, r.Feedback = state, "", ""
+	// A snapshot outlives no run (GRF-1002).
+	d.dropSnapshot(ctx, r)
 	d.unhold(r)
 	owner := d.owner(r)
 	person := []dispatch.Target{{Person: r.Person}}

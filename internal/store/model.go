@@ -275,12 +275,24 @@ type Work struct {
 	Acts  []Act      `json:"acts,omitempty"`
 	// Asked is what a person said sending the result back, oldest first.
 	Asked []Note `json:"asked,omitempty"`
+	// Suspended is the run's sandbox while it waits for its person,
+	// suspended where the sandbox service can (GRF-1002); nil otherwise.
+	Suspended *Suspended `json:"suspended,omitempty"`
 	// Consent says a tool waits for the person to let the template act for
 	// them at the estate's sign-in provider (GRF-2009).
 	Consent bool `json:"consent,omitempty"`
 	// AcceptedBy accepted the result, at AcceptedAt.
 	AcceptedBy string    `json:"acceptedBy,omitempty"`
 	AcceptedAt time.Time `json:"acceptedAt,omitzero"`
+}
+
+// Suspended is a run's sandbox, suspended while the run waits for a
+// person: what the sandbox service keeps to resume it, and when its
+// snapshot ends. It belongs to this run alone.
+type Suspended struct {
+	Held  map[string]string `json:"held"`
+	At    time.Time         `json:"at"`
+	Until time.Time         `json:"until"`
 }
 
 // Line is one "done when" line of a work run, and what proves it.

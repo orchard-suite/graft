@@ -50,7 +50,11 @@ never restate it.
 - An agent session's sandbox is opened for that session and shut after it.
   Nothing may depend on a sandbox that outlived its session: what an agent
   made crosses to the runner's clone as a bundle before the sandbox shuts.
-  Only the package caches under `/cache` outlive one (GRF-1001).
+  Only the package caches under `/cache` outlive one (GRF-1001). A work
+  run that waits for its person suspends its own sandbox where the
+  service can, and resumes the same one; the snapshot belongs to that run,
+  ends with it or with the template's wait, and a run with none starts a
+  new sandbox from the files it kept (GRF-1002).
 - The runner never runs a command in an agent's clone. The workspace runs
   those commands; it holds no credential. The runner reads only the files
   the investigator writes (the verdict, the plan, and a reply), as data:
