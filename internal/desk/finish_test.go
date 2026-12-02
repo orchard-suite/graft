@@ -137,7 +137,7 @@ func TestTheBuilderIsToldTheRepositorysRulesAndTheGateClearsBuildOutput(t *testi
 	}
 	var build string
 	for _, c := range fx.notes() {
-		if strings.HasPrefix(c, "### The build of round") {
+		if strings.Contains(firstLine(c), ": build,") {
 			build = c
 		}
 	}

@@ -220,8 +220,9 @@ func (noWorkspace) Remove(context.Context, string) error         { return errNoB
 
 type noRuntime struct{}
 
-func (noRuntime) Name() string                       { return "none" }
-func (noRuntime) Stop(context.Context, string) error { return nil }
+func (noRuntime) Name() string                               { return "none" }
+func (noRuntime) Stop(context.Context, string) error         { return nil }
+func (noRuntime) Tell(context.Context, string, string) error { return errNoBox }
 func (noRuntime) Run(context.Context, runtime.Session, io.Writer) (runtime.Usage, error) {
 	return runtime.Usage{}, errNoBox
 }

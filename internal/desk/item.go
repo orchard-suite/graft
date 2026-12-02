@@ -144,6 +144,24 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 	}
 }
 
+// options are the answers the item's question offers, where the choices
+// are known: a work run's act to allow, or its result to accept, or the run
+// to withdraw (VAN-3065). Words still answer any question. A plan is
+// decided in the hub, never on its item, so its question offers none.
+func (d *Desk) options(r *store.Request) []string {
+	w := r.Work
+	if w == nil || store.Ended(r.State) || w.Consent || r.State != store.StateAwaitingAcceptance {
+		return nil
+	}
+	if acts := pendingActs(w); len(acts) > 0 {
+		return []string{fmt.Sprintf(pickAllow, acts[0].N), pickWithdraw}
+	}
+	if acceptable(w) {
+		return []string{pickAccept, pickWithdraw}
+	}
+	return nil
+}
+
 // question is what the item asks a person while the request waits on one.
 func (d *Desk) question(r *store.Request) string {
 	if r.Work != nil && !store.Ended(r.State) {
@@ -167,7 +185,7 @@ func (d *Desk) question(r *store.Request) string {
 		if r.Stall != nil {
 			what, cause = doing(r.Stall.Stage), ": "+sentence(r.Stall.Cause)
 		}
-		fmt.Fprintf(&b, "Graft stopped while %s%s. Note `%s` here to try again, or `%s` to end the request.", what, cause, RetryCommand, WithdrawCommand)
+		fmt.Fprintf(&b, "Graft stopped while %s%s. Retry, refine, or withdraw its run here, or note `%s` to try again, or `%s` to end the request.", what, cause, RetryCommand, WithdrawCommand)
 	case store.StateDeclined:
 		fmt.Fprintf(&b, "Nobody answered while Graft waited, so the request ended. Note `%s` here to try again.", RetryCommand)
 	default:
@@ -199,8 +217,8 @@ func (d *Desk) endNote(r *store.Request) string {
 }
 
 // askItem asks on the item, once for each question: from where work goes
-// on, into the state its kind waits in. An item that already waits takes
-// a new question as a note.
+// on, into the state its kind waits in, with the answers it offers. An item
+// that already waits takes a new question with none as a note.
 func (d *Desk) askItem(ctx context.Context, r *store.Request, question string) error {
 	key := r.Ticket.Item
 	if r.Ticket.Asked == question {
@@ -214,13 +232,14 @@ func (d *Desk) askItem(ctx context.Context, r *store.Request, question string) e
 	if err != nil {
 		return err
 	}
-	if s := k.StateOf(at); s != nil && s.Waits {
+	options := d.options(r)
+	if s := k.StateOf(at); s != nil && s.Waits && len(options) == 0 {
 		err = d.tracker(r).Note(ctx, key, question)
 	} else {
 		if err := d.moveItem(ctx, r, working, "Graft needs a person."); err != nil {
 			return err
 		}
-		err = d.tracker(r).Ask(ctx, key, question)
+		err = d.tracker(r).Ask(ctx, key, question, options)
 	}
 	if err != nil {
 		return err
@@ -302,12 +321,11 @@ func (d *Desk) fileItem(ctx context.Context, r *store.Request, log io.Writer) er
 const itemsMark = "vantage"
 
 // SweepItems reads what changed on the program's work kinds since the
-// sweep last read them. It takes each item handed to Graft's agent (Take),
-// and reads again the ticket of each request whose item a person wrote on
-// or attached a file to: a plan that waits, a
-// request that waits for a retry or may be withdrawn, and one that ended
-// and may still be retried. The hub never calls Graft (GRF-5007). The mark
-// moves only once every request it found was read, so none is passed over.
+// sweep last read them, and hands it to Hear: each item handed to Graft's
+// agent, each note a person wrote to a run working one, and each item a
+// person wrote on, answered, attached a file to, or acted on a run of. The
+// hub never calls Graft (GRF-5007). The mark moves only once every change
+// it found was heard, so none is passed over.
 func (d *Desk) SweepItems(ctx context.Context) {
 	d.sweepFeed(ctx, itemsMark, "", d.vantage, d.workKinds(ctx))
 	// Each template's agent reads the feed of the workspace its token is
@@ -319,8 +337,9 @@ func (d *Desk) SweepItems(ctx context.Context) {
 	}
 }
 
-// sweepFeed reads one agent's feed after its mark: the items handed to
-// that agent, and the requests it works whose items a person wrote on.
+// sweepFeed reads one agent's feed after its mark and hands what it holds
+// to Hear, the seam a broker's events reach too. The mark moves only once
+// Hear acted on all of it.
 func (d *Desk) sweepFeed(ctx context.Context, markName, template string, tr vantage.Tracker, kinds []string) {
 	if len(kinds) == 0 {
 		return
@@ -330,49 +349,24 @@ func (d *Desk) sweepFeed(ctx context.Context, markName, template string, tr vant
 		d.log.Error("items' mark not read", "mark", markName, "error", err)
 		return
 	}
-	from, heard := mark, map[string]bool{}
-	var handed []Handoff
+	from := mark
+	var all []vantage.Change
 	for range 100 {
 		changes, next, err := tr.Changes(ctx, mark, kinds)
 		if err != nil {
 			d.log.Warn("items' changes not read", "mark", markName, "error", err)
 			return
 		}
-		for _, c := range changes {
-			if agent, ok := c.Delegated(); ok && agent == tr.Agent() {
-				handed = append(handed, Handoff{Item: c.Item, Kind: c.Kind, By: c.Actor, Position: c.Position, Template: template})
-				continue
-			}
-			if c.Person() && (c.Said() != "" || c.Type == "attached") {
-				heard[c.Item] = true
-			}
-		}
+		all = append(all, changes...)
 		if len(changes) == 0 || next <= mark {
 			break
 		}
 		mark = next
 	}
-	read := true
-	for _, h := range handed {
-		if err := d.Take(ctx, h); err != nil {
-			d.log.Warn("an item handed over was not taken", "item", h.Item, "template", template, "error", err)
-			read = false
-		}
+	if err := d.Hear(ctx, template, all); err != nil {
+		return
 	}
-	for key := range heard {
-		r, err := d.store.ByItem(ctx, key)
-		if errors.Is(err, store.ErrNotFound) || (err == nil && templateOf(r) != template) {
-			continue
-		}
-		if err == nil {
-			err = d.Listen(ctx, r.ID)
-		}
-		if err != nil {
-			d.log.Warn("an item a person wrote on was not read", "item", key, "error", err)
-			read = false
-		}
-	}
-	if read && mark != from {
+	if mark != from {
 		if err := d.store.SetMark(ctx, markName, mark); err != nil {
 			d.log.Error("items' mark not kept", "mark", markName, "error", err)
 		}

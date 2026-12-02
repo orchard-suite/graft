@@ -78,9 +78,9 @@ repositories:
   approvers: [{ values: [lead@example.com] }]   # overrides the program's approvers
   work: ACME              # the Vantage work kind its items go in, where its vantage.yaml names none
 ticket:
-  runs: true              # each run keeps one note on the ticket; the default
+  runs: true              # each run is reported on the ticket as it goes; the default
   screenshots: true       # a run that changes what people see ends with screenshots on it; the default; needs runs
-  cost: false             # true: each run's note shows its budget and what its agents spent; off by default
+  cost: false             # true: each run shows its budget and what its agents spent; off by default
 lanes:                    # lowest first; each is the program's, held on every repository or none
 - id: user
   fallback: true          # everyone a port vouches for who holds no other lane; names no members
@@ -212,17 +212,21 @@ tests:
 - The item's "done when" lines are the contract: the list under a line
   that starts "Done when" (or "Done looks like") in its body, or its
   title alone.
-- Each run writes one note on the item: every line with what proves it,
-  what is left, and the acts that wait. The item then asks the person.
-- `/graft accept`, from the person who handed it over, accepts a result
-  whose every line is proven and whose acts are all decided; the item
-  moves to done. Anyone else's word, and an agent's, counts for nothing.
-- `/graft allow <n>` lets act `n` through once, for exactly the inputs
-  the note shows; the run goes on.
+- Each round is a run on the item, reported as it goes: its steps, then
+  its end with every line and what proves it, and what is left. The item
+  then asks the person, offering the answers it knows.
+- **Accept** (or `/graft accept`), from the person who handed it over,
+  accepts a result whose every line is proven and whose acts are all
+  decided; the item moves to done. Anyone else's pick or word, and an
+  agent's, counts for nothing.
+- **Allow act n** (or `/graft allow <n>`) lets act `n` through once, for
+  exactly the inputs the question shows; the run goes on.
 - Any other note from that person sends the result back for another run;
-  an act still waiting is then refused.
-- `/graft withdraw` ends the run; `/graft retry` tries a stalled run
-  again. A run that waits past its template's `waits` ends.
+  an act still waiting is then refused. A note to the run while a round
+  works reaches its agent.
+- **Withdraw** (or `/graft withdraw`) ends the run; **Retry**, **Refine**,
+  or `/graft retry` tries a stalled run again. A run that waits past its
+  template's `waits` ends.
 
 ### Lanes
 
@@ -287,32 +291,49 @@ key above that gives it more room.
 
 ### Runs on the ticket
 
-Each run of a request keeps one note on its ticket (GRF-6003): the
-investigation of round 1, each revision, each build, each landing, and each
-release. An item keeps its notes as written, so the note is written once,
-as the run ends; while it runs, Graft's page shows its steps. On a forge
-issue kept from before, the comment is written when the run starts and
-edited as it goes: at most once in 30 seconds while steps come, and at
-once when the run starts, ends, or fails. Either way a ticket's people
-hear once a run. The plan stays in the ticket's description.
+Each run of a request is its record on its ticket (GRF-6003): the
+investigation of round 1, each revision, each build, each landing, each
+release, and each round of a work run. On an item, the run is live
+(VAN-3065): Graft reports its start, each step within 5 seconds of it, and
+its end, and the item's page shows the run step by step, in place of a
+note a run. This needs Vantage 4.110.0 or later; an older hub refuses the
+run's events, and the log says `run's start not reported on its item`. On
+a forge issue kept from before, the run is one comment, written when the
+run starts and edited as it goes: at most once in 30 seconds while steps
+come, and at once when the run starts, ends, or fails. The plan stays in
+the ticket's description.
 
 | Key | Default | Means |
 |---|---|---|
-| `ticket.runs` | `true` | Each run keeps one note. `false` writes the one-off notes Graft wrote before 6.4 |
-| `ticket.screenshots` | `true` | A run whose plan changes what people see ends with before-and-after screenshots on its note. Needs `ticket.runs` |
-| `ticket.cost` | `false` | Each run's note shows what its agents spent and its budget a prompt. Off, the note shows no dollar at all: everyone who reads the ticket reads it |
+| `ticket.runs` | `true` | Each run is reported on the ticket. `false` writes the one-off notes Graft wrote before 6.4 |
+| `ticket.screenshots` | `true` | A run whose plan changes what people see ends with before-and-after screenshots on its ticket. Needs `ticket.runs` |
+| `ticket.cost` | `false` | Each run shows what its agents spent, its tokens, and its budget a prompt. Off, a run shows no dollar at all, and its end carries no cost: everyone who reads the ticket reads it |
 
-- **What the note shows.** What the run is, its round and attempt, how
-  it stands, how long it took, how many agent prompts and turns it took,
-  its agent session, and what it does now; with `ticket.cost`, also what
-  its agents spent and its budget a prompt. Then each criterion of the plan with its proof, the
-  screenshots, why it stopped, and what comes next. Every step folded
-  below: clones, the agent's steps, findings, and tests, the gate, commits
-  with their SHAs, and each pipeline and its state. A retry's note links
-  the attempt it retries; a revision's, the round it revises.
-- **A failure** is written into its run's note: the cause, where it
+- **What a run shows on an item.** Its start: Graft's runtime, the agent
+  (Graft's own or the template's), the stage, the lane, the plan round,
+  and what started it. Each step, Graft's and the agent's, with how it
+  stands. Its end: done, failed, or out of budget; whether trying again
+  can help; its commits, pull requests, pipelines, and tests; the evidence
+  for each criterion or "done when" line, screenshots as files on the
+  item; how long it took; its agent prompts and turns; and, with
+  `ticket.cost`, what it spent and its tokens. A revision's first step
+  names the round it revises, and a retry's the attempt it retries.
+- **What the comment shows on a forge issue.** What the run is, its round
+  and attempt, how it stands, how long it took, how many agent prompts and
+  turns it took, its agent session, and what it does now; with
+  `ticket.cost`, also what its agents spent and its budget a prompt. Then
+  each criterion of the plan with its proof, the screenshots, why it
+  stopped, and what comes next. Every step folded below.
+- **A failure** is written into its run's end: the cause, where it
   stopped, what it tried, what its agent said stopped it, and how to retry.
   The next attempt of that stage is told all of it.
+- **A note to the run.** A person writes a note to the run working the
+  item, on its page. From an approver (the person, for a work run), swept
+  for secrets, it reaches the live agent session at its next turn, and
+  the run's steps say so; between prompts it waits for the next one. A
+  note sent while no run works joins the next round. Graft hands it with
+  the engine's own steer (`ion rpc`), which answers nothing: a note that
+  lands as a prompt ends reaches no one, though it stays on the item.
 - **Screenshots.** A plan that changes what people see names the screens
   and how its builder shows them. The builder takes them with the
   repository's own end-to-end tooling (its Playwright setup, for one) and
@@ -614,16 +635,18 @@ ends; nothing moves it.
   token that reaches more than one workspace. Disconnecting the agent on
   the hub's Account page ends the token.
 - **What Graft writes.** The item's body is what was asked and the plan's
-  round, as a forge issue's description was. Each run writes one note as
-  it ends (below, Runs on the ticket); a note longer than the hub takes
-  goes on the item as a file, its start as the note. Screenshots are files
-  on the item. Graft claims the item while a stage runs, renews the claim
+  round, as a forge issue's description was. Each run is reported on the
+  item as it goes (below, Runs on the ticket); a note longer than the hub
+  takes goes on the item as a file, its start as the note. Screenshots are
+  files on the item. Graft claims the item while a stage runs, renews the claim
   every 15 minutes, and lets it go when the request waits or ends.
 - **When Graft needs a person** it asks on the item: the item moves to the
   state its kind waits in, with the question, and the hub tells its owner.
   It asks when a plan waits for its decision (with the link to decide it
   in the hub), when a review waits, when a stage stalls, and when a
-  request ends filed, waiting, or failed for a person.
+  request ends filed, waiting, or failed for a person. A work run's
+  question offers the answers it knows ("Allow act n", "Accept",
+  "Withdraw"); a plan's offers none, since it is decided in the hub.
 - **An item handed to Graft's agent.** A person hands an item of a kind
   the program file's `items` names to Graft's agent on the item's page
   (delegate to the agent Graft's token signs in). Within a sweep Graft
@@ -635,9 +658,11 @@ ends; nothing moves it.
   start with one that does not.
 - **How Graft hears.** Nothing calls Graft. Every 30 seconds it reads the
   hub's change feed for the program's work kinds, after the mark it keeps
-  in its database (`marks`), and reads again the ticket of each request
-  whose item a person wrote on or attached a file to. A forge issue is
-  read every two minutes while its request waits.
+  in its database (`marks`), and hands it to one seam, `Hear`: an item
+  handed over, a note to a run, and each item a person wrote on, answered,
+  attached a file to, or acted on a run of. A subscriber to the estate's
+  broker reaches the same seam. A forge issue is read every two minutes
+  while its request waits.
 
 ## Notes on the ticket
 
@@ -654,17 +679,20 @@ approvers let in (GRF-2008).
   GitHub let a user set only to an address they confirmed; a comment
   whose author shows none does not count.
 - **What happens.** A change becomes the plan's next round: the ticket's
-  description becomes that round, the round's run note says it is
+  description becomes that round, the round's run says it is
   ready, with a link to decide it and the round before folded, and the run
   in the hub revises the one before. A note that only asks a question is
   answered on the ticket in a note of its own, and the round stands.
   Graft's own notes, an agent's, and anyone else's change nothing.
-- **Retry.** A note that is exactly `/graft retry` (any case) tries
-  again the stage that failed (below, **When a stage fails**). It counts
-  from the person who asked and from the request's approvers, on a request
-  that waits and on one that ended while a retry may still bring it back.
-- **Withdraw.** A note that is exactly `/graft withdraw` (any case), from
-  the person who asked, ends their request declined while it waits for
+- **Retry.** A note that is exactly `/graft retry` (any case), or
+  **Retry** on the failed run on the item, tries again the stage that
+  failed (below, **When a stage fails**). It counts from the person who
+  asked and from the request's approvers, on a request that waits and on
+  one that ended while a retry may still bring it back. **Refine** is a
+  note to the next round, then a retry: an approver's note goes to the
+  prompt of the run that tries again.
+- **Withdraw.** A note that is exactly `/graft withdraw` (any case), or
+  **Withdraw** on the failed run, from the person who asked, ends their request declined while it waits for
   someone (holding, waiting for a plan's decision, or stalled). Every run
   of it that still waits in the hub is withdrawn there, and the ticket
   says so.
@@ -1140,14 +1168,22 @@ hours or for the repository to be started; **Details** says which.
   is not `author` in the kind's workspace.
 - **A request stalled in `building`.** The gate failed after the last
   round, or the builder ran past its budget and what it left did not pass.
-  The build run's note on the ticket says why, what it tried, and the
+  The build run's end on the ticket says why, what it tried, and the
   end of the gate's report; the log ends with all of it. A retry starts
   the builder again from main with its rounds back, and tells it what the
   failed attempt hit.
-- **A run's note is missing.** The log says `run comment not written`
-  (or `not edited`, on a forge issue) with the hub's or the forge's
-  answer; the next write tries again. A screenshot left off is listed on
-  the note with why.
+- **A run is missing from its item.** The log says `run's start not
+  reported on its item` (or its step, or its end) with the hub's answer;
+  the next tick tries again, and each event lands once. A hub before
+  Vantage 4.110.0 refuses every run's event. On a forge issue the log says
+  `run comment not written` (or `not edited`). A screenshot left off is
+  listed in the run's end with why.
+- **A note to a run did not reach its agent.** The log says `note to the
+  run not taken` (its author may not direct the request, or it held what
+  looked like a secret), `kept for its next prompt` (no prompt worked),
+  or `not handed to its agent` with the runtime's error; a kept note goes
+  to the next prompt, and a run that ends first leaves it to the next
+  round.
 - **A build waits on its evidence set.** The plan names screens, and the
   builder did not end with screenshots and a proof for each criterion, or
   say why it could not. The gate's report says which. Its approved run stays running in

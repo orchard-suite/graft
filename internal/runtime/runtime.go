@@ -1,7 +1,8 @@
 // Package runtime is the crossing to whatever runs an agent. Graft asks a
-// runtime for three things: run a prompt in a directory under a model, a
-// turn limit, a time limit, and a spend limit; ask a model one question;
-// and stop a session. Each run answers what the runtime says it consumed.
+// runtime for four things: run a prompt in a directory under a model, a
+// turn limit, a time limit, and a spend limit; hand a person's words to the
+// run a session is working now; ask a model one question; and stop a
+// session. Each run answers what the runtime says it consumed.
 package runtime
 
 import (
@@ -77,6 +78,11 @@ type Runtime interface {
 	// Ask runs one prompt with no session to keep and returns what the
 	// model wrote, and what the run consumed.
 	Ask(ctx context.Context, s Session) (string, Usage, error)
+	// Tell hands words to the run a keyed session is working now, which
+	// reads them at its next turn, inside the same run, its budget, and its
+	// turns. It is safe for a session that runs nothing: the words then
+	// reach nobody, and the caller keeps them for the next prompt.
+	Tell(ctx context.Context, key, words string) error
 	// Stop ends a keyed session and every command still running in it. A
 	// later prompt with the same key continues its conversation. It is safe
 	// for a session that is gone.

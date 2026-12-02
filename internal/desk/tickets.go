@@ -22,11 +22,11 @@ type ticketing interface {
 	describe(ctx context.Context, r *store.Request, body string) error
 	// write puts a note on the ticket, and says where it is.
 	write(ctx context.Context, r *store.Request, body string) (store.RunNote, error)
-	// edits says a note written may be written again in place. A ticket
-	// that keeps notes as they were written takes a run's note once, at
-	// its end.
-	edits() bool
-	// edit writes one of Graft's notes again.
+	// live says the ticket takes each run as it goes, its start, steps,
+	// and end (VAN-3065), in place of a comment a run.
+	live() bool
+	// edit writes one of Graft's comments again, on a ticket that is not
+	// live.
 	edit(ctx context.Context, r *store.Request, note store.RunNote, body string) error
 	// attach keeps a file on the ticket, and answers the address a note
 	// links it by; errNoFiles when the ticket takes none.
@@ -47,8 +47,11 @@ type ticketing interface {
 // none a person attached.
 var errNoFiles = forge.ErrNoUploads
 
-// word is one thing said on a ticket. Who is the sign-in address of a
-// person who said it; Why, when set, is why it counts for nothing.
+// word is one thing said or done on a ticket. Who is the sign-in address
+// of a person who said it; Why, when set, is why it counts for nothing.
+// On an item, To is the run a note was written to, or the next round;
+// Pick is the answer a person picked from a question's options; and Act is
+// what a person did about a run that ended asking for them (VAN-3065).
 type word struct {
 	Ref   string
 	Seen  int64
@@ -58,6 +61,9 @@ type word struct {
 	Who   string
 	Why   string
 	Files []wordFile
+	To    string
+	Pick  string
+	Act   string
 }
 
 // wordFile is a file a word brought: Ref names it to its ticket.
@@ -109,7 +115,7 @@ func (t *itemTicket) write(ctx context.Context, r *store.Request, body string) (
 	return store.RunNote{URL: r.Ticket.URL}, nil
 }
 
-func (t *itemTicket) edits() bool { return false }
+func (t *itemTicket) live() bool { return true }
 
 func (t *itemTicket) edit(context.Context, *store.Request, store.RunNote, string) error {
 	return errors.New("an item keeps its notes as they were written")
@@ -134,12 +140,12 @@ func (t *itemTicket) words(ctx context.Context, r *store.Request) ([]word, error
 			if c.Item != r.Ticket.Item {
 				continue
 			}
-			w := word{Ref: fmt.Sprint(c.Position), Seen: c.Position, At: c.At, URL: r.Ticket.URL}
+			w := word{Ref: fmt.Sprint(c.Position), Seen: c.Position, At: c.At, URL: r.Ticket.URL, To: c.Addressee(), Pick: c.Picked(), Act: c.Acted()}
 			switch {
 			case c.Type == "attached" && c.Person():
 				pending[c.Actor] = append(pending[c.Actor], wordFile{Ref: c.Data.FileID, Name: c.Data.Name})
 				continue
-			case c.Said() == "":
+			case c.Said() == "" && w.Act == "":
 				continue
 			case c.ActorKind == "app":
 				w.Why = "an app wrote it"
@@ -193,7 +199,7 @@ func (t *issueTicket) write(ctx context.Context, r *store.Request, body string) 
 	return store.RunNote{ID: posted.ID, URL: posted.URL}, err
 }
 
-func (t *issueTicket) edits() bool { return true }
+func (t *issueTicket) live() bool { return false }
 
 func (t *issueTicket) edit(ctx context.Context, r *store.Request, note store.RunNote, body string) error {
 	return t.d.forge.EditComment(ctx, r.Repo, r.Ticket.Number, note.ID, body)

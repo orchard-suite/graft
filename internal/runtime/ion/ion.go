@@ -5,6 +5,7 @@ package ion
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,6 +120,34 @@ func (c *Client) Ask(ctx context.Context, s runtime.Session) (string, runtime.Us
 	var b strings.Builder
 	use, err := c.Run(ctx, s, &b)
 	return answer(b.String()), use, err
+}
+
+// Tell steers the session's live run: the engine takes the words at the
+// run's next turn. The CLI carries the engine's own command over its
+// socket, and the engine answers a steer with nothing, so a session that
+// runs nothing drops it.
+func (c *Client) Tell(ctx context.Context, key, words string) error {
+	if err := engineUp(); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, c.Binary, "rpc")
+	cmd.Env = os.Environ()
+	cmd.Stdin = strings.NewReader(steer(key, words))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ion rpc: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// steer is the engine's command that steers a session's main run, as one
+// line.
+func steer(key, words string) string {
+	b, _ := json.Marshal(struct {
+		Cmd     string `json:"cmd"`
+		Key     string `json:"key"`
+		Message string `json:"message"`
+	}{"steer_agent", key, words})
+	return string(b) + "\n"
 }
 
 // Stop ends a keyed session. Safe to call for a session that is gone.

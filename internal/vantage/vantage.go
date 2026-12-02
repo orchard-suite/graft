@@ -1,9 +1,10 @@
 // Package vantage is the crossing to where an estate's work is tracked
 // (GRF-5007). A request's ticket is an item in a Vantage hub: Graft files
-// it, writes its rounds, stalls, and answer as notes, claims it while it
-// works it, moves it through its kind's states, and asks on it when it
-// needs a person. Graft reads what people said on its items from the hub's
-// change feed, by a sweep; the hub never calls Graft.
+// it, writes its rounds, stalls, and answer as notes, reports each run on
+// it as the run goes (VAN-3065), claims it while it works it, moves it
+// through its kind's states, and asks on it when it needs a person, with
+// the answers it offers. Graft reads what people said and did on its items
+// from the hub's change feed, by a sweep; the hub never calls Graft.
 //
 // Graft signs in as its own agent with an automation token pinned to one
 // workspace, so every note it writes reads as Graft, and the hub names a
@@ -48,8 +49,12 @@ type Tracker interface {
 	// Release lets the item go.
 	Release(ctx context.Context, key string) error
 	// Ask moves the item to the state where it waits for a person, with
-	// the question.
-	Ask(ctx context.Context, key, question string) error
+	// the question, and the answers it offers a person to pick from: none,
+	// or 2 to MaxOptions.
+	Ask(ctx context.Context, key, question string, options []string) error
+	// Report puts one event of a run on the item, as the run goes
+	// (VAN-3065). id names the event, so sending it twice lands it once.
+	Report(ctx context.Context, key, id string, e RunEvent) error
 	// Move moves the item to state to, with a note.
 	Move(ctx context.Context, key, to, note string) error
 	// State is the state the item is in, and its version: the position of
@@ -67,6 +72,99 @@ type Tracker interface {
 	Agent() string
 	// Read is what an item says: its title, body, state, notes, and links.
 	Read(ctx context.Context, key string) (Text, error)
+}
+
+// MaxOptions is the most answers a question offers.
+const MaxOptions = 8
+
+// The events of a run on an item.
+const (
+	RunStarted = "started"
+	RunStepped = "stepped"
+	RunEnded   = "ended"
+)
+
+// How a step of a run stands.
+const (
+	StepStarted = "started"
+	StepDone    = "done"
+	StepFailed  = "failed"
+	StepSkipped = "skipped"
+)
+
+// How a run ended. Failed and budget ask a person to retry, refine, or
+// withdraw it.
+const (
+	OutcomeDone    = "done"
+	OutcomeFailed  = "failed"
+	OutcomeWaiting = "waiting"
+	OutcomeAborted = "aborted"
+	OutcomeBudget  = "budget"
+)
+
+// What a person does about a run that ended asking for them.
+const (
+	ActRetry    = "retry"
+	ActRefine   = "refine"
+	ActWithdraw = "withdraw"
+)
+
+// NextRound is a note's addressee when no run works the item: it waits for
+// the next round.
+const NextRound = "next"
+
+// RunEvent is one event of a run on an item, in the suite's one run shape
+// (ORC-4007): its start, a step, or its end. Each event sets only its own
+// fields.
+type RunEvent struct {
+	Event string `json:"event"`
+	Run   string `json:"run"`
+	// The start: which runtime and agent, the stage, the lane, the round,
+	// and what started it: person, event, or clock.
+	Runtime string `json:"runtime,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Stage   string `json:"stage,omitempty"`
+	Lane    string `json:"lane,omitempty"`
+	Round   int    `json:"round,omitempty"`
+	Trigger string `json:"trigger,omitempty"`
+	// A step: its name, how it stands, and where to see it.
+	Step   string   `json:"step,omitempty"`
+	Status string   `json:"status,omitempty"`
+	Links  []string `json:"links,omitempty"`
+	// The end: its outcome, whether trying again can help, what it made,
+	// proved, and cost.
+	Outcome   string     `json:"outcome,omitempty"`
+	Retry     *bool      `json:"retry,omitempty"`
+	Summary   string     `json:"summary,omitempty"`
+	Commits   []string   `json:"commits,omitempty"`
+	Pulls     []string   `json:"pulls,omitempty"`
+	Pipelines []string   `json:"pipelines,omitempty"`
+	Tests     *Tests     `json:"tests,omitempty"`
+	Evidence  []Evidence `json:"evidence,omitempty"`
+	// Files are ids of files on the item, such as screenshots.
+	Files   []string `json:"files,omitempty"`
+	Seconds float64  `json:"seconds,omitempty"`
+	Cost    *Cost    `json:"cost,omitempty"`
+}
+
+// Tests counts a run's tests.
+type Tests struct {
+	Passed int `json:"passed"`
+	Failed int `json:"failed"`
+}
+
+// Evidence is what proves one "done when" line: links, item keys, or ids
+// of files on the item.
+type Evidence struct {
+	Line  string   `json:"line"`
+	Proof []string `json:"proof"`
+}
+
+// Cost is what a run spent.
+type Cost struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+	Tokens   int     `json:"tokens,omitempty"`
 }
 
 // Text is what an item says, as a person wrote it: its words, with the
@@ -200,17 +298,52 @@ type Change struct {
 	Data      Data   `json:"data"`
 }
 
-// Data is what Graft reads of a change: a note's text, a move's note, a
-// file, or whom an item was handed to. To differs in shape from one change
-// type to the next (a move's is a state, a delegation's an object), so it
-// is read by Delegated.
+// Data is what Graft reads of a change: a note's text and whom it is
+// addressed to, a move's note and the answer it picked, a file, whom an
+// item was handed to, or what a person did about a run. To differs in shape
+// from one change type to the next (a note's is a run, a move's a state, a
+// delegation's an object), so it is read by Addressee and Delegated.
 type Data struct {
 	Text     string          `json:"text,omitempty"`
 	Note     string          `json:"note,omitempty"`
 	Question bool            `json:"question,omitempty"`
+	Answer   string          `json:"answer,omitempty"`
 	FileID   string          `json:"fileId,omitempty"`
 	Name     string          `json:"name,omitempty"`
 	To       json.RawMessage `json:"to,omitempty"`
+	Run      string          `json:"run,omitempty"`
+	Act      string          `json:"act,omitempty"`
+}
+
+// Addressee is the run a note was written to, by its id, or NextRound; empty
+// for a note to nobody and for any other change.
+func (c Change) Addressee() string {
+	if c.Type != "noted" || len(c.Data.To) == 0 || c.Data.To[0] != '"' {
+		return ""
+	}
+	var to string
+	if json.Unmarshal(c.Data.To, &to) != nil {
+		return ""
+	}
+	return to
+}
+
+// Picked is the answer a person picked from a question's options, on the
+// move that answered it; empty for any other change.
+func (c Change) Picked() string {
+	if c.Type != "moved" {
+		return ""
+	}
+	return c.Data.Answer
+}
+
+// Acted is what a person did about a run that ended asking for them:
+// ActRetry, ActRefine, or ActWithdraw; empty for any other change.
+func (c Change) Acted() string {
+	if c.Type != "run-acted" {
+		return ""
+	}
+	return c.Data.Act
 }
 
 // Delegated is the agent a delegation handed the item to, by id; false
@@ -465,8 +598,31 @@ func (c *Client) Release(ctx context.Context, key string) error {
 	return c.do(ctx, http.MethodPost, itemPath(key, "release"), map[string]any{}, once(), nil)
 }
 
-func (c *Client) Ask(ctx context.Context, key, question string) error {
-	return c.do(ctx, http.MethodPost, itemPath(key, "move"), map[string]any{"ask": question}, once(), nil)
+func (c *Client) Ask(ctx context.Context, key, question string, options []string) error {
+	in := map[string]any{"ask": question}
+	if len(options) > 0 {
+		in["options"] = options
+	}
+	return c.do(ctx, http.MethodPost, itemPath(key, "move"), in, once(), nil)
+}
+
+func (c *Client) Report(ctx context.Context, key, id string, e RunEvent) error {
+	return c.do(ctx, http.MethodPost, itemPath(key, "runs"), e, "graft:"+id, nil)
+}
+
+// FileID is the id of a file on an item, read from the address FileURL
+// gives it; false for any other address.
+func FileID(address string) (string, bool) {
+	_, rest, ok := strings.Cut(address, "/api/v1/items/")
+	if !ok {
+		return "", false
+	}
+	_, id, ok := strings.Cut(rest, "/files/")
+	if !ok || id == "" || strings.Contains(id, "/") {
+		return "", false
+	}
+	id, err := url.PathUnescape(id)
+	return id, err == nil
 }
 
 func (c *Client) Move(ctx context.Context, key, to, note string) error {

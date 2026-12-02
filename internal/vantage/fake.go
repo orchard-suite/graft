@@ -33,8 +33,13 @@ type FakeItem struct {
 	Key, Ref, Title, Body, State, Owner string
 	// Said are the notes people wrote on it before it was handed over.
 	Said []string
-	// Notes are Graft's notes, and Asked its questions, in order.
+	// Notes are Graft's notes, and Asked its questions, in order, with the
+	// answers each offered.
 	Notes, Asked []string
+	Options      [][]string
+	// Runs are the run events Graft reported on it, in order, each once.
+	Runs     []RunEvent
+	reported map[string]bool
 	// Claims counts Graft's claims and renewals; Claimed says it holds one.
 	Claims  int
 	Claimed bool
@@ -83,17 +88,69 @@ func (f *Fake) Items() []*FakeItem {
 	return out
 }
 
-// AllNotes are every note Graft wrote, on every item, in order.
+// AllNotes are every note Graft wrote, on every item, in order, with each
+// run that ended as one text where its end is.
 func (f *Fake) AllNotes() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []string
 	for _, c := range f.feed {
-		if c.Type == "noted" && c.ActorKind == "agent" {
+		switch {
+		case c.Type == "noted" && c.ActorKind == "agent":
 			out = append(out, c.Data.Text)
+		case c.Type == "run-ended":
+			var events []RunEvent
+			for _, e := range f.items[c.Item].Runs {
+				if e.Run == c.Data.Run {
+					events = append(events, e)
+				}
+			}
+			out = append(out, RunText(events))
 		}
 	}
 	return out
+}
+
+// RunText is a run's events as one text, for a test to read: its start,
+// each step, and its end.
+func RunText(events []RunEvent) string {
+	var b strings.Builder
+	for _, e := range events {
+		switch e.Event {
+		case RunStarted:
+			fmt.Fprintf(&b, "run %s: %s, round %d, lane %s, agent %s, started by %s\n", e.Run, e.Stage, e.Round, e.Lane, e.Agent, e.Trigger)
+		case RunStepped:
+			fmt.Fprintf(&b, "%s: %s", e.Status, e.Step)
+			for _, l := range e.Links {
+				b.WriteString(" " + l)
+			}
+			b.WriteString("\n")
+		case RunEnded:
+			fmt.Fprintf(&b, "ended %s", e.Outcome)
+			if e.Retry != nil {
+				fmt.Fprintf(&b, ", retry %v", *e.Retry)
+			}
+			b.WriteString("\n")
+			if e.Summary != "" {
+				b.WriteString(e.Summary + "\n")
+			}
+			for _, ev := range e.Evidence {
+				fmt.Fprintf(&b, "evidence: %s: %s\n", ev.Line, strings.Join(ev.Proof, ", "))
+			}
+			for name, list := range map[string][]string{"commit": e.Commits, "pull": e.Pulls, "pipeline": e.Pipelines, "file": e.Files} {
+				for _, l := range list {
+					fmt.Fprintf(&b, "%s: %s\n", name, l)
+				}
+			}
+			if e.Tests != nil {
+				fmt.Fprintf(&b, "tests: %d passed, %d failed\n", e.Tests.Passed, e.Tests.Failed)
+			}
+			if e.Cost != nil {
+				fmt.Fprintf(&b, "cost: %.2f %s, %d tokens\n", e.Cost.Amount, e.Cost.Currency, e.Cost.Tokens)
+			}
+		}
+	}
+	return b.String()
 }
 
 // Say is a person writing a note on an item.
@@ -280,8 +337,9 @@ func (f *Fake) Attach(_ context.Context, key, name, _ string, data []byte) (stri
 	if err != nil {
 		return "", err
 	}
-	f.graft(key, "attached", Data{Name: name})
-	return f.URL(key) + "/files/" + name, nil
+	f.graft(key, "attached", Data{FileID: name, Name: name})
+	// A file's id on the fake is its name, at the address the client gives.
+	return "https://vantage.example.com/api/v1/items/" + key + "/files/" + name, nil
 }
 
 func (f *Fake) Download(_ context.Context, key, id string, max int64) ([]byte, error) {
@@ -328,10 +386,13 @@ func (f *Fake) Release(_ context.Context, key string) error {
 	return err
 }
 
-func (f *Fake) Ask(_ context.Context, key, question string) error {
+func (f *Fake) Ask(_ context.Context, key, question string, options []string) error {
 	f.mu.Lock()
 	it, err := f.find(key)
 	var to string
+	if err == nil && len(options) > 0 && (len(options) < 2 || len(options) > MaxOptions) {
+		err = fmt.Errorf("a question offers 2 to %d answers, not %d", MaxOptions, len(options))
+	}
 	if err == nil {
 		for _, m := range f.kind.Moves {
 			if s := f.kind.StateOf(m.To); m.From == it.State && s != nil && s.Waits {
@@ -342,6 +403,7 @@ func (f *Fake) Ask(_ context.Context, key, question string) error {
 			err = fmt.Errorf("%s's lifecycle draws no move from %s to a state that waits for a person", key, it.State)
 		} else {
 			it.State, it.Asked, it.Moves = to, append(it.Asked, question), append(it.Moves, to)
+			it.Options = append(it.Options, options)
 		}
 	}
 	f.mu.Unlock()
@@ -349,6 +411,103 @@ func (f *Fake) Ask(_ context.Context, key, question string) error {
 		f.graft(key, "moved", Data{Note: question, Question: true})
 	}
 	return err
+}
+
+// Report keeps a run's event as the hub does: a start opens the item's
+// newest run, and a step or an end belongs to it while it works.
+func (f *Fake) Report(_ context.Context, key, id string, e RunEvent) error {
+	f.mu.Lock()
+	it, err := f.find(key)
+	if err != nil {
+		f.mu.Unlock()
+		return err
+	}
+	if it.reported[id] {
+		f.mu.Unlock()
+		return nil
+	}
+	if e.Event != RunStarted {
+		if live, working := it.live(); live != e.Run || !working {
+			f.mu.Unlock()
+			return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 409, Body: fmt.Sprintf("%s's newest working run is %q, not %s", key, live, e.Run)}
+		}
+	}
+	if it.reported == nil {
+		it.reported = map[string]bool{}
+	}
+	it.reported[id] = true
+	it.Runs = append(it.Runs, e)
+	f.mu.Unlock()
+	f.graft(key, "run-"+e.Event, Data{Run: e.Run})
+	return nil
+}
+
+// live is the item's newest run, and whether it still works.
+func (it *FakeItem) live() (string, bool) {
+	run, working := "", false
+	for _, e := range it.Runs {
+		switch e.Event {
+		case RunStarted:
+			run, working = e.Run, true
+		case RunEnded:
+			working = false
+		}
+	}
+	return run, working
+}
+
+// RunsOf are the run events reported on an item for one run, in order.
+func (f *Fake) RunsOf(key, run string) []RunEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []RunEvent
+	for _, e := range f.items[key].Runs {
+		if e.Run == run {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// SayToRun is a person writing a note to the run working the item, as the
+// hub addresses it: to the run that works it, or to the next round when
+// none does. A test may name a run by its id instead.
+func (f *Fake) SayToRun(key, who, text, to string) {
+	f.mu.Lock()
+	if to == "run" {
+		to = NextRound
+		if live, working := f.items[key].live(); working {
+			to = live
+		}
+	}
+	f.mu.Unlock()
+	f.add(Change{Item: key, Type: "noted", Actor: who, ActorKind: "person", Data: Data{Text: text, To: []byte(fmt.Sprintf("%q", to))}})
+}
+
+// Pick is a person answering an item's question with one of the answers it
+// offered, and words or none: the item moves back to work.
+func (f *Fake) Pick(key, who, option, words string) {
+	f.mu.Lock()
+	f.items[key].State = "doing"
+	f.mu.Unlock()
+	note := option
+	if words != "" {
+		note += ": " + words
+	}
+	f.add(Change{Item: key, Type: "moved", Actor: who, ActorKind: "person", Data: Data{Note: note, Answer: option, To: []byte(`"doing"`)}})
+}
+
+// Act is a person retrying, refining, or withdrawing the item's newest run,
+// as the hub writes it: a refinement is a note to the next round, then the
+// act.
+func (f *Fake) Act(key, who, act, words string) {
+	f.mu.Lock()
+	run, _ := f.items[key].live()
+	f.mu.Unlock()
+	if words != "" {
+		f.add(Change{Item: key, Type: "noted", Actor: who, ActorKind: "person", Data: Data{Text: words, To: []byte(fmt.Sprintf("%q", NextRound))}})
+	}
+	f.add(Change{Item: key, Type: "run-acted", Actor: who, ActorKind: "person", Data: Data{Run: run, Act: act}})
 }
 
 func (f *Fake) Move(_ context.Context, key, to, note string) error {

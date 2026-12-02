@@ -166,13 +166,19 @@ func TestAWorkRunBringsEvidenceForEachLineAndOnlyThePersonAcceptsIt(t *testing.T
 	if lend.Person != "lead@example.com" || lend.Action != "graft_acme_agent_brief_writer" || lend.Entity != "agent_template:brief-writer" {
 		t.Errorf("the tool was lent as %+v", lend)
 	}
+	// The run is on its item, with evidence for each line, in place of a note.
 	it := fx.vantage.Item(key)
-	notes := strings.Join(it.Notes, "\n")
-	if !strings.Contains(notes, "1. A brief is in a file: file: [brief.md]") || !strings.Contains(notes, "2. The customer is looked up: answer:") {
-		t.Fatalf("the run's note:\n%s", notes)
+	run := vantage.RunText(fx.vantage.RunsOf(key, runID(r.ID, 1)))
+	for _, want := range []string{": work, round 1,", "agent brief-writer", "ended done", "Wrote the brief.", "evidence: A brief is in a file: ", "evidence: The customer is looked up: answer: "} {
+		if !strings.Contains(run, want) {
+			t.Errorf("the run on its item lacks %q:\n%s", want, run)
+		}
 	}
-	if len(it.Files) != 1 || len(it.Asked) == 0 || !strings.Contains(it.Asked[len(it.Asked)-1], AcceptCommand) {
-		t.Fatalf("files %d asked %q", len(it.Files), it.Asked)
+	if len(it.Notes) != 0 {
+		t.Errorf("a work run wrote notes as well: %q", it.Notes)
+	}
+	if len(it.Files) != 1 || len(it.Asked) == 0 || strings.Join(it.Options[len(it.Options)-1], ",") != "Accept,Withdraw" {
+		t.Fatalf("files %d asked %q offering %q", len(it.Files), it.Asked, it.Options)
 	}
 	// Somebody else's acceptance, or an agent's, counts for nothing.
 	fx.vantage.Say(key, "other@example.com", AcceptCommand)
@@ -221,8 +227,8 @@ func TestAnActThatSendsSomethingOutWaitsForThePersonAndGoesAheadOnceAllowed(t *t
 	if r.State != store.StateAwaitingAcceptance || len(pendingActs(r.Work)) != 1 || len(sent) != 0 || acceptable(r.Work) {
 		t.Fatalf("state %s acts %+v sent %v", r.State, r.Work.Acts, sent)
 	}
-	if asked := fx.vantage.Item(key).Asked; !strings.Contains(asked[len(asked)-1], AllowCommand+" 1") {
-		t.Fatalf("the item asks %q", asked)
+	if it := fx.vantage.Item(key); !strings.Contains(last(it.Asked), "Act 1: `send-mail`") || strings.Join(it.Options[len(it.Options)-1], ",") != "Allow act 1,Withdraw" {
+		t.Fatalf("the item asks %q offering %q", it.Asked, it.Options)
 	}
 	fx.vantage.Say(key, "lead@example.com", AcceptCommand)
 	fx.d.SweepItems(context.Background())

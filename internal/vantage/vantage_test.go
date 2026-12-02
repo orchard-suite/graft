@@ -94,7 +94,7 @@ func TestEachCallIsTheHubsVerbWithAKeySoAWriteSentTwiceLandsOnce(t *testing.T) {
 		func() error { return c.Note(ctx, "WORK-7", "Round 1 is ready.") },
 		func() error { return c.Claim(ctx, "WORK-7", 60) },
 		func() error { return c.Move(ctx, "WORK-7", "doing", "Graft is investigating.") },
-		func() error { return c.Ask(ctx, "WORK-7", "Decide round 1.") },
+		func() error { return c.Ask(ctx, "WORK-7", "Decide round 1.", nil) },
 		func() error { return c.Describe(ctx, "WORK-7", "Round 2") },
 		func() error { return c.Release(ctx, "WORK-7") },
 	} {
@@ -261,5 +261,79 @@ func TestATokenThatSignsInNoAgentIsRefused(t *testing.T) {
 	defer srv.Close()
 	if err := New(srv.URL, "vat_test").Open(context.Background()); err == nil || !strings.Contains(err.Error(), "signs in no agent") {
 		t.Fatalf("opened with a token that signs in no agent: %v", err)
+	}
+}
+
+// A run is reported on its item one event at a time, at the hub's own
+// verb, each keyed by its id so an event sent twice lands once; a question
+// carries the answers it offers.
+func TestARunIsReportedOnItsItemAndAQuestionOffersItsAnswers(t *testing.T) {
+	h := &hub{}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c := New(srv.URL, "vat_test")
+	ctx := context.Background()
+	yes := true
+	for _, call := range []func() error{
+		func() error {
+			return c.Report(ctx, "WORK-7", "r1.2:started", RunEvent{Event: RunStarted, Run: "r1.2", Runtime: "graft", Agent: "graft", Stage: "build", Lane: "developer", Round: 1, Trigger: "person"})
+		},
+		func() error {
+			return c.Report(ctx, "WORK-7", "r1.2:step:0", RunEvent{Event: RunStepped, Run: "r1.2", Step: "Cloned main at abc1234.", Status: StepDone})
+		},
+		func() error {
+			return c.Report(ctx, "WORK-7", "r1.2:ended", RunEvent{Event: RunEnded, Run: "r1.2", Outcome: OutcomeFailed, Retry: &yes, Tests: &Tests{Passed: 2, Failed: 1},
+				Evidence: []Evidence{{Line: "The file holds two lines.", Proof: []string{"f1"}}}, Cost: &Cost{Amount: 0.4, Currency: "USD", Tokens: 1200}})
+		},
+		func() error { return c.Ask(ctx, "WORK-7", "Allow act 1?", []string{"Allow act 1", "Withdraw"}) },
+	} {
+		if err := call(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		`POST /items/WORK-7/runs {"event":"started","run":"r1.2","runtime":"graft","agent":"graft","stage":"build","lane":"developer","round":1,"trigger":"person"}`,
+		`POST /items/WORK-7/runs {"event":"stepped","run":"r1.2","step":"Cloned main at abc1234.","status":"done"}`,
+		`POST /items/WORK-7/runs {"event":"ended","run":"r1.2","outcome":"failed","retry":true,"tests":{"passed":2,"failed":1},"evidence":[{"line":"The file holds two lines.","proof":["f1"]}],"cost":{"amount":0.4,"currency":"USD","tokens":1200}}`,
+		`POST /items/WORK-7/move {"ask":"Allow act 1?","options":["Allow act 1","Withdraw"]}`,
+	}
+	if got := strings.Join(h.calls, "\n"); got != strings.Join(want, "\n") {
+		t.Errorf("calls:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	if h.keys[0] != "graft:r1.2:started" || h.keys[1] != "graft:r1.2:step:0" || h.keys[2] != "graft:r1.2:ended" {
+		t.Errorf("each event is keyed by its id: %v", h.keys)
+	}
+	if id, ok := FileID(c.FileURL("WORK-7", "f 1")); !ok || id != "f 1" {
+		t.Errorf("a file's id from its address: %q %v", id, ok)
+	}
+	if _, ok := FileID("https://vantage.example.com/w/acme/work/WORK-7"); ok {
+		t.Error("an item's page is no file")
+	}
+}
+
+// The feed says whom a note was written to, the answer a person picked,
+// and what a person did about a run, as the hub writes each.
+func TestTheFeedSaysWhomANoteIsToAndWhatAPersonPickedOrDid(t *testing.T) {
+	h := &hub{page: `{"changes":[` +
+		`{"position":1,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Use the cache.","to":"r1.2"}},` +
+		`{"position":2,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Next time, smaller.","to":"next"}},` +
+		`{"position":3,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Plain."}},` +
+		`{"position":4,"item":"WORK-7","kind":"WORK","type":"moved","actor":"lead@example.com","actorKind":"person","data":{"type":"moved","from":"waiting","to":"doing","class":"in-progress","note":"Allow act 1","answer":"Allow act 1"}},` +
+		`{"position":5,"item":"WORK-7","kind":"WORK","type":"run-acted","actor":"lead@example.com","actorKind":"person","data":{"type":"run-acted","run":"r1.2","act":"refine"}}` +
+		`],"next":5}`}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	changes, _, err := New(srv.URL, "vat_test").Changes(context.Background(), 0, []string{"WORK"})
+	if err != nil || len(changes) != 5 {
+		t.Fatalf("%d changes: %v", len(changes), err)
+	}
+	if changes[0].Addressee() != "r1.2" || changes[1].Addressee() != NextRound || changes[2].Addressee() != "" || changes[3].Addressee() != "" {
+		t.Errorf("addressees: %q %q %q %q", changes[0].Addressee(), changes[1].Addressee(), changes[2].Addressee(), changes[3].Addressee())
+	}
+	if changes[3].Picked() != "Allow act 1" || changes[0].Picked() != "" {
+		t.Errorf("picked: %q", changes[3].Picked())
+	}
+	if changes[4].Acted() != ActRefine || changes[4].Data.Run != "r1.2" || changes[3].Acted() != "" {
+		t.Errorf("acted: %+v", changes[4])
 	}
 }

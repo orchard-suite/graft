@@ -20,6 +20,7 @@ import (
 	"github.com/orchard-suite/graft/internal/forge/gitlab"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
 
@@ -83,7 +84,9 @@ func (fx *fixture) buildsWithShots() {
 	}
 }
 
-func TestEachRunWritesOneNoteOnTheItemAsItEnds(t *testing.T) {
+// Each run reports on its item as it goes (VAN-3065): its start, each step,
+// and its end, in the suite's run shape, in place of a note a run.
+func TestEachRunIsReportedOnItsItemAsItGoes(t *testing.T) {
 	readers(t)
 	fx := newFixture(t)
 	fx.findings(defect(), uiPlan("a.txt", "tests/two.sh"))
@@ -99,30 +102,50 @@ func TestEachRunWritesOneNoteOnTheItemAsItEnds(t *testing.T) {
 	var kinds []string
 	for _, run := range runs {
 		kinds = append(kinds, run.Kind)
-		if run.Note == nil || run.Outcome != store.RunDone || run.Open() {
-			t.Errorf("run %d (%s): note %+v outcome %q", run.N, run.Kind, run.Note, run.Outcome)
+		if run.On != fx.item(r).Key || !run.Reported || run.Stepped != len(run.Steps) || run.Note == nil || run.Outcome != store.RunDone {
+			t.Errorf("run %d (%s) is not on its item whole: on %q reported %v stepped %d of %d", run.N, run.Kind, run.On, run.Reported, run.Stepped, len(run.Steps))
 		}
 	}
 	if got := strings.Join(kinds, " "); got != "investigate build land release" {
 		t.Fatalf("runs: %s", got)
 	}
-	// One note a run, written as it ends, and no other; nothing on the forge.
-	if len(fx.notes()) != len(runs) || len(fx.forge.comments) != 0 || len(fx.forge.issues) != 0 {
-		t.Fatalf("%d notes, %d forge comments for %d runs:\n%s", len(fx.notes()), len(fx.forge.comments), len(runs), strings.Join(fx.notes(), "\n----\n"))
+	// No note a run, and nothing on the forge: the item holds the runs.
+	if len(fx.item(r).Notes) != 0 || len(fx.forge.comments) != 0 || len(fx.forge.issues) != 0 {
+		t.Fatalf("%d notes, %d forge comments:\n%s", len(fx.item(r).Notes), len(fx.forge.comments), strings.Join(fx.item(r).Notes, "\n----\n"))
 	}
-	investigation, build, landing, release := fx.notes()[0], fx.notes()[1], fx.notes()[2], fx.notes()[3]
-	for comment, want := range map[string][]string{
-		investigation: {"### Round 1 of the plan: the investigation", "**Done**", "Cloned main at", "Verdict: defect."},
-		build: {"### The build, before anyone is asked", "#### Done when", "- [x] The file holds two lines. (screenshot: The orders page, after)",
-			"#### Screenshots", "| Before | After |", "![orders-before.png](https://vantage.example.com/w/work/work/WORK-1/files/" + r.ID + "-orders-before.png)",
-			"They show the e2e fixture orders, in the sandbox; never production.", "agent: Started the e2e server", "agent: passed: tests/two.sh",
-			"passed: The gate, after builder round 1", "fix: add the second line"},
-		landing: {"### Landing", "Landing on main with `git push origin HEAD:main`.", "fix: add the second line ([link](https://gitlab.example.com/acme/api/-/commit/"},
-		release: {"### The release", "Watching every pipeline of", "passed: pipeline: success", "Released: https://gitlab.example.com/acme/api/-/commit/"},
+	events := func(n int) []vantage.RunEvent { return fx.vantage.RunsOf(fx.item(r).Key, runID(r.ID, n)) }
+	for n, want := range map[int]vantage.RunEvent{
+		1: {Stage: store.RunInvestigate, Round: 1, Trigger: "person"},
+		2: {Stage: store.RunBuild, Trigger: "person"},
+		3: {Stage: store.RunLand, Trigger: "event"},
+		4: {Stage: store.RunRelease, Trigger: "event"},
+	} {
+		ev := events(n)
+		start, end := ev[0], ev[len(ev)-1]
+		if start.Event != vantage.RunStarted || start.Runtime != "graft" || start.Agent != "graft" || start.Lane != "developer" ||
+			start.Stage != want.Stage || start.Round != want.Round || start.Trigger != want.Trigger {
+			t.Errorf("run %d starts %+v", n, start)
+		}
+		if end.Event != vantage.RunEnded || end.Outcome != vantage.OutcomeDone || end.Retry != nil || end.Cost != nil || len(ev) != len(runs[n-1].Steps)+2 {
+			t.Errorf("run %d ends %+v after %d events", n, end, len(ev))
+		}
+	}
+	text := map[int]string{}
+	for n := 1; n <= 4; n++ {
+		text[n] = vantage.RunText(events(n))
+	}
+	sha := r.Commit
+	for n, want := range map[int][]string{
+		1: {"done: Cloned main at", "done: Verdict: defect.", "Next: the build."},
+		2: {"done: agent: Started the e2e server", "done: agent: tests/two.sh", "done: The gate, after builder round 1",
+			"evidence: The file holds two lines.: " + r.ID + "-orders-after.png", "file: " + r.ID + "-orders-before.png", "file: " + r.ID + "-orders-after.png",
+			"commit: " + sha[:12] + " fix: add the second line", "tests: 2 passed, 0 failed", "The screenshots show the e2e fixture orders"},
+		3: {"done: Landing on main with `git push origin HEAD:main`.", "commit: https://gitlab.example.com/acme/api/-/commit/" + sha},
+		4: {"done: Watching every pipeline of", "done: pipeline: success", "Released: https://gitlab.example.com/acme/api/-/commit/" + sha},
 	} {
 		for _, w := range want {
-			if !strings.Contains(comment, w) {
-				t.Errorf("the comment lacks %q:\n%s", w, comment)
+			if !strings.Contains(text[n], w) {
+				t.Errorf("run %d on the item lacks %q:\n%s", n, w, text[n])
 			}
 		}
 	}
@@ -208,18 +231,17 @@ func TestAFailedBuildIsWrittenIntoItsRunsCommentAndItsRetryIsToldWhatItHit(t *te
 	if r.State != store.StateStalled {
 		t.Fatalf("state %s", r.State)
 	}
-	// The failure is the build run's own comment, written once and edited:
-	// no comment of its own.
+	// The failure is the build run's own end on the item: no note of its own.
 	if len(fx.notes()) != before+1 {
-		t.Fatalf("%d comments for one run:\n%s", len(fx.notes())-before, strings.Join(fx.notes()[before:], "\n----\n"))
+		t.Fatalf("%d notes for one run:\n%s", len(fx.notes())-before, strings.Join(fx.notes()[before:], "\n----\n"))
 	}
 	said := fx.lastComment()
-	for _, want := range []string{"### The build of round 1", "**Stopped**", "#### Why it stopped", "The build is not finished: the build did not pass the gate after 2 rounds.",
+	for _, want := range []string{"build, round 1", "ended failed, retry true", "Why it stopped: The build is not finished: the build did not pass the gate after 2 rounds.",
 		"#### What is left", "Nothing was committed, so the next attempt starts from main.",
-		"- **Tried:** npm run e2e (failed)", "- **Its agent said:** The e2e server will not start: port 4200 is taken; tried --port 4300",
-		"failed: The gate, after builder round 2", "**Graft stopped while building.**", "`/graft retry`"} {
+		"Tried: npm run e2e (failed)", "Its agent said: The e2e server will not start: port 4200 is taken; tried --port 4300",
+		"failed: The gate, after builder round 2", "**Graft stopped while building.**", "`/graft retry`", "tests: 0 passed, 4 failed"} {
 		if !strings.Contains(said, want) {
-			t.Errorf("the run's comment lacks %q:\n%s", want, said)
+			t.Errorf("the run on the item lacks %q:\n%s", want, said)
 		}
 	}
 	runs, _ := fx.st.Runs(context.Background(), r.ID)
@@ -258,15 +280,11 @@ func TestAFailedBuildIsWrittenIntoItsRunsCommentAndItsRetryIsToldWhatItHit(t *te
 			t.Errorf("the retry's builder is not told %q", want)
 		}
 	}
-	var retried string
-	for _, c := range fx.notes() {
-		if strings.HasPrefix(c, "### The build of round 1 · attempt 2") {
-			retried = c
-		}
-	}
-	for _, want := range []string{"Tries again [the attempt before](" + failed.Note.URL + "), as lead@example.com asked on the page.", "It stopped: The build is not finished: the build did not pass the gate after 2 rounds", "<summary>What the attempt before hit</summary>"} {
+	retried := vantage.RunText(fx.vantage.RunsOf(fx.item(r).Key, runID(r.ID, failed.N+1)))
+	for _, want := range []string{fmt.Sprintf("done: Tries again run %d, as lead@example.com asked on the page.", failed.N),
+		"It stopped: The build is not finished: the build did not pass the gate after 2 rounds", "ended done"} {
 		if !strings.Contains(retried, want) {
-			t.Errorf("the retry's comment lacks %q:\n%s", want, retried)
+			t.Errorf("the retry on the item lacks %q:\n%s", want, retried)
 		}
 	}
 }
@@ -317,7 +335,7 @@ func TestAScreenshotThatDoesNotPassIsLeftOffTheTicket(t *testing.T) {
 	for _, want := range []string{"page.svg: its bytes are not a PNG, JPEG, GIF, or WebP picture", "big.png: it is over 5 MB",
 		"token.png: it looked like it showed a secret (gitlab-token)", "blur.png: it could not be read for text", "&quot;../../escape.png&quot; is not a file name",
 		"missing.png: it is not in the screenshots folder", "odd.png: its state is before or after", "good.png: it is named twice", "more-3.png: a run shows at most 12 screenshots",
-		"- [x] The file holds two lines. (screenshot: The orders page, after)"} {
+		"evidence: The file holds two lines.: " + r.ID + "-good.png"} {
 		if !strings.Contains(strings.ReplaceAll(build, `"`, "&quot;"), want) {
 			t.Errorf("the comment lacks %q:\n%s", want, build)
 		}
@@ -368,7 +386,7 @@ func TestAChangePeopleSeeLandsOnlyWithAScreenshotAfterItOrAWaiver(t *testing.T) 
 		}
 	}
 	said := fx.lastComment()
-	for _, want := range []string{"#### What is left", "no screenshot after it passed Graft's checks", "The agent said why: the page needs a live sign-in to show", "(test: `tests/two.sh`)", "`/graft waive"} {
+	for _, want := range []string{"#### What is left", "no screenshot after it passed Graft's checks", "The agent said why: the page needs a live sign-in to show", "evidence: The file holds two lines.: test: tests/two.sh", "`/graft waive"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the comment lacks %q:\n%s", want, said)
 		}
@@ -395,12 +413,12 @@ func TestAChangePeopleSeeLandsOnlyWithAScreenshotAfterItOrAWaiver(t *testing.T) 
 	}
 	var build string
 	for _, c := range fx.notes() {
-		if strings.HasPrefix(c, "### The build") && strings.Contains(firstLine(c), "attempt 2") {
+		if strings.Contains(firstLine(c), ": build,") && strings.Contains(c, "done: Tries again") {
 			build = c
 		}
 	}
-	if !strings.Contains(build, "None: waived by lead@example.com") || !strings.Contains(build, "(test: `tests/two.sh`)") {
-		t.Errorf("the retry's comment:\n%s", build)
+	if !strings.Contains(build, "evidence: The file holds two lines.: test: tests/two.sh") || !strings.Contains(build, "Screenshots waived by lead@example.com") || !strings.Contains(build, "ended done") {
+		t.Errorf("the retry on the item:\n%s", build)
 	}
 }
 
@@ -530,7 +548,7 @@ func TestTheAgentNeverSeesTheForgeToken(t *testing.T) {
 			t.Errorf("a ticket was written on the forge: %s", c)
 		}
 	}
-	if it := fx.item(r); len(it.Notes) != 4 || len(it.Files) != 2 {
-		t.Errorf("%d notes and %d files on the item", len(it.Notes), len(it.Files))
+	if it := fx.item(r); len(it.Notes) != 0 || len(it.Files) != 2 || len(fx.notes()) != 4 {
+		t.Errorf("%d notes, %d runs, and %d files on the item", len(it.Notes), len(fx.notes()), len(it.Files))
 	}
 }

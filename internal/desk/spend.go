@@ -46,10 +46,24 @@ type agentPart struct {
 // ends with its session: whatever the agent left running is stopped before
 // Graft reads anything it did, so no command of its own changes its clone
 // under the gate. The agent is told so in the prompt. A later prompt with
-// the same key continues the conversation.
+// the same key continues the conversation. The prompt carries what people
+// wrote to the request's run that no prompt read yet, and while it works,
+// a note a person writes to the run reaches it (VAN-3065).
 func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runtime.Session, log io.Writer) error {
-	s.Prompt += sessionEnds
-	use, err := d.box(r).RT.Run(ctx, s, log)
+	s.Prompt += d.toldNow(r) + sessionEnds
+	rt := d.box(r).RT
+	lv := d.running(r.ID)
+	if lv != nil {
+		lv.mu.Lock()
+		lv.agent = &liveAgent{rt: rt, key: s.Key}
+		lv.mu.Unlock()
+	}
+	use, err := rt.Run(ctx, s, log)
+	if lv != nil {
+		lv.mu.Lock()
+		lv.agent = nil
+		lv.mu.Unlock()
+	}
 	if stopErr := d.endSession(ctx, r, s.Key); stopErr != nil {
 		fmt.Fprintf(log, "the agent's session did not end: %v\n", stopErr)
 		if err == nil {

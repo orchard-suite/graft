@@ -65,6 +65,21 @@ func (c *Remote) Ask(ctx context.Context, s runtime.Session) (string, runtime.Us
 	return answer(b.String()), use, err
 }
 
+// Tell steers the session's live run from inside the sandbox; the command
+// crosses as a file, as a prompt does.
+func (c *Remote) Tell(ctx context.Context, key, words string) error {
+	file := path.Join(c.Scratch, fmt.Sprintf(".steer-%d", c.n.Add(1)))
+	if err := c.In.Put(ctx, file, strings.NewReader(steer(key, words))); err != nil {
+		return err
+	}
+	defer c.In.Remove(context.WithoutCancel(ctx), file)
+	argv := []string{"sh", "-c", `exec "$@" < "$0"`, file, c.binary(), "rpc"}
+	if _, err := c.In.Run(ctx, io.Discard, shell.Cmd{Dir: c.Scratch, Args: argv}); err != nil {
+		return fmt.Errorf("ion rpc: %w", err)
+	}
+	return nil
+}
+
 func (c *Remote) Stop(ctx context.Context, key string) error {
 	res, err := c.In.Run(ctx, io.Discard, shell.Cmd{Dir: c.Scratch, Args: []string{c.binary(), "stop", "--key", key}})
 	if err != nil && !strings.Contains(res.Output, "not found") {

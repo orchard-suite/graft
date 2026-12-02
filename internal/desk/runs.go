@@ -8,15 +8,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
-// Each run of a stage keeps one comment on the request's ticket: written
-// when the run starts, or when the ticket is, and edited in place as the
-// run goes, until it ends, with its failure when it fails. Graft's own
-// steps and the agent's report go on the same comment. Graft writes every
-// comment and every file on the forge; the agent writes only files in its
-// sandbox, which Graft reads as data.
+// Each run of a stage is the record of it on the request's ticket. On an
+// item it is reported as it goes, its start, each step, and its end
+// (VAN-3065, live.go). On a forge issue it is one comment, written when the
+// run starts, or when the ticket is, and edited in place as the run goes,
+// until it ends, with its failure when it fails. Graft's own steps and the
+// agent's report go on the same record. Graft makes every write on the
+// ticket; the agent writes only files in its sandbox, which Graft reads as
+// data.
 
 // editEvery is the least time between two edits of a run's comment. A run's
 // start, its end, and its failure are written at once.
@@ -33,8 +37,9 @@ type live struct {
 	request string
 	repo    string
 	// template is the agent template the request runs under; empty for
-	// Graft's own agent.
+	// Graft's own agent. lane is the request's lane.
 	template string
+	lane     string
 	// ticket is the request's ticket, nil until it has one.
 	ticket *store.Ticket
 	run    store.Run
@@ -45,7 +50,21 @@ type live struct {
 	edited time.Time
 	// report reads the agent's files while an agent runs; nil otherwise.
 	report *agentReport
-	stop   chan struct{}
+	// end is the run's end, set as it ends, for its item.
+	end *vantage.RunEvent
+	// agent is the agent session a prompt of the run works now; nil
+	// between prompts. Notes people wrote to the run that no prompt has
+	// read yet wait in pending for its next one.
+	agent   *liveAgent
+	pending []store.Note
+	stop    chan struct{}
+}
+
+// liveAgent is the agent session a prompt works now, where a person's note
+// to the run reaches it.
+type liveAgent struct {
+	rt  runtime.Runtime
+	key string
 }
 
 // runView is what a run's comment shows of the request around it.
@@ -77,6 +96,10 @@ func runKind(r *store.Request, stage string) (kind string, round int, ok bool) {
 		return store.RunLand, r.PlanRound, true
 	case store.StateWatching:
 		return store.RunRelease, r.PlanRound, true
+	case store.StateWorking:
+		if r.Work != nil {
+			return store.RunWork, r.Work.Round + 1, true
+		}
 	}
 	return "", 0, false
 }
@@ -170,6 +193,11 @@ func (d *Desk) openRun(ctx context.Context, r *store.Request, kind string, round
 		run.Budget, run.Session = d.prog.Limits.Budget.Revise, d.key(r, "investigate")
 	case store.RunInvestigate:
 		run.Budget, run.Session = d.prog.Limits.Budget.Investigate, d.key(r, "investigate")
+	case store.RunWork:
+		if t := d.prog.Template(templateOf(r)); t != nil {
+			run.Budget = t.Budget.Run
+		}
+		run.Session = d.key(r, "work")
 	case store.RunBuild:
 		run.Budget, run.Session = d.prog.Limits.Budget.Build, d.key(r, "build")
 		if r.Plan != nil {
@@ -181,7 +209,12 @@ func (d *Desk) openRun(ctx context.Context, r *store.Request, kind string, round
 			}
 		}
 	}
-	lv := d.track(r, run, d.viewOf(r, runs, &run))
+	view := d.viewOf(r, runs, &run)
+	if t := d.tickets(r); t != nil && t.live() {
+		// An item shows a run as its steps: it says first what it revises or retries.
+		run.Steps = append(run.Steps, openingSteps(&run, view, d.now())...)
+	}
+	lv := d.track(r, run, view)
 	d.log.Info("run opened", "request", r.ID, "run", run.N, "kind", kind, "round", round, "attempt", run.Attempt, "retries", run.Retries)
 	r.Runs = append(r.Runs, run.Link())
 	d.flush(ctx, r, lv, true)
@@ -218,7 +251,7 @@ func lastOf(runs []store.Run, kind string) *store.Run {
 // track keeps the run in memory as the request's open run, and starts its
 // ticker.
 func (d *Desk) track(r *store.Request, run store.Run, view runView) *live {
-	lv := &live{request: r.ID, repo: r.Repo, template: templateOf(r), run: run, view: view, stop: make(chan struct{})}
+	lv := &live{request: r.ID, repo: r.Repo, template: templateOf(r), lane: r.Lane, run: run, view: view, stop: make(chan struct{})}
 	if r.Ticket != nil {
 		t := *r.Ticket
 		lv.ticket = &t
@@ -301,32 +334,42 @@ func (d *Desk) flush(ctx context.Context, r *store.Request, lv *live, force bool
 	return ok
 }
 
-// flushLive writes the run's comment when it is due, and keeps the run. A
-// comment is made only by a write that is forced: the worker's, as the run
-// starts, its ticket is written, or it ends. The ticker only edits. A
-// ticket that keeps notes as written, an item, takes the run's note once,
-// as it ends (GRF-5007); until then the run keeps its steps, and its page
-// in Graft shows them.
+// flushLive writes the run on its ticket when it is due, and keeps the run.
+// On an item, what the run did since its last write is reported at every
+// tick (VAN-3065). On a forge issue a comment is made only by a write that
+// is forced: the worker's, as the run starts, its ticket is written, or it
+// ends; the ticker only edits, throttled.
 func (d *Desk) flushLive(ctx context.Context, lv *live, force bool) bool {
 	ctx = context.WithoutCancel(ctx)
 	lv.mu.Lock()
 	defer lv.mu.Unlock()
 	now := d.now()
-	if !lv.due(now, force) {
-		return !lv.dirty
-	}
-	if lv.ticket == nil || (lv.run.Note == nil && !force) {
+	if lv.ticket == nil {
 		// Nothing to write on yet: the run keeps its steps until there is.
-		d.keepRun(ctx, lv)
+		if lv.dirty || force {
+			d.keepRun(ctx, lv)
+		}
 		return false
 	}
 	r := &store.Request{ID: lv.request, Repo: lv.repo, Doc: store.Doc{Ticket: lv.ticket}}
 	t := d.tickets(r)
-	if !t.edits() && (lv.run.Ended.IsZero() || lv.run.Note != nil) {
-		// Its one note is written as it ends; what it holds now goes in it.
-		lv.dirty = false
+	if t.live() {
+		if !lv.dirty && !force {
+			return true
+		}
+		ok := d.reportLive(ctx, lv)
+		if ok {
+			lv.dirty, lv.edited = false, now
+		}
 		d.keepRun(ctx, lv)
-		return true
+		return ok
+	}
+	if !lv.due(now, force) {
+		return !lv.dirty
+	}
+	if lv.run.Note == nil && !force {
+		d.keepRun(ctx, lv)
+		return false
 	}
 	body := renderRun(&lv.run, lv.view, now)
 	if lv.run.Note == nil {
@@ -369,12 +412,21 @@ func (d *Desk) ticketed(ctx context.Context, r *store.Request) {
 	d.flush(ctx, r, lv, true)
 }
 
-// finishRun ends a run, writes its comment as it ended, and lets it go.
+// finishRun ends a run, writes it on its ticket as it ended, and lets it
+// go. Notes people wrote to it that no prompt read are left for the next
+// round, which reads them from the item.
 func (d *Desk) finishRun(ctx context.Context, r *store.Request, lv *live, outcome, summary string) bool {
 	d.readReport(ctx, lv)
 	lv.change(func(run *store.Run) {
 		run.Ended, run.Outcome, run.Summary = d.now().UTC(), outcome, summary
+		for _, n := range lv.pending {
+			run.Told = dropPosition(run.Told, n.Ref)
+		}
+		lv.pending = nil
 	})
+	if t := d.tickets(r); t != nil && t.live() {
+		d.runEnd(r, lv)
+	}
 	close(lv.stop)
 	d.mu.Lock()
 	if d.runs[r.ID] == lv {

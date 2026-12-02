@@ -168,7 +168,7 @@ func TestARequestThatFailedBeforeStallsWereKeptIsRetriedFromItsTicket(t *testing
 		t.Errorf("the retry wrote a comment of its own; the run that tries again says so: %s", fx.lastComment())
 	}
 	r = fx.work(r)
-	if c := fx.lastComment(); !strings.HasPrefix(c, "### Round 2 of the plan: a revision") || !strings.Contains(c, "Tries again what failed, as lead@example.com asked on the ticket.") {
+	if c := fx.lastComment(); !strings.Contains(firstLine(c), ": revise, round 2") || !strings.Contains(c, "done: Tries again what failed, as lead@example.com asked on the ticket.") {
 		t.Errorf("the run that tries again: %s", c)
 	}
 	if r.State != store.StateAwaitingPlan || r.PlanRound != 2 || fx.hub.asks[1].Revises != "run1" || r.Thread[0].Answered != 2 {

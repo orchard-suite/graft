@@ -19,6 +19,8 @@ const (
 	RunLand = "land"
 	// RunRelease watches the landed commit's pipeline to its release.
 	RunRelease = "release"
+	// RunWork is one round of a work run of an agent template (GRF-5009).
+	RunWork = "work"
 )
 
 // How a run ended.
@@ -86,6 +88,16 @@ type Run struct {
 
 	// Note is the run's note on the ticket.
 	Note *RunNote `json:"note,omitempty"`
+	// On is the item the run is reported on as it goes, once its start is
+	// there (VAN-3065); Stepped counts its steps reported there, and
+	// Reported says its end is.
+	On       string `json:"on,omitempty"`
+	Stepped  int    `json:"stepped,omitempty"`
+	Reported bool   `json:"reported,omitempty"`
+	// Told are the positions on the hub's feed of the notes people wrote
+	// to the run that reached its agent while it ran; no later round reads
+	// them again.
+	Told []int64 `json:"told,omitempty"`
 
 	Steps []Step `json:"steps,omitempty"`
 	// Criteria are what the plan says must hold when the build is done, and
@@ -115,7 +127,10 @@ type Tally struct {
 	Prompts int     `json:"prompts"`
 	Turns   int     `json:"turns"`
 	USD     float64 `json:"usd"`
-	Unknown int     `json:"unknown,omitempty"`
+	// Tokens are every token the provider counted: input, output, and
+	// the cache's reads and writes.
+	Tokens  int `json:"tokens,omitempty"`
+	Unknown int `json:"unknown,omitempty"`
 }
 
 // Add counts one agent prompt.
@@ -123,6 +138,7 @@ func (t *Tally) Add(a AgentRun) {
 	t.Prompts++
 	t.Turns += a.Turns
 	t.USD += a.CostUSD
+	t.Tokens += a.InputTokens + a.OutputTokens + a.CacheReadTokens + a.CacheCreationTokens
 	if a.Cost == CostUnknown {
 		t.Unknown++
 	}

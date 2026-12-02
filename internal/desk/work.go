@@ -36,6 +36,29 @@ const (
 	AllowCommand  = "/graft allow"
 )
 
+// The answers a work run's question offers, which a person picks with one
+// click; each does what its command does (VAN-3065).
+const (
+	pickAccept   = "Accept"
+	pickAllow    = "Allow act %d"
+	pickWithdraw = "Withdraw"
+)
+
+// pickCommand is the command a picked answer stands for, or empty.
+func pickCommand(pick string) string {
+	switch pick {
+	case pickAccept:
+		return AcceptCommand
+	case pickWithdraw:
+		return WithdrawCommand
+	}
+	var n int
+	if _, err := fmt.Sscanf(pick, pickAllow, &n); err == nil && fmt.Sprintf(pickAllow, n) == pick {
+		return fmt.Sprintf("%s %d", AllowCommand, n)
+	}
+	return ""
+}
+
 // workTurns are the model turns one work run may take.
 const workTurns = 400
 
@@ -167,7 +190,10 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	if !out.Finished && len(r.Work.Left) == 0 {
 		r.Work.Left = []string{"the agent did not say it is finished"}
 	}
-	d.comment(ctx, r, log, d.workNote(r))
+	if t := d.tickets(r); t == nil || !t.live() || !d.prog.Ticket.RunsOn() {
+		// On an item, the run's end carries what this note says (VAN-3065).
+		d.comment(ctx, r, log, d.workNote(r))
+	}
 	d.record(ctx, r, fmt.Sprintf("work run round %d: %d of %d lines proven", r.Work.Round, proven(r.Work), len(r.Work.Lines)),
 		annals.Step{Verb: "request.worked", Model: t.Model, Session: session.Key, Labels: map[string]string{"template": t.Key(), "round": fmt.Sprint(r.Work.Round)}})
 	r.State = store.StateAwaitingAcceptance
@@ -557,24 +583,32 @@ func (d *Desk) workQuestion(r *store.Request) string {
 		if r.Stall != nil {
 			cause = sentence(r.Stall.Cause)
 		}
-		return fmt.Sprintf("The run stopped: %s. Note `%s` to try again, or `%s` to end it.", cause, RetryCommand, WithdrawCommand)
+		return fmt.Sprintf("The run stopped: %s. Retry, refine, or withdraw it here, or note `%s` to try again, or `%s` to end it.", cause, RetryCommand, WithdrawCommand)
 	case len(pendingActs(w)) > 0:
 		acts := pendingActs(w)
-		return fmt.Sprintf("The run waits for you to allow %d act(s), listed in its last note. Note `%s %d` to let act %d go ahead, anything else to send the run back with what to do instead, or `%s` to end it.",
-			len(acts), AllowCommand, acts[0].N, acts[0].N, WithdrawCommand)
+		a := acts[0]
+		return fmt.Sprintf("The run waits for you to allow %d act(s). Act %d: `%s` with %s. %s Pick **%s** to let it go ahead once, write what to do instead to send the run back, or pick **%s** to end it.",
+			len(acts), a.N, a.Tool, clip(a.Inputs, 300), clip(plain(a.Why), 300), fmt.Sprintf(pickAllow, a.N), pickWithdraw)
 	case acceptable(w):
-		return fmt.Sprintf("The result is ready, with evidence for each line in the run's last note. Note `%s` to accept it, write what to change to send it back, or `%s` to end it.", AcceptCommand, WithdrawCommand)
+		return fmt.Sprintf("The result is ready, with evidence for each line in the run. Pick **%s** to accept it, write what to change to send it back, or pick **%s** to end it.", pickAccept, pickWithdraw)
 	}
 	return fmt.Sprintf("The run is not finished: what is left is in its last note. Write what to do to send it back, or `%s` to end it.", WithdrawCommand)
 }
 
-// listenWork reads what the person it is for said on a work run's item: an
-// acceptance, an act allowed, a retry, a withdraw, or words that send the
-// result back. Nobody else's words count, and an agent's never do.
+// listenWork reads what the person it is for said and did on a work run's
+// item: an acceptance, an act allowed, picked or written; a retry or a
+// withdraw, written or done on the run; a note to the next round; or words
+// that send the result back. Nobody else's words count, and an agent's
+// never do. While a round runs, nothing is read: a note to that run
+// reached it already, and any other word waits for the round's end.
 func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 	t := d.tickets(r)
-	if t == nil || store.Ended(r.State) {
+	if t == nil || store.Ended(r.State) || store.Working(r.State) {
 		return nil
+	}
+	told, err := d.toldOn(ctx, r)
+	if err != nil {
+		return err
 	}
 	seen := r.Seen
 	words, err := t.words(ctx, r)
@@ -584,12 +618,25 @@ func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 	from := r.State
 	changed := r.Seen != seen
 	for _, w := range words {
+		if told[w.Seen] {
+			continue
+		}
 		if w.Why != "" || !strings.EqualFold(w.Who, r.Person) {
 			d.log.Info("item note not taken: only the person the run is for answers it", "request", r.ID, "note", w.Ref)
 			continue
 		}
-		body := strings.TrimSpace(w.Body)
+		body := strings.TrimSpace(commandOf(w))
+		if c := pickCommand(w.Pick); c != "" {
+			body = c
+		}
 		switch {
+		case w.To != "" && r.State == store.StateStalled:
+			if why := keepTold(r, w); why != "" {
+				d.comment(ctx, r, io.Discard, why)
+				continue
+			}
+			d.log.Info("item note taken: a note to the run's next round", "request", r.ID, "note", w.Ref)
+			changed = true
 		case isWithdraw(body):
 			d.end(ctx, r, store.StateDeclined, "Withdrawn by "+w.Who+".", annals.Step{Verb: "request.withdrawn", Outcome: annals.Refused, Reason: "withdrawn on its item"})
 			changed = true
@@ -718,6 +765,14 @@ func (d *Desk) stopWork(ctx context.Context, r *store.Request, err error, log io
 	r.Stall = &store.Stall{Stage: store.StateWorking, Cause: clip(firstLine(err.Error()), 300), At: d.now().UTC(), Tries: tries}
 	r.State = store.StateStalled
 	d.log.Warn("work run failed", "request", r.ID, "tries", tries, "error", err)
+	if lv := d.running(r.ID); lv != nil {
+		// Its run ends failed, and asks the person to retry, refine, or
+		// withdraw it (VAN-3065).
+		lv.change(func(run *store.Run) {
+			run.Failure = failureOf(run, r.Stall.Cause, "", r.Error)
+		})
+		d.finishRun(ctx, r, lv, store.RunFailed, sentence(r.Stall.Cause)+".")
+	}
 	d.record(ctx, r, "work run stopped: "+r.Stall.Cause, annals.Step{Verb: "request.stalled", Outcome: annals.Failed, Reason: r.Stall.Cause})
 	if err := d.save(ctx, r); err != nil {
 		d.log.Error("request not saved", "request", r.ID, "error", err)

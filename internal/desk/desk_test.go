@@ -301,6 +301,16 @@ type fakeRuntime struct {
 	usage func(s runtime.Session, err error) runtime.Usage
 	// stop is what ending a session ends, given its key; nil ends nothing.
 	stop func(key string)
+	// told are the words handed to a session's live run, each led by its
+	// key.
+	told []string
+}
+
+func (f *fakeRuntime) Tell(_ context.Context, key, words string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.told = append(f.told, key+"\n"+words)
+	return nil
 }
 
 func (f *fakeRuntime) Name() string { return "ion" }
