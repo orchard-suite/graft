@@ -88,7 +88,7 @@ func (t *itemTicket) describe(ctx context.Context, r *store.Request, body string
 		_, err := t.write(ctx, r, body)
 		return err
 	}
-	return t.d.vantage.Describe(ctx, r.Ticket.Item, body)
+	return t.d.tracker(r).Describe(ctx, r.Ticket.Item, body)
 }
 
 func (t *itemTicket) write(ctx context.Context, r *store.Request, body string) (store.RunNote, error) {
@@ -97,13 +97,13 @@ func (t *itemTicket) write(ctx context.Context, r *store.Request, body string) (
 		// A note the hub would refuse goes on the item as a file, with its
 		// start as the note.
 		name := fmt.Sprintf("%s-%d.md", r.ID, t.d.now().UnixNano())
-		if _, err := t.d.vantage.Attach(ctx, r.Ticket.Item, name, "text/markdown", []byte(body)); err != nil {
+		if _, err := t.d.tracker(r).Attach(ctx, r.Ticket.Item, name, "text/markdown", []byte(body)); err != nil {
 			return store.RunNote{}, err
 		}
 		more := fmt.Sprintf("\n\nThe whole note is the file `%s` on this item.", name)
 		text = clip(body, vantage.NoteMax-len(more)-4) + more
 	}
-	if err := t.d.vantage.Note(ctx, r.Ticket.Item, text); err != nil {
+	if err := t.d.tracker(r).Note(ctx, r.Ticket.Item, text); err != nil {
 		return store.RunNote{}, err
 	}
 	return store.RunNote{URL: r.Ticket.URL}, nil
@@ -116,7 +116,7 @@ func (t *itemTicket) edit(context.Context, *store.Request, store.RunNote, string
 }
 
 func (t *itemTicket) attach(ctx context.Context, r *store.Request, name, contentType string, data []byte) (string, error) {
-	return t.d.vantage.Attach(ctx, r.Ticket.Item, name, contentType, data)
+	return t.d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType, data)
 }
 
 func (t *itemTicket) words(ctx context.Context, r *store.Request) ([]word, error) {
@@ -126,7 +126,7 @@ func (t *itemTicket) words(ctx context.Context, r *store.Request) ([]word, error
 	// they came with.
 	pending := map[string][]wordFile{}
 	for range 50 {
-		changes, next, err := t.d.vantage.Changes(ctx, r.Seen, []string{kind})
+		changes, next, err := t.d.tracker(r).Changes(ctx, r.Seen, []string{kind})
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +166,7 @@ func (t *itemTicket) words(ctx context.Context, r *store.Request) ([]word, error
 }
 
 func (t *itemTicket) read(ctx context.Context, r *store.Request, ref string, max int64) ([]byte, error) {
-	return t.d.vantage.Download(ctx, r.Ticket.Item, ref, max)
+	return t.d.tracker(r).Download(ctx, r.Ticket.Item, ref, max)
 }
 
 func (t *itemTicket) trailer(r *store.Request) string { return "Work: " + r.Ticket.Item }

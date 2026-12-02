@@ -1,0 +1,267 @@
+package desk
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
+	kit "github.com/orchard-suite/platformkit/v3/annals"
+
+	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/hub"
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime"
+	"github.com/orchard-suite/graft/internal/shell"
+	"github.com/orchard-suite/graft/internal/store"
+)
+
+// serves says why a template's version does not serve the person yet, or
+// nothing when it does (GRF-5009): a released version serves its first
+// group alone until its test tasks pass, and then everyone it lets hand it
+// work.
+func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (string, error) {
+	res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
+	if err != nil {
+		return "", err
+	}
+	if res != nil && res.Passed {
+		return "", nil
+	}
+	if len(t.Release) > 0 {
+		ok, err := d.hub.Admits(ctx, person, t.Release)
+		if err != nil || ok {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("version %d of %s serves only its first group until its test tasks pass", t.Version, t.Name), nil
+}
+
+// TestTemplates runs the test tasks of each template version that has
+// none kept yet, and keeps how each went. A version serves everyone only
+// once they pass.
+func (d *Desk) TestTemplates(ctx context.Context) {
+	for _, t := range d.prog.Agents {
+		res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
+		if err != nil {
+			d.log.Error("template tests not read", "template", t.Key(), "error", err)
+			continue
+		}
+		if res != nil {
+			continue
+		}
+		got := d.testTemplate(ctx, t)
+		if ctx.Err() != nil {
+			return
+		}
+		if err := d.store.PutTemplateTest(ctx, got); err != nil {
+			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
+			continue
+		}
+		d.log.Info("template tested", "template", t.Key(), "passed", got.Passed, "tasks", len(got.Tasks))
+	}
+}
+
+// testTemplate runs each test task of a template's version in a sandbox
+// of its image, with its instructions and model and no tools, and checks
+// each answer holds every word it must. Each prompt is kept with what it
+// spent, under the template.
+func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.TemplateTest {
+	res := store.TemplateTest{Name: t.Name, Version: t.Version, At: d.now().UTC(), Passed: true}
+	id := fmt.Sprintf("test-%s-%d", t.Name, t.Version)
+	home := filepath.Join(d.cfg.WorkDir, "tests", id)
+	fail := func(err error) store.TemplateTest {
+		res.Passed = false
+		for range t.Tests {
+			res.Tasks = append(res.Tasks, store.TaskTest{Error: clip(err.Error(), 300)})
+		}
+		return res
+	}
+	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image})
+	if err != nil {
+		return fail(err)
+	}
+	defer box.Close(context.WithoutCancel(ctx))
+	dir := filepath.Join(home, "work")
+	if _, err := box.WS.Run(ctx, io.Discard, cmdMkdir(d.cfg.WorkDir, filepath.Join(dir, outDir))); err != nil {
+		return fail(err)
+	}
+	answer := filepath.Join(dir, outDir, "answer.md")
+	for i, task := range t.Tests {
+		_, _ = box.WS.Run(ctx, io.Discard, shell.Cmd{Dir: dir, Args: []string{"rm", "-f", answer}})
+		s := runtime.Session{Dir: dir, Key: fmt.Sprintf("graft-%s-%d", id, i+1), Model: t.Model, MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
+			Prompt: strings.TrimSpace(t.Instructions) + "\n\n## Test task\n\n" + task.Task + "\n\nWrite your whole answer in " + outDir + "/answer.md, in plain words." + sessionEnds}
+		use, runErr := box.RT.Run(ctx, s, io.Discard)
+		_ = box.RT.Stop(context.WithoutCancel(ctx), s.Key)
+		a := agentRunOf(store.TemplateRequest(t.Name), agentPart{stage: store.SpendWork, round: t.Version, try: i + 1}, s, use, runErr)
+		if err := d.store.AddAgentRun(context.WithoutCancel(ctx), &a); err != nil {
+			d.log.Error("agent run not kept", "template", t.Key(), "error", err)
+		}
+		tt := store.TaskTest{Passed: true}
+		w := &capWriter{max: maxOut}
+		if err := box.WS.Get(ctx, answer, w); err != nil {
+			tt = store.TaskTest{Error: "no answer was written"}
+			if runErr != nil {
+				tt.Error += ": " + clip(firstLine(runErr.Error()), 200)
+			}
+		} else {
+			got := strings.ToLower(w.buf.String())
+			for _, want := range task.Expect {
+				if !strings.Contains(got, strings.ToLower(want)) {
+					tt.Passed = false
+					tt.Missing = append(tt.Missing, want)
+				}
+			}
+		}
+		res.Passed = res.Passed && tt.Passed
+		res.Tasks = append(res.Tasks, tt)
+	}
+	return res
+}
+
+// modelFor is the model a change run uses: its template's, or Graft's own
+// for the stage.
+func (d *Desk) modelFor(r *store.Request, own string) string {
+	if t := d.prog.Template(templateOf(r)); t != nil {
+		return t.Model
+	}
+	return own
+}
+
+// instructionsFor are what a change run's template tells its agent first,
+// or nothing for Graft's own agent.
+func (d *Desk) instructionsFor(r *store.Request) string {
+	if t := d.prog.Template(templateOf(r)); t != nil {
+		return "## From your template, " + t.Key() + "\n\n" + strings.TrimSpace(t.Instructions) + "\n\n"
+	}
+	return ""
+}
+
+// templateTools are the tools a template's run may call, for the agent.
+func templateTools(t *program.Template) ToolList {
+	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
+	for _, tool := range t.Tools {
+		inputs := map[string]map[string]any{}
+		for name, what := range tool.Inputs {
+			inputs[name] = map[string]any{"description": what}
+		}
+		list.Tools = append(list.Tools, ToolInfo{ID: tool.ID, Title: tool.ID, Description: tool.Description, Tier: tool.Authority, Inputs: inputs, Environments: []string{program.NonProduction}})
+	}
+	return list
+}
+
+// shapeOf names one call by its tool and its inputs, so an act a person
+// allowed is let through once for exactly what they read.
+func shapeOf(tool string, inputs map[string]any) (string, string) {
+	raw, _ := json.Marshal(inputs)
+	sum := sha256.Sum256(append([]byte(tool+"\x00"), raw...))
+	return hex.EncodeToString(sum[:]), clip(string(raw), 1000)
+}
+
+// callTemplateTool calls one of a template's tools for a work run (GRF-5009,
+// GRF-2009). An act that cannot be undone, that sends something out, or
+// that the template holds, waits for the person: the call is kept as an act
+// and answers that it waits, until the person allows that act, which lets
+// exactly that call through once. A tool that acts as a machine identity
+// goes through the hub's tool door, lent to the person and judged on the
+// template's action; the hub checks the tier on every call.
+func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *program.Template, id string, inputs map[string]any) (*ToolResult, error) {
+	tool := t.Tool(id)
+	if tool == nil {
+		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
+	}
+	step := annals.Step{Verb: "request.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
+		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "stage": r.State}}
+	if t.ActWaits(tool) {
+		res, held, err := d.heldAct(ctx, r, t, tool, inputs)
+		if err != nil || held {
+			if held {
+				step.Outcome, step.Reason = annals.Refused, "the act waits for a person"
+				d.annals.Post(ctx, r, "act", step)
+			}
+			return res, err
+		}
+	}
+	if tool.Authority != program.AsMachine {
+		why := "this tool acts as you, and this Graft has no sign-in provider to give it a pass"
+		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", why)
+		step.Outcome, step.Reason = annals.Refused, why
+		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
+		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
+	}
+	answer, err := d.hub.CallTool(ctx, tool.Action, inputs, hub.Lend{Person: r.Person, Action: d.prog.TemplateAction(t.Name), Entity: program.TemplateEntity(t.Name)})
+	if err != nil {
+		why := hub.Refused(err)
+		if why == "" {
+			return nil, err
+		}
+		step.Outcome, step.Reason = annals.Refused, why
+		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", why)
+		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
+		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
+	}
+	n, err := d.store.AddEvidence(ctx, r.ID, "tool", id+": "+answer.State, answer.Text)
+	if err != nil {
+		return nil, err
+	}
+	if answer.State != "succeeded" {
+		step.Outcome, step.Reason = annals.Failed, "the tool's run ended "+answer.State
+	}
+	d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
+	return &ToolResult{Evidence: n, State: answer.State, Text: answer.Text, Truncated: answer.Truncated}, nil
+}
+
+// heldAct holds an act that waits for a person. An act the person allowed
+// for exactly these inputs goes ahead once; any other is kept, once, and
+// answers that it waits.
+func (d *Desk) heldAct(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool, inputs map[string]any) (*ToolResult, bool, error) {
+	release, err := d.lockRequest(ctx, "acts:"+r.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	cur, err := d.store.Get(ctx, r.ID)
+	if err != nil || cur.Work == nil {
+		return nil, false, fmt.Errorf("the run's acts: %v", err)
+	}
+	shape, shown := shapeOf(tool.ID, inputs)
+	acts := cur.Work.Acts
+	for i := range acts {
+		a := &acts[i]
+		if a.Shape != shape || a.Used {
+			continue
+		}
+		if a.Allowed != "" {
+			a.Used = true
+			return nil, false, d.store.SetActs(ctx, r.ID, acts)
+		}
+		return waiting(*a), true, nil
+	}
+	why := actWhy(t, tool)
+	a := store.Act{N: len(acts) + 1, Tool: tool.ID, Shape: shape, Inputs: shown, Why: why, At: d.now().UTC()}
+	if err := d.store.SetActs(ctx, r.ID, append(acts, a)); err != nil {
+		return nil, false, err
+	}
+	return waiting(a), true, nil
+}
+
+func waiting(a store.Act) *ToolResult {
+	return &ToolResult{State: "waiting", Text: fmt.Sprintf("Act %d waits for the person: %s Graft asks them on the item when this run ends. Do not try it another way; say in what is left that it waits.", a.N, a.Why)}
+}
+
+// actWhy is why an act of the tool waits for a person.
+func actWhy(t *program.Template, tool *program.TemplateTool) string {
+	switch {
+	case tool.SendsOut:
+		return "it sends something out of the estate."
+	case tool.Changes && !tool.Undo:
+		return "what it changes cannot be undone."
+	case t.Risks.All():
+		return "this agent reads text from strangers, reaches private data, and can act, so every act waits."
+	}
+	return "its template holds every act of this tool for a person."
+}

@@ -95,3 +95,27 @@ func TestVantageIsRequiredForTheTickets(t *testing.T) {
 		t.Fatalf("no Vantage token: %v", err)
 	}
 }
+
+func TestTemplatesNeedTheirAgentsTokens(t *testing.T) {
+	set(t)
+	dir := filepath.Dir(os.Getenv("GRAFT_PROGRAM_FILE"))
+	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := "name: writer\nversion: 1\nowner: lead@example.com\ndiscipline: work\nimage: registry.example.com/writer:1\nmodel: m\ninstructions: Write.\n" +
+		"budget: { run: 1, window: 5, per: 7d }\nruns_per_person: 1\nlives: 1h\nwaits: 1d\nhanded_by: [{ values: [lead@example.com] }]\noffered: { kinds: [WORK] }\ntests: [{ task: Say hi., expect: [hi] }]\n"
+	if err := os.WriteFile(filepath.Join(dir, "agents", "writer.yaml"), []byte(tmpl), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("GRAFT_PROGRAM_FILE"), []byte(file+"templates: agents\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR", "")
+	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), "GRAFT_VANTAGE_AGENT_TOKEN_DIR") {
+		t.Fatalf("templates with no agent tokens: %v", err)
+	}
+	t.Setenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR", "/run/secrets/agents")
+	if c, err := FromEnv(); err != nil || c.Program.Template("writer") == nil {
+		t.Fatalf("%v", err)
+	}
+}

@@ -126,6 +126,7 @@ hours:
   schedule: platform      # builds and lands only while this on-call schedule has a person on
 incidents:
   needs: [depends_on]     # catalog relations whose targets are also checked for an open incident
+templates: agents         # the folder of agent templates, one file each, beside this file when relative (GRF-5009)
 items:                    # work kinds Graft takes an item from when one is handed to its agent (GRF-5008)
 - kind: ACME              # the Vantage work kind
   repository: acme/api    # the repository its items change
@@ -142,6 +143,85 @@ The investigator starts there, and reads the code at the app's `tag` for
 the version the person was on. A request may change anything else in the
 repository its fix needs, such as a service the app calls; only the
 protected paths are held to a lane.
+
+### Agent templates
+
+Each file in the program file's `templates` folder is one agent template
+(GRF-5009). Graft reads them at start and refuses to start on a key it
+does not know.
+
+```yaml
+name: brief-writer          # the template's slug, and its agent's name in the hub
+version: 3                  # raise it with each change; a new version is tested again
+owner: lead@example.com     # who answers for it
+discipline: work            # work: do it, prove it, a person accepts; change: the desk for a repository
+image: registry.example.com/agents/brief-writer:1.4.0   # its sandbox's engine image, built from a pack
+model: claude-sonnet-5-5
+instructions: |
+  Write a one-page brief from the files and notes on the item.
+budget: { run: 4, window: 200, per: 7d }   # US dollars: one run, and every run in a window
+runs_per_person: 2          # runs one person may have open at once
+lives: 2h                   # how long one run may work
+waits: 3d                   # how long a run may wait for a person before it ends
+reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets a credential
+tools:
+- id: lookup                # graft tool call lookup
+  description: Looks a customer up in the CRM.
+  authority: machine        # machine: through the hub's tool door; person: a pass from the sign-in provider
+  action: acme_crm_lookup   # machine: the hub action it calls
+  inputs: { customer: the customer's name }
+- id: send-mail
+  authority: person
+  product: mail             # person: the product the pass is for, as the sign-in provider names it
+  scopes: [Mail.Send]
+  changes: true             # it changes something outside the hub
+  undo: false               # what it changes cannot be undone, so every act waits
+  sends_out: true           # it sends something out of the estate, so every act waits
+proof: [file, link, answer, yes]   # the evidence a "done when" line may carry; all four when left out
+waits_for: []               # tools whose every act waits for a person, beside those above
+risks: { strangers: true, private: true, acts: true }   # all three: every act waits
+handed_by: [{ path: teams, values: [customer-relations] }]   # who may hand it work, as the hub's grants
+offered: { kinds: [CR], workspaces: [customers] }            # the kinds whose items it takes, and its agent's workspace
+release: [{ values: [lead@example.com] }]                   # who a version serves until its tests pass
+tests:
+- task: Write a brief for a customer called Example Ltd that buys widgets.
+  expect: [Example Ltd, widgets]
+```
+
+- **Its agent.** Make one automation token for each template at the hub,
+  signing in an agent named for it, pinned to the workspace it is offered
+  in (`POST /api/v1/tokens` with `kind: automation`, `workspace`, `role:
+  author`, and `agent: <template name>`). Mount the tokens in
+  `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file each, named for the template.
+  Graft refuses to start without one, or with one pinned to a workspace
+  the template's `offered.workspaces` does not name.
+- **Its image.** A template's image replaces the sandbox's `engine`
+  container image, so it carries the agent runtime and `graft` (the
+  agent's handle). The shared sandbox runs one image, so a template runs
+  only where each session gets a sandbox of its own.
+- **A `change` template** is offered only on kinds the program file's
+  `items` maps to a repository and lanes.
+- **Its tests.** The copy that leads runs a version's test tasks once,
+  with no tools, and keeps how they went. Until they pass the version
+  serves its `release` group alone; an item another person hands it is
+  left, and told why.
+
+### A work run on its item
+
+- The item's "done when" lines are the contract: the list under a line
+  that starts "Done when" (or "Done looks like") in its body, or its
+  title alone.
+- Each run writes one note on the item: every line with what proves it,
+  what is left, and the acts that wait. The item then asks the person.
+- `/graft accept`, from the person who handed it over, accepts a result
+  whose every line is proven and whose acts are all decided; the item
+  moves to done. Anyone else's word, and an agent's, counts for nothing.
+- `/graft allow <n>` lets act `n` through once, for exactly the inputs
+  the note shows; the run goes on.
+- Any other note from that person sends the result back for another run;
+  an act still waiting is then refused.
+- `/graft withdraw` ends the run; `/graft retry` tries a stalled run
+  again. A run that waits past its template's `waits` ends.
 
 ### Lanes
 
@@ -605,6 +685,7 @@ approvers let in (GRF-2008).
 | `ORRERY_PUSH_TOKEN` | required | The source token |
 | `GRAFT_ORRERY_PUBLIC_URL` | | Where a person opens the hub, for the link to a plan's run |
 | `GRAFT_VANTAGE_URL` | required | The Vantage hub where each request's ticket is an item |
+| `GRAFT_VANTAGE_AGENT_TOKEN_DIR` | | One file for each agent template, named for it, holding an automation token that signs in the template's own agent. Required when the program names templates |
 | `GRAFT_VANTAGE_TOKEN` | required | Graft's automation token there, pinned to one workspace, signing in Graft's agent (The ticket in Vantage, above) |
 | `GRAFT_DISPATCH_URL` | | The incident desk's API port. Unset, no incident is checked or opened and nobody is told |
 | `GRAFT_DISPATCH_TOKEN` | | A token the incident desk issued Graft. Required when `hours.schedule` is set |

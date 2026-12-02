@@ -222,7 +222,7 @@ func (d *Desk) builder(ctx context.Context, r *store.Request, dir, files string,
 		prompt = r.Feedback + "\n\nFor reference, the plan this work is held to:\n\n" + buildText(&r.Plan.Build) + d.checksBrief(r, check) + reporting
 	}
 	budget, key := d.budget("build", false)
-	session := runtime.Session{Dir: dir, Key: d.key(r, "build"), Model: d.cfg.BuildModel, MaxTurns: d.cfg.BuildTurns, Timeout: d.cfg.BuildTimeout, Budget: budget}
+	session := runtime.Session{Dir: dir, Key: d.key(r, "build"), Model: d.modelFor(r, d.cfg.BuildModel), MaxTurns: d.cfg.BuildTurns, Timeout: d.cfg.BuildTimeout, Budget: budget}
 	for {
 		r.Rounds++
 		if err := d.store.Save(ctx, r); err != nil {
@@ -230,7 +230,7 @@ func (d *Desk) builder(ctx context.Context, r *store.Request, dir, files string,
 		}
 		fmt.Fprintf(log, "\n---- agent round %d ----\n", r.Rounds)
 		d.step(r, store.StepDid, fmt.Sprintf("Builder round %d of %d started.", r.Rounds, d.cfg.BuildRounds), nil)
-		session.Prompt = prompt + spends(budget)
+		session.Prompt = d.instructionsFor(r) + prompt + spends(budget)
 		wound, err := d.runAgent(ctx, r, agentPart{stage: store.SpendBuild, round: r.PlanRound, try: r.Rounds}, session, buildWindDown, log)
 		d.refresh(ctx, r)
 		if ctx.Err() != nil {

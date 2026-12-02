@@ -36,6 +36,9 @@ type BoxFor struct {
 	Key string
 	// Home is the request's directory inside the box.
 	Home string
+	// Image is the image the agent's sandbox starts from, where its
+	// template names one (GRF-5009); empty for the estate's own.
+	Image string
 }
 
 // Sandboxes opens boxes.
@@ -112,7 +115,14 @@ type Shared struct {
 	Runtime   runtime.Runtime
 }
 
+// ErrOneImage is a session that asks for an image of its own from the
+// shared sandbox, which runs every session in the one engine beside Graft.
+var ErrOneImage = errors.New("this Graft runs every agent in the one engine beside it, and a template names an image of its own: give it a sandbox service that starts one")
+
 func (s *Shared) Open(_ context.Context, f BoxFor) (*Box, error) {
+	if f.Image != "" {
+		return nil, ErrOneImage
+	}
 	return &Box{WS: s.Workspace, RT: localDirs{s.Runtime}, Close: func(ctx context.Context) {
 		_ = s.Runtime.Stop(ctx, f.Key)
 		_ = s.Workspace.Remove(ctx, f.Home)

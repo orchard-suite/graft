@@ -303,6 +303,9 @@ func (c *Client) Open(ctx context.Context) error {
 
 func (c *Client) Agent() string { return c.agent }
 
+// Workspace is the workspace the token is pinned to.
+func (c *Client) Workspace() string { return c.workspace }
+
 func (c *Client) Read(ctx context.Context, key string) (Text, error) {
 	var out struct {
 		Card struct {

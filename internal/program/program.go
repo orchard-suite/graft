@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -97,6 +98,39 @@ type Program struct {
 	// Items are the work kinds Graft takes an item from when a person, or
 	// a routine for one, hands it to Graft's agent (GRF-5008).
 	Items []Items `yaml:"items"`
+	// Templates is the folder the estate keeps its agent templates in,
+	// one file each, beside the program file when relative (GRF-5009).
+	Templates string `yaml:"templates"`
+	// Agents are the templates read from it.
+	Agents []*Template `yaml:"-"`
+}
+
+// Template is the agent template named name, or nil.
+func (p *Program) Template(name string) *Template {
+	for _, t := range p.Agents {
+		if t.Name == name {
+			return t
+		}
+	}
+	return nil
+}
+
+// UseTemplates takes the templates read from the program's folder, and
+// checks each against the program: a change template is handed only items
+// of kinds the program maps to a repository and lanes.
+func (p *Program) UseTemplates(ts []*Template) error {
+	for _, t := range ts {
+		if t.Discipline != DisciplineChange {
+			continue
+		}
+		for _, k := range t.Offered.Kinds {
+			if p.ItemsOf(k) == nil {
+				return fmt.Errorf("template %s: a change template is offered on %s, which the program file's items do not map to a repository and lanes", t.Name, k)
+			}
+		}
+	}
+	p.Agents = ts
+	return nil
 }
 
 // Items says how Graft takes the items of one work kind handed to its
@@ -423,6 +457,19 @@ func Load(file string) (*Program, error) {
 	p, err := Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("program file %s: %w", file, err)
+	}
+	if p.Templates != "" {
+		dir := p.Templates
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(filepath.Dir(file), dir)
+		}
+		ts, err := LoadTemplates(dir)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.UseTemplates(ts); err != nil {
+			return nil, err
+		}
 	}
 	return p, nil
 }
@@ -766,6 +813,19 @@ func (p *Program) LaneRank(id string) int {
 func (p *Program) LaneAction(lane string) string {
 	return "graft_" + under(p.Name) + "_" + under(lane)
 }
+
+// TemplateAction is the hub action of one agent template: whoever the hub
+// lets ask it may hand the template work, and a tool call lent for one of
+// its runs is judged on it (GRF-5009).
+func (p *Program) TemplateAction(template string) string {
+	return "graft_" + under(p.Name) + "_agent_" + under(template)
+}
+
+// TemplateEntity is an agent template's catalog record.
+func TemplateEntity(template string) string { return TemplateBlueprint + ":" + template }
+
+// TemplateBlueprint is the catalog blueprint of an agent template.
+const TemplateBlueprint = "agent_template"
 
 // ToolAction is the hub action Graft declares for one tool of a
 // repository in one environment tier.

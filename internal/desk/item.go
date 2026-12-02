@@ -25,15 +25,16 @@ const (
 	claimEvery = 15 * time.Minute
 )
 
-// kindOf is a work kind's lifecycle, read from the hub once.
-func (d *Desk) kindOf(ctx context.Context, prefix string) (vantage.Kind, error) {
+// kindOf is a work kind's lifecycle, read from the hub once, through the
+// agent that works the request's item.
+func (d *Desk) kindOf(ctx context.Context, r *store.Request, prefix string) (vantage.Kind, error) {
 	d.mu.Lock()
 	k, ok := d.kinds[prefix]
 	d.mu.Unlock()
 	if ok {
 		return k, nil
 	}
-	k, err := d.vantage.Kind(ctx, prefix)
+	k, err := d.tracker(r).Kind(ctx, prefix)
 	if err != nil {
 		return vantage.Kind{}, err
 	}
@@ -64,28 +65,28 @@ func (d *Desk) working(ctx context.Context, r *store.Request, stage string) {
 	if err := d.moveItem(ctx, r, working, "Graft is "+doing(stage)+"."); err != nil {
 		d.log.Warn("item not moved to work", "request", r.ID, "item", key, "error", err)
 	}
-	d.claimItem(ctx, r.ID, key)
+	d.claimItem(ctx, r, key)
 	r.Ticket.Asked = ""
 }
 
-// claimItem claims the item for Graft, or renews its claim.
-func (d *Desk) claimItem(ctx context.Context, id, key string) {
-	if err := d.vantage.Claim(ctx, key, claimFor); err != nil {
-		d.log.Warn("item not claimed", "request", id, "item", key, "error", err)
+// claimItem claims the item for the agent that works it, or renews its claim.
+func (d *Desk) claimItem(ctx context.Context, r *store.Request, key string) {
+	if err := d.tracker(r).Claim(ctx, key, claimFor); err != nil {
+		d.log.Warn("item not claimed", "request", r.ID, "item", key, "error", err)
 		return
 	}
-	d.markClaimed(id)
+	d.markClaimed(r.ID)
 }
 
 // renew keeps Graft's claim on an item while a stage runs long.
-func (d *Desk) renew(ctx context.Context, id, key string) {
+func (d *Desk) renew(ctx context.Context, r *store.Request, key string) {
 	d.mu.Lock()
-	due := d.now().Sub(d.claimed[id]) >= claimEvery
+	due := d.now().Sub(d.claimed[r.ID]) >= claimEvery
 	d.mu.Unlock()
 	if !due || key == "" {
 		return
 	}
-	d.claimItem(ctx, id, key)
+	d.claimItem(ctx, r, key)
 }
 
 func (d *Desk) markClaimed(id string) {
@@ -108,9 +109,9 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 	switch r.State {
 	case store.StateHolding:
 		// An incident holds it; the incident desk has the people.
-	case store.StateReleased, store.StateAnswered:
+	case store.StateReleased, store.StateAnswered, store.StateAccepted:
 		// Only the holder finishes an item; a claim that lapsed is taken again.
-		d.claimItem(ctx, r.ID, key)
+		d.claimItem(ctx, r, key)
 		err = d.moveItem(ctx, r, class(vantage.Done), d.endNote(r))
 	case store.StateDeclined:
 		if Retryable(r) != nil {
@@ -125,7 +126,7 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 	if err != nil {
 		d.log.Warn("item not settled", "request", r.ID, "item", key, "state", r.State, "error", err)
 	}
-	if err := d.vantage.Release(ctx, key); err != nil {
+	if err := d.tracker(r).Release(ctx, key); err != nil {
 		d.log.Debug("item not released", "request", r.ID, "item", key, "error", err)
 	}
 	d.mu.Lock()
@@ -145,6 +146,9 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 
 // question is what the item asks a person while the request waits on one.
 func (d *Desk) question(r *store.Request) string {
+	if r.Work != nil && !store.Ended(r.State) {
+		return d.workQuestion(r)
+	}
 	var b strings.Builder
 	switch r.State {
 	case store.StateAwaitingPlan:
@@ -188,6 +192,8 @@ func (d *Desk) endNote(r *store.Request) string {
 		return "Released."
 	case store.StateDeclined:
 		return "Graft ended this request declined."
+	case store.StateAccepted:
+		return "Accepted by " + r.Work.AcceptedBy + "."
 	}
 	return "Graft answered this request: " + clip(firstLine(r.Answer), 600)
 }
@@ -200,21 +206,21 @@ func (d *Desk) askItem(ctx context.Context, r *store.Request, question string) e
 	if r.Ticket.Asked == question {
 		return nil
 	}
-	k, err := d.kindOf(ctx, prefixOf(key))
+	k, err := d.kindOf(ctx, r, prefixOf(key))
 	if err != nil {
 		return err
 	}
-	at, _, err := d.vantage.State(ctx, key)
+	at, _, err := d.tracker(r).State(ctx, key)
 	if err != nil {
 		return err
 	}
 	if s := k.StateOf(at); s != nil && s.Waits {
-		err = d.vantage.Note(ctx, key, question)
+		err = d.tracker(r).Note(ctx, key, question)
 	} else {
 		if err := d.moveItem(ctx, r, working, "Graft needs a person."); err != nil {
 			return err
 		}
-		err = d.vantage.Ask(ctx, key, question)
+		err = d.tracker(r).Ask(ctx, key, question)
 	}
 	if err != nil {
 		return err
@@ -236,11 +242,11 @@ func class(c string) func(vantage.State) bool {
 // fits want, each move with note.
 func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage.State) bool, note string) error {
 	key := r.Ticket.Item
-	k, err := d.kindOf(ctx, prefixOf(key))
+	k, err := d.kindOf(ctx, r, prefixOf(key))
 	if err != nil {
 		return err
 	}
-	at, _, err := d.vantage.State(ctx, key)
+	at, _, err := d.tracker(r).State(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -252,7 +258,7 @@ func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage
 		return fmt.Errorf("%s draws no move Graft may make from %s to the state it wants", k.Prefix, at)
 	}
 	for _, m := range path {
-		if err := d.vantage.Move(ctx, key, m.To, note); err != nil {
+		if err := d.tracker(r).Move(ctx, key, m.To, note); err != nil {
 			return err
 		}
 	}
@@ -303,26 +309,38 @@ const itemsMark = "vantage"
 // and may still be retried. The hub never calls Graft (GRF-5007). The mark
 // moves only once every request it found was read, so none is passed over.
 func (d *Desk) SweepItems(ctx context.Context) {
-	kinds := d.workKinds(ctx)
+	d.sweepFeed(ctx, itemsMark, "", d.vantage, d.workKinds(ctx))
+	// Each template's agent reads the feed of the workspace its token is
+	// pinned to, for the kinds the template is offered on (GRF-5009).
+	for _, t := range d.prog.Agents {
+		if tr, ok := d.agents[t.Name]; ok {
+			d.sweepFeed(ctx, itemsMark+":"+t.Name, t.Name, tr, t.Offered.Kinds)
+		}
+	}
+}
+
+// sweepFeed reads one agent's feed after its mark: the items handed to
+// that agent, and the requests it works whose items a person wrote on.
+func (d *Desk) sweepFeed(ctx context.Context, markName, template string, tr vantage.Tracker, kinds []string) {
 	if len(kinds) == 0 {
 		return
 	}
-	mark, err := d.store.Mark(ctx, itemsMark)
+	mark, err := d.store.Mark(ctx, markName)
 	if err != nil {
-		d.log.Error("items' mark not read", "error", err)
+		d.log.Error("items' mark not read", "mark", markName, "error", err)
 		return
 	}
 	from, heard := mark, map[string]bool{}
 	var handed []Handoff
 	for range 100 {
-		changes, next, err := d.vantage.Changes(ctx, mark, kinds)
+		changes, next, err := tr.Changes(ctx, mark, kinds)
 		if err != nil {
-			d.log.Warn("items' changes not read", "error", err)
+			d.log.Warn("items' changes not read", "mark", markName, "error", err)
 			return
 		}
 		for _, c := range changes {
-			if agent, ok := c.Delegated(); ok && agent == d.vantage.Agent() {
-				handed = append(handed, Handoff{Item: c.Item, Kind: c.Kind, By: c.Actor, Position: c.Position})
+			if agent, ok := c.Delegated(); ok && agent == tr.Agent() {
+				handed = append(handed, Handoff{Item: c.Item, Kind: c.Kind, By: c.Actor, Position: c.Position, Template: template})
 				continue
 			}
 			if c.Person() && (c.Said() != "" || c.Type == "attached") {
@@ -337,13 +355,13 @@ func (d *Desk) SweepItems(ctx context.Context) {
 	read := true
 	for _, h := range handed {
 		if err := d.Take(ctx, h); err != nil {
-			d.log.Warn("an item handed to Graft was not taken", "item", h.Item, "error", err)
+			d.log.Warn("an item handed over was not taken", "item", h.Item, "template", template, "error", err)
 			read = false
 		}
 	}
 	for key := range heard {
 		r, err := d.store.ByItem(ctx, key)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) || (err == nil && templateOf(r) != template) {
 			continue
 		}
 		if err == nil {
@@ -355,8 +373,8 @@ func (d *Desk) SweepItems(ctx context.Context) {
 		}
 	}
 	if read && mark != from {
-		if err := d.store.SetMark(ctx, itemsMark, mark); err != nil {
-			d.log.Error("items' mark not kept", "error", err)
+		if err := d.store.SetMark(ctx, markName, mark); err != nil {
+			d.log.Error("items' mark not kept", "mark", markName, "error", err)
 		}
 	}
 }

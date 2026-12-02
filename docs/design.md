@@ -518,6 +518,60 @@ No lane can switch these off:
 - The repository's own delivery limit.
 - The budgets and the sandbox.
 
+## Agent templates and work runs
+
+Graft is the desk for every kind of agent work (ORC-0060). An agent
+template says what one kind of agent is (GRF-5009): the image its sandbox
+starts from, its instructions, its model, its tools and how each gets its
+authority, the hosts its sandbox reaches, its budget for one run and for
+every run in a window, how many runs one person may have open, how long a
+run may work and wait, the proof it owes, which acts wait for a person,
+who may hand it work, and the work kinds and workspaces that offer it. The
+program file names the folder an estate keeps its templates in; each is
+one file, changed by review, parsed strictly. Graft ships none.
+
+Each template is an agent of its own in the hub, signed in by a token kept
+for it, so an item's history names the template's agent and the person it
+worked for. A person hands an item to that agent, and Graft opens a run
+with the template, the item as its ticket.
+
+A template names its discipline.
+
+- **`change`** is the desk as it stands: every stage, gate, fence, and
+  landing rule above, on the repository the program file maps the item's
+  kind to, under the template's model and with its instructions first.
+- **`work`** is shorter: do the work, prove it, and a person accepts it.
+  No clone, no forge, no landing. The item's "done when" lines are the
+  contract (the list under a "Done when" line in its body, or its title
+  where it has none). The agent brings evidence for each line, in
+  `.graft-out/evidence.json`: a file it made in `out/`, a link, a tool's
+  answer kept as numbered evidence, or the person's yes. Graft checks each
+  one: a file is swept for secrets and put on the item, a link must be an
+  http address, an answer must be the run's own. The run's note on the item
+  lists every line with what proves it. Only the person it is for accepts
+  it, with `/graft accept` once every line is proven; their words send it
+  back for another run, and `/graft withdraw` ends it. An agent never
+  accepts its own.
+
+**Acts that wait.** Each tool says whether it changes something, whether
+that can be undone, and whether it sends something out of the estate. An
+act that cannot be undone or that sends something out always waits for a
+person, as does every act of a tool the template names in `waits_for`, and
+every act of a template that reads text from strangers, reaches private
+data, and can act. The gate holds it, not the prompt: the call is kept as
+an act and answers `waiting`, and the item asks the person. `/graft allow
+<n>` lets exactly that call, with exactly those inputs, through once.
+
+**Three caps.** Runs at once for each person, a budget for each run (the
+runtime stops a run at it), and a budget for each template in a window.
+Past a cap the run waits, and its item says why.
+
+**Versions and test tasks.** A template carries a version and test tasks,
+each with words its answer must hold. Graft runs a version's tests once, in
+a sandbox of its image, and keeps how they went. A version serves its
+first group (`release`) alone until its tests pass, then everyone the
+template lets hand it work.
+
 ## Who owns which setting
 
 The pipeline is platform configuration. A team cannot opt out of a gate.

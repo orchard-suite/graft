@@ -73,7 +73,11 @@ type Deps struct {
 	Store *store.Store
 	Forge forge.Forge
 	// Vantage is where a request's ticket is kept, as an item (GRF-5007).
-	Vantage   vantage.Tracker
+	Vantage vantage.Tracker
+	// Agents are each agent template's own agent in the hub, by the
+	// template's name (GRF-5009): what a template's run writes on its item
+	// reads as that agent.
+	Agents    map[string]vantage.Tracker
 	Sandboxes Sandboxes
 	Hub       Hub
 	Incidents Incidents
@@ -88,6 +92,7 @@ type Desk struct {
 	forge forge.Forge
 	// vantage keeps each request's ticket as an item.
 	vantage vantage.Tracker
+	agents  map[string]vantage.Tracker
 	boxes   Sandboxes
 	hub     Hub
 	inc     Incidents
@@ -116,9 +121,38 @@ type Desk struct {
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
-	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, boxes: deps.Sandboxes, hub: deps.Hub,
+	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, boxes: deps.Sandboxes, hub: deps.Hub,
 		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, listened: map[string]time.Time{}, runs: map[string]*live{},
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}}
+}
+
+// tracker is the hub as the agent that works the request signs in to it:
+// its template's own agent, or Graft's.
+func (d *Desk) tracker(r *store.Request) vantage.Tracker {
+	return d.trackerOf(templateOf(r))
+}
+
+func (d *Desk) trackerOf(template string) vantage.Tracker {
+	if t, ok := d.agents[template]; ok && template != "" {
+		return t
+	}
+	return d.vantage
+}
+
+// templateOf is the name of the template a request runs under, or empty.
+func templateOf(r *store.Request) string {
+	if r.Template == nil {
+		return ""
+	}
+	return r.Template.Name
+}
+
+// templateRef names a template by name alone, or nil for none.
+func templateRef(name string) *store.TemplateRef {
+	if name == "" {
+		return nil
+	}
+	return &store.TemplateRef{Name: name}
 }
 
 // Log is the request's log as it stands.
@@ -142,6 +176,7 @@ func (d *Desk) steps() map[string]stepFn {
 		store.StateBuilding:      d.build,
 		store.StateLanding:       d.land,
 		store.StateWatching:      d.watch,
+		store.StateWorking:       d.runWork,
 	}
 }
 
@@ -207,6 +242,10 @@ func (d *Desk) Run(ctx context.Context, id string) {
 		}
 		if err != nil {
 			fmt.Fprintf(f, "\nFAILED: %v\n", err)
+			if r.Work != nil {
+				d.stopWork(ctx, r, err, f)
+				return
+			}
 			d.stop(ctx, r, stage, err, f)
 			return
 		}

@@ -32,6 +32,9 @@ type live struct {
 	mu      sync.Mutex
 	request string
 	repo    string
+	// template is the agent template the request runs under; empty for
+	// Graft's own agent.
+	template string
 	// ticket is the request's ticket, nil until it has one.
 	ticket *store.Ticket
 	run    store.Run
@@ -215,7 +218,7 @@ func lastOf(runs []store.Run, kind string) *store.Run {
 // track keeps the run in memory as the request's open run, and starts its
 // ticker.
 func (d *Desk) track(r *store.Request, run store.Run, view runView) *live {
-	lv := &live{request: r.ID, repo: r.Repo, run: run, view: view, stop: make(chan struct{})}
+	lv := &live{request: r.ID, repo: r.Repo, template: templateOf(r), run: run, view: view, stop: make(chan struct{})}
 	if r.Ticket != nil {
 		t := *r.Ticket
 		lv.ticket = &t
@@ -247,7 +250,7 @@ func (d *Desk) tick(lv *live) {
 			}
 			lv.mu.Unlock()
 			// A stage that runs long keeps its claim on the item.
-			d.renew(ctx, lv.request, key)
+			d.renew(ctx, &store.Request{ID: lv.request, Doc: store.Doc{Template: templateRef(lv.template)}}, key)
 			cancel()
 		}
 	}

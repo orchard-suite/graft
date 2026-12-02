@@ -160,6 +160,15 @@ CREATE TABLE moves (
   at TIMESTAMPTZ NOT NULL,
   counts JSONB NOT NULL
 );`,
+	// Each agent template version's test tasks, as they last ran
+	// (GRF-5009), and a request's template, to count its runs by.
+	`CREATE TABLE template_tests (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  doc JSONB NOT NULL,
+  PRIMARY KEY (name, version)
+);
+CREATE INDEX requests_template ON requests ((doc->'template'->>'name'));`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

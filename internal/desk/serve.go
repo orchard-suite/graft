@@ -192,6 +192,9 @@ func (d *Desk) Start(ctx context.Context, repo *program.Repository, by string) e
 // Poll reads a waiting request again and moves it when what it waits on
 // has changed.
 func (d *Desk) Poll(ctx context.Context, r *store.Request) error {
+	if r.Work != nil {
+		return d.pollWork(ctx, r)
+	}
 	switch r.State {
 	case store.StateHolding:
 		return d.pollHolding(ctx, r)
@@ -261,6 +264,7 @@ func (d *Desk) Serve(ctx context.Context) {
 	defer tools.Stop()
 	defer tidy.Stop()
 	d.SyncAllTools(ctx)
+	d.TestTemplates(ctx)
 	d.expire(ctx)
 	for {
 		select {
@@ -273,6 +277,7 @@ func (d *Desk) Serve(ctx context.Context) {
 			d.PollAll(ctx)
 		case <-tools.C:
 			d.SyncAllTools(ctx)
+			d.TestTemplates(ctx)
 		case <-tidy.C:
 			d.expire(ctx)
 		}

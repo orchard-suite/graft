@@ -1,0 +1,418 @@
+package desk
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/orchard-suite/platformkit/v3/orrery"
+
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+const briefWriter = `
+name: brief-writer
+version: 2
+owner: lead@example.com
+discipline: work
+image: registry.example.com/agents/brief-writer:1.0.0
+model: claude-sonnet-5-5
+instructions: Write briefs from what the person gives you.
+budget: { run: 2, window: 10, per: 7d }
+runs_per_person: 1
+lives: 1h
+waits: 3d
+tools:
+- { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up. }
+- { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true, description: Sends a mail. }
+risks: { acts: true }
+handed_by: [{ path: teams, values: [relations] }]
+offered: { kinds: [WORK] }
+release: [{ values: [first@example.com] }]
+tests:
+- { task: Say hello., expect: [hello] }
+`
+
+// briefAgent is the brief writer's own agent in the hub.
+const briefAgent = "agt_brief"
+
+// agentAs is the fake hub as a template's own agent signs in to it.
+type agentAs struct {
+	*vantage.Fake
+	id string
+}
+
+func (a agentAs) Agent() string { return a.id }
+
+// anyImage opens every box in the shared sandbox, whatever image it asks
+// for, and keeps the images asked.
+type anyImage struct {
+	Sandboxes
+	images *[]string
+}
+
+func (a anyImage) Open(ctx context.Context, f BoxFor) (*Box, error) {
+	*a.images = append(*a.images, f.Image)
+	f.Image = ""
+	return a.Sandboxes.Open(ctx, f)
+}
+
+// workFixture is a desk whose program keeps the brief writer, its version
+// tested unless untested, with lead@example.com among those who may hand
+// it work.
+func workFixture(t *testing.T, tested bool) (*fixture, *[]string) {
+	t.Helper()
+	fx := newFixtureOf(t, handedProgram)
+	tmpl, err := program.ParseTemplate([]byte(briefWriter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.prog.UseTemplates([]*program.Template{tmpl}); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.agents = map[string]vantage.Tracker{"brief-writer": agentAs{fx.vantage, briefAgent}}
+	images := &[]string{}
+	fx.d.boxes = anyImage{fx.d.boxes, images}
+	fx.hub.members = map[string]bool{"lead@example.com": true, "first@example.com": true}
+	fx.hub.byValues = true
+	if tested {
+		if err := fx.st.PutTemplateTest(context.Background(), store.TemplateTest{Name: "brief-writer", Version: 2, Passed: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return fx, images
+}
+
+const briefItem = "Write a brief for the Acme account.\n\nDone when:\n- A brief is in a file\n- The customer is looked up\n"
+
+// hand puts a person's item in doing and hands it to the brief writer.
+func (fx *fixture) hand(who string) (string, *store.Request) {
+	fx.t.Helper()
+	key := fx.vantage.Put("owner@example.com", "Acme brief", briefItem, "doing")
+	fx.vantage.Delegate(key, who, briefAgent)
+	fx.d.SweepItems(context.Background())
+	got := fx.requestsOn(key)
+	if len(got) == 0 {
+		return key, nil
+	}
+	return key, got[0]
+}
+
+// agentCalls is what a work run's agent does with its handle: call a tool.
+func (fx *fixture) agentCalls(dir, tool string, inputs map[string]any) *ToolResult {
+	fx.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(dir), HandleFile))
+	if err != nil {
+		fx.t.Fatalf("the agent has no handle: %v", err)
+	}
+	var h Handle
+	_ = json.Unmarshal(raw, &h)
+	r, err := fx.d.ByHandle(context.Background(), h.Secret)
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	res, err := fx.d.CallTool(context.Background(), r, tool, "", inputs)
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	return res
+}
+
+func writeEvidence(t *testing.T, dir string, out workOut) {
+	t.Helper()
+	raw, _ := json.Marshal(out)
+	write(t, dir, outDir+"/evidence.json", string(raw))
+}
+
+func TestAWorkRunBringsEvidenceForEachLineAndOnlyThePersonAcceptsIt(t *testing.T) {
+	fx, images := workFixture(t, true)
+	fx.hub.tool = func(string) (*orrery.ToolAnswer, error) {
+		return &orrery.ToolAnswer{State: "succeeded", Text: "Acme: active since 2019"}, nil
+	}
+	fx.rt.work = func(dir, prompt string) error {
+		for _, want := range []string{"Write briefs from what the person gives you.", "1. A brief is in a file", "2. The customer is looked up", "Acme account"} {
+			if !strings.Contains(prompt, want) {
+				return fmt.Errorf("the brief lacks %q", want)
+			}
+		}
+		res := fx.agentCalls(dir, "lookup", map[string]any{"customer": "acme"})
+		write(t, dir, "out/brief.md", "# Acme\n\nActive since 2019.\n")
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Wrote the brief.", Lines: []workLine{
+			{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "answer", Ref: fmt.Sprint(res.Evidence)}}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	if r == nil || r.State != store.StateWorking || r.Template == nil || r.Template.Name != "brief-writer" || r.Repo != "" || len(r.Work.Lines) != 2 {
+		t.Fatalf("taken: %+v", r)
+	}
+	r = fx.work(r)
+	if r.State != store.StateAwaitingAcceptance || proven(r.Work) != 2 || !acceptable(r.Work) {
+		log, _ := fx.d.Log(context.Background(), r.ID)
+		t.Fatalf("state %s work %+v\n%s", r.State, r.Work, log)
+	}
+	if len(*images) != 1 || (*images)[0] != "registry.example.com/agents/brief-writer:1.0.0" {
+		t.Errorf("sandbox images %v", *images)
+	}
+	if fx.rt.budgets[fx.d.key(r, "work")] != 2*(1-windDownShare) {
+		t.Errorf("the run's budget %v", fx.rt.budgets)
+	}
+	lend := fx.hub.lends[0]
+	if lend.Person != "lead@example.com" || lend.Action != "graft_acme_agent_brief_writer" || lend.Entity != "agent_template:brief-writer" {
+		t.Errorf("the tool was lent as %+v", lend)
+	}
+	it := fx.vantage.Item(key)
+	notes := strings.Join(it.Notes, "\n")
+	if !strings.Contains(notes, "1. A brief is in a file: file: [brief.md]") || !strings.Contains(notes, "2. The customer is looked up: answer:") {
+		t.Fatalf("the run's note:\n%s", notes)
+	}
+	if len(it.Files) != 1 || len(it.Asked) == 0 || !strings.Contains(it.Asked[len(it.Asked)-1], AcceptCommand) {
+		t.Fatalf("files %d asked %q", len(it.Files), it.Asked)
+	}
+	// Somebody else's acceptance, or an agent's, counts for nothing.
+	fx.vantage.Say(key, "other@example.com", AcceptCommand)
+	fx.vantage.SayAsAgent(key, "lead@example.com", AcceptCommand)
+	fx.d.SweepItems(context.Background())
+	if r = fx.reread(r); r.State != store.StateAwaitingAcceptance {
+		t.Fatalf("accepted by someone else: %s", r.State)
+	}
+	fx.vantage.Say(key, "lead@example.com", AcceptCommand)
+	fx.d.SweepItems(context.Background())
+	if r = fx.reread(r); r.State != store.StateAccepted || r.Work.AcceptedBy != "lead@example.com" {
+		t.Fatalf("not accepted: %s %+v", r.State, r.Work)
+	}
+	if fx.vantage.Item(key).State != "done" {
+		t.Errorf("the item is %s", fx.vantage.Item(key).State)
+	}
+}
+
+func TestAnActThatSendsSomethingOutWaitsForThePersonAndGoesAheadOnceAllowed(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	var sent []string
+	fx.hub.tool = func(action string) (*orrery.ToolAnswer, error) {
+		sent = append(sent, action)
+		return &orrery.ToolAnswer{State: "succeeded", Text: "sent"}, nil
+	}
+	round := 0
+	fx.rt.work = func(dir, prompt string) error {
+		round++
+		res := fx.agentCalls(dir, "send-mail", map[string]any{"to": "buyer@example.com", "text": "Here is your brief."})
+		write(t, dir, "out/brief.md", "# Acme\n")
+		if res.State == "waiting" {
+			if !strings.Contains(res.Text, "sends something out") {
+				return fmt.Errorf("the act's answer: %s", res.Text)
+			}
+			writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "yes"}}, Left: []string{"the mail waits for the person"}})
+			return nil
+		}
+		if again := fx.agentCalls(dir, "send-mail", map[string]any{"to": "someone@example.com"}); again.State != "waiting" {
+			return fmt.Errorf("an act with other inputs went ahead: %+v", again)
+		}
+		writeEvidence(t, dir, workOut{Finished: true, Lines: []workLine{{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "yes"}}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if r.State != store.StateAwaitingAcceptance || len(pendingActs(r.Work)) != 1 || len(sent) != 0 || acceptable(r.Work) {
+		t.Fatalf("state %s acts %+v sent %v", r.State, r.Work.Acts, sent)
+	}
+	if asked := fx.vantage.Item(key).Asked; !strings.Contains(asked[len(asked)-1], AllowCommand+" 1") {
+		t.Fatalf("the item asks %q", asked)
+	}
+	fx.vantage.Say(key, "lead@example.com", AcceptCommand)
+	fx.d.SweepItems(context.Background())
+	if r = fx.reread(r); r.State != store.StateAwaitingAcceptance {
+		t.Fatalf("accepted while an act waits: %s", r.State)
+	}
+	fx.vantage.Say(key, "lead@example.com", AllowCommand+" 1")
+	fx.d.SweepItems(context.Background())
+	if r = fx.reread(r); r.State != store.StateWorking {
+		t.Fatalf("allowed, the run is %s", r.State)
+	}
+	r = fx.work(r)
+	if round != 2 || len(sent) != 1 || sent[0] != "acme_send" || r.State != store.StateAwaitingAcceptance {
+		t.Fatalf("round %d sent %v state %s acts %+v", round, sent, r.State, r.Work.Acts)
+	}
+	if !strings.Contains(fx.rt.prompts[len(fx.rt.prompts)-1], "allowed by lead@example.com") {
+		t.Error("the agent is not told the act was allowed")
+	}
+}
+
+func TestAPersonsWordsSendTheResultBack(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, "out/brief.md", "# Acme\n")
+		writeEvidence(t, dir, workOut{Finished: true, Lines: []workLine{{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "link", Ref: "https://crm.example.com/acme"}}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	fx.vantage.Say(key, "lead@example.com", "Make it shorter, one page.")
+	fx.d.SweepItems(context.Background())
+	if r = fx.reread(r); r.State != store.StateWorking || len(r.Work.Asked) != 1 {
+		t.Fatalf("state %s asked %+v", r.State, r.Work.Asked)
+	}
+	r = fx.work(r)
+	if r.Work.Round != 2 || !strings.Contains(fx.rt.prompts[len(fx.rt.prompts)-1], "Make it shorter, one page.") {
+		t.Fatalf("round %d", r.Work.Round)
+	}
+}
+
+func TestEvidenceThatDoesNotStandLeavesTheLineUnproven(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	token := "glpat-" + strings.Repeat("e", 24)
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, "out/brief.md", "the key is "+token)
+		writeEvidence(t, dir, workOut{Finished: true, Lines: []workLine{{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "answer", Ref: "7"}}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if proven(r.Work) != 0 || acceptable(r.Work) || len(fx.vantage.Item(key).Files) != 0 {
+		t.Fatalf("lines %+v files %d", r.Work.Lines, len(fx.vantage.Item(key).Files))
+	}
+	left := strings.Join(r.Work.Left, "\n")
+	for _, want := range []string{"brief.md looked like it held a secret", "7 is not a tool's answer"} {
+		if !strings.Contains(left, want) {
+			t.Errorf("left lacks %q:\n%s", want, left)
+		}
+	}
+	if strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), token) {
+		t.Error("the secret reached the item")
+	}
+}
+
+func TestTheCapsHoldARunAndTheItemSaysWhy(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"more to do"}})
+		return nil
+	}
+	_, first := fx.hand("lead@example.com")
+	first = fx.work(first)
+	// One open run is all one person may have.
+	key, second := fx.hand("lead@example.com")
+	second = fx.work(second)
+	if second.State != store.StateWorking || !second.NotBefore.After(fx.d.now()) || !strings.Contains(second.Held, "you have 1 runs of brief-writer open") {
+		t.Fatalf("second: %s held %q", second.State, second.Held)
+	}
+	if !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "This run waits: you have 1 runs") {
+		t.Error("the item is not told why it waits")
+	}
+	// Once the first ends, the window's budget holds it.
+	fx.vantage.Say(first.Ticket.Item, "lead@example.com", WithdrawCommand)
+	fx.d.SweepItems(context.Background())
+	a := store.AgentRun{Request: store.TemplateRequest("brief-writer"), Stage: store.SpendWork, Cost: store.CostReported, CostUSD: 11}
+	if err := fx.st.AddAgentRun(context.Background(), &a); err != nil {
+		t.Fatal(err)
+	}
+	second.NotBefore = fx.d.now().Add(-1)
+	if err := fx.st.Save(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	second = fx.work(second)
+	if !strings.Contains(second.Held, "spent its budget for this window") {
+		t.Fatalf("held %q", second.Held)
+	}
+}
+
+func TestAVersionServesItsFirstGroupUntilItsTestsPass(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	key, r := fx.hand("lead@example.com")
+	if r != nil {
+		t.Fatalf("an untested version served someone outside its first group: %+v", r)
+	}
+	if !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "serves only its first group until its test tasks pass") {
+		t.Fatal("the item is not told why")
+	}
+	if _, r = fx.hand("first@example.com"); r == nil {
+		t.Fatal("its first group was not served")
+	}
+	fx.rt.work = func(dir, prompt string) error {
+		if !strings.Contains(prompt, "Say hello.") {
+			return fmt.Errorf("not the test task: %s", prompt)
+		}
+		write(t, dir, outDir+"/answer.md", "Hello there.")
+		return nil
+	}
+	fx.d.TestTemplates(context.Background())
+	res, err := fx.st.TemplateTest(context.Background(), "brief-writer", 2)
+	if err != nil || res == nil || !res.Passed {
+		t.Fatalf("tests %+v %v", res, err)
+	}
+	if _, r = fx.hand("lead@example.com"); r == nil {
+		t.Fatal("a tested version does not serve everyone it lets hand it work")
+	}
+	if spend, _ := fx.st.TemplateSpend(context.Background(), "brief-writer", fx.d.now().Add(-1e12)); spend < 0 {
+		t.Fatal(spend)
+	}
+}
+
+func TestATestWhoseAnswerLacksAWordFails(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Good day.")
+		return nil
+	}
+	fx.d.TestTemplates(context.Background())
+	res, _ := fx.st.TemplateTest(context.Background(), "brief-writer", 2)
+	if res == nil || res.Passed || len(res.Tasks) != 1 || res.Tasks[0].Missing[0] != "hello" {
+		t.Fatalf("tests %+v", res)
+	}
+}
+
+func TestATemplateTakesOnlyWhatItIsOfferedFromWhomItLetsIn(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	key, r := fx.hand("stranger@example.com")
+	if r != nil || !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "only the people its template names may hand it work") {
+		t.Fatalf("taken from someone it does not let in: %+v", r)
+	}
+}
+
+func TestAChangeTemplateRunsTheDeskAsItStandsUnderItsOwnModelAndInstructions(t *testing.T) {
+	fx := newFixtureOf(t, handedProgram)
+	src := strings.NewReplacer("name: brief-writer", "name: fixer", "discipline: work", "discipline: change", "model: claude-sonnet-5-5", "model: claude-opus-5-5",
+		"instructions: Write briefs from what the person gives you.", "instructions: Fix the smallest thing that works.").Replace(briefWriter)
+	tmpl, err := program.ParseTemplate([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.prog.UseTemplates([]*program.Template{tmpl}); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.agents = map[string]vantage.Tracker{"fixer": agentAs{fx.vantage, "agt_fixer"}}
+	fx.hub.members = map[string]bool{"lead@example.com": true}
+	if err := fx.st.PutTemplateTest(context.Background(), store.TemplateTest{Name: "fixer", Version: 2, Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	fx.findings(feature(), featurePlan("a.txt"))
+	key := fx.vantage.Put("owner@example.com", "Orders page is blank", "Nothing shows.", "doing")
+	fx.vantage.Delegate(key, "lead@example.com", "agt_fixer")
+	fx.d.SweepItems(context.Background())
+	got := fx.requestsOn(key)
+	if len(got) != 1 || got[0].Template == nil || got[0].Template.Discipline != "change" || got[0].Lane != "developer" || got[0].Repo != "acme/api" || got[0].Work != nil {
+		t.Fatalf("taken: %+v", got)
+	}
+	r := fx.work(got[0])
+	if r.State != store.StateAwaitingPlan {
+		t.Fatalf("state %s", r.State)
+	}
+	var prompt string
+	for _, p := range fx.rt.prompts {
+		if strings.Contains(p, "-investigate\n") {
+			prompt = p
+		}
+	}
+	if !strings.Contains(prompt, "## From your template, fixer@2\n\nFix the smallest thing that works.") {
+		t.Fatalf("the investigator is not told its template's instructions:\n%.400s", prompt)
+	}
+	runs, _ := fx.st.AgentRuns(context.Background(), r.ID)
+	if len(runs) == 0 || runs[0].Model != "claude-opus-5-5" {
+		t.Fatalf("agent runs %+v", runs)
+	}
+}

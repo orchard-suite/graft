@@ -18,6 +18,9 @@ its roots and gains the change.
    Or a person hands an item of their own to Graft's agent in Vantage:
    the item is the ticket, its state picks the lane, and Graft starts at
    the investigation.
+   Or a person hands an item to one of the estate's agent templates: a
+   `work` template does the work in a sandbox, brings evidence for each
+   "done when" line, and the person accepts it on the item.
 2. **Intake.** Graft sweeps the words for secrets. A hit is quarantined:
    nothing reads it. Then it matches the request against open ones.
 3. **Screen.** One cheap model call sorts it: bug, feature, question, junk,

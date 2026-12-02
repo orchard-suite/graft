@@ -1,0 +1,88 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// TemplateTest is how one version of an agent template's test tasks last
+// ran (GRF-5009): whether every task's answer held what it must, and what
+// each came to.
+type TemplateTest struct {
+	Name    string     `json:"name"`
+	Version int        `json:"version"`
+	Passed  bool       `json:"passed"`
+	At      time.Time  `json:"at"`
+	Tasks   []TaskTest `json:"tasks"`
+}
+
+// TaskTest is one test task's run: whether its answer held every word it
+// must, which it lacked, and why it failed when it could not run.
+type TaskTest struct {
+	Passed  bool     `json:"passed"`
+	Missing []string `json:"missing,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// TemplateTest is the last run of a template version's tests, or nil.
+func (s *Store) TemplateTest(ctx context.Context, name string, version int) (*TemplateTest, error) {
+	var raw []byte
+	err := s.queryRow(ctx, `SELECT doc FROM template_tests WHERE name=$1 AND version=$2`, name, version).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var t TemplateTest
+	return &t, json.Unmarshal(raw, &t)
+}
+
+// PutTemplateTest keeps a run of a template version's tests.
+func (s *Store) PutTemplateTest(ctx context.Context, t TemplateTest) error {
+	raw, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	_, err = s.exec(ctx, `INSERT INTO template_tests (name, version, doc) VALUES ($1,$2,$3) ON CONFLICT (name, version) DO UPDATE SET doc = excluded.doc`,
+		t.Name, t.Version, jsonText(raw))
+	return err
+}
+
+// TemplateRequest is the request key a template's test runs keep their
+// agent runs under: no request is one.
+func TemplateRequest(name string) string { return "template:" + name }
+
+// TemplateSpend is what every run of a template spent since t, in US
+// dollars, as the runtime reported: its requests' agent runs and its
+// tests'.
+func (s *Store) TemplateSpend(ctx context.Context, name string, since time.Time) (float64, error) {
+	var usd float64
+	err := s.queryRow(ctx, `SELECT coalesce(sum((a.doc->>'costUsd')::float8), 0) FROM agent_runs a
+		LEFT JOIN requests r ON r.id = a.request
+		WHERE a.at >= $2 AND (r.doc->'template'->>'name' = $1 OR a.request = $3)`, name, since.UTC(), TemplateRequest(name)).Scan(&usd)
+	return usd, err
+}
+
+// OpenRuns counts a person's requests under a template that have not
+// ended, other than except.
+func (s *Store) OpenRuns(ctx context.Context, template, person, except string) (int, error) {
+	var n int
+	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE doc->'template'->>'name' = $1 AND lower(person) = lower($2) AND id <> $3 AND NOT (state = ANY($4))`,
+		template, person, except, EndStates).Scan(&n)
+	return n, err
+}
+
+// SetActs keeps a work run's acts, and changes nothing else of the
+// request, so a worker holding its own copy loses nothing.
+func (s *Store) SetActs(ctx context.Context, id string, acts []Act) error {
+	raw, err := json.Marshal(acts)
+	if err != nil {
+		return err
+	}
+	_, err = s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{work,acts}', $2::jsonb) WHERE id = $1 AND doc ? 'work'`, id, jsonText(raw))
+	return err
+}

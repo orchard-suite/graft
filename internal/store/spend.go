@@ -18,6 +18,8 @@ const (
 	SpendBuild = "build"
 	// SpendProve is a prover run: the proof of each criterion of a build.
 	SpendProve = "prove"
+	// SpendWork is a work run's agent, and a template's test task.
+	SpendWork = "work"
 )
 
 // Where an agent run's spend came from.

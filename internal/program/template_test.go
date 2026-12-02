@@ -1,0 +1,123 @@
+package program
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const writer = `
+name: brief-writer
+version: 3
+owner: lead@example.com
+discipline: work
+image: registry.example.com/agents/brief-writer:1.4.0
+model: claude-sonnet-5-5
+instructions: Write briefs.
+budget: { run: 4, window: 200, per: 7d }
+runs_per_person: 2
+lives: 2h
+waits: 3d
+reach: [registry.npmjs.org]
+tools:
+- { id: files, authority: person, product: files, scopes: [Files.Read.All] }
+- { id: lookup, authority: machine, action: acme_lookup }
+- { id: tidy, authority: machine, action: acme_tidy, changes: true, undo: true }
+- { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true }
+risks: { strangers: true, private: true, acts: true }
+handed_by: [{ path: teams, values: [relations] }]
+offered: { kinds: [cr], workspaces: [customers] }
+tests:
+- { task: Say hello., expect: [hello] }
+`
+
+func TestATemplateIsParsedStrictly(t *testing.T) {
+	tm, err := ParseTemplate([]byte(writer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tm.Key() != "brief-writer@3" || tm.Offered.Kinds[0] != "CR" || !tm.Offers("CR") || len(tm.Proof) != 4 || tm.RunWaits().Hours() != 72 {
+		t.Fatalf("template %+v", tm)
+	}
+	for name, change := range map[string][2]string{
+		"a key it does not know":             {"runs_per_person: 2", "runs_per_person: 2\nrun_per_person: 2"},
+		"a discipline it does not know":      {"discipline: work", "discipline: chat"},
+		"no version":                         {"version: 3", "version: 0"},
+		"a window below one run":             {"window: 200", "window: 1"},
+		"a person's tool with no scopes":     {"product: files, scopes: [Files.Read.All]", "product: files"},
+		"a machine tool with no action":      {"action: acme_lookup }", "}"},
+		"an authority it does not know":      {"authority: person", "authority: anyone"},
+		"undo on a tool that changes nought": {"action: acme_lookup }", "action: acme_lookup, undo: true }"},
+		"acts it does not declare":           {"risks: { strangers: true, private: true, acts: true }", "risks: { strangers: true }"},
+		"a held tool it does not have":       {"risks:", "waits_for: [nope]\nrisks:"},
+		"no test task":                       {"- { task: Say hello., expect: [hello] }", ""},
+		"a reach that is no host":            {"[registry.npmjs.org]", "[https://registry.npmjs.org/]"},
+		"proof it does not know":             {"risks:", "proof: [vibes]\nrisks:"},
+	} {
+		if _, err := ParseTemplate([]byte(strings.Replace(writer, change[0], change[1], 1))); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+func TestAnActWaitsWhenItCannotBeUndoneSendsOutIsHeldOrAllThreeRisksMeet(t *testing.T) {
+	tm, err := ParseTemplate([]byte(strings.Replace(writer, "risks: { strangers: true, private: true, acts: true }", "risks: { acts: true }\nwaits_for: [lookup]", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{"files": false, "lookup": true, "tidy": false, "send-mail": true} {
+		if got := tm.ActWaits(tm.Tool(id)); got != want {
+			t.Errorf("%s waits %v, want %v", id, got, want)
+		}
+	}
+	all, _ := ParseTemplate([]byte(writer))
+	if !all.ActWaits(all.Tool("tidy")) || all.ActWaits(all.Tool("files")) {
+		t.Error("with all three risks, every act waits, and a read does not")
+	}
+}
+
+func TestTheProgramReadsItsTemplatesFromTheFolderItNames(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agents", "writer.yaml"), []byte(writer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agents", "README.md"), []byte("not a template"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "program.yaml")
+	if err := os.WriteFile(file, []byte(sample+"templates: agents\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Template("brief-writer") == nil || p.TemplateAction("brief-writer") != "graft_acme_agent_brief_writer" || TemplateEntity("brief-writer") != "agent_template:brief-writer" {
+		t.Fatalf("templates %+v", p.Agents)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agents", "again.yml"), []byte(writer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(file); err == nil || !strings.Contains(err.Error(), "is in both") {
+		t.Fatalf("two of one name: %v", err)
+	}
+}
+
+func TestAChangeTemplateIsOfferedOnlyOnKindsTheProgramMaps(t *testing.T) {
+	tm, err := ParseTemplate([]byte(strings.Replace(writer, "discipline: work", "discipline: change", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := Parse([]byte(sample))
+	if err := p.UseTemplates([]*Template{tm}); err == nil {
+		t.Fatal("a change template on a kind no repository is mapped to")
+	}
+	p, _ = Parse([]byte(sample + "items:\n- { kind: CR, repository: acme/api, lanes: { doing: developer } }\n"))
+	if err := p.UseTemplates([]*Template{tm}); err != nil {
+		t.Fatal(err)
+	}
+}
