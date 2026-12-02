@@ -485,6 +485,31 @@ Graft declares; the admin grants. None of this is in Graft's files.
   lane is the program file's, never this rule's.
 - **Each runner's `serves` rule**: its tiers, Graft's source under
   `sources`, and the repositories it may be declared from.
+- **Agent templates** (GRF-5009). Graft's source is registered for the
+  `agent_template` and `agent_run` blueprints too. Graft writes each
+  template as an `agent_template` entry (its version, owner, discipline,
+  model, image, reach, tools, kinds, and whether its tests passed), and
+  each run of one as an `agent_run` entry that points at it. A new
+  template, and each new version, is written marked to vet again. Hold the
+  blueprint so a new entry waits for a person (ORY-2005, Orrery 3.13 or
+  later):
+
+  ```yaml
+  holds:
+    - blueprint: agent_template
+      audience: platform        # who vets a new template and releases it
+  ```
+
+  Until a person releases an entry, the hub shows it to the vetting
+  audience alone, and Graft offers the template to nobody else: an item
+  someone else hands it is left, and told why. Graft asks the hub whether
+  the person sees the entry each time an item is handed over
+  (`POST /v1/access/lets-in` with the entity).
+- **Each template's action**, `graft_<program>_agent_<template>`, which
+  Graft declares on the `agent_template` blueprint. Its access says whose
+  tool calls a run of the template may be lent, and its `tiers` the tool
+  tiers they carry; a tool that acts as a machine identity goes through
+  the tool door judged on it.
 
 ### Plans decided in the hub
 

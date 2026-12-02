@@ -93,6 +93,10 @@ never restate it.
   by the gate and let through once for the inputs they read. Runs per
   person, a run's budget, and the template's window hold every run. A
   version serves its first group until its test tasks pass (GRF-5009).
+- Each template and each run is a catalog entry. A new template or version
+  is written `vet: true`, and a template is offered only to a person the
+  hub shows its entry to; Graft keeps no list of its own of what is vetted
+  (ORY-2005).
 - A plan is approved, declined, or sent back in the hub, never in Graft.
   No approval moves a request to another lane.
 - A plan is a brief for its approvers and a build plan for its builder

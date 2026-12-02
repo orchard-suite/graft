@@ -405,6 +405,32 @@ type fakeHub struct {
 	// withdrawn, in order.
 	retries   []hub.RetryAsk
 	withdrawn []string
+	// templates are each template entry written, with whether it was
+	// marked to vet again; runs each run entry; hidden the entities the
+	// catalog shows nobody.
+	templates  []string
+	runEntries []hub.Run
+	hidden     map[string]bool
+}
+
+func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, tested, vet bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.templates = append(h.templates, fmt.Sprintf("%s tested=%v vet=%v", t.Key(), tested, vet))
+	return nil
+}
+
+func (h *fakeHub) PutRun(_ context.Context, r hub.Run) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.runEntries = append(h.runEntries, r)
+	return nil
+}
+
+func (h *fakeHub) Sees(_ context.Context, _ string, entity string) (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.hidden[entity], nil
 }
 
 // Withdraw ends a run that waits, as the hub does: cancelled.

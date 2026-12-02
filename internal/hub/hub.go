@@ -51,6 +51,8 @@ type Hub struct {
 	admits map[string]admitted
 	// offered says the request blueprint was offered to the hub.
 	offered bool
+	// offeredTemplates says the template and run blueprints were offered.
+	offeredTemplates bool
 }
 
 type held struct {
