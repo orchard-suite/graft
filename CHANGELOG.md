@@ -1,5 +1,11 @@
 # Changelog
 
+## [14.1.1](https://github.com/orchard-suite/graft/compare/v14.1.0...v14.1.1) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** write each template entry every pass ([cba7120](https://github.com/orchard-suite/graft/commit/cba712041bdb14d3217ca549a931bd5e22f36b56))
+
 ## [14.1.0](https://github.com/orchard-suite/graft/compare/v14.0.3...v14.1.0) (2026-12-03)
 
 ### Features
