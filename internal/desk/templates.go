@@ -74,10 +74,22 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 	return nil
 }
 
-// TestTemplates runs the test tasks of each template version that has
-// none kept yet, and keeps how each went. A version serves everyone only
-// once they pass.
-func (d *Desk) TestTemplates(ctx context.Context) {
+// KeepTemplates runs the test tasks of each template version that has
+// none kept yet, and keeps how each went: a version serves everyone only
+// once they pass. It then writes every template's catalog entry again, so
+// an entry says what its tests and the catalog's links say now, after a
+// restart, and once a link it lacked appears.
+func (d *Desk) KeepTemplates(ctx context.Context) {
+	d.testTemplates(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	if err := d.DeclareTemplates(ctx); err != nil {
+		d.log.Warn("templates not written to the catalog", "error", err)
+	}
+}
+
+func (d *Desk) testTemplates(ctx context.Context) {
 	for _, t := range d.prog.Agents {
 		res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
 		if err != nil {
@@ -96,9 +108,6 @@ func (d *Desk) TestTemplates(ctx context.Context) {
 			continue
 		}
 		d.log.Info("template tested", "template", t.Key(), "passed", got.Passed, "tasks", len(got.Tasks))
-		if err := d.DeclareTemplates(ctx); err != nil {
-			d.log.Warn("templates not written to the catalog", "error", err)
-		}
 	}
 }
 

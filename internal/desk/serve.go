@@ -292,7 +292,7 @@ func (d *Desk) Serve(ctx context.Context) {
 	defer tools.Stop()
 	defer tidy.Stop()
 	d.SyncAllTools(ctx)
-	d.TestTemplates(ctx)
+	d.KeepTemplates(ctx)
 	d.expire(ctx)
 	for {
 		select {
@@ -307,7 +307,7 @@ func (d *Desk) Serve(ctx context.Context) {
 			d.SweepItems(ctx)
 		case <-tools.C:
 			d.SyncAllTools(ctx)
-			d.TestTemplates(ctx)
+			d.KeepTemplates(ctx)
 		case <-tidy.C:
 			d.expire(ctx)
 		}

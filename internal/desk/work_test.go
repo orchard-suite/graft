@@ -346,7 +346,7 @@ func TestAVersionServesItsFirstGroupUntilItsTestsPass(t *testing.T) {
 		write(t, dir, outDir+"/answer.md", "Hello there.")
 		return nil
 	}
-	fx.d.TestTemplates(context.Background())
+	fx.d.KeepTemplates(context.Background())
 	res, err := fx.st.TemplateTest(context.Background(), "brief-writer", 2)
 	if err != nil || res == nil || !res.Passed {
 		t.Fatalf("tests %+v %v", res, err)
@@ -365,7 +365,7 @@ func TestATestWhoseAnswerLacksAWordFails(t *testing.T) {
 		write(t, dir, outDir+"/answer.md", "Good day.")
 		return nil
 	}
-	fx.d.TestTemplates(context.Background())
+	fx.d.KeepTemplates(context.Background())
 	res, _ := fx.st.TemplateTest(context.Background(), "brief-writer", 2)
 	if res == nil || res.Passed || len(res.Tasks) != 1 || res.Tasks[0].Missing[0] != "hello" {
 		t.Fatalf("tests %+v", res)
@@ -459,5 +459,16 @@ func TestATemplateTheCatalogHoldsFromAPersonIsNotOfferedToThem(t *testing.T) {
 	key, r := fx.hand("lead@example.com")
 	if r != nil || !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "the catalog does not offer it to you yet") {
 		t.Fatalf("a held template took the item: %+v", r)
+	}
+}
+
+func TestEachPassWritesEveryTemplateAgainThoughNoneWasTested(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	ctx := context.Background()
+	fx.d.KeepTemplates(ctx)
+	fx.d.KeepTemplates(ctx)
+	want := []string{"brief-writer@2 tested=true vet=true", "brief-writer@2 tested=true vet=false"}
+	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
 	}
 }
