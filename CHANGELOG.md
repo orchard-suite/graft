@@ -1,5 +1,15 @@
 # Changelog
 
+## [15.0.0](https://github.com/orchard-suite/graft/compare/v14.1.2...v15.0.0) (2026-12-03)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** a template's grant is the boundary ([d47ee86](https://github.com/orchard-suite/graft/commit/d47ee86a9f02128387dc41e1e2352d5c66a2120b))
+
+### Features
+
+* **graft:** a template's grant is the boundary ([d47ee86](https://github.com/orchard-suite/graft/commit/d47ee86a9f02128387dc41e1e2352d5c66a2120b))
+
 ## [14.1.2](https://github.com/orchard-suite/graft/compare/v14.1.1...v14.1.2) (2026-12-03)
 
 ### Bug Fixes
