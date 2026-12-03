@@ -1,5 +1,11 @@
 # Changelog
 
+## [14.0.1](https://github.com/orchard-suite/graft/compare/v14.0.0...v14.0.1) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** send a tool call's text body as json ([188b103](https://github.com/orchard-suite/graft/commit/188b103a44766dbde382c3b837bfe037d8c2c544))
+
 ## [14.0.0](https://github.com/orchard-suite/graft/compare/v13.0.0...v14.0.0) (2026-12-03)
 
 ### ⚠ BREAKING CHANGES
