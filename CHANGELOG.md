@@ -1,5 +1,11 @@
 # Changelog
 
+## [14.1.2](https://github.com/orchard-suite/graft/compare/v14.1.1...v14.1.2) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** fit a run's end summary to the hub ([142a315](https://github.com/orchard-suite/graft/commit/142a315b9b41b23ddab1999db35cd82d448f1ad5))
+
 ## [14.1.1](https://github.com/orchard-suite/graft/compare/v14.1.0...v14.1.1) (2026-12-03)
 
 ### Bug Fixes
