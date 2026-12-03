@@ -210,21 +210,59 @@ func (d *Desk) productCall(tool *program.TemplateTool, inputs map[string]any) (m
 		return "", "", nil, fmt.Sprintf("%s reaches only %s", tool.ID, strings.Join(tool.Paths, ", "))
 	}
 	target = strings.TrimRight(tool.Product, "/") + clean
-	if q, ok := inputs["query"].(map[string]any); ok && len(q) > 0 {
-		values := url.Values{}
-		for k, v := range q {
-			values.Set(k, fmt.Sprint(v))
-		}
+	values, why := queryOf(inputs["query"])
+	if why != "" {
+		return "", "", nil, why
+	}
+	if len(values) > 0 {
 		target += "?" + values.Encode()
 	}
-	if b, ok := inputs["body"]; ok && b != nil {
-		raw, err := json.Marshal(b)
-		if err != nil {
-			return "", "", nil, "body is not JSON"
+	if b, ok := inputs["body"]; ok && b != nil && b != "" {
+		raw, why := bodyOf(b)
+		if why != "" {
+			return "", "", nil, why
 		}
 		body = bytes.NewReader(raw)
 	}
 	return method, target, body, ""
+}
+
+// queryOf is a call's query: a map from a tool's JSON inputs, or the text
+// `a=b&c=d` that `graft tool call <id> query=...` passes.
+func queryOf(q any) (url.Values, string) {
+	values := url.Values{}
+	switch q := q.(type) {
+	case nil:
+	case map[string]any:
+		for k, v := range q {
+			values.Set(k, fmt.Sprint(v))
+		}
+	case string:
+		parsed, err := url.ParseQuery(q)
+		if err != nil {
+			return nil, "query is name=value pairs joined by &, each value URL-encoded"
+		}
+		values = parsed
+	default:
+		return nil, "query is name=value pairs joined by &"
+	}
+	return values, ""
+}
+
+// bodyOf is a call's JSON body: a value from a tool's JSON inputs, or the
+// JSON text that `graft tool call <id> body=...` passes, sent as it is.
+func bodyOf(b any) ([]byte, string) {
+	if text, ok := b.(string); ok {
+		if !json.Valid([]byte(text)) {
+			return nil, "body is JSON, such as body='{\"value\": 40}'"
+		}
+		return []byte(text), ""
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return nil, "body is not JSON"
+	}
+	return raw, ""
 }
 
 func valueOr(v any, def string) any {

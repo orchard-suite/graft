@@ -354,7 +354,7 @@ func (d *Desk) workBrief(ctx context.Context, r *store.Request, t *program.Templ
 		}
 	}
 	if len(t.Tools) > 0 {
-		b.WriteString("\n## Tools\n\nCall a tool with `graft tool call <id> --input name=value`. `graft tool list` lists them. Each answer is kept as numbered evidence and printed with its number.\n\n")
+		b.WriteString("\n## Tools\n\nCall a tool with `graft tool call <id> name=value ...`, one name=value for each input; quote a value with spaces or JSON in it. `graft tool list` lists them. Each answer is kept as numbered evidence and printed with its number.\n\n")
 		for _, tool := range t.Tools {
 			fmt.Fprintf(&b, "- `%s`: %s", tool.ID, tool.Description)
 			if t.ActWaits(&tool) {

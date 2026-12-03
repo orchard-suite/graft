@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -140,6 +141,24 @@ func TestTheGateHoldsACallAsThePersonToTheToolsReach(t *testing.T) {
 	}
 	if len(p.calls) != 0 {
 		t.Error("a refused call reached the product")
+	}
+}
+
+func TestACallFromTheHandleSendsItsTextQueryAndBodyAsTheyAre(t *testing.T) {
+	fx, _, _ := gateFixture(t)
+	tool := *fx.d.prog.Agents[0].Tool("files")
+	tool.Changes = true
+	// graft tool call passes every input as text.
+	m, target, body, why := fx.d.productCall(&tool, map[string]any{"method": "POST", "path": "/v1.0/me/drive/root", "query": "$top=5&a=b c", "body": `{"value": 40, "note": "Four signed."}`})
+	if why != "" || m != "POST" || !strings.HasSuffix(target, "/v1.0/me/drive/root?%24top=5&a=b+c") {
+		t.Fatalf("call: %s %s %s", m, target, why)
+	}
+	raw, _ := io.ReadAll(body)
+	if string(raw) != `{"value": 40, "note": "Four signed."}` {
+		t.Errorf("body %s", raw)
+	}
+	if _, _, _, why := fx.d.productCall(&tool, map[string]any{"method": "POST", "path": "/v1.0/me/drive/root", "body": "value=40"}); !strings.Contains(why, "body is JSON") {
+		t.Errorf("a body that is not JSON: %q", why)
 	}
 }
 

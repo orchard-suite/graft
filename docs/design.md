@@ -640,13 +640,13 @@ while the hub shows them its entry.
 
 An admin installs a job template into one workspace in Vantage, and the
 install is the consent (VAN-3106, ORC-0062). The hub holds the install,
-its switches, its model, and its trigger, and fires each run onto the
-estate's broker. Graft hears the fire on its events port and runs the
-job (GRF-5010). Nobody hands over an item and nobody grants a standing
+its switches, its model, and its trigger, and posts each fire straight
+to Graft's events port, in every estate, with or without a broker. Graft
+runs the job (GRF-5010). Nobody hands over an item and nobody grants a standing
 delegation.
 
-**The fired event.** A CloudEvent 1.0 in structured JSON, as the hub
-puts every event on the broker, of type `vantage.job.fired`:
+**The fired event.** A CloudEvent 1.0 in structured JSON, in the shape
+of every event the hub sends, of type `vantage.job.fired`:
 
 ```json
 {
@@ -676,10 +676,10 @@ by sign-in address, and is left out for a workspace job. `run` is the
 hub's run id for this fire, as a routine's fire carries one: it names the
 run in both places, and a fire heard twice is one run. `trigger` is what
 fired it, a string or an object, kept as the run's trigger. Other fields
-are read past. The broker posts it to `POST /v1/events` with its bearer
+are read past. The hub posts it to `POST /v1/events` with its bearer
 token; Graft answers 202 with the run, 200 for a fire it heard before, 403
 with why when the install does not stand behind it, and 503 when it could
-not read the install, which the broker sends again. A
+not read the install, which the hub sends again with the same run id. A
 `vantage.routine.fired` or `vantage.item.*` event on the same door wakes
 the items' sweep: an item is still read from the change feed.
 

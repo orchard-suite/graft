@@ -827,7 +827,7 @@ approvers let in (GRF-2008).
 | `GRAFT_LISTEN` | `:8080` | The page's port |
 | `GRAFT_API_LISTEN` | `:8081` | The token port |
 | `GRAFT_INTAKE_TOKEN_DIR` | | A directory with one file per intake app, named for the app, holding its token. Read on every request. Unset, the token port is off |
-| `GRAFT_EVENTS_LISTEN` | `:8083` | The events port, where the estate's broker posts CloudEvents (GRF-5010) |
+| `GRAFT_EVENTS_LISTEN` | `:8083` | The events port, where the Vantage hub posts each fired job as a CloudEvent (GRF-5010) |
 | `GRAFT_EVENTS_TOKEN_DIR` | | A directory with one file per sender, named for it, holding the bearer token it sends. Read on every request. Unset, the events port is off; required once a template is a job |
 | `GRAFT_CONSENT_RETURN` | the origin of `GRAFT_VANTAGE_URL` | Comma-separated addresses whose origins Graft may send a person back to after their pass through the sign-in provider |
 | `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only |
@@ -1156,13 +1156,12 @@ Graft cannot do these itself.
   again.
 - **The intake tokens.** Mount a secret at `GRAFT_INTAKE_TOKEN_DIR` with
   one key per intake app. Give each app its own token and nothing else.
-- **The broker's token**, for jobs. Mount a secret at
-  `GRAFT_EVENTS_TOKEN_DIR` with one key, the token the estate's broker
-  sends (the Vantage hub's `http` broker's `secret`, or an Event Grid or
-  Knative push subscription's header), and point the broker's
-  `vantage.job.fired` events at `<events port>/v1/events`. A broker that
-  only queues, such as a Service Bus topic, needs a push subscription or a
-  forwarder in front. Graft's Vantage token must read the installs of its
+- **The hub's token**, for jobs. Mount a secret at
+  `GRAFT_EVENTS_TOKEN_DIR` with one key, the token the Vantage hub sends,
+  and give the hub the same token and `<events port>/v1/events` in its
+  `JOB_RUNNER` setting: the hub posts each `vantage.job.fired` event
+  straight here, in every estate, with or without a broker. Let the hub's
+  pods reach the events port. Graft's Vantage token must read the installs of its
   program's job templates (`GET /api/v1/installs/{id}`).
 - **A browser for screenshots.** The image carries the system libraries
   Chromium needs, and no browser. Before each build the workspace installs

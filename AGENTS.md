@@ -80,7 +80,7 @@ never restate it.
   decide are plain code.
 - Each port trusts one thing. The page's port trusts the front door's
   headers. The token port trusts an intake app's token. The events port
-  trusts the estate's broker's token. The handle port trusts the secret
+  trusts a sender's token: the Vantage hub's, or the estate's broker's. The handle port trusts the secret
   of a request an agent is on now. Never let one port
   read another's credential. Nothing calls Graft to say a ticket changed:
   the items' sweep reads the hub's change feed (GRF-5007) and hands it to

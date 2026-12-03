@@ -11,14 +11,15 @@ import (
 	"github.com/orchard-suite/graft/internal/desk"
 )
 
-// The events port is where the estate's broker delivers the events Graft
-// hears (GRF-5010). It trusts one thing: a sender's bearer token. An event
+// The events port is where the events Graft hears arrive (GRF-5010): the
+// Vantage hub posts each fired job straight here, and an estate's broker may
+// post the hub's other events. It trusts one thing: a sender's bearer token. An event
 // is a CloudEvent in structured JSON. A job an install fired is read back
 // from the hub that holds the install before it runs, so the event alone
 // decides nothing; an event about the hub's items wakes the items' sweep,
 // which reads the change feed as it always does (GRF-5007).
 
-// eventRoutes are the events port's routes, for the estate's broker.
+// eventRoutes are the events port's routes, for the hub and the estate's broker.
 func (s *Server) eventRoutes() []route {
 	return []route{
 		{"POST /v1/events", s.event},
@@ -59,7 +60,7 @@ type firedData struct {
 	Trigger   json.RawMessage `json:"trigger"`
 }
 
-// event takes one event from the broker: a fired job starts its run, an
+// event takes one event: a fired job starts its run, an
 // event about the hub's items wakes the items' sweep, and any other is
 // taken and left.
 func (s *Server) event(w http.ResponseWriter, r *http.Request) {

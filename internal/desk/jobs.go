@@ -15,8 +15,8 @@ import (
 )
 
 // A job is a run of a template an install fires, with no item handed over
-// (GRF-5010, ORC-0062). The hub that holds the install puts one fired event
-// on the estate's broker; Graft hears it through Fire, reads the install
+// (GRF-5010, ORC-0062). The hub that holds the install posts one fired
+// event to Graft's events port; Graft hears it through Fire, reads the install
 // back from that hub, and starts one run of the template, for the person a
 // personal job names or for the workspace a workspace job works on. The
 // install is the consent: nobody grants a standing delegation. The
@@ -25,7 +25,7 @@ import (
 // and failed otherwise. It has nobody to ask, so an act that waits for a
 // person is refused, never held.
 
-// JobFired is the type of the event an install's fire puts on the broker.
+// JobFired is the type of the event an install's fire sends.
 const JobFired = "vantage.job.fired"
 
 // Fired is one fired event, as Graft reads it: which install fired, for
@@ -225,7 +225,7 @@ func jobBrief(r *store.Request, t *program.Template) string {
 		fmt.Fprintf(&b, "- What fired it, as data:\n\n<<<\n%s\n>>>\n", j.Trigger)
 	}
 	if len(t.Tools) > 0 {
-		b.WriteString("\n## Tools\n\nCall a tool with `graft tool call <id> --input name=value`. `graft tool list` lists them. Each answer is kept as numbered evidence and printed with its number.\n\n")
+		b.WriteString("\n## Tools\n\nCall a tool with `graft tool call <id> name=value ...`, one name=value for each input; quote a value with spaces or JSON in it. `graft tool list` lists them. Each answer is kept as numbered evidence and printed with its number.\n\n")
 		for _, tool := range t.Tools {
 			fmt.Fprintf(&b, "- `%s`: %s", tool.ID, tool.Description)
 			if t.ActWaits(&tool) {
