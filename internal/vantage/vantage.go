@@ -31,6 +31,10 @@ import (
 // NoteMax is the longest note the hub takes; a longer text goes as a file.
 const NoteMax = 4000
 
+// RunTextMax is the longest summary a run's end may carry on the hub; a
+// longer account goes on the item as a file.
+const RunTextMax = 400
+
 // Tracker is a Vantage hub, as Graft uses it. An item is named by its key,
 // such as WORK-12.
 type Tracker interface {

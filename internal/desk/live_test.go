@@ -81,7 +81,7 @@ func TestRetryRefineAndWithdrawOnAFailedRunDriveTheStall(t *testing.T) {
 	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
 	key := fx.item(r).Key
 	if end := endOf(t, fx, r, 1); r.State != store.StateStalled || end.Outcome != vantage.OutcomeBudget || end.Retry == nil || !*end.Retry ||
-		!strings.Contains(end.Summary, "limits.budget.investigate") {
+		!strings.Contains(fx.vantage.Account(key, end), "limits.budget.investigate") {
 		t.Fatalf("state %s, the run ends %+v", r.State, end)
 	}
 	// Someone the lane does not let retry, or a withdraw by anyone but the
@@ -242,5 +242,28 @@ func TestARunsEndCarriesItsCostOnlyWhereTheProgramShowsIt(t *testing.T) {
 				t.Errorf("cost %+v", end.Cost)
 			}
 		})
+	}
+}
+
+func TestARunsLongAccountGoesOnItsItemAsAFileAndItsEndFitsTheHub(t *testing.T) {
+	fake := vantage.NewFake(vantage.WorkKind("WORK"))
+	item, err := fake.File(context.Background(), "WORK", "ref", "title", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := strings.Repeat("Why it stopped, said at length. ", 40)
+	e := vantage.RunEvent{Event: vantage.RunEnded, Run: "r.1", Outcome: vantage.OutcomeFailed, Summary: whole}
+	if err := fitEnd(context.Background(), fake, item.Key, "r.1", &e); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Summary) > vantage.RunTextMax || !strings.Contains(e.Summary, "The whole account is the file `r-1-account.md` on this item.") {
+		t.Fatalf("summary %d long: %s", len(e.Summary), e.Summary)
+	}
+	if len(e.Files) != 1 || string(fake.Item(item.Key).Files[e.Files[0]]) != whole {
+		t.Fatalf("files %v", e.Files)
+	}
+	short := vantage.RunEvent{Summary: "Done."}
+	if err := fitEnd(context.Background(), fake, item.Key, "r.2", &short); err != nil || short.Summary != "Done." || len(short.Files) != 0 {
+		t.Fatalf("a short summary was changed: %+v %v", short, err)
 	}
 }

@@ -21,9 +21,6 @@ import (
 // runtimeName is the runtime Graft reports its runs as.
 const runtimeName = "graft"
 
-// runText is the longest summary a run's end carries.
-const runText = 2000
-
 // runID names a run on the hub: its request and its number.
 func runID(request string, n int) string { return request + "." + strconv.Itoa(n) }
 
@@ -54,6 +51,10 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 		lv.run.Stepped++
 	}
 	if lv.end != nil && !lv.run.Reported {
+		if err := fitEnd(ctx, tr, key, id, lv.end); err != nil {
+			d.log.Warn("run's whole account not kept on its item", "request", lv.request, "run", lv.run.N, "error", err)
+			return false
+		}
 		if err := tr.Report(ctx, key, id+":ended", *lv.end); err != nil {
 			d.log.Warn("run's end not reported on its item", "request", lv.request, "run", lv.run.N, "error", err)
 			return false
@@ -62,6 +63,27 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 		d.log.Info("run's end reported on its item", "request", lv.request, "run", lv.run.N, "outcome", lv.end.Outcome)
 	}
 	return true
+}
+
+// fitEnd keeps a run's end within what the hub takes: a summary longer than
+// the hub's runs carry goes on the item as a file, and the summary keeps its
+// start and names the file. The end is changed in place, so a report sent
+// again does not keep the file twice.
+func fitEnd(ctx context.Context, tr vantage.Tracker, key, id string, e *vantage.RunEvent) error {
+	if len(e.Summary) <= vantage.RunTextMax {
+		return nil
+	}
+	name := strings.NewReplacer(":", "-", ".", "-").Replace(id) + "-account.md"
+	address, err := tr.Attach(ctx, key, name, "text/markdown", []byte(e.Summary))
+	if err != nil {
+		return err
+	}
+	more := fmt.Sprintf("\n\nThe whole account is the file `%s` on this item.", name)
+	e.Summary = clip(e.Summary, vantage.RunTextMax-len(more)-len("...")) + more
+	if file, ok := vantage.FileID(address); ok && len(e.Files) < 20 {
+		e.Files = append(e.Files, file)
+	}
+	return nil
 }
 
 // startOf is a run's start: Graft's runtime, the agent that works it, its
@@ -280,7 +302,7 @@ func endSummary(run *store.Run, r *store.Request, cost bool) string {
 		}
 		b.WriteString(".\n")
 	}
-	return clip(strings.TrimSpace(b.String()), runText)
+	return strings.TrimSpace(b.String())
 }
 
 // openingSteps are what a run on an item says first: the round it revises

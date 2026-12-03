@@ -108,10 +108,36 @@ func (f *Fake) AllNotes() []string {
 					events = append(events, e)
 				}
 			}
-			out = append(out, RunText(events))
+			out = append(out, RunText(events)+f.items[c.Item].accounts(events))
 		}
 	}
 	return out
+}
+
+// accounts is the text of each file a run's end names that the item holds,
+// as a person opening it reads it.
+func (it *FakeItem) accounts(events []RunEvent) string {
+	var b strings.Builder
+	for _, e := range events {
+		for _, name := range e.Files {
+			if data, ok := it.Files[name]; ok {
+				fmt.Fprintf(&b, "file %s:\n%s\n", name, data)
+			}
+		}
+	}
+	return b.String()
+}
+
+// Account is what a run's end says with the files it names, as a person
+// reads it on the item.
+func (f *Fake) Account(key string, e RunEvent) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	it, err := f.find(key)
+	if err != nil {
+		return e.Summary
+	}
+	return e.Summary + "\n" + it.accounts([]RunEvent{e})
 }
 
 // RunText is a run's events as one text, for a test to read: its start,
@@ -431,6 +457,10 @@ func (f *Fake) Report(_ context.Context, key, id string, e RunEvent) error {
 	if it.reported[id] {
 		f.mu.Unlock()
 		return nil
+	}
+	if e.Event == RunEnded && len(strings.TrimSpace(e.Summary)) > RunTextMax {
+		f.mu.Unlock()
+		return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 400, Body: fmt.Sprintf("summary: at most %d characters", RunTextMax)}
 	}
 	if e.Event != RunStarted {
 		if live, working := it.live(); live != e.Run || !working {

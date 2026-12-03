@@ -324,7 +324,13 @@ func TestAScreenshotThatDoesNotPassIsLeftOffTheTicket(t *testing.T) {
 	if r.State != store.StateReleased {
 		t.Fatalf("state %s: %s", r.State, r.Error)
 	}
-	if len(fx.item(r).Files) != 4 || fx.item(r).Files[r.ID+"-good.png"] == nil || fx.item(r).Files[r.ID+"-more-2.png"] == nil {
+	shots := 0
+	for n := range fx.item(r).Files {
+		if strings.HasSuffix(n, ".png") {
+			shots++
+		}
+	}
+	if shots != 4 || fx.item(r).Files[r.ID+"-good.png"] == nil || fx.item(r).Files[r.ID+"-more-2.png"] == nil {
 		var names []string
 		for n := range fx.item(r).Files {
 			names = append(names, n)
