@@ -1,5 +1,11 @@
 # Changelog
 
+## [14.0.3](https://github.com/orchard-suite/graft/compare/v14.0.2...v14.0.3) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** log why a consent answer is refused ([719f555](https://github.com/orchard-suite/graft/commit/719f5558f5d0a4739f419b78baec04ef185efb84))
+
 ## [14.0.2](https://github.com/orchard-suite/graft/compare/v14.0.1...v14.0.2) (2026-12-03)
 
 ### Bug Fixes
