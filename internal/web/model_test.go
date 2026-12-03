@@ -117,6 +117,17 @@ func TestAPersonConsentsThroughThePage(t *testing.T) {
 	}
 }
 
+func TestAnAdminsConsentForTheOrganizationIsTakenAsOne(t *testing.T) {
+	s := newSite(t)
+	req := httptest.NewRequest("GET", "/api/consent/callback?admin_consent=True&tenant=00000000-0000-0000-0000-000000000001", nil)
+	req.Header.Set("X-Forwarded-Email", "lead@example.com")
+	rec := httptest.NewRecorder()
+	s.session.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "organization") {
+		t.Fatalf("an admin's consent: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestAWarmSandboxCallsTheModelFromTheAddressItsSessionIsBoundTo(t *testing.T) {
 	h, _, paths := modelSite(t, false)
 	for addr, want := range map[string]int{"10.0.0.42:5000": http.StatusOK, "10.0.0.43:5000": http.StatusUnauthorized} {

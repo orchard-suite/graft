@@ -120,10 +120,18 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 // consentCallback takes the sign-in provider's answer: it keeps the grant,
 // and sends the person back where they came from, with `graft=granted`,
 // `graft=declined`, or `graft=refused` and a `reason`, or answers on this
-// page when they came from none.
+// page when they came from none. An admin's consent for the whole
+// organization comes back here too, since the provider returns every
+// answer to Graft's one address; the provider already holds that grant,
+// so Graft only says so.
 func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	person := door.From(r.Context()).Email
+	if strings.EqualFold(q.Get("admin_consent"), "true") && q.Get("error") == "" {
+		s.log.InfoContext(r.Context(), "an admin consented for the organization", "tenant", q.Get("tenant"))
+		writeText(w, http.StatusOK, "Done. Your organization's consent is recorded. Each person still turns their own job on from its item.")
+		return
+	}
 	if e := q.Get("error"); e != "" {
 		s.log.InfoContext(r.Context(), "consent not given", "error", e)
 		if c := s.desk.Declined(r.Context(), person, q.Get("state")); c.Back != "" {

@@ -1142,7 +1142,9 @@ Graft cannot do these itself.
   the blueprint for each such template, named in the template's
   `identity`, granted the product scopes its tools name. Grant the
   blueprint's delegated scope admin consent for the tenant, so a person's
-  pass shows no prompt. Graft keeps one grant for each person, taken once
+  pass shows no prompt. The provider sends the admin back to the same
+  redirect URI, and Graft answers that the organization's consent is
+  recorded; the provider holds that grant, not Graft. Graft keeps one grant for each person, taken once
   at `/api/consent/<template>`: the hub sends a person there when they turn
   a personal job on, and Graft asks on the item when a run on an item
   first needs it (GRF-5010).
