@@ -1,5 +1,15 @@
 # Changelog
 
+## [14.0.0](https://github.com/orchard-suite/graft/compare/v13.0.0...v14.0.0) (2026-12-03)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** run jobs an install fires ([ca1ad59](https://github.com/orchard-suite/graft/commit/ca1ad5904efb80eb26d132feda47297daaa739cf))
+
+### Features
+
+* **graft:** run jobs an install fires ([ca1ad59](https://github.com/orchard-suite/graft/commit/ca1ad5904efb80eb26d132feda47297daaa739cf))
+
 ## [13.0.0](https://github.com/orchard-suite/graft/compare/v12.0.0...v13.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES
