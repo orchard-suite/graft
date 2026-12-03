@@ -80,6 +80,8 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheCatalog(t
 		writeEvidence(t, dir, workOut{Finished: true, Summary: "Wrote the brief.", Lines: lines})
 		return nil
 	}
+	// Its starter measured its one sandbox at most 768 MiB and 1.75 cores.
+	fx.hub.sandboxRuns = map[string]hub.SandboxRun{"sbx-run-1": {State: "running", PeakMemoryBytes: 805306368, PeakCPUMillicores: 1750}}
 	key, r := fx.hand("lead@example.com")
 	id = r.ID
 	r = fx.work(r)
@@ -134,6 +136,10 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheCatalog(t
 	// Each round: 3 + 1.5 + 0.15 + 0.75 = 5.40; two rounds 10.80. Twenty minutes at 0.6 an hour is 0.20.
 	if m.ModelUSD == nil || math.Abs(*m.ModelUSD-10.80) > 1e-9 || m.SandboxUSD == nil || math.Abs(*m.SandboxUSD-0.20) > 1e-9 {
 		t.Fatalf("costs: model %v sandbox %v", m.ModelUSD, m.SandboxUSD)
+	}
+	// It started when its first sandbox did, and the starter's peaks ride along.
+	if !m.StartedAt.Equal(events[0].At) || m.PeakMemoryBytes != 805306368 || m.PeakCPUMillicores != 1750 {
+		t.Fatalf("started %v, peaks %d %d", m.StartedAt, m.PeakMemoryBytes, m.PeakCPUMillicores)
 	}
 	if last.SandboxRun != "https://hub.example.com/actions/runs/sbx-run-1" || last.LogURL == "" || last.Summary != "Wrote the brief." || last.OutputURL == "" {
 		t.Fatalf("links and words: %+v", last)

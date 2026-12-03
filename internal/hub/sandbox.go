@@ -83,6 +83,9 @@ type SandboxRun struct {
 	Address  string
 	Suspends bool
 	Summary  string
+	// PeakMemoryBytes and PeakCPUMillicores are the most its sandbox used,
+	// as its starter measured it (ORY-4005); zero where it measured none.
+	PeakMemoryBytes, PeakCPUMillicores int64
 }
 
 // Over says the run ended, however it did.
@@ -108,6 +111,9 @@ func (h *Hub) SandboxRun(ctx context.Context, id string) (SandboxRun, error) {
 	out := SandboxRun{State: run.State, Summary: run.Summary, Suspends: run.Suspends}
 	out.Sandbox, _ = run.Outputs["sandbox"].(string)
 	out.Address, _ = run.Outputs["address"].(string)
+	memory, _ := run.Outputs["peak_memory_bytes"].(float64)
+	cpu, _ := run.Outputs["peak_cpu_millicores"].(float64)
+	out.PeakMemoryBytes, out.PeakCPUMillicores = int64(memory), int64(cpu)
 	return out, nil
 }
 

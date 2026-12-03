@@ -116,13 +116,15 @@ func TestTheTemplateAndRunBlueprintsAreOfferedInTheHubsOwnShape(t *testing.T) {
 func TestARunsRecordCarriesItsCostsTokensTasksAndLinks(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	seconds, model, sandbox := 1234.4, 10.804, 0.2049
-	r := Run{ID: "r1", Template: "brief-writer", Version: 2, State: "accepted", Person: "lead@example.com", Item: "https://vantage.example.com/i/CR-1",
+	posted := time.Date(2030, 1, 2, 10, 0, 0, 0, time.UTC)
+	r := Run{ID: "r1", Template: "brief-writer", Version: 2, State: "accepted", Person: "lead@example.com", Item: "https://vantage.example.com/i/CR-1", RequestedAt: posted,
 		URL: "https://graft.example.com/#r1", Summary: "Wrote the brief.", LogURL: "https://graft.example.com/api/requests/r1/log",
 		OutputURL: "https://vantage.example.com/f/brief.md", SandboxRun: "https://hub.example.com/actions/runs/sbx-1",
 		Tasks: []Task{{Text: "A brief is in a file", Proven: true}, {Text: "The customer is\nlooked up"}},
 		Spend: Spend{TotalUSD: 9.991, AgentRuns: 2},
 		Meter: Meter{Calls: 3, UnknownCalls: 0, Input: 2000, Output: 300, CacheRead: 1000, CacheWrite: 400, RuntimeTokens: 4000,
-			SandboxSeconds: &seconds, ModelUSD: &model, SandboxUSD: &sandbox}}
+			SandboxSeconds: &seconds, ModelUSD: &model, SandboxUSD: &sandbox,
+			StartedAt: posted.Add(42 * time.Second), PeakMemoryBytes: 805306368, PeakCPUMillicores: 1754}}
 	if err := h.PutRun(context.Background(), r); err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +135,8 @@ func TestARunsRecordCarriesItsCostsTokensTasksAndLinks(t *testing.T) {
 		"model_calls": float64(3), "model_calls_unknown": float64(0), "tokens_unseen": true, "agent_runs": float64(2),
 		"tasks":   "- proven: A brief is in a file\n- not proven: The customer is looked up\n",
 		"summary": "Wrote the brief.", "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun,
+		"requested_at": "2030-01-02T10:00:00Z", "started_at": "2030-01-02T10:00:42Z", "queued_seconds": float64(42),
+		"peak_memory_mib": float64(768), "peak_cpu_cores": 1.75,
 	}
 	for k, v := range want {
 		if fields[k] != v {

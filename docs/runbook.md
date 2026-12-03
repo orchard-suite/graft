@@ -493,7 +493,17 @@ sandbox, and at most every 30 seconds while its model calls pass the gate:
 | `summary` | Summary | How it ended, in its agent's words |
 | `log_url` | Log | Its log in Graft |
 | `output_url` | Output | The newest file it put on its item |
-| `sandbox_run` | Sandbox | The job starter's run of its newest sandbox, in the hub |
+| `url` | Graft | Its request in Graft |
+| `sandbox_run` | Orrery run | The job starter's run of its newest sandbox, in the hub |
+| `requested_at` | Posted | When its item was handed over, or its job fired |
+| `started_at` | Started | When its first sandbox started |
+| `queued_seconds` | Time in queue | Seconds from posted to started |
+| `ended_at` | Ended | When it ended |
+| `peak_memory_mib`, `peak_cpu_cores` | Peak memory (MiB), Peak CPU (cores) | The most any of its sandboxes used at once, as the job starter measured it; empty where the starter measures none |
+
+The hub adds a field Graft offers that a blueprint lacks, and keeps the
+title of one it already holds. After an upgrade that renames a field, an
+admin renames it on the blueprint in the hub.
 
 Runs before 11.2 have none of the gate's counts and no sandbox time; none
 is filled in. Hold the cost fields close with a class over `cost_*`

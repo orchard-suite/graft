@@ -143,8 +143,30 @@ func (d *Desk) meterOf(ctx context.Context, r *store.Request, spend store.Spend)
 		if usd, ok := d.prog.Prices.SandboxCost(template, ran); ok {
 			m.SandboxUSD = &usd
 		}
+		m.StartedAt = store.FirstStart(events)
+		m.PeakMemoryBytes, m.PeakCPUMillicores = d.peaks(ctx, r, events)
 	}
 	return m, d.hub.RunURL(store.SandboxRunOf(events)), nil
+}
+
+// peaks is the most memory and CPU any of a request's sandboxes used, as
+// the job starter that ran each measured it. A run not read adds nothing,
+// and is logged: the record is a view, and its peaks show the next time.
+func (d *Desk) peaks(ctx context.Context, r *store.Request, events []store.SandboxEvent) (memory, cpu int64) {
+	read := map[string]bool{}
+	for _, e := range events {
+		if e.Run == "" || read[e.Run] {
+			continue
+		}
+		read[e.Run] = true
+		run, err := d.hub.SandboxRun(ctx, e.Run)
+		if err != nil {
+			d.log.Debug("sandbox run not read for its peaks", "request", r.ID, "run", e.Run, "error", err)
+			continue
+		}
+		memory, cpu = max(memory, run.PeakMemoryBytes), max(cpu, run.PeakCPUMillicores)
+	}
+	return memory, cpu
 }
 
 // showRun writes a template's run as its catalog entry (ORC-0060,

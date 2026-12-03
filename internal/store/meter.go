@@ -140,6 +140,17 @@ func SandboxTime(events []SandboxEvent, until time.Time) time.Duration {
 	return total
 }
 
+// FirstStart is when the request's first sandbox started, or zero.
+func FirstStart(events []SandboxEvent) time.Time {
+	var first time.Time
+	for _, e := range events {
+		if e.Event == SandboxStart && (first.IsZero() || e.At.Before(first)) {
+			first = e.At
+		}
+	}
+	return first
+}
+
 // SandboxRunOf is the sandbox service's record of the request's newest
 // sandbox, or empty.
 func SandboxRunOf(events []SandboxEvent) string {

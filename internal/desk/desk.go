@@ -55,6 +55,9 @@ type Hub interface {
 	ModelPrice(ctx context.Context, model string) (hub.ModelPrice, error)
 	Sees(ctx context.Context, address, entity string) (bool, error)
 	RunURL(run string) string
+	// SandboxRun reads a sandbox's run of the hub's job starter: its peak
+	// memory and CPU go on the run's entry (GRF-6007).
+	SandboxRun(ctx context.Context, id string) (hub.SandboxRun, error)
 }
 
 // Incidents is what the desk asks the incident desk. A nil

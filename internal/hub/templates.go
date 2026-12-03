@@ -97,15 +97,19 @@ func runBlueprint() orrery.Blueprint {
 			"trigger":             map[string]any{"type": "string", "title": "Trigger", "description": "What fired the run, in the hub's words."},
 			"model":               map[string]any{"type": "string", "title": "Model", "description": "The model the run used: its install's setting, else its template's."},
 			"item":                link("Item", "The item the run works, in the hub that tracks it."),
-			"url":                 link("In Graft", "The run's request in Graft."),
-			"requested_at":        map[string]any{"type": "datetime", "title": "Handed over"},
+			"url":                 link("Graft", "The run's request in Graft."),
+			"requested_at":        map[string]any{"type": "datetime", "title": "Posted", "description": "When the item was handed over, or the job fired: when the run was asked for."},
+			"started_at":          map[string]any{"type": "datetime", "title": "Started", "description": "When the run's first sandbox started."},
+			"queued_seconds":      num("Time in queue", "Seconds from posted to started: how long the run waited for its first sandbox."),
 			"updated_at":          map[string]any{"type": "datetime", "title": "Updated"},
 			"ended_at":            map[string]any{"type": "datetime", "title": "Ended"},
 			"tasks":               map[string]any{"type": "markdown", "title": "Tasks", "description": "Each line of the item the run was asked to do, and whether it was proven."},
 			"summary":             map[string]any{"type": "markdown", "title": "Summary", "description": "How the run ended, in its agent's own words."},
 			"log_url":             link("Log", "The run's log in Graft."),
 			"output_url":          link("Output", "The newest file the run made, on its item."),
-			"sandbox_run":         link("Sandbox", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
+			"sandbox_run":         link("Orrery run", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
+			"peak_memory_mib":     num("Peak memory (MiB)", "The most memory any of the run's sandboxes used at once, in MiB, as the job starter measured it. Empty where it measured none."),
+			"peak_cpu_cores":      num("Peak CPU (cores)", "The most CPU any of the run's sandboxes used at once, in cores, as the job starter measured it. Empty where it measured none."),
 			"sandbox_seconds":     num("Sandbox time", "How long the run's sandboxes ran, in seconds: every span from a start or a resume to the suspend or end after it. Time suspended is not in it."),
 			"cost_sandbox_usd":    costField("Cost: sandbox", "Sandbox time at the program's price per hour, in US dollars. Empty while the program gives the template's sandbox no price."),
 			"cost_model_usd":      costField("Cost: model", "The tokens Graft's gate counted, at each model's prices on its catalog entry, in US dollars. Empty while a model has no entry or no price, its entry could not be read, or a call's usage could not be read."),
@@ -243,6 +247,12 @@ type Meter struct {
 	// SandboxSeconds is nil while no sandbox of the run was counted.
 	SandboxSeconds       *float64
 	ModelUSD, SandboxUSD *float64
+	// StartedAt is when its first sandbox started; zero before one did.
+	StartedAt time.Time
+	// PeakMemoryBytes and PeakCPUMillicores are the most any of its
+	// sandboxes used, as their starter measured them; zero where it
+	// measured none.
+	PeakMemoryBytes, PeakCPUMillicores int64
 }
 
 // PutRun writes a run of a template as its catalog entry. The entry is a
@@ -254,7 +264,7 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 	fields := map[string]any{"state": r.State, "version": r.Version}
 	for k, v := range map[string]string{"requested_by": r.Person, "item": r.Item, "url": r.URL,
 		"workspace": r.Workspace, "install": r.Install, "person": r.JobPerson, "run_id": r.RunID, "trigger": r.Trigger, "model": r.Model,
-		"requested_at": stamp(r.RequestedAt), "updated_at": stamp(r.UpdatedAt), "ended_at": stamp(r.EndedAt),
+		"requested_at": stamp(r.RequestedAt), "updated_at": stamp(r.UpdatedAt), "ended_at": stamp(r.EndedAt), "started_at": stamp(r.Meter.StartedAt),
 		"summary": r.Summary, "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun} {
 		if v != "" {
 			fields[k] = v
@@ -285,6 +295,15 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 	}
 	if m.SandboxSeconds != nil {
 		fields["sandbox_seconds"] = math.Round(*m.SandboxSeconds)
+	}
+	if !m.StartedAt.IsZero() && !r.RequestedAt.IsZero() {
+		fields["queued_seconds"] = math.Round(math.Max(0, m.StartedAt.Sub(r.RequestedAt).Seconds()))
+	}
+	if m.PeakMemoryBytes > 0 {
+		fields["peak_memory_mib"] = math.Round(float64(m.PeakMemoryBytes)/(1<<20)*10) / 10
+	}
+	if m.PeakCPUMillicores > 0 {
+		fields["peak_cpu_cores"] = math.Round(float64(m.PeakCPUMillicores)/10) / 100
 	}
 	if m.ModelUSD != nil {
 		fields["cost_model_usd"] = cents(*m.ModelUSD)

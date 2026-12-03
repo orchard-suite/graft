@@ -431,6 +431,18 @@ type fakeHub struct {
 	// what a read of any model answers, while it is set.
 	models   map[string]hub.ModelPrice
 	modelErr error
+	// sandboxRuns are the job starter's runs of sandboxes, by id.
+	sandboxRuns map[string]hub.SandboxRun
+}
+
+func (h *fakeHub) SandboxRun(_ context.Context, id string) (hub.SandboxRun, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	run, ok := h.sandboxRuns[id]
+	if !ok {
+		return hub.SandboxRun{}, errors.New("no such run")
+	}
+	return run, nil
 }
 
 func (h *fakeHub) ModelPrice(_ context.Context, model string) (hub.ModelPrice, error) {
