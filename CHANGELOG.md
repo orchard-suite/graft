@@ -1,5 +1,11 @@
 # Changelog
 
+## [14.1.0](https://github.com/orchard-suite/graft/compare/v14.0.3...v14.1.0) (2026-12-03)
+
+### Features
+
+* **graft:** record when a run waits and its peaks ([d9f7d8e](https://github.com/orchard-suite/graft/commit/d9f7d8eff16ea45dcba4ba22ea8b2607fa277d9e))
+
 ## [14.0.3](https://github.com/orchard-suite/graft/compare/v14.0.2...v14.0.3) (2026-12-03)
 
 ### Bug Fixes
