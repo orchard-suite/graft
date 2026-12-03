@@ -120,7 +120,7 @@ func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template
 }
 
 // runWork runs a work run's agent once, reads its evidence, and asks the
-// person on the item.
+// person on the item; a job's run ends where its agent left it (GRF-5010).
 func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) error {
 	t, err := d.template(r)
 	if err != nil {
@@ -166,8 +166,12 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	}
 	defer d.dropHandle(ctx, r)
 	r.Work.Round++
-	session := runtime.Session{Dir: dir, Key: d.key(r, "work"), Model: t.Model, MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
-		Prompt: d.workBrief(ctx, r, t) + spends(t.Budget.Run)}
+	brief := d.workBrief(ctx, r, t)
+	if r.Job != nil {
+		brief = jobBrief(r, t)
+	}
+	session := runtime.Session{Dir: dir, Key: d.key(r, "work"), Model: d.modelOf(r, t), MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
+		Prompt: brief + spends(t.Budget.Run)}
 	_, runErr := d.runAgent(ctx, r, agentPart{stage: store.SpendWork, round: r.Work.Round}, session, workWindDown, log)
 	d.refreshWork(ctx, r)
 	if runErr != nil && !errors.Is(runErr, runtime.ErrBudget) && !errors.Is(runErr, runtime.ErrTimeout) {
@@ -184,6 +188,11 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 			out.Left[0] += ": " + firstLine(runErr.Error())
 		}
 	}
+	if r.Job != nil {
+		// A job has no item to prove lines on and nobody to accept it.
+		d.endJob(ctx, r, out, log)
+		return nil
+	}
 	problems := d.takeEvidence(ctx, r, t, out, log)
 	r.Work.Summary = clip(strings.TrimSpace(out.Summary), 2000)
 	r.Work.Left = append(clipAll(out.Left, 300), problems...)
@@ -195,7 +204,7 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 		d.comment(ctx, r, log, d.workNote(r))
 	}
 	d.record(ctx, r, fmt.Sprintf("work run round %d: %d of %d lines proven", r.Work.Round, proven(r.Work), len(r.Work.Lines)),
-		annals.Step{Verb: "request.worked", Model: t.Model, Session: session.Key, Labels: map[string]string{"template": t.Key(), "round": fmt.Sprint(r.Work.Round)}})
+		annals.Step{Verb: "request.worked", Model: session.Model, Session: session.Key, Labels: map[string]string{"template": t.Key(), "round": fmt.Sprint(r.Work.Round)}})
 	r.State = store.StateAwaitingAcceptance
 	d.suspend(ctx, r, t, log)
 	return nil
@@ -767,6 +776,10 @@ func (d *Desk) pollWork(ctx context.Context, r *store.Request) error {
 // the person retries or withdraws it there.
 func (d *Desk) stopWork(ctx context.Context, r *store.Request, err error, log io.Writer) {
 	ctx = context.WithoutCancel(ctx)
+	if r.Job != nil {
+		d.failJob(ctx, r, err)
+		return
+	}
 	r.Error = shell.Tail(err.Error(), 2000)
 	tries := 1
 	if r.Stall != nil {

@@ -162,6 +162,13 @@ func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend)
 		LogURL: d.logURL(r), SandboxRun: sandboxRun, Meter: meter}
 	if r.Ticket != nil {
 		run.Item = r.Ticket.URL
+		run.Workspace = d.tracker(r).Workspace()
+	}
+	if t := d.prog.Template(r.Template.Name); t != nil {
+		run.Model = d.modelOf(r, t)
+	}
+	if j := r.Job; j != nil {
+		run.Workspace, run.Install, run.JobPerson, run.RunID, run.Trigger = j.Workspace, j.Install, j.Person, j.Run, j.Trigger
 	}
 	if store.Ended(r.State) {
 		run.EndedAt = r.UpdatedAt

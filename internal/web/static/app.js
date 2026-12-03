@@ -62,7 +62,7 @@
     awaiting_plan: "plan waits for a decision", awaiting_review: "waiting for review", stalled: "stopped; waits for a retry",
     awaiting_acceptance: "waits for you to accept it",
     answered: "answered", filed: "filed", waiting: "needs a person", released: "released",
-    declined: "declined", quarantined: "held a secret", failed: "failed", accepted: "accepted",
+    declined: "declined", quarantined: "held a secret", failed: "failed", accepted: "accepted", done: "done",
   };
 
   function el(tag, cls, content) {

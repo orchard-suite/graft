@@ -7,14 +7,18 @@ info:
     change they want. Graft works it from the words they sent to the
     answer they get.
 
-    Two ports serve this API, each with its own routes and its own
-    credential. Neither reads the other's.
+    Three ports serve this API, each with its own routes and its own
+    credential. None reads another's.
 
     - The page's port serves `/api/...` to a person the front door signed
       in. A change there must come from Graft's own page (`Origin`).
     - The token port serves `/v1/...` to an intake app, which presents its
       own bearer token. The app's server says who is signed in to it; a
       browser never does.
+    - The events port serves `POST /v1/events` to the estate's broker,
+      which presents its own bearer token. A fired job's install is read
+      back from the Vantage hub that holds it before the job runs
+      (GRF-5010).
 
     A plan is approved, declined, or sent back in the catalog hub, never
     here. A request says where (`plan.url`) and how it was decided. Its
@@ -32,6 +36,8 @@ tags:
     description: For a person, on the page's port.
   - name: intake
     description: For an intake app, on the token port.
+  - name: events
+    description: For the estate's broker, on the events port.
 
 paths:
   /api/me:
@@ -303,11 +309,21 @@ paths:
       operationId: consent
       tags: [page]
       security: [{ frontDoor: [] }]
-      summary: Let an agent template act for you, once, at the estate's sign-in provider (GRF-2009)
+      summary: Pass through the estate's sign-in provider so a template may act for you (GRF-2009, GRF-5010)
+      description: |
+        Graft keeps one grant for each person. Where the estate's admin
+        consented for Graft's sign-in, the provider shows no prompt. A
+        Vantage hub sends a person here when they turn a personal job on,
+        with `return`, where Graft sends them back after the callback.
       parameters:
         - { name: template, in: path, required: true, schema: { type: string } }
+        - name: return
+          in: query
+          description: Where to send the person back after; its origin must be one GRAFT_CONSENT_RETURN names (the Vantage hub's by default).
+          schema: { type: string, format: uri }
       responses:
-        "302": { description: To the sign-in provider, to consent. }
+        "302": { description: To the sign-in provider. }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -316,17 +332,21 @@ paths:
       operationId: consentCallback
       tags: [page]
       security: [{ frontDoor: [] }]
-      summary: The sign-in provider's answer to a consent; Graft seals the grant and keeps it
+      summary: The sign-in provider's answer; Graft seals the grant and keeps it
       parameters:
         - { name: state, in: query, schema: { type: string } }
         - { name: code, in: query, schema: { type: string } }
         - { name: error, in: query, schema: { type: string } }
       responses:
         "200":
-          description: Consented, or not, in plain words.
+          description: Consented, or not, in plain words, when the pass named no `return`.
           content:
             text/plain:
               schema: { type: string }
+        "302":
+          description: |
+            Back to the pass's `return`, with `graft=granted`, `graft=declined`,
+            or `graft=refused` and a `reason`, beside its own query.
         "401": { $ref: "#/components/responses/Error" }
         "403":
           description: A consent not asked of this person, or too old.
@@ -452,6 +472,35 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
 
+  /v1/events:
+    post:
+      operationId: event
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: An event from the estate's broker, as a CloudEvent in structured JSON
+      description: |
+        `vantage.job.fired` starts one run of the template an install
+        fired (GRF-5010); docs/design.md has its data. Graft reads the
+        install back from the Vantage hub before it runs anything, and a
+        fire heard twice is one run. `vantage.routine.fired` and any
+        `vantage.item.*` event wake the items' sweep, which reads the hub's
+        change feed. Any other type is taken and left.
+      requestBody:
+        required: true
+        content:
+          application/cloudevents+json:
+            schema: { $ref: "#/components/schemas/CloudEvent" }
+          application/json:
+            schema: { $ref: "#/components/schemas/CloudEvent" }
+      responses:
+        "200": { description: A fire heard before; its run, as it stands., content: { application/json: { schema: { $ref: "#/components/schemas/Fired" } } } }
+        "202": { description: A job's run started, or the items' sweep woken., content: { application/json: { schema: { type: object } } } }
+        "204": { description: An event Graft does not act on. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     frontDoor:
@@ -463,6 +512,10 @@ components:
       type: http
       scheme: bearer
       description: An intake app's own token, from the token directory.
+    brokerToken:
+      type: http
+      scheme: bearer
+      description: The estate's broker's own token, from the events token directory.
   parameters:
     id:
       name: id
@@ -582,7 +635,7 @@ components:
         updatedAt: { type: string, format: date-time }
         state:
           type: string
-          enum: [received, screening, checking, investigating, planning, building, landing, watching, working, holding, awaiting_plan, awaiting_review, stalled, awaiting_acceptance, answered, filed, waiting, released, declined, quarantined, failed, accepted]
+          enum: [received, screening, checking, investigating, planning, building, landing, watching, working, holding, awaiting_plan, awaiting_review, stalled, awaiting_acceptance, answered, filed, waiting, released, declined, quarantined, failed, accepted, done]
           description: |
             Where the request stands. `stalled`: a stage failed, and it waits
             for one of its approvers to try that stage again. Nothing it held
@@ -769,6 +822,34 @@ components:
         attempt: { type: integer, description: Which attempt of this kind and round it is, from 1. }
         outcome: { type: string, enum: [done, failed], description: How it ended; left out while it runs. }
         url: { type: string, description: Its note on the ticket; left out until it is written. }
+    CloudEvent:
+      type: object
+      required: [specversion, id, source, type]
+      properties:
+        specversion: { type: string, const: "1.0" }
+        id: { type: string }
+        source: { type: string }
+        type: { type: string }
+        subject: { type: string }
+        time: { type: string, format: date-time }
+        data:
+          type: object
+          description: For vantage.job.fired, the fired job.
+          properties:
+            install: { type: string, description: The install's id in the Vantage hub. }
+            template: { type: string, description: The job's template, by name. }
+            workspace: { type: string, description: The workspace it is installed in. }
+            mode: { type: string, enum: [workspace, personal] }
+            person: { type: string, description: A personal job's person, by sign-in address; left out for a workspace job. }
+            run: { type: string, description: The hub's run id for this fire. }
+            trigger: { description: What fired it, in the hub's words; a string or an object. }
+    Fired:
+      type: object
+      required: [request, run, state]
+      properties:
+        request: { type: string }
+        run: { type: string }
+        state: { type: string }
     Event:
       type: object
       required: [at, stage, message]

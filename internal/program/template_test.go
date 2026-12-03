@@ -28,7 +28,7 @@ tools:
 - { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true }
 risks: { strangers: true, private: true, acts: true }
 handed_by: [{ path: teams, values: [relations] }]
-offered: { kinds: [cr], workspaces: [customers] }
+offered: { kinds: [cr] }
 tests:
 - { task: Say hello., expect: [hello] }
 `
@@ -38,7 +38,7 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tm.Key() != "brief-writer@3" || tm.Offered.Kinds[0] != "CR" || !tm.Offers("CR") || len(tm.Proof) != 4 || tm.RunWaits().Hours() != 72 {
+	if tm.Key() != "brief-writer@3" || tm.Offered.Kinds[0] != "CR" || !tm.Offers("CR") || len(tm.Proof) != 4 || tm.RunWaits().Hours() != 72 || tm.Runs != RunsItem || tm.Job() {
 		t.Fatalf("template %+v", tm)
 	}
 	for name, change := range map[string][2]string{
@@ -58,6 +58,8 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 		"no test task":                       {"- { task: Say hello., expect: [hello] }", ""},
 		"a reach that is no host":            {"[registry.npmjs.org]", "[https://registry.npmjs.org/]"},
 		"proof it does not know":             {"risks:", "proof: [vibes]\nrisks:"},
+		"the workspaces that offer it":       {"offered: { kinds: [cr] }", "offered: { kinds: [cr], workspaces: [customers] }"},
+		"a way to run it does not know":      {"discipline: work", "discipline: work\nruns: nightly"},
 	} {
 		if _, err := ParseTemplate([]byte(strings.Replace(writer, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s: parsed", name)
@@ -135,5 +137,33 @@ func TestATemplateWhoseModelIsNotAClaudeModelRefusesToLoad(t *testing.T) {
 	}
 	if _, err := ParseTemplate([]byte(writer)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// job is the writer as a personal job: an install fires it, so it names no
+// kinds and nobody who hands it work (GRF-5010).
+var job = strings.NewReplacer("discipline: work", "discipline: work\nruns: personal", "handed_by: [{ path: teams, values: [relations] }]\n", "", "offered: { kinds: [cr] }\n", "").Replace(writer)
+
+func TestATemplateSaysHowItRunsAndAJobNamesNoItemsOrWorkspaces(t *testing.T) {
+	tm, err := ParseTemplate([]byte(job))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tm.Runs != RunsPersonal || !tm.Job() || len(tm.Offered.Kinds) != 0 {
+		t.Fatalf("a personal job: %+v", tm)
+	}
+	for name, src := range map[string]string{
+		"a job handed items":                  strings.Replace(job, "tests:", "offered: { kinds: [cr] }\ntests:", 1),
+		"a job with who may hand it work":     strings.Replace(job, "tests:", "handed_by: [{ values: [lead@example.com] }]\ntests:", 1),
+		"a job that changes a repository":     strings.Replace(job, "discipline: work", "discipline: change", 1),
+		"a workspace job that acts as people": strings.Replace(job, "runs: personal", "runs: workspace", 1),
+	} {
+		if _, err := ParseTemplate([]byte(src)); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+	ws := strings.NewReplacer("runs: personal", "runs: workspace", "- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }\n", "").Replace(job)
+	if tm, err := ParseTemplate([]byte(ws)); err != nil || tm.Runs != RunsWorkspace {
+		t.Fatalf("a workspace job: %v", err)
 	}
 }

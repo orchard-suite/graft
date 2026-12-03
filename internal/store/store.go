@@ -223,6 +223,23 @@ CREATE INDEX sandbox_events_request ON sandbox_events (request, at);`,
   baseline JSONB NOT NULL,
   spent TEXT NOT NULL DEFAULT ''
 );`,
+	// One grant for each person, whatever template asked for it: the
+	// provider's grant is to Graft's own sign-in, and the authority to use
+	// it for a template is an install's or the person's own handoff
+	// (GRF-5010). A consent asked keeps where to send the person back. A
+	// run an install fired is one request, however often its event comes.
+	// A window's spend reads agent runs by when they ran.
+	`CREATE TABLE person_grants (
+  person TEXT PRIMARY KEY,
+  sealed JSONB NOT NULL,
+  at TIMESTAMPTZ NOT NULL
+);
+INSERT INTO person_grants (person, sealed, at)
+  SELECT DISTINCT ON (person) person, sealed, at FROM grants ORDER BY person, at DESC;
+DROP TABLE grants;
+ALTER TABLE consents ADD COLUMN back TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX requests_job_run ON requests ((doc->'job'->>'run')) WHERE doc ? 'job';
+CREATE INDEX agent_runs_at ON agent_runs (at);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.
@@ -426,6 +443,8 @@ type Filter struct {
 	Person string
 	Repos  []string
 	States []string
+	// Changes keeps only requests that change a repository.
+	Changes bool
 	// Since keeps requests made at or after it.
 	Since time.Time
 	Limit int
@@ -452,6 +471,9 @@ func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
 	}
 	if len(f.States) > 0 {
 		where = append(where, `state = ANY(`+arg(f.States)+`)`)
+	}
+	if f.Changes {
+		where = append(where, `repo <> ''`)
 	}
 	if !f.Since.IsZero() {
 		where = append(where, `created_at >= `+arg(f.Since.UTC()))
@@ -641,6 +663,57 @@ func (s *Store) SetMark(ctx context.Context, name string, position int64) error 
 }
 
 // ByItem returns the request whose ticket is the Vantage item key.
+// ErrDuplicate is a request that is already kept: a job run whose fire
+// was heard before.
+var ErrDuplicate = errors.New("already kept")
+
+// CreateJob keeps a new request for a run an install fired, or answers
+// ErrDuplicate when its run is kept already.
+func (s *Store) CreateJob(ctx context.Context, r *Request) error {
+	err := s.Create(ctx, r)
+	if unique(err) {
+		return ErrDuplicate
+	}
+	return err
+}
+
+// ByJobRun is the request of the run an install fired under run, the
+// hub's run id.
+func (s *Store) ByJobRun(ctx context.Context, run string) (*Request, error) {
+	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc ? 'job' AND doc->'job'->>'run' = $1`, run))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
+}
+
+// Ready is a request a worker may take now: its id, and whether an
+// install fired it.
+type Ready struct {
+	ID  string
+	Job bool
+}
+
+// ReadyNow lists the requests in a work state that no timer holds off at
+// now, oldest first, without reading their documents.
+func (s *Store) ReadyNow(ctx context.Context, now time.Time) ([]Ready, error) {
+	rows, err := s.query(ctx, `SELECT id, doc ? 'job' FROM requests WHERE state = ANY($1)
+		AND (doc->>'notBefore' IS NULL OR (doc->>'notBefore')::timestamptz <= $2) ORDER BY created_at`, WorkStates, now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Ready
+	for rows.Next() {
+		var r Ready
+		if err := rows.Scan(&r.ID, &r.Job); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ByItem(ctx context.Context, key string) (*Request, error) {
 	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc->'ticket'->>'item' = $1 ORDER BY created_at DESC LIMIT 1`, key))
 	if errors.Is(err, sql.ErrNoRows) {

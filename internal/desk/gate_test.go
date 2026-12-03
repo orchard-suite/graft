@@ -77,7 +77,7 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 		t.Fatalf("the item asks %q", asked)
 	}
 	// Somebody else cannot answer the consent asked of the person.
-	u, err := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer")
+	u, err := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,17 +89,17 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 	if _, err := fx.d.Consented(ctx, "other@example.com", state, "code:other@example.com"); err == nil {
 		t.Fatal("someone else answered the person's consent")
 	}
-	u, _ = fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer")
+	u, _ = fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
 	q, _ = url.Parse(u)
 	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:other@example.com"); err == nil {
 		t.Fatal("a consent signed in at the provider as someone else was taken")
 	}
-	u, _ = fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer")
+	u, _ = fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
 	q, _ = url.Parse(u)
-	if tmpl, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil || tmpl != "brief-writer" {
-		t.Fatalf("consented: %s %v", tmpl, err)
+	if c, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil || c.Template != "brief-writer" {
+		t.Fatalf("consented: %+v %v", c, err)
 	}
-	sealed, err := fx.st.Grant(ctx, "lead@example.com", "brief-writer")
+	sealed, err := fx.st.Grant(ctx, "lead@example.com")
 	if err != nil || sealed == nil || strings.Contains(sealed.Data+sealed.Wrap, "refresh") {
 		t.Fatalf("the grant is not kept sealed: %+v %v", sealed, err)
 	}
@@ -116,7 +116,7 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 		t.Fatalf("passes %v", provider.Passes)
 	}
 	// The renewed grant is sealed again in its place.
-	again, _ := fx.st.Grant(ctx, "lead@example.com", "brief-writer")
+	again, _ := fx.st.Grant(ctx, "lead@example.com")
 	if again.Data == sealed.Data {
 		t.Error("the renewed grant was not kept")
 	}
@@ -146,7 +146,7 @@ func TestTheGateHoldsACallAsThePersonToTheToolsReach(t *testing.T) {
 func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	fx, provider, _ := gateFixture(t)
 	ctx := context.Background()
-	u, _ := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer")
+	u, _ := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
 	q, _ := url.Parse(u)
 	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	if got.State != "waiting" || !r.Work.Consent {
 		t.Fatalf("%+v consent %v", got, r.Work.Consent)
 	}
-	if g, _ := fx.st.Grant(ctx, "lead@example.com", "brief-writer"); g != nil {
+	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g != nil {
 		t.Fatal("a grant taken back is still kept")
 	}
 }

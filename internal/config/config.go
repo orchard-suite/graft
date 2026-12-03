@@ -6,6 +6,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -51,6 +52,16 @@ type Config struct {
 	// IntakeTokenDir holds one file per intake app, named for the app,
 	// whose content is the app's token. Empty serves no token port.
 	IntakeTokenDir string
+	// EventsListen is the events port, where the estate's broker delivers
+	// the events Graft hears (GRF-5010). EventsTokenDir holds one file per
+	// sender, named for it, whose content is the bearer token it sends.
+	// Empty serves no events port.
+	EventsListen   string
+	EventsTokenDir string
+	// ConsentReturn are the origins Graft may send a person back to after
+	// their pass through the sign-in provider: the Vantage hub's, unless
+	// GRAFT_CONSENT_RETURN names others.
+	ConsentReturn []string
 
 	// DatabaseURL is the Postgres database Graft keeps everything in
 	// (ORC-3002). DatabaseAuth says how it signs in: with the URL's own
@@ -151,9 +162,10 @@ type Config struct {
 	// (GRF-5007).
 	VantageURL   string
 	VantageToken string
-	// AgentTokenDir holds one file for each agent template, named for it,
-	// holding an automation token that signs in the template's own agent
-	// (GRF-5009). Required when the program names templates.
+	// AgentTokenDir holds one file for each agent template run on items,
+	// named for it, holding an automation token that signs in the
+	// template's own agent (GRF-5009). Required when the program names
+	// such a template.
 	AgentTokenDir string
 	// DispatchURL is the incident desk's API port and DispatchToken a token
 	// it issued. Either empty, Graft checks no incident and tells nobody.
@@ -182,6 +194,8 @@ func FromEnv() (Config, error) {
 		APIListen:            env("GRAFT_API_LISTEN", ":8081"),
 		HandleListen:         env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
 		IntakeTokenDir:       os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
+		EventsListen:         env("GRAFT_EVENTS_LISTEN", ":8083"),
+		EventsTokenDir:       os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
 		DatabaseURL:          os.Getenv("GRAFT_DATABASE_URL"),
 		DatabaseAuth:         env("GRAFT_DATABASE_AUTH", DatabasePassword),
 		DataDir:              env("GRAFT_DATA_DIR", "data"),
@@ -228,6 +242,7 @@ func FromEnv() (Config, error) {
 		PublicURL:            strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
 	}
 	c.HandleURL = env("GRAFT_HANDLE_URL", "http://"+c.HandleListen)
+	c.ConsentReturn = origins(os.Getenv("GRAFT_CONSENT_RETURN"), c.VantageURL)
 	var err error
 	if c.AuthMode, err = auth.ParseMode(os.Getenv("GRAFT_AUTH_MODE")); err != nil {
 		return c, err
@@ -321,8 +336,16 @@ func (c Config) check() error {
 	need("ORRERY_PUSH_TOKEN", c.OrreryPushToken)
 	need("GRAFT_VANTAGE_URL", c.VantageURL)
 	need("GRAFT_VANTAGE_TOKEN", c.VantageToken)
-	if len(c.Program.Agents) > 0 {
+	items, jobs := false, false
+	for _, t := range c.Program.Agents {
+		items, jobs = items || !t.Job(), jobs || t.Job()
+	}
+	if items {
 		need("GRAFT_VANTAGE_AGENT_TOKEN_DIR", c.AgentTokenDir)
+	}
+	if jobs {
+		// A job runs only when the broker's fired event reaches Graft.
+		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
 	}
 	app := c.GitHubAppID != "" && c.GitHubAppKeyFile != ""
 	switch {
@@ -372,6 +395,23 @@ func WorkspaceFromEnv() Workspace {
 		Token:     os.Getenv("GRAFT_WORKSPACE_TOKEN"),
 		Claimable: os.Getenv("GRAFT_WORKSPACE_CLAIMABLE") == "true",
 	}
+}
+
+// origins are the origins of a comma-separated list of addresses, or of
+// def alone when the list is empty.
+func origins(list, def string) []string {
+	if strings.TrimSpace(list) == "" {
+		list = def
+	}
+	var out []string
+	for _, a := range strings.Split(list, ",") {
+		u, err := url.Parse(strings.TrimSpace(a))
+		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			continue
+		}
+		out = append(out, u.Scheme+"://"+u.Host)
+	}
+	return out
 }
 
 func env(key, def string) string {

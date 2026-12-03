@@ -3,9 +3,10 @@
 // one agent identity blueprint, whose credential is a managed identity:
 // the pod's workload identity, so Graft keeps no secret for it.
 //
-// A person consents once for each template: they sign in to the
-// blueprint, which asks for the delegated scope the estate gave it, and
-// the refresh token that yields is the renewing grant Graft seals. A pass
+// A person passes through once: they sign in to the blueprint, for the
+// delegated scope the estate gave it, which shows no prompt where an admin
+// consented for the tenant, and the refresh token that yields is the one
+// renewing grant Graft seals for them (GRF-5010). A pass
 // is the agent on-behalf-of flow: the grant renews the person's token to
 // the blueprint; the blueprint, with its managed identity, gets an
 // exchange token for the template's agent identity; and the agent

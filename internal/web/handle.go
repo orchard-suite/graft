@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/orchard-suite/graft/internal/desk"
@@ -91,14 +92,20 @@ func (s *Server) handleEvidence(w http.ResponseWriter, r *http.Request, req *sto
 	writeJSON(w, http.StatusCreated, map[string]int{"evidence": n})
 }
 
-// consent sends a person to the sign-in provider to let a template act for
-// them, once (GRF-2009).
+// consent sends a person through the sign-in provider so a template may
+// act for them (GRF-2009, GRF-5010). A hub sends a person here when they
+// turn a personal job on, naming where to send them back in `return`;
+// where the estate's admin consented for Graft's sign-in, the provider
+// shows them nothing.
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	person := door.From(r.Context()).Email
-	u, err := s.desk.ConsentURL(r.Context(), person, r.PathValue("template"))
+	u, err := s.desk.ConsentURL(r.Context(), person, r.PathValue("template"), r.URL.Query().Get("return"))
 	switch {
 	case errors.Is(err, desk.ErrNoTool):
 		writeError(w, http.StatusNotFound, "no such template acts for a person")
+		return
+	case errors.Is(err, desk.ErrNoReturn):
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case errors.Is(err, desk.ErrNoSignIn):
 		writeError(w, http.StatusServiceUnavailable, err.Error())
@@ -110,25 +117,55 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, u, http.StatusFound)
 }
 
-// consentCallback takes the sign-in provider's answer to a consent.
+// consentCallback takes the sign-in provider's answer: it keeps the grant,
+// and sends the person back where they came from, with `graft=granted`,
+// `graft=declined`, or `graft=refused` and a `reason`, or answers on this
+// page when they came from none.
 func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	person := door.From(r.Context()).Email
 	if e := q.Get("error"); e != "" {
 		s.log.InfoContext(r.Context(), "consent not given", "error", e)
+		if c := s.desk.Declined(r.Context(), person, q.Get("state")); c.Back != "" {
+			http.Redirect(w, r, backTo(c.Back, "declined", "you did not pass the sign-in"), http.StatusFound)
+			return
+		}
 		writeText(w, http.StatusOK, "You did not consent, so nothing acts for you. Go back to the item when you want to.")
 		return
 	}
-	person := door.From(r.Context()).Email
-	template, err := s.desk.Consented(r.Context(), person, q.Get("state"), q.Get("code"))
+	c, err := s.desk.Consented(r.Context(), person, q.Get("state"), q.Get("code"))
 	switch {
+	case err != nil && c.Back != "":
+		s.log.InfoContext(r.Context(), "consent refused; the person is sent back", "error", err)
+		http.Redirect(w, r, backTo(c.Back, "refused", err.Error()), http.StatusFound)
+		return
 	case errors.Is(err, desk.ErrConsentRefused):
 		writeText(w, http.StatusForbidden, err.Error())
 		return
 	case err != nil:
 		s.fail(w, r, err)
 		return
+	case c.Back != "":
+		http.Redirect(w, r, backTo(c.Back, "granted", ""), http.StatusFound)
+		return
 	}
-	writeText(w, http.StatusOK, "Done. "+template+" may now act for you on what it asked for, and nothing more. Its runs that waited for you go on by themselves. You can close this page; you take it back at your sign-in provider.")
+	writeText(w, http.StatusOK, "Done. "+c.Template+" may now act for you on what it asked for, and nothing more. Its runs that waited for you go on by themselves. You can close this page; you take it back at your sign-in provider.")
+}
+
+// backTo is where a person goes back to after their pass, saying how it
+// went.
+func backTo(back, how, reason string) string {
+	u, err := url.Parse(back)
+	if err != nil {
+		return back
+	}
+	q := u.Query()
+	q.Set("graft", how)
+	if reason != "" {
+		q.Set("reason", reason)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func writeText(w http.ResponseWriter, status int, text string) {

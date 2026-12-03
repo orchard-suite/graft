@@ -296,6 +296,8 @@ type fakeRuntime struct {
 	unsaid  bool
 	prompts []string
 	budgets map[string]float64
+	// models are the model each session ran, by its key.
+	models map[string]string
 	// usage is what the runtime reports a prompt consumed, given how it
 	// ended; nil reports nothing.
 	usage func(s runtime.Session, err error) runtime.Usage
@@ -331,6 +333,10 @@ func (f *fakeRuntime) Run(_ context.Context, s runtime.Session, _ io.Writer) (ru
 		f.budgets = map[string]float64{}
 	}
 	f.budgets[s.Key] = s.Budget
+	if f.models == nil {
+		f.models = map[string]string{}
+	}
+	f.models[s.Key] = s.Model
 	f.mu.Unlock()
 	var err error
 	switch {
@@ -758,7 +764,7 @@ func newFixtureOf(t *testing.T, programFile string) *fixture {
 	}
 	st := storetest.Open(t)
 	cfg := config.Config{Program: prog, WorkDir: t.TempDir(), RepoDir: t.TempDir(), BuildRounds: 2, PipelineWait: time.Minute,
-		HandleURL: "http://127.0.0.1:1", ScreenModel: "s", InvestigateModel: "i", BuildModel: "b", PublicURL: "https://graft.example.com"}
+		HandleURL: "http://127.0.0.1:1", ScreenModel: "s", InvestigateModel: "i", BuildModel: "b", PublicURL: "https://graft.example.com", ConsentReturn: []string{"https://vantage.example.com"}}
 	srv := httptest.NewServer((&workspace.Server{Root: cfg.WorkDir}).Handler())
 	t.Cleanup(srv.Close)
 	fx := &fixture{t: t, st: st, remote: remote, seed: seed,

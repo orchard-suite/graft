@@ -4,7 +4,8 @@
 // it as the run goes (VAN-3065), claims it while it works it, moves it
 // through its kind's states, and asks on it when it needs a person, with
 // the answers it offers. Graft reads what people said and did on its items
-// from the hub's change feed, by a sweep; the hub never calls Graft.
+// from the hub's change feed, by a sweep; the hub never calls Graft. A
+// job's install is read back from the hub before its run starts.
 //
 // Graft signs in as its own agent with an automation token pinned to one
 // workspace, so every note it writes reads as Graft, and the hub names a
@@ -72,6 +73,11 @@ type Tracker interface {
 	Agent() string
 	// Read is what an item says: its title, body, state, notes, and links.
 	Read(ctx context.Context, key string) (Text, error)
+	// Workspace is the workspace the token is pinned to.
+	Workspace() string
+	// Install reads a job's install back from the hub, and whether it
+	// names person and is on for them (GRF-5010).
+	Install(ctx context.Context, id, person string) (Install, error)
 }
 
 // MaxOptions is the most answers a question offers.

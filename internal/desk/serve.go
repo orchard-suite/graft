@@ -209,34 +209,62 @@ func (d *Desk) Poll(ctx context.Context, r *store.Request) error {
 }
 
 // Tick does one round of the desk's own housekeeping: it starts a worker on
-// each request that is ready for one, up to the program's limit.
+// each request that is ready for one, oldest first, up to the program's
+// limits: Working for requests and items, and Jobs for runs installs
+// fired, so a day's jobs never hold up a request (GRF-5010). It reads which
+// are ready without reading them.
 func (d *Desk) Tick(ctx context.Context) {
-	ready, err := d.store.List(ctx, store.Filter{States: store.WorkStates})
+	ready, err := d.store.ReadyNow(ctx, d.now())
 	if err != nil {
 		d.log.Error("requests not read", "error", err)
 		return
 	}
-	// Oldest first.
-	for i := len(ready) - 1; i >= 0; i-- {
-		r := ready[i]
-		if r.NotBefore.After(d.now()) {
-			continue
-		}
+	for _, r := range ready {
 		d.mu.Lock()
-		if d.active[r.ID] || len(d.active) >= d.prog.Limits.Working {
+		limit := d.prog.Limits.Working
+		if r.Job {
+			limit = d.prog.Limits.Jobs
+		}
+		if d.active[r.ID] || d.busy(r.Job) >= limit {
 			d.mu.Unlock()
 			continue
 		}
 		d.active[r.ID] = true
+		d.jobs[r.ID] = r.Job
 		d.mu.Unlock()
 		go func(id string) {
 			defer func() {
 				d.mu.Lock()
 				delete(d.active, id)
+				delete(d.jobs, id)
 				d.mu.Unlock()
 			}()
 			d.Run(ctx, id)
 		}(r.ID)
+	}
+}
+
+// busy counts the workers on jobs' runs, or on everything else. The
+// caller holds d.mu.
+func (d *Desk) busy(job bool) int {
+	n := 0
+	for id := range d.active {
+		if d.jobs[id] == job {
+			n++
+		}
+	}
+	return n
+}
+
+// Hint says the broker brought an event about the items: the items' sweep
+// reads the hub's change feed now rather than at its next turn. The feed
+// is still what Graft acts on; an event is a hint (GRF-5007). On a copy
+// that does not lead, the sweep it wakes never runs, and the leader's
+// sweep reads the same change within its turn.
+func (d *Desk) Hint() {
+	select {
+	case d.hints <- struct{}{}:
+	default:
 	}
 }
 
@@ -275,6 +303,8 @@ func (d *Desk) Serve(ctx context.Context) {
 		case <-wait.C:
 			d.SweepItems(ctx)
 			d.PollAll(ctx)
+		case <-d.hints:
+			d.SweepItems(ctx)
 		case <-tools.C:
 			d.SyncAllTools(ctx)
 			d.TestTemplates(ctx)

@@ -11,7 +11,7 @@ import (
 )
 
 // openapi.yaml describes exactly the routes of the page's port, the token
-// port, and the forge's port, so the definition the catalog links to never
+// port, and the events port, so the definition the catalog links to never
 // drifts from the code.
 func TestOpenAPIMatchesRoutes(t *testing.T) {
 	raw, err := os.ReadFile("../../openapi.yaml")
@@ -35,7 +35,7 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 	}
 	var code []string
 	s := &Server{}
-	for _, rt := range append(s.sessionRoutes(), s.intakeRoutes()...) {
+	for _, rt := range append(append(s.sessionRoutes(), s.intakeRoutes()...), s.eventRoutes()...) {
 		code = append(code, rt.pattern)
 	}
 	slices.Sort(spec)

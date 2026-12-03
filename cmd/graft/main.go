@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -298,6 +297,12 @@ func serve(log *slog.Logger) error {
 	} else {
 		log.Info("token port off", "reason", "GRAFT_INTAKE_TOKEN_DIR unset")
 	}
+	if cfg.EventsTokenDir != "" {
+		// The estate's broker delivers what Graft hears here (GRF-5010).
+		servers = append(servers, &http.Server{Addr: cfg.EventsListen, Handler: kittelemetry.Handler(site.Events(auth.Apps(cfg.EventsTokenDir, log)), "events"), ReadHeaderTimeout: 10 * time.Second})
+	} else {
+		log.Info("events port off", "reason", "GRAFT_EVENTS_TOKEN_DIR unset")
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -316,7 +321,8 @@ func serve(log *slog.Logger) error {
 			errs <- nil
 		}()
 	}
-	log.Info("listening", "session", cfg.Listen, "intake", cfg.IntakeTokenDir != "", "intakeAddr", cfg.APIListen, "handle", cfg.HandleListen, "version", version,
+	log.Info("listening", "session", cfg.Listen, "intake", cfg.IntakeTokenDir != "", "intakeAddr", cfg.APIListen, "handle", cfg.HandleListen,
+		"events", cfg.EventsTokenDir != "", "eventsAddr", cfg.EventsListen, "version", version,
 		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "lanes", len(prog.Lanes), "templates", len(prog.Agents), "sandbox", cfg.Sandbox,
 		"notices", prog.Notices)
 	if prog.Holding() {
@@ -370,13 +376,17 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 	return provider, sealer, nil
 }
 
-// templateAgents signs in each agent template's own agent at the hub, with
-// the token kept for it, so what its runs write reads as that agent and the
-// items handed to it are heard (GRF-5009). A template its token's workspace
-// is not offered in is refused.
+// templateAgents signs in the own agent of each agent template run on
+// items, at the hub, with the token kept for it, so what its runs write
+// reads as that agent and the items handed to it are heard (GRF-5009). A
+// job is handed no item and writes on none, so it needs no token: its
+// install says where it runs (GRF-5010).
 func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, error) {
 	out := map[string]vantage.Tracker{}
 	for _, t := range cfg.Program.Agents {
+		if t.Job() {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(cfg.AgentTokenDir, t.Name))
 		if err != nil {
 			return nil, fmt.Errorf("template %s: its agent's token: %w", t.Name, err)
@@ -384,9 +394,6 @@ func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.
 		c := vantage.New(cfg.VantageURL, strings.TrimSpace(string(raw)))
 		if err := c.Open(ctx); err != nil {
 			return nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
-		}
-		if len(t.Offered.Workspaces) > 0 && !slices.Contains(t.Offered.Workspaces, c.Workspace()) {
-			return nil, fmt.Errorf("template %s: its agent's token is pinned to workspace %s, which offered.workspaces does not name", t.Name, c.Workspace())
 		}
 		out[t.Name] = c
 	}

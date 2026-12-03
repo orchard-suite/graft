@@ -52,8 +52,11 @@ var consentNeeded = errors.New("consent needed")
 // personPass is a pass for the person a run is for, for one of its
 // template's tools: kept until shortly before it ends, else traded for
 // the person's sealed grant, which is sealed again when the provider
-// renewed it. A grant that no longer stands is forgotten, and the person
-// is asked to consent again.
+// renewed it. The grant is the person's one pass through the sign-in
+// provider; what lets this template use it is the run's own authority, an
+// install that names the person or the item they handed over (GRF-5010).
+// A grant that no longer stands is forgotten, and the person passes
+// through the provider again.
 func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool) (signin.Pass, error) {
 	if d.signin == nil || d.sealer == nil {
 		return signin.Pass{}, ErrNoSignIn
@@ -65,7 +68,7 @@ func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Temp
 	if ok && d.now().Add(passEarly).Before(p.Until) {
 		return p, nil
 	}
-	sealed, err := d.store.Grant(ctx, r.Person, t.Name)
+	sealed, err := d.store.Grant(ctx, r.Person)
 	if err != nil {
 		return signin.Pass{}, err
 	}
@@ -74,8 +77,8 @@ func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Temp
 	}
 	plain, err := seal.Open(ctx, d.sealer, *sealed)
 	if errors.Is(err, seal.ErrOtherKey) {
-		d.log.Warn("a grant sealed under another key; the person consents again", "template", t.Name)
-		_ = d.store.DropGrant(ctx, r.Person, t.Name)
+		d.log.Warn("a grant sealed under another key; the person passes through the provider again", "template", t.Name)
+		_ = d.store.DropGrant(ctx, r.Person)
 		return signin.Pass{}, consentNeeded
 	}
 	if err != nil {
@@ -87,25 +90,31 @@ func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Temp
 	}
 	p, renewed, err := d.signin.Pass(ctx, g, t.Identity, tool.Product, tool.Scopes)
 	if errors.Is(err, signin.ErrConsent) {
-		_ = d.store.DropGrant(ctx, r.Person, t.Name)
+		_ = d.store.DropGrant(ctx, r.Person)
 		return signin.Pass{}, consentNeeded
 	}
 	if err != nil {
 		return signin.Pass{}, err
 	}
 	if renewed.Refresh != g.Refresh {
-		if err := d.keepGrant(ctx, r.Person, t.Name, renewed); err != nil {
+		if err := d.keepGrant(ctx, r.Person, renewed); err != nil {
 			d.log.Warn("renewed grant not kept", "template", t.Name, "error", err)
 		}
 	}
 	d.mu.Lock()
+	for k, kept := range d.passes {
+		// A pass past its end is never used again.
+		if !d.now().Before(kept.Until) {
+			delete(d.passes, k)
+		}
+	}
 	d.passes[key] = p
 	d.mu.Unlock()
 	return p, nil
 }
 
 // keepGrant seals a grant and keeps it.
-func (d *Desk) keepGrant(ctx context.Context, person, template string, g signin.Grant) error {
+func (d *Desk) keepGrant(ctx context.Context, person string, g signin.Grant) error {
 	plain, err := json.Marshal(g)
 	if err != nil {
 		return err
@@ -114,7 +123,7 @@ func (d *Desk) keepGrant(ctx context.Context, person, template string, g signin.
 	if err != nil {
 		return err
 	}
-	return d.store.PutGrant(ctx, person, template, sealed)
+	return d.store.PutGrant(ctx, person, sealed)
 }
 
 // callAsPerson calls one of a template's tools that acts as the person:
@@ -127,6 +136,12 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 		return &ToolResult{State: "refused", Text: why}, why, nil
 	}
 	pass, err := d.personPass(ctx, r, t, tool)
+	if errors.Is(err, consentNeeded) && r.Job != nil {
+		// A job has nobody to ask: the person passes through the sign-in
+		// provider when they turn the job on, from the hub (GRF-5010).
+		why := fmt.Sprintf("%s has no grant for Graft to act for them: it is taken when they turn the job on, and theirs no longer stands. They turn the job off and on again.", r.Person)
+		return &ToolResult{State: "refused", Text: why}, "the person holds no grant", nil
+	}
 	if errors.Is(err, consentNeeded) {
 		if err := d.store.SetConsent(ctx, r.ID, true); err != nil {
 			return nil, "", err
@@ -219,13 +234,19 @@ func valueOr(v any, def string) any {
 	return v
 }
 
-// ConsentURL starts a person's consent for a template whose tools act as
-// them: it keeps what was asked and answers where they consent at the
-// sign-in provider. They are asked once for each template.
-func (d *Desk) ConsentURL(ctx context.Context, person, template string) (string, error) {
+// ConsentURL starts a person's pass through the sign-in provider for a
+// template whose tools act as them, and answers where to send them. Where
+// the estate's admin consented for Graft's sign-in, the provider shows no
+// prompt (GRF-5010). back is where to send them after, on an origin the
+// estate lets Graft send people to; empty answers on Graft's own page. A
+// hub sends a person here when they turn a personal job on.
+func (d *Desk) ConsentURL(ctx context.Context, person, template, back string) (string, error) {
 	t := d.prog.Template(template)
 	if t == nil || !t.PersonTools() {
 		return "", fmt.Errorf("%w: no template %s acts as a person", ErrNoTool, template)
+	}
+	if back != "" && !d.mayReturn(back) {
+		return "", ErrNoReturn
 	}
 	if d.signin == nil || d.sealer == nil {
 		return "", ErrNoSignIn
@@ -235,7 +256,7 @@ func (d *Desk) ConsentURL(ctx context.Context, person, template string) (string,
 		return "", err
 	}
 	state := hex.EncodeToString(b)
-	if err := d.store.AskConsent(ctx, state, person, t.Name); err != nil {
+	if err := d.store.AskConsent(ctx, state, store.Consent{Person: person, Template: t.Name, Back: back}); err != nil {
 		return "", err
 	}
 	return d.signin.ConsentURL(signin.Consent{Template: t.Name, Agent: t.Identity, Person: person, State: state, Redirect: d.consentRedirect()})
@@ -243,59 +264,97 @@ func (d *Desk) ConsentURL(ctx context.Context, person, template string) (string,
 
 func (d *Desk) consentRedirect() string { return d.cfg.PublicURL + "/api/consent/callback" }
 
+// ErrNoReturn is a place to send a person back to on an origin the estate
+// does not let Graft send people to.
+var ErrNoReturn = errors.New("Graft sends a person back only to an origin GRAFT_CONSENT_RETURN names")
+
+// mayReturn says back is an https address, or the estate's own origin, on
+// an origin the estate lets Graft send people back to.
+func (d *Desk) mayReturn(back string) bool {
+	u, err := url.Parse(back)
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
+	}
+	origin := u.Scheme + "://" + u.Host
+	for _, o := range d.cfg.ConsentReturn {
+		if strings.EqualFold(o, origin) {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrConsentRefused is a consent answer Graft cannot take: one it did not
 // ask, one too old, or one for someone other than who is signed in.
 var ErrConsentRefused = errors.New("this consent was not asked of you, or it is too old: start it again from the item")
 
+// Consent is a pass through the provider as it ended: the template it was
+// asked for, and where to send the person back, or empty.
+type Consent struct {
+	Template, Back string
+}
+
+// Declined takes the provider's answer that the person did not pass: it
+// forgets what was asked, and answers where to send them back.
+func (d *Desk) Declined(ctx context.Context, person, state string) Consent {
+	asked, err := d.store.TakeConsent(ctx, state, consentWithin)
+	if err != nil || !strings.EqualFold(asked.Person, person) {
+		return Consent{}
+	}
+	return Consent{Template: asked.Template, Back: asked.Back}
+}
+
 // Consented takes the sign-in provider's answer to a consent: the person
 // who answers must be who it was asked of, and who signed in at the
 // provider. Graft seals the grant and keeps it, and each of the person's
-// runs of the template that waited for it goes on.
-func (d *Desk) Consented(ctx context.Context, person, state, code string) (string, error) {
-	asked, template, err := d.store.TakeConsent(ctx, state, consentWithin)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !strings.EqualFold(asked, person)) {
-		return "", ErrConsentRefused
+// runs that waited for it goes on.
+func (d *Desk) Consented(ctx context.Context, person, state, code string) (Consent, error) {
+	asked, err := d.store.TakeConsent(ctx, state, consentWithin)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !strings.EqualFold(asked.Person, person)) {
+		return Consent{}, ErrConsentRefused
 	}
 	if err != nil {
-		return "", err
+		return Consent{}, err
 	}
-	t := d.prog.Template(template)
+	done := Consent{Template: asked.Template, Back: asked.Back}
+	t := d.prog.Template(asked.Template)
 	if t == nil || d.signin == nil || d.sealer == nil {
-		return "", ErrNoSignIn
+		return done, ErrNoSignIn
 	}
 	g, err := d.signin.Redeem(ctx, signin.Consent{Template: t.Name, Agent: t.Identity, Person: person, State: state, Redirect: d.consentRedirect()}, code)
 	if err != nil {
-		return "", err
+		return done, err
 	}
 	if !strings.EqualFold(g.Person, person) {
 		d.log.Warn("consent refused: signed in at the provider as someone else", "template", t.Name)
-		return "", fmt.Errorf("%w: you signed in at the provider as someone other than who you are here", ErrConsentRefused)
+		return done, fmt.Errorf("%w: you signed in at the provider as someone other than who you are here", ErrConsentRefused)
 	}
-	if err := d.keepGrant(ctx, person, t.Name, g); err != nil {
-		return "", err
+	if err := d.keepGrant(ctx, person, g); err != nil {
+		return done, err
 	}
 	d.mu.Lock()
 	for k := range d.passes {
-		if k.person == strings.ToLower(person) && k.template == t.Name {
+		if k.person == strings.ToLower(person) {
 			delete(d.passes, k)
 		}
 	}
 	d.mu.Unlock()
-	d.log.Info("a person consented to a template", "template", t.Name, "provider", d.signin.Name())
+	d.log.Info("a person passed through the sign-in provider", "template", t.Name, "provider", d.signin.Name(), "back", done.Back != "")
 	open, err := d.store.List(ctx, store.Filter{Person: person, States: []string{store.StateAwaitingAcceptance}})
 	if err != nil {
-		return t.Name, err
+		return done, err
 	}
 	for _, r := range open {
-		if templateOf(r) != t.Name || r.Work == nil || !r.Work.Consent {
+		// One grant serves every template the person handed an item to.
+		if r.Template == nil || r.Work == nil || !r.Work.Consent {
 			continue
 		}
 		r.Work.Consent = false
 		r.State = store.StateWorking
 		if err := d.saveIf(ctx, r, store.StateAwaitingAcceptance); err != nil {
-			return t.Name, err
+			return done, err
 		}
-		d.record(ctx, r, "the person consented; the run goes on", annals.Step{Verb: "request.consented", Labels: map[string]string{"template": t.Key()}})
+		d.record(ctx, r, "the person consented; the run goes on", annals.Step{Verb: "request.consented", Labels: map[string]string{"template": r.Template.Name}})
 	}
-	return t.Name, nil
+	return done, nil
 }

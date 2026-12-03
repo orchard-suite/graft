@@ -1,6 +1,6 @@
 // Package signin is the crossing to the estate's sign-in provider
-// (GRF-2009): a person's consent, once for each agent template; the
-// renewing grant it yields, which Graft seals and keeps; and a pass traded
+// (GRF-2009, GRF-5010): a person's pass through it, once; the renewing
+// grant it yields, which Graft seals and keeps; and a pass traded
 // for it, which names the template's agent and the person, for one
 // product, for minutes. Graft names no provider: an adapter is each one,
 // and Fake is one in memory for tests.

@@ -67,7 +67,7 @@ form[hidden], p[hidden] { display: none; }
   font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
   padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; color: var(--busy); white-space: nowrap;
 }
-.state.released, .state.answered, .state.accepted { color: var(--ok); }
+.state.released, .state.answered, .state.accepted, .state.done { color: var(--ok); }
 .state.failed, .state.quarantined, .state.waiting, .state.stalled { color: var(--bad); }
 .state.received, .state.declined, .state.filed { color: var(--muted); }
 .state.awaiting_plan, .state.awaiting_review, .state.awaiting_acceptance, .state.holding { color: var(--accent); }

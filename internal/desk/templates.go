@@ -233,6 +233,18 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 	// or its answer.
 	step := annals.Step{Verb: "request.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
 		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "item": item(r), "stage": r.State}}
+	if t.ActWaits(tool) && r.Job != nil {
+		// A job has nobody to ask, so an act that waits for a person is
+		// refused, never held (GRF-5010).
+		why := "this act waits for a person: " + actWhy(t, tool) + " A job has nobody to ask, so it may not take it."
+		step.Outcome, step.Reason = annals.Refused, "the act waits for a person, and a job has nobody to ask"
+		n, err := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", why)
+		if err != nil {
+			return nil, err
+		}
+		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
+		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
+	}
 	if t.ActWaits(tool) {
 		res, held, err := d.heldAct(ctx, r, t, tool, inputs)
 		if err != nil || held {

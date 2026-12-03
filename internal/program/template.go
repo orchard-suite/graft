@@ -15,9 +15,11 @@ import (
 // An agent template says what one kind of agent is (GRF-5009): its image,
 // its tools and how each gets its authority, what its sandbox reaches, its
 // instructions, its model and budget, how long a run lives and waits, the
-// proof it owes, which acts wait for a person, who may hand it work, and
-// where it is offered. The program file names the folder an estate keeps
-// its templates in; each is one file, changed by review. Graft ships none.
+// proof it owes, which acts wait for a person, how it runs, and who may
+// hand it work. Where a job runs is never the template's: an estate's
+// Vantage hub holds each install (GRF-5010). The program file names the
+// folder an estate keeps its templates in; each is one file, changed by
+// review. Graft ships none.
 
 // Disciplines a template works under.
 const (
@@ -28,6 +30,20 @@ const (
 	// person accepts it: no clone, no forge, no landing.
 	DisciplineWork = "work"
 )
+
+// How a template runs (GRF-5010).
+const (
+	// RunsItem runs on an item a person hands its agent (GRF-5009).
+	RunsItem = "item"
+	// RunsWorkspace is a workspace job: an install in a workspace fires it,
+	// and it works on the workspace, for no one person in it.
+	RunsWorkspace = "workspace"
+	// RunsPersonal is a personal job: an install fires it for one person it
+	// names, and it acts for that person.
+	RunsPersonal = "personal"
+)
+
+var runsKinds = []string{RunsItem, RunsWorkspace, RunsPersonal}
 
 // How a tool gets its authority (GRF-2009).
 const (
@@ -60,8 +76,11 @@ type Template struct {
 	// Identity is its agent's own identity at the estate's sign-in
 	// provider, which a pass names (GRF-2009). A template with a tool that
 	// acts as the person names one.
-	Identity     string         `yaml:"identity"`
-	Discipline   string         `yaml:"discipline"`
+	Identity   string `yaml:"identity"`
+	Discipline string `yaml:"discipline"`
+	// Runs is how it runs: RunsItem, RunsWorkspace, or RunsPersonal. An
+	// item when left out.
+	Runs         string         `yaml:"runs"`
 	Image        string         `yaml:"image"`
 	Model        string         `yaml:"model"`
 	Instructions string         `yaml:"instructions"`
@@ -82,9 +101,10 @@ type Template struct {
 	// those that cannot be undone or send something out.
 	WaitsFor []string `yaml:"waits_for"`
 	// HandedBy are who may hand it work, as the hub's grants on a person.
+	// A job names none: its install is who may run it.
 	HandedBy []Grant `yaml:"handed_by"`
-	// Offered are the work kinds whose items it may be handed, and the
-	// workspaces that offer it.
+	// Offered are the work kinds whose items it may be handed. A job is
+	// handed no item, so it names none.
 	Offered Offered `yaml:"offered"`
 	// Risks are the three that together make every act wait (GRF-5009).
 	Risks Risks `yaml:"risks"`
@@ -130,10 +150,10 @@ type TemplateTool struct {
 	Inputs map[string]string `yaml:"inputs"`
 }
 
-// Offered says where a template may be handed work.
+// Offered says which items a template may be handed. Which workspaces run
+// a job is each install's, in the hub that holds it (GRF-5010).
 type Offered struct {
-	Kinds      []string `yaml:"kinds"`
-	Workspaces []string `yaml:"workspaces"`
+	Kinds []string `yaml:"kinds"`
 }
 
 // Risks are the three a template declares: it reads text from strangers,
@@ -185,6 +205,9 @@ func (t *Template) ActWaits(tool *TemplateTool) bool {
 // Offers says an item of kind may be handed to the template.
 func (t *Template) Offers(kind string) bool { return slices.Contains(t.Offered.Kinds, kind) }
 
+// Job says an install fires the template's runs, with no item handed.
+func (t *Template) Job() bool { return t.Runs == RunsWorkspace || t.Runs == RunsPersonal }
+
 // Key is the template's name and version, as the catalog names it.
 func (t *Template) Key() string { return fmt.Sprintf("%s@%d", t.Name, t.Version) }
 
@@ -210,6 +233,9 @@ func ParseTemplate(raw []byte) (*Template, error) {
 }
 
 func (t *Template) check() error {
+	if t.Runs == "" {
+		t.Runs = RunsItem
+	}
 	switch {
 	case !slug.MatchString(t.Name):
 		return fmt.Errorf("name %q: want a slug", t.Name)
@@ -219,6 +245,14 @@ func (t *Template) check() error {
 		return fmt.Errorf("owner: the sign-in address of who answers for it")
 	case t.Discipline != DisciplineChange && t.Discipline != DisciplineWork:
 		return fmt.Errorf("discipline %q: want %s or %s", t.Discipline, DisciplineChange, DisciplineWork)
+	case !slices.Contains(runsKinds, t.Runs):
+		return fmt.Errorf("runs %q: want %s", t.Runs, strings.Join(runsKinds, ", "))
+	case t.Job() && t.Discipline != DisciplineWork:
+		return fmt.Errorf("runs %s: a job changes no repository, so its discipline is %s", t.Runs, DisciplineWork)
+	case t.Job() && (len(t.HandedBy) > 0 || len(t.Offered.Kinds) > 0):
+		return fmt.Errorf("runs %s: an install fires a job, so it names no handed_by and no offered.kinds", t.Runs)
+	case t.Runs == RunsWorkspace && t.PersonTools():
+		return fmt.Errorf("runs %s: a workspace job acts for no one person, so no tool acts as the person", t.Runs)
 	case strings.TrimSpace(t.Image) == "":
 		return fmt.Errorf("image: the image its sandbox starts from")
 	case strings.TrimSpace(t.Model) == "":
@@ -237,9 +271,9 @@ func (t *Template) check() error {
 		return fmt.Errorf("runs_per_person: how many runs one person may have open at once")
 	case t.Lives <= 0 || t.Waits <= 0:
 		return fmt.Errorf("lives and waits: how long a run may work, and wait for a person")
-	case len(t.HandedBy) == 0:
+	case !t.Job() && len(t.HandedBy) == 0:
 		return fmt.Errorf("handed_by: who may hand it work")
-	case len(t.Offered.Kinds) == 0:
+	case !t.Job() && len(t.Offered.Kinds) == 0:
 		return fmt.Errorf("offered.kinds: the work kinds whose items it may be handed")
 	case len(t.Tests) == 0:
 		return fmt.Errorf("tests: at least one test task with a known answer")

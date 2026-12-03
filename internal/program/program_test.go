@@ -358,6 +358,15 @@ func TestARepositorysWorkKindIsItsVantageFilesElseTheProgramFiles(t *testing.T) 
 	}
 }
 
+func TestJobsHaveSlotsOfTheirOwn(t *testing.T) {
+	if l := parse(t, sample).Limits; l.Jobs != 8 {
+		t.Errorf("jobs at once by default = %d, want 8", l.Jobs)
+	}
+	if l := parse(t, strings.Replace(sample, "limits:\n", "limits:\n  jobs: 40\n", 1)).Limits; l.Jobs != 40 {
+		t.Errorf("jobs at once = %d, want 40", l.Jobs)
+	}
+}
+
 func TestEachAgentStageHasABudget(t *testing.T) {
 	// spend_usd 8: the first round's investigator gets two fifths, a round
 	// that answers the approvers as much, the builder three fifths, and the

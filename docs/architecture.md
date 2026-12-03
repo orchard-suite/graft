@@ -19,7 +19,7 @@ the forge's hook ─secret─▶└───────────────
 
 ## Parts
 
-- `cmd/graft`: wiring. `serve` runs the three ports and the workers.
+- `cmd/graft`: wiring. `serve` runs the four ports and the workers.
   `workspace` serves the agent's clones. `git-credential` answers git with
   the forge's credential. `tool` and `evidence` are the agent's handle.
 - `internal/program`: the program file, a repository's `graft.yaml`, and
@@ -107,11 +107,12 @@ the forge's hook ─secret─▶└───────────────
   the database.
   `desk/attachments.go` sweeps them and shows them to the investigator and
   the builder.
-- `internal/web`: the three ports. `reaches` and `readerOf` are the one
+- `internal/web`: the four ports. `reaches` and `readerOf` are the one
   place the page decides who reads a request (GRF-2003).
 - `internal/auth`: who is calling. The page's port reads the front door's
   headers through the platform kit's `door`. The token port matches a
-  bearer token against the intake token directory.
+  bearer token against the intake token directory, and the events port
+  against the events token directory.
 - `internal/workspace`: the agent's side. A server over the work directory
   that runs the gate's commands and moves files, and the runner's client.
 - `internal/annals`: each step of a request as an Annals event.
@@ -185,7 +186,7 @@ runs none, or the shared kind.
   is trusted with everything any request reads.
 
 Graft keeps its state in Postgres, so it runs as more than one copy
-(ORC-3002). Every copy answers the three ports. Only the copy that holds
+(ORC-3002). Every copy answers the four ports. Only the copy that holds
 the lead, an advisory lock on one database connection, runs the
 background work: the workers, the sweeps, the declarations, and the
 heartbeats (`Store.Lead`). A copy that stops, or loses its connection,
@@ -270,7 +271,7 @@ prints a key that is no credential, so Claude Code needs no login; and
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, so it calls the model for the
 run alone. `Stop` and the time limit end the whole group.
 
-## Three ports
+## Four ports
 
 Each port trusts one thing and reads no other port's credential.
 
@@ -278,6 +279,7 @@ Each port trusts one thing and reads no other port's credential.
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin` |
 | Token | `:8081` | `/v1/...` | An intake app's bearer token, matched against the token directory. The app says who is signed in to it |
+| Events | `:8083` | `POST /v1/events` | The estate's broker's bearer token, matched against the events token directory. An event decides nothing: a fired job's install is read back from the hub (below, Jobs) |
 | Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence`, `/model/` | The secret of an agent session that runs now. With a pod per session it listens on the pod's address, and only sandbox pods may reach it. In the shared kind, `/model/` also takes the pod's own loopback |
 
 The page shows a person their own requests: what they sent, the files
@@ -309,13 +311,19 @@ every copy of Graft knows it. A pod per session gets it as the engine's
   reach (`productCall`: a path under its product and one of its `paths`,
   and a method that reads unless the tool changes something), then gets a
   pass (`personPass`): kept until two minutes before it ends, else traded
-  for the person's grant for the template, which `seal` opens with the
-  vault's key, and which is sealed again when the provider renews it. A
-  person with no grant, or one the provider ended, is asked on the item
-  to consent, at `/api/consent/<template>` on the page's port; the
-  provider answers at `/api/consent/callback`, where the answer must come
-  from the person it was asked of and name who signed in at the provider.
-  Their runs of the template that waited go on.
+  for the person's one grant (`person_grants`), which `seal` opens with
+  the vault's key, and which is sealed again when the provider renews it.
+  The grant is the person's pass through Graft's own sign-in; what lets a
+  template use it is the run's authority, the item the person handed over
+  or the install that names them (GRF-5010). A person with no grant, or
+  one the provider ended, is asked on the item to pass through, at
+  `/api/consent/<template>` on the page's port; a hub sends a person
+  there with `return` when they turn a personal job on. The provider
+  answers at `/api/consent/callback`, where the answer must come from the
+  person it was asked of and name who signed in at the provider; Graft
+  sends them back to `return` (an origin `GRAFT_CONSENT_RETURN` names)
+  with `graft=granted`, `declined`, or `refused`. Their runs that waited
+  go on. A job's run with no grant is refused the call, never held.
 - **The sign-in provider** is an adapter (`internal/signin`): the Entra
   agent identity adapter (`signin/entra`) trades consent with the
   blueprint, whose credential is the pod's managed identity, and each
@@ -323,6 +331,29 @@ every copy of Graft knows it. A pod per session gets it as the engine's
 - **The seal** (`internal/seal`) encrypts each grant with a key of its
   own and wraps that key with the vault's: a Key Vault key that never
   leaves it (`wrapkey`, `unwrapkey`), or a key file.
+
+## Jobs
+
+A job is a run of a template an install fires (GRF-5010, ORC-0062),
+`desk/jobs.go`. The events port hands a `vantage.job.fired` event to
+`Fire`, the one seam for it. `Fire` reads the install back from the hub
+(`vantage.Client.Install`, `GET /api/v1/installs/{id}?person=`) and starts
+a run only while the hub says it is of this template and workspace and is
+on, for a personal job for its person; the catalog shows its version to
+who it runs for, and that version serves them. A fire's run id is unique
+(`requests_job_run`), so a fire heard twice is one run. The request has no
+ticket: its `Job` names the install, workspace, mode, person, who turned it
+on, the hub's run id, the trigger, and the install's model, which
+`modelOf` puts over the template's. `runWork` gives it `jobBrief`, and
+`endJob` ends it done or failed where its agent left it; a stage that fails
+ends it failed (`failJob`), never stalled. An act that waits for a person
+is refused (`callTemplateTool`). Its `agent_run` entry names its
+workspace, install, person, run id, trigger, and model (`showRun`).
+
+The worker takes job runs in slots of their own, `limits.jobs`, beside
+`limits.working` (`Tick`, `store.ReadyNow`, which reads ids alone), and
+the start-up catalog write reads only requests of a repository, so a run
+per person a day never slows the desk's own work.
 
 ## The handle
 

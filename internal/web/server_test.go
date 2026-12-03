@@ -65,6 +65,11 @@ type fakeDesk struct {
 	approves map[string]bool
 	// spent are the requests whose run's budget is spent, and why.
 	spent map[string]string
+	// back is where the consent asked last sends the person back; fired
+	// are the jobs the events port started, and hints the hints it gave.
+	back  string
+	fired []desk.Fired
+	hints int
 }
 
 // MayRetry and Retry judge as the desk does: a retry is for an approver,
@@ -186,18 +191,33 @@ func (f *fakeDesk) Session(_ context.Context, secret string) (string, error) {
 	}
 	return "", desk.ErrNoHandle
 }
-func (f *fakeDesk) ConsentURL(_ context.Context, person, template string) (string, error) {
+func (f *fakeDesk) ConsentURL(_ context.Context, person, template, back string) (string, error) {
 	if template != "writer" {
 		return "", desk.ErrNoTool
 	}
+	if back != "" && !strings.HasPrefix(back, "https://vantage.example.com/") {
+		return "", desk.ErrNoReturn
+	}
+	f.back = back
 	return "https://signin.example.com/authorize?for=" + person, nil
 }
-func (f *fakeDesk) Consented(_ context.Context, person, state, code string) (string, error) {
+func (f *fakeDesk) Consented(_ context.Context, person, state, code string) (desk.Consent, error) {
 	if state != "s1" || code != "c1" {
-		return "", desk.ErrConsentRefused
+		return desk.Consent{Back: f.back}, desk.ErrConsentRefused
 	}
-	return "writer", nil
+	return desk.Consent{Template: "writer", Back: f.back}, nil
 }
+func (f *fakeDesk) Declined(_ context.Context, person, state string) desk.Consent {
+	return desk.Consent{Template: "writer", Back: f.back}
+}
+func (f *fakeDesk) Fire(_ context.Context, fired desk.Fired) (*store.Request, bool, error) {
+	if fired.Install != "ins_1" {
+		return nil, false, desk.ErrJobRefused("the hub holds no install " + fired.Install)
+	}
+	f.fired = append(f.fired, fired)
+	return &store.Request{ID: "j1", State: store.StateWorking}, len(f.fired) > 1, nil
+}
+func (f *fakeDesk) Hint() { f.hints++ }
 
 func (f *fakeDesk) ByHandle(_ context.Context, secret string) (*store.Request, error) {
 	if r := f.handles[secret]; r != nil {

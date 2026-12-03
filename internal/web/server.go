@@ -1,8 +1,9 @@
-// Package web serves Graft's three ports. The page's port trusts the
+// Package web serves Graft's four ports. The page's port trusts the
 // front door's headers. The token port trusts an intake app's token alone.
 // The handle port, on loopback, trusts only the secret of a request an
-// agent is working on. No port reads another's credential. Nothing calls
-// Graft to say a ticket changed: the sweep reads it (GRF-5007).
+// agent is working on. The events port trusts the estate's broker's token
+// alone. No port reads another's credential. Nothing calls Graft to say a
+// ticket changed: the sweep reads it (GRF-5007).
 package web
 
 import (
@@ -53,8 +54,11 @@ type Desk interface {
 	SessionAt(ctx context.Context, address string) (string, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error
 	Admit(ctx context.Context, request string) error
-	ConsentURL(ctx context.Context, person, template string) (string, error)
-	Consented(ctx context.Context, person, state, code string) (string, error)
+	ConsentURL(ctx context.Context, person, template, back string) (string, error)
+	Consented(ctx context.Context, person, state, code string) (desk.Consent, error)
+	Declined(ctx context.Context, person, state string) desk.Consent
+	Fire(ctx context.Context, f desk.Fired) (*store.Request, bool, error)
+	Hint()
 }
 
 type Server struct {

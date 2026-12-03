@@ -110,6 +110,7 @@ limits:
     prove: 1              # the prover of each build; a fifth of spend_usd when left out
     tokens: 10000000      # tokens of every kind one run may spend on models with no price in the catalog; ten million when left out
   working: 2              # requests worked at once
+  jobs: 8                 # runs installs fired worked at once, beside working
   plan_rounds: 3          # rounds a plan may take; at the last, it stands as it is
   requests_per_hour: 10   # per person
   context_days: 30        # how long captured context is kept
@@ -164,6 +165,7 @@ name: brief-writer          # the template's slug, and its agent's name in the h
 version: 3                  # raise it with each change; a new version is tested again
 owner: lead@example.com     # who answers for it
 discipline: work            # work: do it, prove it, a person accepts; change: the desk for a repository
+runs: item                  # item: handed an item (the default); workspace or personal: a job an install fires
 identity: 00000000-0000-0000-0000-000000000001   # its agent's own identity at the sign-in provider, for a tool that acts as the person
 image: registry.example.com/agents/brief-writer:1.4.0   # its sandbox's engine image, built from a pack
 model: claude-sonnet-5-5
@@ -192,7 +194,7 @@ proof: [file, link, answer, yes]   # the evidence a "done when" line may carry; 
 waits_for: []               # tools whose every act waits for a person, beside those above
 risks: { strangers: true, private: true, acts: true }   # all three: every act waits
 handed_by: [{ path: teams, values: [customer-relations] }]   # who may hand it work, as the hub's grants
-offered: { kinds: [CR], workspaces: [customers] }            # the kinds whose items it takes, and its agent's workspace
+offered: { kinds: [CR] }                                    # the kinds whose items it takes
 release: [{ values: [lead@example.com] }]                   # who a version serves until its tests pass
 tests:
 - task: Write a brief for a customer called Example Ltd that buys widgets.
@@ -200,12 +202,20 @@ tests:
 ```
 
 - **Its agent.** Make one automation token for each template at the hub,
-  signing in an agent named for it, pinned to the workspace it is offered
-  in (`POST /api/v1/tokens` with `kind: automation`, `workspace`, `role:
-  author`, and `agent: <template name>`). Mount the tokens in
+  signing in an agent named for it, pinned to the workspace its items
+  live in (`POST /api/v1/tokens` with `kind: automation`, `workspace`,
+  `role: author`, and `agent: <template name>`). Mount the tokens in
   `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file each, named for the template.
-  Graft refuses to start without one, or with one pinned to a workspace
-  the template's `offered.workspaces` does not name.
+  Graft refuses to start without one for a template run on items. A job
+  needs none.
+- **A job** (`runs: workspace` or `runs: personal`, GRF-5010) is of the
+  `work` discipline and names no `offered.kinds` and no `handed_by`: an
+  admin installs it into a workspace in Vantage, and the install says who
+  it runs for. A workspace job has no tool that acts as the person. Its
+  runs come from the hub's fired events on the events port
+  (`GRAFT_EVENTS_TOKEN_DIR`, required once a template is a job); docs/design.md
+  has the event and the install read back. The install's model wins over
+  `model`.
 - **Its model and image in the catalog** (GRF-5009). Where the program
   file names `models.blueprint`, a template's `model` names an entity
   there, keyed by the model's id (`claude-sonnet-5-5`); where it names
@@ -817,6 +827,9 @@ approvers let in (GRF-2008).
 | `GRAFT_LISTEN` | `:8080` | The page's port |
 | `GRAFT_API_LISTEN` | `:8081` | The token port |
 | `GRAFT_INTAKE_TOKEN_DIR` | | A directory with one file per intake app, named for the app, holding its token. Read on every request. Unset, the token port is off |
+| `GRAFT_EVENTS_LISTEN` | `:8083` | The events port, where the estate's broker posts CloudEvents (GRF-5010) |
+| `GRAFT_EVENTS_TOKEN_DIR` | | A directory with one file per sender, named for it, holding the bearer token it sends. Read on every request. Unset, the events port is off; required once a template is a job |
+| `GRAFT_CONSENT_RETURN` | the origin of `GRAFT_VANTAGE_URL` | Comma-separated addresses whose origins Graft may send a person back to after their pass through the sign-in provider |
 | `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only |
 | `GRAFT_HANDLE_URL` | `http://<GRAFT_HANDLE_LISTEN>` | How the agent's CLI reaches the handle port from the engine's container |
 | `GRAFT_PUBLIC_URL` | | Where a person opens Graft. It is the origin a change on the page must come from, and the link in notices, tickets, and the hub |
@@ -1127,9 +1140,12 @@ Graft cannot do these itself.
   `api://<blueprint>/access_as_user`); a redirect URI of
   `<GRAFT_PUBLIC_URL>/api/consent/callback`; and one agent identity under
   the blueprint for each such template, named in the template's
-  `identity`, granted the product scopes its tools name. A person
-  consents once for each template at `/api/consent/<template>`; Graft asks
-  on the item when a run first needs it.
+  `identity`, granted the product scopes its tools name. Grant the
+  blueprint's delegated scope admin consent for the tenant, so a person's
+  pass shows no prompt. Graft keeps one grant for each person, taken once
+  at `/api/consent/<template>`: the hub sends a person there when they turn
+  a personal job on, and Graft asks on the item when a run on an item
+  first needs it (GRF-5010).
 - **The seal key**, for the grants a person's consent gives. With
   `GRAFT_SEAL=azure`, a Key Vault RSA key (`GRAFT_SEAL_KEY_URL`, such as
   `https://<vault>.vault.azure.net/keys/graft-seal`) that Graft's managed
@@ -1140,6 +1156,14 @@ Graft cannot do these itself.
   again.
 - **The intake tokens.** Mount a secret at `GRAFT_INTAKE_TOKEN_DIR` with
   one key per intake app. Give each app its own token and nothing else.
+- **The broker's token**, for jobs. Mount a secret at
+  `GRAFT_EVENTS_TOKEN_DIR` with one key, the token the estate's broker
+  sends (the Vantage hub's `http` broker's `secret`, or an Event Grid or
+  Knative push subscription's header), and point the broker's
+  `vantage.job.fired` events at `<events port>/v1/events`. A broker that
+  only queues, such as a Service Bus topic, needs a push subscription or a
+  forwarder in front. Graft's Vantage token must read the installs of its
+  program's job templates (`GET /api/v1/installs/{id}`).
 - **A browser for screenshots.** The image carries the system libraries
   Chromium needs, and no browser. Before each build the workspace installs
   the browser each Playwright version the repository pins wants (the

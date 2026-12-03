@@ -375,12 +375,16 @@ type Limits struct {
 	SmallFixLines int `yaml:"small_fix_lines"`
 	// SpendUSD is the base an agent stage's budget is a share of, where
 	// Budget does not name it.
-	SpendUSD        float64 `yaml:"spend_usd"`
-	Budget          Budget  `yaml:"budget"`
-	Working         int     `yaml:"working"`
-	PlanRounds      int     `yaml:"plan_rounds"`
-	RequestsPerHour int     `yaml:"requests_per_hour"`
-	ContextDays     int     `yaml:"context_days"`
+	SpendUSD float64 `yaml:"spend_usd"`
+	Budget   Budget  `yaml:"budget"`
+	Working  int     `yaml:"working"`
+	// Jobs is how many runs installs fired may be worked at once, beside
+	// Working, so a day's jobs for everyone never hold up a request
+	// (GRF-5010).
+	Jobs            int `yaml:"jobs"`
+	PlanRounds      int `yaml:"plan_rounds"`
+	RequestsPerHour int `yaml:"requests_per_hour"`
+	ContextDays     int `yaml:"context_days"`
 }
 
 // Budget is the most one agent run may spend, in US dollars, by stage. A
@@ -661,7 +665,7 @@ func (p *Program) check() error {
 	}
 	l := &p.Limits
 	b := &l.Budget
-	if l.SmallFixLines < 0 || l.SpendUSD < 0 || l.Working < 0 || l.PlanRounds < 0 || l.RequestsPerHour < 0 || l.ContextDays < 0 || b.Investigate < 0 || b.Revise < 0 || b.Build < 0 || b.Prove < 0 || b.Tokens < 0 {
+	if l.SmallFixLines < 0 || l.SpendUSD < 0 || l.Working < 0 || l.Jobs < 0 || l.PlanRounds < 0 || l.RequestsPerHour < 0 || l.ContextDays < 0 || b.Investigate < 0 || b.Revise < 0 || b.Build < 0 || b.Prove < 0 || b.Tokens < 0 {
 		return fmt.Errorf("limits: no limit may be negative")
 	}
 	def := func(v *int, d int) {
@@ -671,6 +675,7 @@ func (p *Program) check() error {
 	}
 	def(&l.SmallFixLines, 150)
 	def(&l.Working, 2)
+	def(&l.Jobs, 8)
 	def(&l.PlanRounds, 3)
 	def(&l.RequestsPerHour, 10)
 	def(&l.ContextDays, 30)

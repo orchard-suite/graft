@@ -95,10 +95,12 @@ func (s *Store) AgentRuns(ctx context.Context, request string) ([]AgentRun, erro
 	return all[request], err
 }
 
-// AllSpend is every request's spend, by request; a request with no agent run
-// is not in it.
-func (s *Store) AllSpend(ctx context.Context) (map[string]Spend, error) {
-	all, err := s.agentRuns(ctx, ``)
+// ChangeSpend is the spend of every request that changes a repository, by
+// request; a request with no agent run is not in it. A job's run is no
+// request of a repository, so the count read at each start stays the
+// desk's, not every job's (GRF-5010).
+func (s *Store) ChangeSpend(ctx context.Context) (map[string]Spend, error) {
+	all, err := s.agentRuns(ctx, `WHERE request IN (SELECT id FROM requests WHERE repo <> '')`)
 	if err != nil {
 		return nil, err
 	}

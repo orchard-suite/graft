@@ -47,6 +47,8 @@ const (
 	StateFailed      = "failed"
 	// StateAccepted is a work run whose result a person accepted.
 	StateAccepted = "accepted"
+	// StateDone is a job's run that finished with nothing left (GRF-5010).
+	StateDone = "done"
 )
 
 // WorkStates are the states a worker runs, in the order a request meets them.
@@ -56,7 +58,7 @@ var WorkStates = []string{StateReceived, StateScreening, StateChecking, StateInv
 var WaitStates = []string{StateHolding, StateAwaitingPlan, StateAwaitingReview, StateStalled, StateAwaitingAcceptance}
 
 // EndStates are where a request stops.
-var EndStates = []string{StateAnswered, StateFiled, StateWaiting, StateReleased, StateDeclined, StateQuarantined, StateFailed, StateAccepted}
+var EndStates = []string{StateAnswered, StateFiled, StateWaiting, StateReleased, StateDeclined, StateQuarantined, StateFailed, StateAccepted, StateDone}
 
 func in(states []string, s string) bool {
 	for _, x := range states {
@@ -189,7 +191,10 @@ type Doc struct {
 	// version it was handed (GRF-5009); nil for Graft's own agent.
 	Template *TemplateRef `json:"template,omitempty"`
 	// Work is a work run's contract and what it brought.
-	Work     *Work     `json:"work,omitempty"`
+	Work *Work `json:"work,omitempty"`
+	// Job is the install whose fired event started the run (GRF-5010); nil
+	// for a run on an item.
+	Job      *Job      `json:"job,omitempty"`
 	Incident *Incident `json:"incident,omitempty"`
 	Links    []Link    `json:"links,omitempty"`
 
@@ -257,6 +262,29 @@ type Handed struct {
 	State    string `json:"state"`
 	By       string `json:"by"`
 	Position int64  `json:"position"`
+}
+
+// Job is a run an install fired (GRF-5010): the install, as the hub that
+// holds it answered when Graft read it back, and what fired it.
+type Job struct {
+	// Install is the install's id in the hub; Workspace the workspace it
+	// is installed in; Mode workspace or personal.
+	Install   string `json:"install"`
+	Workspace string `json:"workspace"`
+	Mode      string `json:"mode"`
+	// Person is who a personal job acts for; empty for a workspace job.
+	Person string `json:"person,omitempty"`
+	// By is who turned the job on: the person, or the workspace's owner.
+	By string `json:"by"`
+	// Run is the run id the hub gave the fire, which names the run in both
+	// places; Event is the fired event's id.
+	Run   string `json:"run"`
+	Event string `json:"event"`
+	// Trigger is what fired it, in the hub's words.
+	Trigger string `json:"trigger,omitempty"`
+	// Model is the install's model, which wins over the template's; empty
+	// runs the template's.
+	Model string `json:"model,omitempty"`
 }
 
 // TemplateRef is the template a request runs under.

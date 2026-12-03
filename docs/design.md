@@ -567,9 +567,18 @@ starts from, its instructions, its model, its tools and how each gets its
 authority, the hosts its sandbox reaches, its budget for one run and for
 every run in a window, how many runs one person may have open, how long a
 run may work and wait, the proof it owes, which acts wait for a person,
-who may hand it work, and the work kinds and workspaces that offer it. The
-program file names the folder an estate keeps its templates in; each is
-one file, changed by review, parsed strictly. Graft ships none.
+how it runs, who may hand it work, and the work kinds whose items it may
+be handed. Where a job runs is never the template's: the Vantage hub
+holds each install (GRF-5010). The program file names the folder an
+estate keeps its templates in; each is one file, changed by review, parsed
+strictly. Graft ships none.
+
+A template says how it runs (`runs`): `item`, handed an item by a person
+(the default); `workspace`, a workspace job an install fires, working on
+the workspace for no one person; or `personal`, a personal job an install
+fires for each person it names, acting for that person. It is written to
+the template's catalog entry, so the catalog lists it for people to ask
+for.
 
 Each template is an agent of its own in the hub, signed in by a token kept
 for it, so an item's history names the template's agent and the person it
@@ -626,6 +635,99 @@ template, and each new version, is written marked to vet again, so a hub
 that holds the blueprint shows it only to its vetting audience until a
 person releases it (ORY-2005). Graft offers a template to a person only
 while the hub shows them its entry.
+
+### Jobs an install fires
+
+An admin installs a job template into one workspace in Vantage, and the
+install is the consent (VAN-3106, ORC-0062). The hub holds the install,
+its switches, its model, and its trigger, and fires each run onto the
+estate's broker. Graft hears the fire on its events port and runs the
+job (GRF-5010). Nobody hands over an item and nobody grants a standing
+delegation.
+
+**The fired event.** A CloudEvent 1.0 in structured JSON, as the hub
+puts every event on the broker, of type `vantage.job.fired`:
+
+```json
+{
+  "specversion": "1.0",
+  "id": "01JZ...",
+  "source": "https://vantage.example.com",
+  "type": "vantage.job.fired",
+  "subject": "installs/ins_01JZ...",
+  "time": "2026-12-02T23:00:00Z",
+  "actor": "system:hub",
+  "authority": "install:ins_01JZ...",
+  "cause": "journal:2026-12-02",
+  "data": {
+    "install": "ins_01JZ...",
+    "template": "goals",
+    "workspace": "sales",
+    "mode": "personal",
+    "person": "user@example.com",
+    "run": "job-ins_01JZ...-01JZ...",
+    "trigger": { "on": "journal", "day": "2026-12-02" }
+  }
+}
+```
+
+`mode` is `workspace` or `personal`; `person` is a personal job's person
+by sign-in address, and is left out for a workspace job. `run` is the
+hub's run id for this fire, as a routine's fire carries one: it names the
+run in both places, and a fire heard twice is one run. `trigger` is what
+fired it, a string or an object, kept as the run's trigger. Other fields
+are read past. The broker posts it to `POST /v1/events` with its bearer
+token; Graft answers 202 with the run, 200 for a fire it heard before, 403
+with why when the install does not stand behind it, and 503 when it could
+not read the install, which the broker sends again. A
+`vantage.routine.fired` or `vantage.item.*` event on the same door wakes
+the items' sweep: an item is still read from the change feed.
+
+**The install, read back.** The event decides nothing alone. Graft reads
+the install from the hub with its own token, `GET
+/api/v1/installs/{id}?person=<address>`, which answers `{ id, template,
+workspace, mode, model, on, by, person: { address, on } | null }`: `on`
+and `by` say whether a workspace job is on and who turned it on (its
+owner or an admin), and `person` says whether the install names the
+person asked about and whether the job is on for them. The run starts only
+while the install is of the event's template, workspace, and mode, and is
+on (for a personal job, for its person); while the catalog shows the
+template's version to who it runs for (ORY-2005); and while that version
+serves them (its test tasks). A personal job runs for its person; a
+workspace job runs for who turned it on, and its machine tools are lent to
+them.
+
+**Acting for a person.** A personal job's tool that acts as the person
+uses the person's one grant at the sign-in provider. The person passes
+through it when they turn the job on: the hub sends their browser to
+Graft's `GET /api/consent/{template}?return=<where to come back>`, on the
+page's port behind the estate's front door; Graft sends them to the
+provider, which shows no prompt where the estate's admin consented for
+Graft's sign-in; the provider answers at `/api/consent/callback`; and
+Graft keeps the grant sealed and sends them back to `return` with
+`graft=granted`, `graft=declined`, or `graft=refused` and a `reason`.
+Graft sends a person back only to an origin `GRAFT_CONSENT_RETURN` names,
+the Vantage hub's by default. Each pass is the template's agent identity
+on behalf of the person, so the history names both. A job whose person
+holds no grant is refused the call, and its run says so.
+
+**The model.** The install's model wins over the template's; it must be a
+Claude model. A change takes effect on the next run.
+
+**A job's run** is a work run with no item. Its agent is told what fired
+it and whom it works for, and writes what it did and what is left. It ends
+done when it finished with nothing left, and failed otherwise, or when a
+stage fails; a job has nobody to retry it, so its next fire is the next
+try. It has nobody to ask either, so an act that waits for a person is
+refused, never held. Each run's `agent_run` entry names its workspace,
+install, person, the hub's run id, its trigger, and its model, beside its
+cost, so the hub shows each job's meter from the catalog.
+
+**Scale.** Job runs take slots of their own (`limits.jobs`, eight by
+default) beside the desk's (`limits.working`), so a day's jobs for
+everyone never hold up a request. What else bounds a run per person a
+day is outside Graft: the sandboxes the estate's sandbox service starts
+at once, and the model provider's rate for the estate's key.
 
 **Versions and test tasks.** A template carries a version and test tasks,
 each with words its answer must hold. Graft runs a version's tests once, in
@@ -795,9 +897,11 @@ port, and every tool call and every model call leaves through it.
   only Graft's container holds.
 - **A tool that acts as the person.** For a product that already judges
   each person: their files, their mail, their tracked work. The person
-  consents once for each template, at the estate's sign-in provider,
-  which shows what the template asks for. Graft keeps the renewing grant
-  that yields, sealed with a key from the estate's vault, and trades it
+  passes through the estate's sign-in provider once, which shows no
+  prompt where the estate's admin consented for Graft's sign-in; what
+  lets a template act for them is the item they handed it or the install
+  that names them (GRF-5010). Graft keeps the one renewing grant that
+  yields, sealed with a key from the estate's vault, and trades it
   for a pass that names the template's agent and the person, for that one
   product, for minutes. The gate makes the call with the pass and hands
   back the answer. The person takes it back at the provider.

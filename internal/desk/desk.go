@@ -122,8 +122,13 @@ type Desk struct {
 	mu sync.Mutex
 	// files are the repository files last read from each main branch.
 	files map[string]*program.RepoFile
-	// active are the requests a worker is on now.
+	// active are the requests a worker is on now, and jobs says which of
+	// them an install fired.
 	active map[string]bool
+	jobs   map[string]bool
+	// hints wakes the items' sweep at once, for an event the broker
+	// brought (Hint).
+	hints chan struct{}
 	// open are the sandboxes open now, by request.
 	open map[string]*Box
 	// secrets are the secret of each open box's session.
@@ -147,7 +152,7 @@ type Desk struct {
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
-		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, open: map[string]*Box{}, secrets: map[string]string{}, listened: map[string]time.Time{}, runs: map[string]*live{},
+		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, listened: map[string]time.Time{}, runs: map[string]*live{},
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}}
 }
 
@@ -344,18 +349,18 @@ func (d *Desk) catalogRecord(r *store.Request, spend store.Spend) (hub.Request, 
 	return hr, true
 }
 
-// ShowAll writes every request Graft holds, worked, waiting, or ended, as
-// its catalog record, in one run of the hub, so each record holds what the
+// ShowAll writes every request of a repository Graft holds, worked,
+// waiting, or ended, as its catalog record, in one run of the hub, so each record holds what the
 // request holds now: a record a Graft before wrote gains what it lacked.
 // Writing a record as it already is costs the hub nothing, so it runs at
 // every start.
 func (d *Desk) ShowAll(ctx context.Context) error {
 	start := d.now()
-	all, err := d.store.List(ctx, store.Filter{})
+	all, err := d.store.List(ctx, store.Filter{Changes: true})
 	if err != nil {
 		return fmt.Errorf("read the requests: %w", err)
 	}
-	spend, err := d.store.AllSpend(ctx)
+	spend, err := d.store.ChangeSpend(ctx)
 	if err != nil {
 		return fmt.Errorf("read what the requests spent: %w", err)
 	}

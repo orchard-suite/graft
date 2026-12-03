@@ -46,7 +46,7 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
 	fields, _ := put["fields"].(map[string]any)
 	if put["vet"] != true || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
-		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet passed" {
+		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet passed" || fields["runs"] != "item" {
 		t.Fatalf("the entry: %v", put)
 	}
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
@@ -327,4 +327,30 @@ func countCalls(fk *fakeHub, key string) int {
 		}
 	}
 	return n
+}
+
+func TestAJobsRunNamesItsWorkspaceInstallPersonAndModel(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	run := Run{ID: "r2", Template: "goals", Version: 1, State: "done", Person: "user@example.com", Workspace: "sales", Install: "ins_1",
+		JobPerson: "user@example.com", RunID: "job-ins_1-01", Trigger: "journal saved", Model: "claude-haiku-5-5"}
+	if err := h.PutRun(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+	put := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r2"]
+	fields := put["fields"].(map[string]any)
+	for k, v := range map[string]string{"workspace": "sales", "install": "ins_1", "person": "user@example.com", "run_id": "job-ins_1-01", "trigger": "journal saved", "model": "claude-haiku-5-5", "requested_by": "user@example.com"} {
+		if fields[k] != v {
+			t.Errorf("%s: %v, want %s", k, fields[k], v)
+		}
+	}
+	if put["title"] != "goals for user@example.com" {
+		t.Errorf("title %v", put["title"])
+	}
+	run.ID, run.JobPerson, run.Person = "r3", "", "owner@example.com"
+	if err := h.PutRun(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+	if put := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r3"]; put["title"] != "goals in sales" || put["fields"].(map[string]any)["person"] != nil {
+		t.Errorf("a workspace job's run: %v", put)
+	}
 }

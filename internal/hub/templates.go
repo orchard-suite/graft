@@ -41,16 +41,18 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 	bp := orrery.Blueprint{
 		"id":          program.TemplateBlueprint,
 		"title":       "Agent template",
-		"description": "One kind of agent an estate runs through Graft: its version, who answers for it, its model and image, its tools and how each gets its authority, and what its sandbox may reach. Who may hand it work is the access of its action.",
+		"description": "One kind of agent an estate runs through Graft: its version, who answers for it, how it runs, its model and image, its tools and how each gets its authority, and what its sandbox may reach. Who may hand it work is the access of its action; where a job runs is each install's, in the Vantage hub.",
 		"icon":        "bot",
 		"fields": map[string]any{
 			"version":    map[string]any{"type": "number", "title": "Version", "description": "Raised by each change to the template's file; each new version waits to be vetted again where the hub holds this blueprint."},
 			"owner":      map[string]any{"type": "user", "title": "Owner", "description": "Who answers for the template, by sign-in."},
 			"discipline": text("Discipline", "change: the desk for a repository, with every gate. work: does the work, proves each line it is done when, and a person accepts it."),
-			"reach":      text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
-			"tools":      text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
-			"offered":    text("Offered on", "The work kinds whose items it may be handed."),
-			"tested":     text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says so when its model has no entry or no price in the catalog."),
+			"runs": map[string]any{"type": "string", "title": "Runs", "enum": []string{program.RunsItem, program.RunsWorkspace, program.RunsPersonal},
+				"description": "How it runs: item, handed an item by a person; workspace, a workspace job an install fires; personal, a personal job an install fires for each person it names."},
+			"reach":   text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
+			"tools":   text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
+			"offered": text("Offered on", "The work kinds whose items it may be handed."),
+			"tested":  text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says so when its model has no entry or no price in the catalog."),
 		},
 	}
 	fields, relations := bp["fields"].(map[string]any), map[string]any{}
@@ -82,12 +84,18 @@ func runBlueprint() orrery.Blueprint {
 	return orrery.Blueprint{
 		"id":          RunBlueprint,
 		"title":       "Agent run",
-		"description": "One run of an agent template on an item handed to it: who it is for, where it stands, what it was asked and proved, how long its sandbox ran, the tokens Graft's gate counted, and what it cost at list prices: each model's from its catalog entry, the sandbox's from the program.",
+		"description": "One run of an agent template, on an item handed to it or fired by an install: its workspace, its install, who it is for, where it stands, what it was asked and proved, the model it ran, how long its sandbox ran, the tokens Graft's gate counted, and what it cost at list prices: each model's from its catalog entry, the sandbox's from the program.",
 		"icon":        "play",
 		"fields": map[string]any{
 			"state":               map[string]any{"type": "string", "title": "State", "description": "Where the run stands in Graft."},
 			"version":             num("Version", "The template's version the run took."),
-			"requested_by":        map[string]any{"type": "user", "title": "For", "description": "Who handed the item over, by sign-in."},
+			"requested_by":        map[string]any{"type": "user", "title": "For", "description": "Who handed the item over, or who the job runs for: a personal job's person, or who turned a workspace job on."},
+			"workspace":           map[string]any{"type": "string", "title": "Workspace", "description": "The Vantage workspace the run works in: its item's, or its install's."},
+			"install":             map[string]any{"type": "string", "title": "Install", "description": "The install that fired the run, by its id in the Vantage hub; empty for a run on an item."},
+			"person":              map[string]any{"type": "user", "title": "Person", "description": "The person a personal job's run acts for; empty for a workspace job and a run on an item."},
+			"run_id":              map[string]any{"type": "string", "title": "Run id", "description": "The run id the Vantage hub gave the fire, which names the run there."},
+			"trigger":             map[string]any{"type": "string", "title": "Trigger", "description": "What fired the run, in the hub's words."},
+			"model":               map[string]any{"type": "string", "title": "Model", "description": "The model the run used: its install's setting, else its template's."},
 			"item":                link("Item", "The item the run works, in the hub that tracks it."),
 			"url":                 link("In Graft", "The run's request in Graft."),
 			"requested_at":        map[string]any{"type": "datetime", "title": "Handed over"},
@@ -168,7 +176,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested bool,
 		state = "passed"
 	}
 	state += h.missingLinks(ctx, t)
-	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline,
+	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "runs": t.Runs,
 		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state}
 	relations := map[string]any{}
 	if model := h.prog.ModelEntity(t.Model); model != "" {
@@ -198,8 +206,12 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested bool,
 // Run is a run of an agent template as the catalog shows it.
 type Run struct {
 	ID, Template, State, Person, Item, URL string
-	Version                                int
-	RequestedAt, UpdatedAt, EndedAt        time.Time
+	// Workspace is the workspace it works in; Install, JobPerson, RunID,
+	// and Trigger are a job's install, its person, the hub's run id, and
+	// what fired it (GRF-5010). Model is the model it ran.
+	Workspace, Install, JobPerson, RunID, Trigger, Model string
+	Version                                              int
+	RequestedAt, UpdatedAt, EndedAt                      time.Time
 	// Spend is what its agents spent, as the runtime reported (GRF-6004).
 	Spend Spend
 	// Tasks are the item's lines it was asked to do; Summary how it ended,
@@ -241,6 +253,7 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 	}
 	fields := map[string]any{"state": r.State, "version": r.Version}
 	for k, v := range map[string]string{"requested_by": r.Person, "item": r.Item, "url": r.URL,
+		"workspace": r.Workspace, "install": r.Install, "person": r.JobPerson, "run_id": r.RunID, "trigger": r.Trigger, "model": r.Model,
 		"requested_at": stamp(r.RequestedAt), "updated_at": stamp(r.UpdatedAt), "ended_at": stamp(r.EndedAt),
 		"summary": r.Summary, "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun} {
 		if v != "" {
@@ -283,7 +296,11 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 		// The sum of the two as the record shows them, to the cent.
 		fields["cost_usd"] = cents(cents(*m.ModelUSD) + cents(*m.SandboxUSD))
 	}
-	return h.source.Put(ctx, orrery.Entity{Blueprint: RunBlueprint, Key: h.prog.Name + "-" + r.ID, Title: r.Template + " for " + r.Person, Fields: fields,
+	title := r.Template + " for " + r.Person
+	if r.Install != "" && r.JobPerson == "" {
+		title = r.Template + " in " + r.Workspace
+	}
+	return h.source.Put(ctx, orrery.Entity{Blueprint: RunBlueprint, Key: h.prog.Name + "-" + r.ID, Title: title, Fields: fields,
 		Relations: map[string]any{"template": program.TemplateEntity(r.Template)}})
 }
 

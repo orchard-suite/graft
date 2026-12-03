@@ -22,6 +22,8 @@ type Fake struct {
 	// names are each file's name, and fetched the files Graft read.
 	names   map[string]string
 	fetched []string
+	// installs are the jobs' installs it holds.
+	installs map[string]fakeInstall
 	// Down says the hub takes nothing.
 	Down bool
 }
@@ -219,6 +221,9 @@ func (f *Fake) graft(key, typ string, d Data) {
 func (f *Fake) URL(key string) string { return "https://vantage.example.com/w/work/work/" + key }
 
 func (f *Fake) Agent() string { return FakeAgent }
+
+// Workspace is the workspace the fake's token is pinned to.
+func (f *Fake) Workspace() string { return "work" }
 
 // Put is a person filing an item of their own in state, with notes.
 func (f *Fake) Put(owner, title, body, state string, notes ...string) string {

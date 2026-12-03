@@ -28,10 +28,10 @@ never restate it.
 | `internal/desk/` | The stages a request moves through |
 | `internal/hub/` | Graft's side of the catalog hub: lanes, plan runs, the tool door |
 | `internal/forge/` | The forge crossing, with a GitHub and a GitLab adapter |
-| `internal/vantage/` | The Vantage crossing: a request's ticket as an item, with a fake for tests |
+| `internal/vantage/` | The Vantage crossing: a request's ticket as an item, and a job's install read back, with a fake for tests |
 | `internal/runtime/` | The agent runtime crossing, with the Claude Code adapter and its engine |
 | `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a run of the hub's job starter (ORY-4005), and a pod per session for an estate with no starter |
-| `internal/web/` | The three ports |
+| `internal/web/` | The four ports |
 | `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |
 | `internal/azure/` | Signs in as the pod's Azure workload identity |
 | `internal/signin/` | The sign-in provider crossing: consent, grant, pass; a fake, and the Entra agent identity adapter |
@@ -79,8 +79,9 @@ never restate it.
   that decides anything reads them as instructions, and the stages that
   decide are plain code.
 - Each port trusts one thing. The page's port trusts the front door's
-  headers. The token port trusts an intake app's token. The handle port
-  trusts the secret of a request an agent is on now. Never let one port
+  headers. The token port trusts an intake app's token. The events port
+  trusts the estate's broker's token. The handle port trusts the secret
+  of a request an agent is on now. Never let one port
   read another's credential. Nothing calls Graft to say a ticket changed:
   the items' sweep reads the hub's change feed (GRF-5007) and hands it to
   `Hear`, the one seam a broker's events reach too.
@@ -112,6 +113,16 @@ never restate it.
   by the gate and let through once for the inputs they read. Runs per
   person, a run's budget, and the template's window hold every run. A
   version serves its first group until its test tasks pass (GRF-5009).
+- A template says how it runs: handed an item, a workspace job, or a
+  personal job. Where a job runs is the hub's install, never the
+  template's. An install's fired event is a hint: `Fire` reads the
+  install back from the hub before any run, and the install is the
+  consent; nobody grants a standing delegation. The install's model wins
+  over the template's. A job has nobody to ask, so an act that waits for
+  a person is refused, never held, and a failed run ends failed. Graft
+  keeps one sealed grant per person; the authority to use it for a
+  template is the item they handed or the install that names them
+  (GRF-5010).
 - Each template and each run is a catalog entry. A new template or version
   is written `vet: true`, and a template is offered only to a person the
   hub shows its entry to; Graft keeps no list of its own of what is vetted
