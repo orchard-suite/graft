@@ -30,9 +30,10 @@ type fakeStarter struct {
 	asked    []string
 	runs     map[string]*fakeRun
 	ended    []string
-	// fail ends each run before it is ready; noSuspend refuses a suspend.
-	fail, noSuspend bool
-	work            string
+	// fail ends each run before it is ready; noSuspend refuses a suspend;
+	// snapshotFails fails each suspend on its way.
+	fail, noSuspend, snapshotFails bool
+	work                           string
 }
 
 type fakeRun struct {
@@ -82,6 +83,9 @@ func (f *fakeStarter) SandboxRun(_ context.Context, id string) (hub.SandboxRun, 
 		}
 	case "suspending":
 		run.sandbox = "suspended"
+		if f.snapshotFails {
+			run.sandbox = "suspend-failed"
+		}
 	}
 	out := hub.SandboxRun{State: run.state, Sandbox: run.sandbox, Suspends: !f.noSuspend, Summary: "the pool is empty"}
 	if run.sandbox == "ready" {
@@ -256,6 +260,22 @@ func TestAStarterThatCannotSuspendRefuses(t *testing.T) {
 	}
 	if err := s.Suspend(context.Background(), box.Held, time.Now()); err == nil {
 		t.Fatal("suspended through a starter that cannot")
+	}
+}
+
+func TestASuspendItsStarterGaveUpEndsTheWaitAtOnce(t *testing.T) {
+	s, f := newStarter(t)
+	f.snapshotFails = true
+	box, err := s.Open(context.Background(), desk.BoxFor{Request: "abc", Stage: "work", Template: "writer", For: "lead@example.com", Entity: "agent_template:writer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := s.Suspend(context.Background(), box.Held, time.Now().Add(time.Hour)); err == nil || !strings.Contains(err.Error(), "could not be suspended") {
+		t.Fatalf("suspend: %v", err)
+	}
+	if waited := time.Since(started); waited > s.StartWait/2 {
+		t.Fatalf("waited %s", waited)
 	}
 }
 

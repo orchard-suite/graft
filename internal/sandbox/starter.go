@@ -264,6 +264,9 @@ func (s *Starter) Suspend(ctx context.Context, held map[string]string, _ time.Ti
 		case err == nil && run.Sandbox == "suspended":
 			s.Log.Info("sandbox suspended", "run", id)
 			return nil
+		case err == nil && run.Sandbox == "suspend-failed":
+			// Its starter gave the suspend up and the sandbox runs on (ORY-4005).
+			return errors.New("the sandbox could not be suspended; its run's log says why")
 		}
 		select {
 		case <-wait.Done():
