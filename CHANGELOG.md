@@ -1,5 +1,11 @@
 # Changelog
 
+## [15.0.3](https://github.com/orchard-suite/graft/compare/v15.0.2...v15.0.3) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** stop waiting on a suspend that failed ([5236f6b](https://github.com/orchard-suite/graft/commit/5236f6bd86561c9463d3cbb8a73b94c6f79b9d41))
+
 ## [15.0.2](https://github.com/orchard-suite/graft/compare/v15.0.1...v15.0.2) (2026-12-03)
 
 ### Bug Fixes
