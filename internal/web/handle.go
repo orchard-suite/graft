@@ -148,6 +148,7 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, backTo(c.Back, "refused", err.Error()), http.StatusFound)
 		return
 	case errors.Is(err, desk.ErrConsentRefused):
+		s.log.InfoContext(r.Context(), "consent refused", "error", err, "state", q.Get("state") != "", "code", q.Get("code") != "")
 		writeText(w, http.StatusForbidden, err.Error())
 		return
 	case err != nil:
