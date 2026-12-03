@@ -1,5 +1,11 @@
 # Changelog
 
+## [15.0.2](https://github.com/orchard-suite/graft/compare/v15.0.1...v15.0.2) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** a run that waits holds no cap place ([191deeb](https://github.com/orchard-suite/graft/commit/191deeb4ac36fc2fd90934a34e06882bdf491ecb))
+
 ## [15.0.1](https://github.com/orchard-suite/graft/compare/v15.0.0...v15.0.1) (2026-12-03)
 
 ### Bug Fixes
