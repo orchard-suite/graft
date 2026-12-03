@@ -245,7 +245,7 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 	if t.ActWaits(tool) && r.Job != nil {
 		// A job has nobody to ask, so an act that waits for a person is
 		// refused, never held (GRF-5010).
-		why := "this act waits for a person: " + actWhy(t, tool) + " A job has nobody to ask, so it may not take it."
+		why := "this act waits for a person: " + actHeld + " A job has nobody to ask, so it may not take it."
 		step.Outcome, step.Reason = annals.Refused, "the act waits for a person, and a job has nobody to ask"
 		n, err := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", why)
 		if err != nil {
@@ -336,7 +336,7 @@ func (d *Desk) heldAct(ctx context.Context, r *store.Request, t *program.Templat
 		}
 		return waiting(*a), true, nil
 	}
-	why := actWhy(t, tool)
+	why := actHeld
 	a := store.Act{N: len(acts) + 1, Tool: tool.ID, Shape: shape, Inputs: shown, Why: why, At: d.now().UTC()}
 	if err := d.store.SetActs(ctx, r.ID, append(acts, a)); err != nil {
 		return nil, false, err
@@ -348,15 +348,6 @@ func waiting(a store.Act) *ToolResult {
 	return &ToolResult{State: "waiting", Text: fmt.Sprintf("Act %d waits for the person: %s Graft asks them on the item when this run ends. Do not try it another way; say in what is left that it waits.", a.N, a.Why)}
 }
 
-// actWhy is why an act of the tool waits for a person.
-func actWhy(t *program.Template, tool *program.TemplateTool) string {
-	switch {
-	case tool.SendsOut:
-		return "it sends something out of the estate."
-	case tool.Changes && !tool.Undo:
-		return "what it changes cannot be undone."
-	case t.Risks.All():
-		return "this agent reads text from strangers, reaches private data, and can act, so every act waits."
-	}
-	return "its template holds every act of this tool for a person."
-}
+// actHeld is why an act waits for a person: its template names the tool
+// in waits_for, the one hold there is (GRF-2010).
+const actHeld = "its template holds every act of this tool for a person."

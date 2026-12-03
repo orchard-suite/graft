@@ -97,8 +97,8 @@ type Template struct {
 	Tools []TemplateTool `yaml:"tools"`
 	// Proof are the kinds of evidence a "done when" line may carry.
 	Proof []string `yaml:"proof"`
-	// WaitsFor are the tools whose every act waits for a person, beside
-	// those that cannot be undone or send something out.
+	// WaitsFor are the tools whose every act waits for a person; no other
+	// act does (GRF-2010).
 	WaitsFor []string `yaml:"waits_for"`
 	// HandedBy are who may hand it work, as the hub's grants on a person.
 	// A job names none: its install is who may run it.
@@ -106,7 +106,8 @@ type Template struct {
 	// Offered are the work kinds whose items it may be handed. A job is
 	// handed no item, so it names none.
 	Offered Offered `yaml:"offered"`
-	// Risks are the three that together make every act wait (GRF-5009).
+	// Risks are the three it declares; with strangers and private data, a
+	// tool that sends out must wait (GRF-2010).
 	Risks Risks `yaml:"risks"`
 	// Release is the small group a released version serves first, until
 	// its test tasks pass.
@@ -194,12 +195,11 @@ func (t *Template) Tool(id string) *TemplateTool {
 	return nil
 }
 
-// Waits says an act of the tool waits for a person: it cannot be undone,
-// it sends something out, the template names it, or the template carries
-// all three risks and the tool acts (GRF-5009).
+// ActWaits says an act of the tool waits for a person: only when the
+// template names it in waits_for. Inside its grant an agent acts without
+// asking, and an act that needs a yes gets it where it lands (GRF-2010).
 func (t *Template) ActWaits(tool *TemplateTool) bool {
-	acts := tool.Changes || tool.SendsOut
-	return (tool.Changes && !tool.Undo) || tool.SendsOut || slices.Contains(t.WaitsFor, tool.ID) || (t.Risks.All() && acts)
+	return slices.Contains(t.WaitsFor, tool.ID)
 }
 
 // Offers says an item of kind may be handed to the template.
@@ -342,6 +342,14 @@ func (t *Template) check() error {
 	for _, id := range t.WaitsFor {
 		if !seen[id] {
 			return fmt.Errorf("waits_for: %s is not one of its tools", id)
+		}
+	}
+	// The three risks are checked here, once, not on each act (GRF-2010).
+	if t.Risks.Strangers && t.Risks.Private {
+		for _, tool := range t.Tools {
+			if tool.SendsOut && !slices.Contains(t.WaitsFor, tool.ID) {
+				return fmt.Errorf("tool %s: it sends something out of the estate, and this template reads text from strangers and reaches private data; name it in waits_for, or take it off", tool.ID)
+			}
 		}
 	}
 	for i, tt := range t.Tests {

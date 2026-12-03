@@ -32,6 +32,7 @@ tools:
 - { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up. }
 - { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true, description: Sends a mail. }
 risks: { acts: true }
+waits_for: [send-mail]
 handed_by: [{ path: teams, values: [relations] }]
 offered: { kinds: [WORK] }
 release: [{ values: [first@example.com] }]
@@ -210,7 +211,7 @@ func TestAnActThatSendsSomethingOutWaitsForThePersonAndGoesAheadOnceAllowed(t *t
 		res := fx.agentCalls(dir, "send-mail", map[string]any{"to": "buyer@example.com", "text": "Here is your brief."})
 		write(t, dir, "out/brief.md", "# Acme\n")
 		if res.State == "waiting" {
-			if !strings.Contains(res.Text, "sends something out") {
+			if !strings.Contains(res.Text, "holds every act of this tool") {
 				return fmt.Errorf("the act's answer: %s", res.Text)
 			}
 			writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "yes"}}, Left: []string{"the mail waits for the person"}})

@@ -188,11 +188,11 @@ tools:
   scopes: [Mail.Send]       # what the pass may do there
   paths: [/v1.0/me/sendMail]          # where under the product a call may reach
   changes: true             # it changes something outside the hub
-  undo: false               # what it changes cannot be undone, so every act waits
-  sends_out: true           # it sends something out of the estate, so every act waits
+  undo: false               # what it changes cannot be undone
+  sends_out: true           # it sends something out of the estate
 proof: [file, link, answer, yes]   # the evidence a "done when" line may carry; all four when left out
-waits_for: []               # tools whose every act waits for a person, beside those above
-risks: { strangers: true, private: true, acts: true }   # all three: every act waits
+waits_for: [send-mail]      # the only acts that wait for a person; every other act goes ahead (GRF-2010)
+risks: { strangers: true, private: true, acts: true }   # with strangers and private data, a tool that sends out must be in waits_for
 handed_by: [{ path: teams, values: [customer-relations] }]   # who may hand it work, as the hub's grants
 offered: { kinds: [CR] }                                    # the kinds whose items it takes
 release: [{ values: [lead@example.com] }]                   # who a version serves until its tests pass

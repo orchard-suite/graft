@@ -28,6 +28,7 @@ reach: [registry.npmjs.org]
 tools:
 - { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true }
 risks: { acts: true }
+waits_for: [send-mail]
 handed_by: [{ values: [lead@example.com] }]
 offered: { kinds: [CR] }
 tests: [{ task: Say hi., expect: [hi] }]

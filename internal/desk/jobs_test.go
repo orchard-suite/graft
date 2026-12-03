@@ -35,6 +35,7 @@ tools:
 - { id: files, authority: person, product: PRODUCT, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }
 - { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true, description: Sends a mail. }
 risks: { acts: true }
+waits_for: [send-mail]
 tests:
 - { task: Say hello., expect: [hello] }
 `
@@ -224,7 +225,7 @@ func TestAWorkspaceJobRunsForWhoTurnedItOnAndLendsItsToolsToThem(t *testing.T) {
 	fx, _ := jobFixture(t)
 	ctx := context.Background()
 	src := strings.NewReplacer("name: goals", "name: tidy", "runs: personal", "runs: workspace", "identity: agent-goals\n", "").Replace(goals)
-	src = src[:strings.Index(src, "- { id: files")] + "- { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up. }\n" + src[strings.Index(src, "risks:"):]
+	src = src[:strings.Index(src, "- { id: files")] + "- { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up. }\n" + strings.Replace(src[strings.Index(src, "risks:"):], "waits_for: [send-mail]\n", "", 1)
 	tmpl, err := program.ParseTemplate([]byte(src))
 	if err != nil {
 		t.Fatal(err)

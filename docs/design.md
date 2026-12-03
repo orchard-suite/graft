@@ -603,13 +603,17 @@ A template names its discipline.
   proven; their words send it back for another run, and "Withdraw" or
   `/graft withdraw` ends it. An agent never accepts its own.
 
-**Acts that wait.** Each tool says whether it changes something, whether
-that can be undone, and whether it sends something out of the estate. An
-act that cannot be undone or that sends something out always waits for a
-person, as does every act of a tool the template names in `waits_for`, and
-every act of a template that reads text from strangers, reaches private
-data, and can act. The gate holds it, not the prompt: the call is kept as
-an act and answers `waiting`, and the item asks the person, offering
+**The grant is the boundary** (GRF-2010). A template's tools, with their
+authority and scopes, are everything its agent may do, and inside them it
+acts without asking. An act that needs a person's yes gets it in the
+system it lands in, such as the catalog's approval of an apply. Each tool
+says whether it changes something, whether that can be undone, and
+whether it sends something out of the estate. A template that reads text
+from strangers and reaches private data may not hold a tool that sends
+something out unless it names that tool in `waits_for`: Graft refuses to
+load it. `waits_for` is the one hold, and an author's choice. The gate
+holds every act of a tool named there, not the prompt: the call is kept
+as an act and answers `waiting`, and the item asks the person, offering
 "Allow act n". That pick, or `/graft allow <n>`, lets exactly that call,
 with exactly those inputs, through once.
 
@@ -718,7 +722,7 @@ Claude model. A change takes effect on the next run.
 it and whom it works for, and writes what it did and what is left. It ends
 done when it finished with nothing left, and failed otherwise, or when a
 stage fails; a job has nobody to retry it, so its next fire is the next
-try. It has nobody to ask either, so an act that waits for a person is
+try. It has nobody to ask either, so an act of a tool in `waits_for` is
 refused, never held. Each run's `agent_run` entry names its workspace,
 install, person, the hub's run id, its trigger, and its model, beside its
 cost, so the hub shows each job's meter from the catalog.

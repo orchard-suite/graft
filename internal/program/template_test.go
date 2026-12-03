@@ -27,6 +27,7 @@ tools:
 - { id: tidy, authority: machine, action: acme_tidy, changes: true, undo: true }
 - { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true }
 risks: { strangers: true, private: true, acts: true }
+waits_for: [send-mail]
 handed_by: [{ path: teams, values: [relations] }]
 offered: { kinds: [cr] }
 tests:
@@ -67,8 +68,8 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 	}
 }
 
-func TestAnActWaitsWhenItCannotBeUndoneSendsOutIsHeldOrAllThreeRisksMeet(t *testing.T) {
-	tm, err := ParseTemplate([]byte(strings.Replace(writer, "risks: { strangers: true, private: true, acts: true }", "risks: { acts: true }\nwaits_for: [lookup]", 1)))
+func TestOnlyAToolTheTemplateHoldsWaitsAndEveryOtherActGoesAhead(t *testing.T) {
+	tm, err := ParseTemplate([]byte(strings.Replace(writer, "waits_for: [send-mail]", "waits_for: [send-mail, lookup]", 1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +78,24 @@ func TestAnActWaitsWhenItCannotBeUndoneSendsOutIsHeldOrAllThreeRisksMeet(t *test
 			t.Errorf("%s waits %v, want %v", id, got, want)
 		}
 	}
-	all, _ := ParseTemplate([]byte(writer))
-	if !all.ActWaits(all.Tool("tidy")) || all.ActWaits(all.Tool("files")) {
-		t.Error("with all three risks, every act waits, and a read does not")
+	free, err := ParseTemplate([]byte(strings.Replace(strings.Replace(writer, "waits_for: [send-mail]\n", "", 1), "strangers: true, ", "", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"files", "lookup", "tidy", "send-mail"} {
+		if free.ActWaits(free.Tool(id)) {
+			t.Errorf("%s waits, though its template holds nothing", id)
+		}
+	}
+}
+
+func TestATemplateThatReadsStrangersAndPrivateDataMayNotSendOutUnlessItHoldsTheSend(t *testing.T) {
+	if _, err := ParseTemplate([]byte(strings.Replace(writer, "waits_for: [send-mail]\n", "", 1))); err == nil || !strings.Contains(err.Error(), "send-mail") {
+		t.Fatalf("parsed: %v", err)
+	}
+	drafts := strings.Replace(strings.Replace(writer, "waits_for: [send-mail]\n", "", 1), "changes: true, sends_out: true", "changes: true, undo: true", 1)
+	if _, err := ParseTemplate([]byte(drafts)); err != nil {
+		t.Fatalf("a tool that keeps its writes in the estate was refused: %v", err)
 	}
 }
 
