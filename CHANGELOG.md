@@ -1,5 +1,11 @@
 # Changelog
 
+## [15.0.1](https://github.com/orchard-suite/graft/compare/v15.0.0...v15.0.1) (2026-12-03)
+
+### Bug Fixes
+
+* **graft:** say why a template's tests failed ([b995ae1](https://github.com/orchard-suite/graft/commit/b995ae115e7517df771711246576006e63894259))
+
 ## [15.0.0](https://github.com/orchard-suite/graft/compare/v14.1.2...v15.0.0) (2026-12-03)
 
 ### ⚠ BREAKING CHANGES
