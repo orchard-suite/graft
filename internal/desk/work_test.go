@@ -302,18 +302,30 @@ func TestTheCapsHoldARunAndTheItemSaysWhy(t *testing.T) {
 	}
 	_, first := fx.hand("lead@example.com")
 	first = fx.work(first)
-	// One open run is all one person may have.
+	// A run that waits for its person holds no place.
+	_, waiting := fx.hand("lead@example.com")
+	waiting = fx.work(waiting)
+	if waiting.Held != "" || waiting.State != store.StateAwaitingAcceptance {
+		t.Fatalf("held behind a run that waits: %s held %q", waiting.State, waiting.Held)
+	}
+	// One run at work is all one person may have.
+	first.State = store.StateWorking
+	if err := fx.st.Save(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
 	key, second := fx.hand("lead@example.com")
 	second = fx.work(second)
-	if second.State != store.StateWorking || !second.NotBefore.After(fx.d.now()) || !strings.Contains(second.Held, "you have 1 runs of brief-writer open") {
+	if second.State != store.StateWorking || !second.NotBefore.After(fx.d.now()) || !strings.Contains(second.Held, "you have 1 runs of brief-writer at work") {
 		t.Fatalf("second: %s held %q", second.State, second.Held)
 	}
 	if !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "This run waits: you have 1 runs") {
 		t.Error("the item is not told why it waits")
 	}
-	// Once the first ends, the window's budget holds it.
-	fx.vantage.Say(first.Ticket.Item, "lead@example.com", WithdrawCommand)
-	fx.d.SweepItems(context.Background())
+	// Once the first waits again, the window's budget holds it.
+	first.State = store.StateAwaitingAcceptance
+	if err := fx.st.Save(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
 	a := store.AgentRun{Request: store.TemplateRequest("brief-writer"), Stage: store.SpendWork, Cost: store.CostReported, CostUSD: 11}
 	if err := fx.st.AddAgentRun(context.Background(), &a); err != nil {
 		t.Fatal(err)

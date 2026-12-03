@@ -99,15 +99,15 @@ func (d *Desk) template(r *store.Request) (*program.Template, error) {
 }
 
 // capped says why a run may not start now: the person has as many of the
-// template's runs open as it lets one person have, or the template spent
+// template's runs at work as it lets one person have at once, or the template spent
 // its window's budget. Empty when it may.
 func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template) (string, error) {
-	open, err := d.store.OpenRuns(ctx, t.Name, r.Person, r.ID)
+	open, err := d.store.RunsAtWork(ctx, t.Name, r.Person, r.ID)
 	if err != nil {
 		return "", err
 	}
 	if open >= t.RunsPerPerson {
-		return fmt.Sprintf("you have %d runs of %s open, as many as it lets one person have; this one starts when one ends", open, t.Name), nil
+		return fmt.Sprintf("you have %d runs of %s at work, as many as it lets one person have at once; this one starts when one ends or waits for you", open, t.Name), nil
 	}
 	spent, err := d.store.TemplateSpend(ctx, t.Name, d.now().Add(-time.Duration(t.Budget.Per)))
 	if err != nil {

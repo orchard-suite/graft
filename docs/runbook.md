@@ -172,7 +172,7 @@ model: claude-sonnet-5-5
 instructions: |
   Write a one-page brief from the files and notes on the item.
 budget: { run: 4, window: 200, per: 7d }   # US dollars: one run, and every run in a window
-runs_per_person: 2          # runs one person may have open at once
+runs_per_person: 2          # runs one person may have at work at once; one that waits for them holds no place
 lives: 2h                   # how long one run may work
 waits: 3d                   # how long a run may wait for a person before it ends
 reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets a credential

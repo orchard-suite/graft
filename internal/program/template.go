@@ -85,7 +85,8 @@ type Template struct {
 	Model        string         `yaml:"model"`
 	Instructions string         `yaml:"instructions"`
 	Budget       TemplateBudget `yaml:"budget"`
-	// RunsPerPerson is how many runs one person may have open at once.
+	// RunsPerPerson is how many runs one person may have at work at once; a
+	// run that waits for them holds no place.
 	RunsPerPerson int `yaml:"runs_per_person"`
 	// Lives is how long one run may work; Waits how long it may wait for
 	// a person before it ends.

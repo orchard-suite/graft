@@ -67,12 +67,13 @@ func (s *Store) TemplateSpend(ctx context.Context, name string, since time.Time)
 	return usd, err
 }
 
-// OpenRuns counts a person's requests under a template that have not
-// ended, other than except.
-func (s *Store) OpenRuns(ctx context.Context, template, person, except string) (int, error) {
+// RunsAtWork counts a person's requests under a template, other than
+// except, that are at work: neither ended nor waiting on a person. A run
+// that waits holds no sandbox, so it holds no place under the cap.
+func (s *Store) RunsAtWork(ctx context.Context, template, person, except string) (int, error) {
 	var n int
 	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE doc->'template'->>'name' = $1 AND lower(person) = lower($2) AND id <> $3 AND NOT (state = ANY($4))`,
-		template, person, except, EndStates).Scan(&n)
+		template, person, except, append(append([]string(nil), EndStates...), WaitStates...)).Scan(&n)
 	return n, err
 }
 
