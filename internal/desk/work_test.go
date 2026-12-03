@@ -437,7 +437,7 @@ func TestEachTemplateAndRunIsACatalogEntryAndANewVersionIsVettedAgain(t *testing
 	if err := fx.d.DeclareTemplates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"brief-writer@2 tested=true vet=true", "brief-writer@2 tested=true vet=false", "brief-writer@3 tested=false vet=true"}
+	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false", "brief-writer@3 tested=not yet run vet=true"}
 	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
 	}
@@ -468,8 +468,21 @@ func TestEachPassWritesEveryTemplateAgainThoughNoneWasTested(t *testing.T) {
 	ctx := context.Background()
 	fx.d.KeepTemplates(ctx)
 	fx.d.KeepTemplates(ctx)
-	want := []string{"brief-writer@2 tested=true vet=true", "brief-writer@2 tested=true vet=false"}
+	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false"}
 	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
+	}
+}
+
+func TestAFailedTestSaysWhyOnItsCatalogEntry(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Good day.")
+		return nil
+	}
+	fx.d.KeepTemplates(context.Background())
+	last := fx.hub.templates[len(fx.hub.templates)-1]
+	if last != "brief-writer@2 tested=failed: task 1 lacked hello vet=true" {
+		t.Fatalf("entry written: %s", last)
 	}
 }

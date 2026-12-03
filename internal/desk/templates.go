@@ -61,7 +61,7 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 			return err
 		}
 		vet := was != int64(t.Version)
-		if err := d.hub.PutTemplate(ctx, t, res != nil && res.Passed, vet); err != nil {
+		if err := d.hub.PutTemplate(ctx, t, testState(res), vet); err != nil {
 			return err
 		}
 		if vet {
@@ -107,8 +107,36 @@ func (d *Desk) testTemplates(ctx context.Context) {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
 			continue
 		}
-		d.log.Info("template tested", "template", t.Key(), "passed", got.Passed, "tasks", len(got.Tasks))
+		if got.Passed {
+			d.log.Info("template tested", "template", t.Key(), "passed", true, "tasks", len(got.Tasks))
+		} else {
+			d.log.Warn("template tests failed", "template", t.Key(), "tasks", len(got.Tasks), "why", testState(&got))
+		}
 	}
+}
+
+// testState is how a version's tests went, as its catalog entry says it:
+// passed, not yet run, or failed with each failed task's reason.
+func testState(res *store.TemplateTest) string {
+	switch {
+	case res == nil:
+		return "not yet run"
+	case res.Passed:
+		return "passed"
+	}
+	var why []string
+	for i, task := range res.Tasks {
+		switch {
+		case task.Error != "":
+			why = append(why, fmt.Sprintf("task %d: %s", i+1, task.Error))
+		case !task.Passed:
+			why = append(why, fmt.Sprintf("task %d lacked %s", i+1, strings.Join(task.Missing, ", ")))
+		}
+	}
+	if len(why) == 0 {
+		return "failed"
+	}
+	return "failed: " + strings.Join(why, "; ")
 }
 
 // testTemplate runs each test task of a template's version in a sandbox

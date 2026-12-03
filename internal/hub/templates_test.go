@@ -41,19 +41,19 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := h.PutTemplate(ctx, tm, false, true); err != nil {
+	if err := h.PutTemplate(ctx, tm, "not yet run", true); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
 	fields, _ := put["fields"].(map[string]any)
 	if put["vet"] != true || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
-		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet passed" || fields["runs"] != "item" {
+		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet run" || fields["runs"] != "item" {
 		t.Fatalf("the entry: %v", put)
 	}
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
 		t.Fatalf("no action declared: %v", fk.calls)
 	}
-	if err := h.PutTemplate(ctx, tm, true, false); err != nil {
+	if err := h.PutTemplate(ctx, tm, "passed", false); err != nil {
 		t.Fatal(err)
 	}
 	if put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]; put["vet"] != nil {
@@ -195,7 +195,7 @@ func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, true, true); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, "passed", true); err != nil {
 		t.Fatal(err)
 	}
 	var offered map[string]any
@@ -234,7 +234,7 @@ func TestATemplateWhoseModelOrImageHasNoEntryStillRunsAndItsTestSaysSo(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, true, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, "passed", false); err != nil {
 		t.Fatalf("a template whose links have no entry was not written: %v", err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
@@ -255,7 +255,7 @@ func TestAProgramThatNamesNoBlueprintsSaysTheModelAndImageAsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, true, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, "passed", false); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]

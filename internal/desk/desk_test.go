@@ -458,10 +458,10 @@ func (h *fakeHub) ModelPrice(_ context.Context, model string) (hub.ModelPrice, e
 	return p, nil
 }
 
-func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, tested, vet bool) error {
+func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, tested string, vet bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.templates = append(h.templates, fmt.Sprintf("%s tested=%v vet=%v", t.Key(), tested, vet))
+	h.templates = append(h.templates, fmt.Sprintf("%s tested=%s vet=%v", t.Key(), tested, vet))
 	return nil
 }
 

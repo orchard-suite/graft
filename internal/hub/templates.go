@@ -147,9 +147,10 @@ func (h *Hub) offerTemplates(ctx context.Context) error {
 
 // PutTemplate writes a template as its catalog entry, and declares its
 // action, whose access says who may hand it work and on which a tool call
-// lent for its runs is judged. vet marks the write a change to vet again:
+// lent for its runs is judged. tested says how its tests went, and why
+// they failed. vet marks the write a change to vet again:
 // a new template, or a new version of one.
-func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested bool, vet bool) error {
+func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested string, vet bool) error {
 	if err := h.offerTemplates(ctx); err != nil {
 		return err
 	}
@@ -175,11 +176,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested bool,
 	}
 	reach := append([]string(nil), t.Reach...)
 	sort.Strings(reach)
-	state := "not yet passed"
-	if tested {
-		state = "passed"
-	}
-	state += h.missingLinks(ctx, t)
+	state := tested + h.missingLinks(ctx, t)
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "runs": t.Runs,
 		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state}
 	relations := map[string]any{}
