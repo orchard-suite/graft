@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.1](https://github.com/orchard-suite/graft/compare/v16.7.0...v16.7.1) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** retest a template the sandbox failed ([32702b8](https://github.com/orchard-suite/graft/commit/32702b8899c657f5900bd45f5f1bf9d1aea6ec8d))
+
 ## [16.7.0](https://github.com/orchard-suite/graft/compare/v16.6.0...v16.7.0) (2026-12-04)
 
 ### Features
