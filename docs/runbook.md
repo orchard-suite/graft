@@ -901,7 +901,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SIGNIN_TENANT` | | With `entra`: the tenant |
 | `GRAFT_SIGNIN_AUTHORITY` | `https://login.microsoftonline.com/` | With `entra`: the sign-in host |
 | `GRAFT_SIGNIN_BLUEPRINT` | | With `entra`: the agent identity blueprint's client id; its credential is the pod's managed identity |
-| `GRAFT_SIGNIN_CLIENT` | | With `entra`: the sign-in client's client id, the app registration a person signs in to; its credential is the same managed identity |
+| `GRAFT_SIGNIN_CLIENT` | | With `entra`: the sign-in client's client id, the app registration a person signs in to; its credential is the pod's own service account token |
 | `GRAFT_SIGNIN_SCOPE` | | With `entra`: the blueprint's delegated scope a person consents to |
 | `GRAFT_SEAL` | | What seals a person's grants: `azure` (a Key Vault key) or `file`. Required with `GRAFT_SIGNIN` |
 | `GRAFT_SEAL_KEY_URL` | | With `azure`: the Key Vault key's address |
@@ -1181,7 +1181,12 @@ Graft cannot do these itself.
   to, with `offline_access` (`GRAFT_SIGNIN_SCOPE`, such as
   `api://<blueprint>/access_as_user`); a sign-in client
   (`GRAFT_SIGNIN_CLIENT`), an ordinary web app registration with a
-  federated identity credential of the same managed identity, the
+  federated identity credential for the pod's own service account (the
+  cluster's OIDC issuer, subject
+  `system:serviceaccount:<namespace>:<service account>`, audience
+  `api://AzureADTokenExchange`), not for the managed identity, since
+  Entra refuses a token got through a federated credential as an
+  ordinary app's assertion (AADSTS700231); the
   blueprint's scope among its API permissions, and a redirect URI of
   `<GRAFT_PUBLIC_URL>/api/consent/callback`, since Entra lets neither a
   blueprint nor an agent identity sign a person in (AADSTS82018); and one agent identity under

@@ -13,8 +13,11 @@
 // at the client; the blueprint, with its managed identity, gets an
 // exchange token for the template's agent identity; and the agent
 // identity trades the person's token for one to the product, which names
-// the agent and the person. The client's credential is the same managed
-// identity, so Graft keeps no secret for either.
+// the agent and the person. The client's credential is the pod's own
+// projected token, which its federated credential trusts: Entra refuses a
+// token that was itself got through a federated credential, such as the
+// managed identity's, as an ordinary app's assertion (AADSTS700231). So
+// Graft keeps no secret for either.
 package entra
 
 import (
@@ -55,7 +58,10 @@ type Provider struct {
 	// Credential is the blueprint's client assertion: a token of its
 	// managed identity for the token exchange audience.
 	Credential func(ctx context.Context) (string, error)
-	HTTP       *http.Client
+	// ClientCredential is the sign-in client's client assertion: the
+	// pod's projected service account token.
+	ClientCredential func(ctx context.Context) (string, error)
+	HTTP             *http.Client
 
 	mu       sync.Mutex
 	exchange map[string]token
@@ -76,7 +82,8 @@ func FromWorkload(w *azure.Workload, tenant, authority, blueprint, client, scope
 		authority += "/"
 	}
 	return &Provider{Tenant: tenant, Authority: authority, Blueprint: blueprint, Client: client, Scope: scope,
-		Credential: func(ctx context.Context) (string, error) { return w.Token(ctx, exchangeScope) }}
+		Credential:       func(ctx context.Context) (string, error) { return w.Token(ctx, exchangeScope) },
+		ClientCredential: func(context.Context) (string, error) { return w.Assertion() }}
 }
 
 func (p *Provider) Name() string { return "entra" }
@@ -109,25 +116,28 @@ func (p *Provider) ConsentURL(c signin.Consent) (string, error) {
 
 // asBlueprint adds the blueprint's own client assertion to a form.
 func (p *Provider) asBlueprint(ctx context.Context, form url.Values) error {
-	return p.as(ctx, p.Blueprint, form)
-}
-
-// asClient adds the sign-in client's client assertion to a form.
-func (p *Provider) asClient(ctx context.Context, form url.Values) error {
-	return p.as(ctx, p.Client, form)
-}
-
-// as adds the managed identity's assertion to a form, for the app whose
-// federated credential trusts it.
-func (p *Provider) as(ctx context.Context, app string, form url.Values) error {
 	cred, err := p.Credential(ctx)
 	if err != nil {
 		return fmt.Errorf("the managed identity's credential: %w", err)
 	}
+	as(form, p.Blueprint, cred)
+	return nil
+}
+
+// asClient adds the sign-in client's client assertion to a form.
+func (p *Provider) asClient(ctx context.Context, form url.Values) error {
+	cred, err := p.ClientCredential(ctx)
+	if err != nil {
+		return fmt.Errorf("the pod's own credential: %w", err)
+	}
+	as(form, p.Client, cred)
+	return nil
+}
+
+func as(form url.Values, app, cred string) {
 	form.Set("client_id", app)
 	form.Set("client_assertion_type", jwtBearer)
 	form.Set("client_assertion", cred)
-	return nil
 }
 
 func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (signin.Grant, error) {

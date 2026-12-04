@@ -38,10 +38,13 @@ func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_request")
 		return
 	}
-	as := func(app string) bool {
-		return f.Get("client_id") == app && f.Get("client_assertion") == "mi-token" && f.Get("client_assertion_type") == jwtBearer
+	as := func(app, cred string) bool {
+		return f.Get("client_id") == app && f.Get("client_assertion") == cred && f.Get("client_assertion_type") == jwtBearer
 	}
-	blueprint, client := as("blueprint-1"), as("client-1")
+	// The blueprint trusts the managed identity. The client, an ordinary
+	// app, trusts only the pod's own token: a token got through a
+	// federated credential is no assertion for it (AADSTS700231).
+	blueprint, client := as("blueprint-1", "mi-token"), as("client-1", "pod-token")
 	switch f.Get("grant_type") {
 	case "authorization_code", "refresh_token":
 		// Entra signs a person in to an ordinary app, never to a blueprint
@@ -92,7 +95,8 @@ func provider(t *testing.T) (*Provider, *tenant) {
 	srv := httptest.NewServer(te)
 	t.Cleanup(srv.Close)
 	p := &Provider{Tenant: "tenant-1", Authority: srv.URL + "/", Blueprint: "blueprint-1", Client: "client-1", Scope: "api://blueprint-1/access_as_user",
-		Credential: func(context.Context) (string, error) { return "mi-token", nil }}
+		Credential:       func(context.Context) (string, error) { return "mi-token", nil },
+		ClientCredential: func(context.Context) (string, error) { return "pod-token", nil }}
 	return p, te
 }
 
