@@ -1,5 +1,15 @@
 # Changelog
 
+## [16.0.0](https://github.com/orchard-suite/graft/compare/v15.0.4...v16.0.0) (2026-12-04)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** sign a person in through a client app ([c320955](https://github.com/orchard-suite/graft/commit/c320955622a6e6bae64b36f0860c244e7942f1bd))
+
+### Features
+
+* **graft:** sign a person in through a client app ([c320955](https://github.com/orchard-suite/graft/commit/c320955622a6e6bae64b36f0860c244e7942f1bd))
+
 ## [15.0.4](https://github.com/orchard-suite/graft/compare/v15.0.3...v15.0.4) (2026-12-04)
 
 ### Bug Fixes
