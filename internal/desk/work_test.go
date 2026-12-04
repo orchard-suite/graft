@@ -319,7 +319,7 @@ func TestTheCapsHoldARunAndTheItemSaysWhy(t *testing.T) {
 	}
 	key, second := fx.hand("lead@example.com")
 	second = fx.work(second)
-	if second.State != store.StateWorking || !second.NotBefore.After(fx.d.now()) || !strings.Contains(second.Held, "you have 1 runs of brief-writer at work") {
+	if second.State != store.StateQueued || !strings.Contains(second.Held, "you have 1 runs of brief-writer at work") {
 		t.Fatalf("second: %s held %q", second.State, second.Held)
 	}
 	if !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "This run waits: you have 1 runs") {
@@ -334,12 +334,11 @@ func TestTheCapsHoldARunAndTheItemSaysWhy(t *testing.T) {
 	if err := fx.st.AddAgentRun(context.Background(), &a); err != nil {
 		t.Fatal(err)
 	}
-	second.NotBefore = fx.d.now().Add(-1)
-	if err := fx.st.Save(context.Background(), second); err != nil {
+	if err := fx.d.Poll(context.Background(), second); err != nil {
 		t.Fatal(err)
 	}
-	second = fx.work(second)
-	if !strings.Contains(second.Held, "spent its budget for this window") {
+	second = fx.reread(second)
+	if second.State != store.StateQueued || !strings.Contains(second.Held, "spent its budget for this window") {
 		t.Fatalf("held %q", second.Held)
 	}
 }

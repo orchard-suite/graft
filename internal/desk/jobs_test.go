@@ -467,3 +467,107 @@ func TestAFencedJobsReportGoesToItsPersonsAreaThroughTheHub(t *testing.T) {
 		t.Errorf("the catalog shows %q with output %q", last.Summary, last.OutputURL)
 	}
 }
+
+// fireAll fires the goals job once for each run, for one person.
+func (fx *fixture) fireAll(runs ...string) []*store.Request {
+	fx.t.Helper()
+	var out []*store.Request
+	for _, run := range runs {
+		r, _, err := fx.d.Fire(context.Background(), fired("user@example.com", run))
+		if err != nil {
+			fx.t.Fatal(err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// states reads each request again and says where it stands.
+func (fx *fixture) states(rs ...*store.Request) []string {
+	fx.t.Helper()
+	var out []string
+	for _, r := range rs {
+		out = append(out, fx.reread(r).State)
+	}
+	return out
+}
+
+func TestQueuedRunsTakeNoPlaceStartOldestFirstAndMayBeWithdrawn(t *testing.T) {
+	fx, _ := jobFixture(t)
+	ctx := context.Background()
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Goals noted."})
+		return nil
+	}
+	a := fx.fireAll("job-ins_1-a")[0]
+	// a is at work; each run fired after it waits its turn, and holds no place.
+	var queued []*store.Request
+	for i, run := range []string{"job-ins_1-b", "job-ins_1-c", "job-ins_1-d"} {
+		r := fx.fireAll(run)[0]
+		queued = append(queued, r)
+		got := fx.work(r)
+		if want := fmt.Sprintf("you have %d runs of goals at work or ahead of this one", i+1); got.State != store.StateQueued || !strings.Contains(got.Held, want) {
+			t.Fatalf("run %d: %s held %q", i+1, got.State, got.Held)
+		}
+	}
+	b, c, d := queued[0], queued[1], queued[2]
+	// A queued run has not started, so its person withdraws it, and that frees no place it never held.
+	if _, err := fx.d.Withdraw(ctx, c.ID, "user@example.com", "page"); err != nil {
+		t.Fatalf("withdraw a queued run: %v", err)
+	}
+	fx.d.PollAll(ctx)
+	if got := fx.states(a, b, c, d); fmt.Sprint(got) != fmt.Sprint([]string{store.StateWorking, store.StateQueued, store.StateDeclined, store.StateQueued}) {
+		t.Fatalf("while a runs: %v", got)
+	}
+	// a ends; the oldest queued run starts and the rest wait, whichever is read first.
+	if got := fx.work(a); got.State != store.StateDone {
+		t.Fatalf("a ended %s", got.State)
+	}
+	for _, r := range []*store.Request{d, b, d} {
+		if err := fx.d.Poll(ctx, fx.reread(r)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := fx.states(b, d); got[0] != store.StateWorking || got[1] != store.StateQueued {
+		t.Fatalf("after a: b %s, d %s", got[0], got[1])
+	}
+	if got := fx.work(b); got.State != store.StateDone {
+		t.Fatalf("b ended %s", got.State)
+	}
+	fx.d.PollAll(ctx)
+	if got := fx.work(d); got.State != store.StateDone || got.Held != "" {
+		t.Fatalf("d ended %s held %q", got.State, got.Held)
+	}
+}
+
+func TestRunsHeldBehindEachOtherAtWorkRecoverOnTheirOwn(t *testing.T) {
+	fx, _ := jobFixture(t)
+	ctx := context.Background()
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Goals noted."})
+		return nil
+	}
+	// Two runs left at work, each held behind the other, as an earlier Graft kept them.
+	rs := fx.fireAll("job-ins_1-b", "job-ins_1-c")
+	for _, r := range rs {
+		r.Held, r.NotBefore = "you have 1 runs of goals at work, as many as it lets one person have at once", fx.d.now().Add(-time.Second)
+		if err := fx.st.Save(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A worker takes each up again after the upgrade, as Tick would.
+	for _, r := range rs {
+		fx.work(r)
+	}
+	fx.d.PollAll(ctx)
+	if got := fx.states(rs...); got[0] != store.StateWorking || got[1] != store.StateQueued {
+		t.Fatalf("after one turn: %v", got)
+	}
+	if got := fx.work(rs[0]); got.State != store.StateDone {
+		t.Fatalf("the oldest ended %s", got.State)
+	}
+	fx.d.PollAll(ctx)
+	if got := fx.work(rs[1]); got.State != store.StateDone {
+		t.Fatalf("the next ended %s", got.State)
+	}
+}

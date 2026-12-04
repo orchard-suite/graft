@@ -164,12 +164,13 @@ func (d *Desk) withdrawRun(ctx context.Context, id, why string) error {
 }
 
 // withdrawable says the person who asked may withdraw the request now: it
-// waits for someone, and its change does not wait for review.
+// waits for someone or for its turn, and its change does not wait for
+// review.
 func withdrawable(r *store.Request) error {
 	switch {
 	case store.Ended(r.State):
 		return ErrNothingToWithdraw
-	case r.State == store.StateHolding, r.State == store.StateAwaitingPlan, r.State == store.StateStalled:
+	case r.State == store.StateHolding, r.State == store.StateQueued, r.State == store.StateAwaitingPlan, r.State == store.StateStalled:
 		return nil
 	}
 	return ErrBusy

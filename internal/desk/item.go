@@ -109,6 +109,8 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 	switch r.State {
 	case store.StateHolding:
 		// An incident holds it; the incident desk has the people.
+	case store.StateQueued:
+		// It waits its turn; its ticket says why, and nobody is asked.
 	case store.StateReleased, store.StateAnswered, store.StateAccepted:
 		// Only the holder finishes an item; a claim that lapsed is taken again.
 		d.claimItem(ctx, r, key)

@@ -77,13 +77,15 @@ func (s *Store) InstallSpend(ctx context.Context, install string, since time.Tim
 	return usd, err
 }
 
-// RunsAtWork counts a person's requests under a template, other than
-// except, that are at work: neither ended nor waiting on a person. A run
-// that waits holds no sandbox, so it holds no place under the cap.
-func (s *Store) RunsAtWork(ctx context.Context, template, person, except string) (int, error) {
+// RunsAhead counts a person's requests under a template that stand before
+// id under the template's cap: each at work, and each queued for its turn
+// before id was. A run that waits holds no sandbox, so it holds no place
+// under the cap; a queued run takes its place in line, oldest first.
+func (s *Store) RunsAhead(ctx context.Context, template, person, id string) (int, error) {
 	var n int
-	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE doc->'template'->>'name' = $1 AND lower(person) = lower($2) AND id <> $3 AND NOT (state = ANY($4))`,
-		template, person, except, append(append([]string(nil), EndStates...), WaitStates...)).Scan(&n)
+	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE doc->'template'->>'name' = $1 AND lower(person) = lower($2) AND id <> $3
+		AND (state = ANY($4) OR (state = $5 AND (created_at, id) < (SELECT created_at, id FROM requests WHERE id = $3)))`,
+		template, person, id, WorkStates, StateQueued).Scan(&n)
 	return n, err
 }
 

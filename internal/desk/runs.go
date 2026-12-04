@@ -480,6 +480,8 @@ func (d *Desk) whereNow(r *store.Request) string {
 		return "Waiting for review."
 	case store.StateHolding:
 		return "Holding for an open incident."
+	case store.StateQueued:
+		return "Waits its turn: " + r.Held + "."
 	case store.StateReleased:
 		return "Released: " + d.forge.CommitURL(r.Repo, r.Commit)
 	case store.StateAnswered:

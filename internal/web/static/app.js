@@ -60,7 +60,7 @@
     investigating: "investigating", planning: "planning", building: "building",
     landing: "landing", watching: "watching the pipeline", working: "working", holding: "waiting on an incident",
     awaiting_plan: "plan waits for a decision", awaiting_review: "waiting for review", stalled: "stopped; waits for a retry",
-    awaiting_acceptance: "waits for you to accept it",
+    awaiting_acceptance: "waits for you to accept it", queued: "waits its turn",
     answered: "answered", filed: "filed", waiting: "needs a person", released: "released",
     declined: "declined", quarantined: "held a secret", failed: "failed", accepted: "accepted", done: "done",
   };

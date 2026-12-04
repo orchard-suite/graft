@@ -634,8 +634,10 @@ its commits, as before.
 **Three caps.** Runs at once for each person, a budget for each run (the
 gate stops a run at it), and a budget for each template in a window; a
 job whose install has a budget of its own is held to the install's window
-in place of the template's (GRF-5015). Past a cap the run waits, and its
-item says why.
+in place of the template's (GRF-5015). Past a cap the run is queued, and
+its item says why. A queued run has not started: it takes no place under
+the cap, the oldest starts first when one ends, and its person may
+withdraw it.
 
 **In the catalog.** Each template is a catalog entry, with its version,
 its owner, and what it may reach, and so is each of its runs. A new

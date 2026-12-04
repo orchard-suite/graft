@@ -70,7 +70,7 @@ form[hidden], p[hidden] { display: none; }
 .state.released, .state.answered, .state.accepted, .state.done { color: var(--ok); }
 .state.failed, .state.quarantined, .state.waiting, .state.stalled { color: var(--bad); }
 .state.received, .state.declined, .state.filed { color: var(--muted); }
-.state.awaiting_plan, .state.awaiting_review, .state.awaiting_acceptance, .state.holding { color: var(--accent); }
+.state.awaiting_plan, .state.awaiting_review, .state.awaiting_acceptance, .state.holding, .state.queued { color: var(--accent); }
 .meta { margin: 2px 0 0; }
 .text { margin: 8px 0 0; color: var(--muted); font-size: 14px; white-space: pre-wrap; }
 .answer { margin: 8px 0 0; white-space: pre-wrap; }

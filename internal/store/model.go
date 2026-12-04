@@ -36,6 +36,9 @@ const (
 	// StateAwaitingAcceptance waits for a person to accept a work run's
 	// result, or to allow an act it asked for, on its item.
 	StateAwaitingAcceptance = "awaiting_acceptance"
+	// StateQueued is a work run its template's caps hold back: it waits its
+	// turn, oldest first, and has not started. Held says why.
+	StateQueued = "queued"
 
 	// End states.
 	StateAnswered    = "answered"
@@ -55,7 +58,7 @@ const (
 var WorkStates = []string{StateReceived, StateScreening, StateChecking, StateInvestigating, StatePlanning, StateBuilding, StateLanding, StateWatching, StateWorking}
 
 // WaitStates are the states read again on a timer.
-var WaitStates = []string{StateHolding, StateAwaitingPlan, StateAwaitingReview, StateStalled, StateAwaitingAcceptance}
+var WaitStates = []string{StateHolding, StateAwaitingPlan, StateAwaitingReview, StateStalled, StateAwaitingAcceptance, StateQueued}
 
 // EndStates are where a request stops.
 var EndStates = []string{StateAnswered, StateFiled, StateWaiting, StateReleased, StateDeclined, StateQuarantined, StateFailed, StateAccepted, StateDone}

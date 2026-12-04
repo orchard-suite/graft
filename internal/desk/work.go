@@ -61,9 +61,6 @@ func pickCommand(pick string) string {
 // workTurns are the model turns one work run may take.
 const workTurns = 400
 
-// capWait is how soon a run held by a cap looks again.
-var capWait = time.Minute
-
 // maxWorkFiles and maxWorkFile bound the files one run brings.
 const (
 	maxWorkFiles = 10
@@ -101,16 +98,17 @@ func (d *Desk) template(r *store.Request) (*program.Template, error) {
 }
 
 // capped says why a run may not start now: the person has as many of the
-// template's runs at work as it lets one person have at once, or the window
+// template's runs at work, or queued before it, as it lets one person have
+// at once, or the window
 // spent its budget: the install's for a job whose install has one, else the
 // template's. Empty when it may.
 func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template) (string, error) {
-	open, err := d.store.RunsAtWork(ctx, t.Name, r.Person, r.ID)
+	ahead, err := d.store.RunsAhead(ctx, t.Name, r.Person, r.ID)
 	if err != nil {
 		return "", err
 	}
-	if open >= t.RunsPerPerson {
-		return fmt.Sprintf("you have %d runs of %s at work, as many as it lets one person have at once; this one starts when one ends or waits for you", open, t.Name), nil
+	if ahead >= t.RunsPerPerson {
+		return fmt.Sprintf("you have %d runs of %s at work or ahead of this one, as many as it lets one person have at once; this one starts when its turn comes", ahead, t.Name), nil
 	}
 	if b := installBudget(r); b != nil {
 		per, err := program.ParseWait(b.Per)
@@ -136,6 +134,51 @@ func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template
 	return "", nil
 }
 
+// queue holds back a work run its template's caps let not start now: it
+// waits its turn in StateQueued, which a person may withdraw.
+func (d *Desk) queue(ctx context.Context, r *store.Request, why string, log io.Writer) {
+	r.State, r.NotBefore = store.StateQueued, time.Time{}
+	if r.Held != why {
+		r.Held = why
+		d.note(ctx, r, r.State, "held: "+why)
+		d.comment(ctx, r, log, "This run waits: "+why+".")
+	}
+	d.log.Info("work run queued", "request", r.ID, "template", templateOf(r))
+}
+
+// pollQueued starts a queued run once its turn comes: nothing ahead of it
+// fills its template's caps. Of the queued runs, the oldest goes first.
+func (d *Desk) pollQueued(ctx context.Context, r *store.Request) error {
+	release, err := d.lockRequest(ctx, r.ID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	cur, err := d.store.Get(ctx, r.ID)
+	if err != nil || cur.State != store.StateQueued {
+		return err
+	}
+	if t, terr := d.template(cur); terr == nil {
+		why, err := d.capped(ctx, cur, t)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			if cur.Held == why {
+				return nil
+			}
+			cur.Held = why
+			d.note(ctx, cur, cur.State, "held: "+why)
+			return d.saveIf(ctx, cur, store.StateQueued)
+		}
+	}
+	// Its turn came, or its template is gone and the run says so as it starts.
+	cur.State, cur.Held, cur.NotBefore = store.StateWorking, "", time.Time{}
+	d.note(ctx, cur, cur.State, "its turn came; the run starts")
+	d.log.Info("queued work run starts", "request", cur.ID, "template", templateOf(cur))
+	return d.saveIf(ctx, cur, store.StateQueued)
+}
+
 // installBudget is the window of the install that fired a job, which holds
 // it in place of its template's (GRF-5015); nil for any other run.
 func installBudget(r *store.Request) *store.JobBudget {
@@ -147,6 +190,7 @@ func installBudget(r *store.Request) *store.JobBudget {
 
 // runWork runs a work run's agent once, reads its evidence, and asks the
 // person on the item; a job's run ends where its agent left it (GRF-5010).
+// A run its template's caps hold back is queued, and holds no worker.
 func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) error {
 	t, err := d.template(r)
 	if err != nil {
@@ -157,12 +201,7 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 		return err
 	}
 	if why != "" {
-		r.NotBefore = d.now().Add(capWait)
-		if r.Held != why {
-			r.Held = why
-			d.note(ctx, r, r.State, "held: "+why)
-			d.comment(ctx, r, log, "This run waits: "+why+".")
-		}
+		d.queue(ctx, r, why, log)
 		return nil
 	}
 	r.Held, r.NotBefore = "", time.Time{}
@@ -775,6 +814,9 @@ func (d *Desk) allow(r *store.Request, n int, who string) bool {
 // the run, which a retry starts again from the work kept (GRF-1002); it
 // ends a work run that waited longer than its template lets it.
 func (d *Desk) pollWork(ctx context.Context, r *store.Request) error {
+	if r.State == store.StateQueued {
+		return d.pollQueued(ctx, r)
+	}
 	t := d.prog.Template(templateOf(r))
 	if r.Work.Suspended != nil && !d.now().Before(r.Work.Suspended.Until) && r.State == store.StateAwaitingAcceptance {
 		release, err := d.lockRequest(ctx, r.ID)

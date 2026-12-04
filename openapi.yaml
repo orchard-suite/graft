@@ -684,7 +684,7 @@ components:
         updatedAt: { type: string, format: date-time }
         state:
           type: string
-          enum: [received, screening, checking, investigating, planning, building, landing, watching, working, holding, awaiting_plan, awaiting_review, stalled, awaiting_acceptance, answered, filed, waiting, released, declined, quarantined, failed, accepted, done]
+          enum: [received, screening, checking, investigating, planning, building, landing, watching, working, holding, awaiting_plan, awaiting_review, stalled, awaiting_acceptance, queued, answered, filed, waiting, released, declined, quarantined, failed, accepted, done]
           description: |
             Where the request stands. `stalled`: a stage failed, and it waits
             for one of its approvers to try that stage again. Nothing it held
