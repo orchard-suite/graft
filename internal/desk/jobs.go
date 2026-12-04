@@ -337,6 +337,17 @@ func keepWords(w *store.Work) {
 	}
 }
 
+// kept is what Graft stores of a tool's answer to a run: all of it, or,
+// for a fenced job, only its size. A fenced job reads what its person
+// keeps, and its words stay with them (GRF-5014); the agent still gets the
+// whole answer, and a job proves no line with it.
+func (d *Desk) kept(r *store.Request, answer string) string {
+	if !d.fenced(r) {
+		return answer
+	}
+	return fmt.Sprintf("%d bytes, handed to the run and kept with its person, never by Graft", len(answer))
+}
+
 func things(n int) string {
 	if n == 1 {
 		return "thing"

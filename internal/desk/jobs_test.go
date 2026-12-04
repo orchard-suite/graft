@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -345,7 +346,10 @@ func TestAFencedJobsWordsStayInItsSandbox(t *testing.T) {
 	fx, _ := jobFixture(t)
 	fx.d.prog.Agents[0].Fence = program.FenceOwn
 	ctx := context.Background()
+	fx.passThrough("user@example.com", "https://vantage.example.com/w/sales/jobs")
+	var answer *ToolResult
 	fx.rt.work = func(dir, prompt string) error {
+		answer = fx.agentCalls(dir, "files", map[string]any{"path": "/v1.0/me/drive/root/children"})
 		if !strings.Contains(prompt, "reach only your person") || strings.Contains(prompt, "shown in the catalog") {
 			t.Errorf("the brief does not say the evidence's words stay put: %s", prompt)
 		}
@@ -367,6 +371,13 @@ func TestAFencedJobsWordsStayInItsSandbox(t *testing.T) {
 		if strings.Contains(text, "salary") || strings.Contains(text, "review notes") {
 			t.Errorf("%s holds the agent's words: %q", where, text)
 		}
+	}
+	evidence, _ := fx.st.Evidence(ctx, r.ID)
+	if answer.State != "succeeded" || answer.Text == "" || len(evidence) != 1 {
+		t.Fatalf("the agent's call: %+v, kept %+v", answer, evidence)
+	}
+	if e := evidence[0]; strings.Contains(e.Body, answer.Text) || !strings.Contains(e.Body, fmt.Sprintf("%d bytes", len(answer.Text))) {
+		t.Errorf("Graft keeps the answer the fenced run read: %q", e.Body)
 	}
 	if !strings.Contains(last.Summary, "2 things for its person to review") || !strings.Contains(r.Error, "1 thing left undone") {
 		t.Errorf("the counts are not said: catalog %q, error %q", last.Summary, r.Error)
