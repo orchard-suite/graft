@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.4.0](https://github.com/orchard-suite/graft/compare/v16.3.4...v16.4.0) (2026-12-04)
+
+### Features
+
+* **graft:** take a person's pass outside the door ([4ff4479](https://github.com/orchard-suite/graft/commit/4ff4479d9fabd9bf1b2e46996223af0d27edb1be))
+
 ## [16.3.4](https://github.com/orchard-suite/graft/compare/v16.3.3...v16.3.4) (2026-12-04)
 
 ### Bug Fixes
