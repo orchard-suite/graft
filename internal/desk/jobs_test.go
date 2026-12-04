@@ -71,12 +71,12 @@ func fired(person, run string) Fired {
 func (fx *fixture) passThrough(person, back string) Consent {
 	fx.t.Helper()
 	ctx := context.Background()
-	u, err := fx.d.ConsentURL(ctx, person, "goals", back)
+	u, err := fx.d.ConsentURL(ctx, Ask{Person: person, Template: "goals", Back: back})
 	if err != nil {
 		fx.t.Fatal(err)
 	}
 	q, _ := url.Parse(u)
-	c, err := fx.d.Consented(ctx, person, q.Query().Get("state"), "code:"+person)
+	c, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:"+person)
 	if err != nil {
 		fx.t.Fatal(err)
 	}
@@ -200,9 +200,9 @@ func TestOnePassThroughTheSignInServesEveryTemplateThePersonRuns(t *testing.T) {
 	}
 	fx.d.prog.Agents = append(fx.d.prog.Agents, job)
 	// The person passes once, turning the goals job on.
-	u, _ := fx.d.ConsentURL(ctx, "lead@example.com", "goals", "")
+	u, _ := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "goals", Back: ""})
 	q, _ := url.Parse(u)
-	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil {
+	if _, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	// An item they hand the brief writer acts for them with no ask.
@@ -220,7 +220,7 @@ func TestOnePassThroughTheSignInServesEveryTemplateThePersonRuns(t *testing.T) {
 	if len(provider.Passes) != 1 || !strings.HasPrefix(provider.Passes[0], "agent-writer|lead@example.com|") {
 		t.Fatalf("the pass names the brief writer's agent and the person: %v", provider.Passes)
 	}
-	if _, err := fx.d.ConsentURL(ctx, "lead@example.com", "goals", "https://elsewhere.example.com/"); !errors.Is(err, ErrNoReturn) {
+	if _, err := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "goals", Back: "https://elsewhere.example.com/"}); !errors.Is(err, ErrNoReturn) {
 		t.Fatalf("a return Graft may not send people to: %v", err)
 	}
 }

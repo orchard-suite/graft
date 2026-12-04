@@ -708,14 +708,21 @@ workspace job runs for who turned it on, and its machine tools are lent to
 them.
 
 **Acting for a person.** A personal job's tool that acts as the person
-uses the person's one grant at the sign-in provider. The person passes
-through it when they turn the job on: the hub sends their browser to
-Graft's `GET /api/consent/{template}?return=<where to come back>`, on the
-page's port behind the estate's front door; Graft sends them to the
-provider, which shows no prompt where the estate's admin consented for
-Graft's sign-in; the provider answers at `/api/consent/callback`; and
-Graft keeps the grant sealed and sends them back to `return` with
-`graft=granted`, `graft=declined`, or `graft=refused` and a `reason`.
+uses the person's one grant at the sign-in provider (GRF-5013). Turning a
+job on, by the person or an admin, asks nobody anything. The hub asks
+Graft on the events port whether it holds the person's grant
+(`GET /v1/people/{person}/pass`); when it does not, the job waits, and the
+person's next visit to the hub sends their page, silently, to Graft's
+`GET /api/consent?silent=1&person=<them>&return=<the same page>`. That
+route stands outside Graft's front door and reads no identity from it.
+Graft sends them to the provider, which shows no prompt where the
+estate's admin consented for Graft's sign-in; the provider answers at
+`/api/consent/callback`; and Graft keeps the grant sealed, under the
+person the provider signed in and only when that is the person the hub
+named, and sends them back to `return` with `graft=granted`,
+`graft=declined`, or `graft=refused` and a `reason`. A silent pass the
+provider cannot finish without the person, such as a fresh multi-factor
+check, comes back `refused` with the provider's reason.
 Only an `access_denied` the person chose is a decline. Any other error
 from the provider, such as a consent only an admin may give, is a
 refusal, and its `reason` is the first line of the provider's

@@ -17,12 +17,14 @@ import (
 // is a CloudEvent in structured JSON. A job an install fired is read back
 // from the hub that holds the install before it runs, so the event alone
 // decides nothing; an event about the hub's items wakes the items' sweep,
-// which reads the change feed as it always does (GRF-5007).
+// which reads the change feed as it always does (GRF-5007). The hub also
+// asks here whether Graft holds a person's grant (GRF-5013).
 
 // eventRoutes are the events port's routes, for the hub and the estate's broker.
 func (s *Server) eventRoutes() []route {
 	return []route{
 		{"POST /v1/events", s.event},
+		{"GET /v1/people/{person}/pass", s.personPass},
 	}
 }
 

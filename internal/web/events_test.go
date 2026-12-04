@@ -97,3 +97,18 @@ func TestAHubSendsAPersonThroughTheSignInAndGetsThemBack(t *testing.T) {
 		t.Fatalf("a return Graft may not send people to: %d", code)
 	}
 }
+
+func TestTheHubAsksOnTheEventsPortWhetherGraftHoldsAPersonsPass(t *testing.T) {
+	s := newSite(t)
+	h := s.events()
+	bearer := map[string]string{"Authorization": "Bearer broker-token"}
+	if code := s.call(h, "GET", "/v1/people/user@example.com/pass", "", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", code)
+	}
+	for person, held := range map[string]bool{"user@example.com": true, "nobody@example.com": false} {
+		var out map[string]bool
+		if code := s.call(h, "GET", "/v1/people/"+url.PathEscape(person)+"/pass", "", bearer, &out); code != http.StatusOK || out["held"] != held {
+			t.Errorf("%s: %d %v, want held %v", person, code, out, held)
+		}
+	}
+}

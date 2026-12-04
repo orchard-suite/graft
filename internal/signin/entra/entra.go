@@ -108,6 +108,9 @@ func (p *Provider) ConsentURL(c signin.Consent) (string, error) {
 	if c.Person != "" {
 		q.Set("login_hint", c.Person)
 	}
+	if c.Silent {
+		q.Set("prompt", "none")
+	}
 	return p.endpoint("authorize") + "?" + q.Encode(), nil
 }
 

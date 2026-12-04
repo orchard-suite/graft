@@ -94,25 +94,39 @@ func TestTheSharedEngineCallsTheModelFromThePodsLoopback(t *testing.T) {
 	}
 }
 
-func TestAPersonConsentsThroughThePage(t *testing.T) {
+func TestAPassStandsOutsideTheGateAndTrustsOnlyWhatTheHubAsks(t *testing.T) {
 	s := newSite(t)
-	h := map[string]string{"X-Forwarded-Email": "lead@example.com"}
-	req := httptest.NewRequest("GET", "/api/consent/writer", nil)
-	for k, v := range h {
-		req.Header.Set(k, v)
-	}
+	// No one signed in at Graft's front door, and a header claiming
+	// someone else is not read: the pass is for who the hub names.
+	req := httptest.NewRequest("GET", "/api/consent?silent=1&person=lead@example.com&return="+url.QueryEscape("https://vantage.example.com/w/sales"), nil)
+	req.Header.Set("X-Forwarded-Email", "admin@example.com")
 	rec := httptest.NewRecorder()
 	s.session.ServeHTTP(rec, req)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://signin.example.com/authorize?for=lead@example.com" {
 		t.Fatalf("start: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
-	for path, want := range map[string]int{"/api/consent/callback?state=s1&code=c1": 200, "/api/consent/callback?state=s2&code=c1": 403, "/api/consent/nobody": 404} {
-		req := httptest.NewRequest("GET", path, nil)
-		req.Header.Set("X-Forwarded-Email", "lead@example.com")
+	if a := s.desk.ask; !a.Silent || a.Person != "lead@example.com" || a.Template != "" || a.Back != "https://vantage.example.com/w/sales" {
+		t.Fatalf("asked %+v", a)
+	}
+	for _, path := range []string{"/api/consent/callback?state=s1&code=c1", "/api/consent/callback?state=s2&code=c1"} {
 		rec := httptest.NewRecorder()
-		s.session.ServeHTTP(rec, req)
+		s.session.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "https://vantage.example.com/w/sales?graft=") {
+			t.Errorf("%s: %d %s, want back at the hub", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	for path, want := range map[string]int{"/api/consent/writer": 302, "/api/consent/nobody": 404, "/api/requests": 401} {
+		rec := httptest.NewRecorder()
+		s.session.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		if rec.Code != want {
 			t.Errorf("%s: %d, want %d", path, rec.Code, want)
+		}
+	}
+	for path, want := range map[string]int{"/api/consent/callback?state=s1&code=c1": 200, "/api/consent/callback?state=s2&code=c1": 403} {
+		rec := httptest.NewRecorder()
+		s.session.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != want {
+			t.Errorf("%s with nowhere to go back: %d, want %d", path, rec.Code, want)
 		}
 	}
 }
@@ -136,7 +150,7 @@ func TestAConsentTheProviderRefusesSaysWhyAndADeclineDoesNot(t *testing.T) {
 	}{
 		"error=access_denied&error_description=" + url.QueryEscape("AADSTS65001: Need admin approval.\r\nTrace ID: 1"): {http.StatusForbidden, "It said: AADSTS65001: Need admin approval."},
 		"error=invalid_request":                    {http.StatusForbidden, "It said: invalid_request"},
-		"error=access_denied&error_subcode=cancel": {http.StatusOK, "You did not consent"},
+		"error=access_denied&error_subcode=cancel": {http.StatusOK, "You did not pass"},
 	} {
 		req := httptest.NewRequest("GET", "/api/consent/callback?state=none&"+q, nil)
 		req.Header.Set("X-Forwarded-Email", "lead@example.com")

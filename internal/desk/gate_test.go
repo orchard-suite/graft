@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,11 +86,11 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 		t.Fatalf("before consent: %+v consent %v product calls %v", answers[0], r.Work.Consent, p.calls)
 	}
 	asked := fx.vantage.Item(key).Asked
-	if !strings.Contains(asked[len(asked)-1], "https://graft.example.com/api/consent/brief-writer") {
+	if !strings.Contains(asked[len(asked)-1], "next visit to the hub") || strings.Contains(asked[len(asked)-1], "graft.example.com") {
 		t.Fatalf("the item asks %q", asked)
 	}
-	// Somebody else cannot answer the consent asked of the person.
-	u, err := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
+	// Somebody else cannot answer the pass asked for the person.
+	u, err := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,17 +99,17 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 	if q.Query().Get("agent") != "agent-writer" || q.Query().Get("redirect_uri") != "https://graft.example.com/api/consent/callback" {
 		t.Fatalf("consent url %s", u)
 	}
-	if _, err := fx.d.Consented(ctx, "other@example.com", state, "code:other@example.com"); err == nil {
+	if _, err := fx.d.Consented(ctx, state, "code:other@example.com"); err == nil {
 		t.Fatal("someone else answered the person's consent")
 	}
-	u, _ = fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
+	u, _ = fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
 	q, _ = url.Parse(u)
-	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:other@example.com"); err == nil {
+	if _, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:other@example.com"); err == nil {
 		t.Fatal("a consent signed in at the provider as someone else was taken")
 	}
-	u, _ = fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
+	u, _ = fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
 	q, _ = url.Parse(u)
-	if c, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil || c.Template != "brief-writer" {
+	if c, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil || c.Template != "brief-writer" {
 		t.Fatalf("consented: %+v %v", c, err)
 	}
 	sealed, err := fx.st.Grant(ctx, "lead@example.com")
@@ -175,9 +176,9 @@ func TestACallFromTheHandleSendsItsTextQueryAndBodyAsTheyAre(t *testing.T) {
 func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	fx, provider, _ := gateFixture(t)
 	ctx := context.Background()
-	u, _ := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
+	u, _ := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
 	q, _ := url.Parse(u)
-	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil {
+	if _, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	provider.Revoke("lead@example.com")
@@ -203,9 +204,9 @@ func personCall(t *testing.T, inputs map[string]any) (*ToolResult, *product) {
 	t.Helper()
 	fx, _, p := gateFixture(t)
 	ctx := context.Background()
-	u, _ := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
+	u, _ := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
 	q, _ := url.Parse(u)
-	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil {
+	if _, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	tmpl := fx.d.prog.Agents[0]
@@ -287,5 +288,45 @@ func TestAPersonToolTellsTheAgentGraftSetsTheMCPHeaders(t *testing.T) {
 	fx, _, _ := gateFixture(t)
 	if b := fx.d.prog.Agents[0].Tool("files").Brief(); !strings.Contains(b, "Reads your files.") || !strings.Contains(b, "Graft sets the MCP headers") {
 		t.Errorf("brief %q", b)
+	}
+}
+
+func TestAPassIsFiledUnderWhoTheProviderSignedInAndNeverForAnother(t *testing.T) {
+	fx, _, _ := gateFixture(t)
+	ctx := context.Background()
+	pass := func(a Ask, who string) error {
+		u, err := fx.d.ConsentURL(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _ := url.Parse(u)
+		if got := q.Query().Get("prompt"); (got == "none") != a.Silent {
+			t.Fatalf("silent %v asks the provider for prompt %q", a.Silent, got)
+		}
+		_, err = fx.d.Consented(ctx, q.Query().Get("state"), "code:"+who)
+		return err
+	}
+	// An admin's browser on a pass the hub asked for someone else keeps
+	// nothing, for either of them.
+	if err := pass(Ask{Person: "Member@example.com", Silent: true}, "admin@example.com"); !errors.Is(err, ErrConsentRefused) {
+		t.Fatalf("a pass for one person taken by another: %v", err)
+	}
+	for _, who := range []string{"member@example.com", "admin@example.com"} {
+		if held, err := fx.d.Holds(ctx, who); err != nil || held {
+			t.Fatalf("%s held %v %v", who, held, err)
+		}
+	}
+	// The pass the hub asked for the person, in their own browser.
+	if err := pass(Ask{Person: "Member@example.com", Silent: true}, "member@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	// A pass that names nobody is filed under who signed in.
+	if err := pass(Ask{}, "Lead@Example.com"); err != nil {
+		t.Fatal(err)
+	}
+	for who, want := range map[string]bool{"MEMBER@example.com": true, "lead@example.com": true, "admin@example.com": false} {
+		if held, err := fx.d.Holds(ctx, who); err != nil || held != want {
+			t.Errorf("%s held %v %v, want %v", who, held, err, want)
+		}
 	}
 }

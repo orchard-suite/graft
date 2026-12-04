@@ -34,10 +34,12 @@ servers:
 tags:
   - name: page
     description: For a person, on the page's port.
+  - name: pass
+    description: A person's one pass through the sign-in provider, on the page's port, outside its front door.
   - name: intake
     description: For an intake app, on the token port.
   - name: events
-    description: For the estate's broker, on the events port.
+    description: For the Vantage hub and the estate's broker, on the events port.
 
 paths:
   /api/me:
@@ -304,19 +306,29 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-  /api/consent/{template}:
+  /api/consent:
     get:
       operationId: consent
-      tags: [page]
-      security: [{ frontDoor: [] }]
-      summary: Pass through the estate's sign-in provider so a template may act for you (GRF-2009, GRF-5010)
+      tags: [pass]
+      security: []
+      summary: A person's one pass through the estate's sign-in provider (GRF-5013)
       description: |
-        Graft keeps one grant for each person. Where the estate's admin
-        consented for Graft's sign-in, the provider shows no prompt. A
-        Vantage hub sends a person here when they turn a personal job on,
-        with `return`, where Graft sends them back after the callback.
+        Graft keeps one grant for each person, for every template. The
+        Vantage hub sends a person's page here, with `silent=1`, on their
+        first visit while Graft holds no grant for them. The route stands
+        outside Graft's front door and reads no identity from it; the
+        grant is filed under the person the provider signs in, and only
+        when that is `person`, when named. Where the estate's admin
+        consented for Graft's sign-in, the provider shows no prompt.
       parameters:
-        - { name: template, in: path, required: true, schema: { type: string } }
+        - name: person
+          in: query
+          description: Who the pass is for; the provider's sign-in must be them.
+          schema: { type: string }
+        - name: silent
+          in: query
+          description: "`1` asks the provider to show nothing, and to answer at once when it needs the person."
+          schema: { type: string, enum: ["1"] }
         - name: return
           in: query
           description: Where to send the person back after; its origin must be one GRAFT_CONSENT_RETURN names (the Vantage hub's by default).
@@ -324,14 +336,28 @@ paths:
       responses:
         "302": { description: To the sign-in provider. }
         "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/consent/{template}:
+    get:
+      operationId: consentFor
+      tags: [pass]
+      security: []
+      summary: The same pass, asked from a template's item
+      parameters:
+        - { name: template, in: path, required: true, schema: { type: string } }
+        - { name: person, in: query, schema: { type: string } }
+        - { name: silent, in: query, schema: { type: string, enum: ["1"] } }
+        - { name: return, in: query, schema: { type: string, format: uri } }
+      responses:
+        "302": { description: To the sign-in provider. }
+        "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/consent/callback:
     get:
       operationId: consentCallback
-      tags: [page]
-      security: [{ frontDoor: [] }]
+      tags: [pass]
+      security: []
       summary: The sign-in provider's answer; Graft seals the grant and keeps it
       parameters:
         - { name: state, in: query, schema: { type: string } }
@@ -347,9 +373,8 @@ paths:
           description: |
             Back to the pass's `return`, with `graft=granted`, `graft=declined`,
             or `graft=refused` and a `reason`, beside its own query.
-        "401": { $ref: "#/components/responses/Error" }
         "403":
-          description: A consent not asked of this person, or too old.
+          description: A pass Graft did not ask, one too old, or one signed in as someone other than who it was for.
           content:
             text/plain:
               schema: { type: string }
@@ -472,6 +497,30 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
 
+  /v1/people/{person}/pass:
+    get:
+      operationId: personPass
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: Whether Graft holds a person's grant (GRF-5013)
+      description: |
+        The Vantage hub asks before it sends a person's visit through the
+        pass, and before it fires a personal job for them. A grant the
+        provider took back is dropped when a pass meets it, so it is not
+        held.
+      parameters:
+        - { name: person, in: path, required: true, description: The person's sign-in address, in any case., schema: { type: string } }
+      responses:
+        "200":
+          description: Whether the grant is held.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [held]
+                properties:
+                  held: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/events:
     post:
       operationId: event

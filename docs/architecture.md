@@ -315,15 +315,16 @@ every copy of Graft knows it. A pod per session gets it as the engine's
   the vault's key, and which is sealed again when the provider renews it.
   The grant is the person's pass through Graft's own sign-in; what lets a
   template use it is the run's authority, the item the person handed over
-  or the install that names them (GRF-5010). A person with no grant, or
-  one the provider ended, is asked on the item to pass through, at
-  `/api/consent/<template>` on the page's port; a hub sends a person
-  there with `return` when they turn a personal job on. The provider
-  answers at `/api/consent/callback`, where the answer must come from the
-  person it was asked of and name who signed in at the provider; Graft
-  sends them back to `return` (an origin `GRAFT_CONSENT_RETURN` names)
-  with `graft=granted`, `declined`, or `refused`. Their runs that waited
-  go on. A job's run with no grant is refused the call, never held.
+  or the install that names them (GRF-5010). A person passes once,
+  at `/api/consent` on the page's port, outside its front door: the hub
+  sends their page there silently on their first visit while Graft holds
+  no grant for them, and asks first on the events port whether it does
+  (`GET /v1/people/{person}/pass`) (GRF-5013). The provider answers at
+  `/api/consent/callback`; Graft files the grant under who signed in at
+  the provider, only when that is the person the hub named, and sends
+  them back to `return` (an origin `GRAFT_CONSENT_RETURN` names) with
+  `graft=granted`, `declined`, or `refused`. Their runs that waited go
+  on. A job's run with no grant is refused the call, never held.
 - **The sign-in provider** is an adapter (`internal/signin`): the Entra
   agent identity adapter (`signin/entra`) trades consent with the
   blueprint and the sign-in client, each proving itself with the pod's

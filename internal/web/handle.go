@@ -8,7 +8,6 @@ import (
 
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/store"
-	"github.com/orchard-suite/platformkit/v3/door"
 )
 
 // Handle builds the handle port: what the agent's own `graft` CLI and its
@@ -92,14 +91,14 @@ func (s *Server) handleEvidence(w http.ResponseWriter, r *http.Request, req *sto
 	writeJSON(w, http.StatusCreated, map[string]int{"evidence": n})
 }
 
-// consent sends a person through the sign-in provider so a template may
-// act for them (GRF-2009, GRF-5010). A hub sends a person here when they
-// turn a personal job on, naming where to send them back in `return`;
-// where the estate's admin consented for Graft's sign-in, the provider
-// shows them nothing.
+// consent sends a person through the sign-in provider for their one pass
+// (GRF-5013). The hub sends a person's page here on their first visit
+// while Graft holds no grant for them, with `silent=1`, the `person` it
+// is for, and where to send them back in `return`. It reads no identity
+// from Graft's front door.
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
-	person := door.From(r.Context()).Email
-	u, err := s.desk.ConsentURL(r.Context(), person, r.PathValue("template"), r.URL.Query().Get("return"))
+	q := r.URL.Query()
+	u, err := s.desk.ConsentURL(r.Context(), desk.Ask{Person: q.Get("person"), Template: r.PathValue("template"), Back: q.Get("return"), Silent: q.Get("silent") == "1"})
 	switch {
 	case errors.Is(err, desk.ErrNoTool):
 		writeError(w, http.StatusNotFound, "no such template acts for a person")
@@ -126,22 +125,21 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 // so Graft only says so.
 func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	person := door.From(r.Context()).Email
 	if strings.EqualFold(q.Get("admin_consent"), "true") && q.Get("error") == "" {
 		s.log.InfoContext(r.Context(), "an admin consented for the organization", "tenant", q.Get("tenant"))
-		writeText(w, http.StatusOK, "Done. Your organization's consent is recorded. Each person still turns their own job on from its item.")
+		writeText(w, http.StatusOK, "Done. Your organization's consent is recorded. Each person passes by themselves, with no prompt, on their next visit to the hub.")
 		return
 	}
 	if e := q.Get("error"); e != "" {
 		why, declined := providerAnswer(q)
-		c := s.desk.Declined(r.Context(), person, q.Get("state"))
+		c := s.desk.Declined(r.Context(), q.Get("state"))
 		if declined {
 			s.log.InfoContext(r.Context(), "consent declined", "error", e, "why", why)
 			if c.Back != "" {
 				http.Redirect(w, r, backTo(c.Back, "declined", "you did not pass the sign-in"), http.StatusFound)
 				return
 			}
-			writeText(w, http.StatusOK, "You did not consent, so nothing acts for you. Go back to the item when you want to.")
+			writeText(w, http.StatusOK, "You did not pass the sign-in, so nothing acts for you.")
 			return
 		}
 		s.log.WarnContext(r.Context(), "consent refused by the sign-in provider", "error", e, "why", why)
@@ -149,10 +147,10 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, backTo(c.Back, "refused", "the sign-in provider refused: "+why), http.StatusFound)
 			return
 		}
-		writeText(w, http.StatusForbidden, "The sign-in provider did not let you consent, so nothing acts for you yet. It said: "+why)
+		writeText(w, http.StatusForbidden, "The sign-in provider did not let you pass, so nothing acts for you yet. It said: "+why)
 		return
 	}
-	c, err := s.desk.Consented(r.Context(), person, q.Get("state"), q.Get("code"))
+	c, err := s.desk.Consented(r.Context(), q.Get("state"), q.Get("code"))
 	switch {
 	case err != nil && c.Back != "":
 		s.log.InfoContext(r.Context(), "consent refused; the person is sent back", "error", err)
@@ -169,7 +167,7 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, backTo(c.Back, "granted", ""), http.StatusFound)
 		return
 	}
-	writeText(w, http.StatusOK, "Done. "+c.Template+" may now act for you on what it asked for, and nothing more. Its runs that waited for you go on by themselves. You can close this page; you take it back at your sign-in provider.")
+	writeText(w, http.StatusOK, "Done. Agents may now act for you on what their jobs and items ask, and nothing more. Runs that waited for you go on by themselves. You can close this page; you take it back at your sign-in provider.")
 }
 
 // providerAnswer reads an error the sign-in provider sent back: its reason,

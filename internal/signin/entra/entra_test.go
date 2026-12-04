@@ -128,8 +128,14 @@ func TestAPersonSignsInToTheClientAndEachPassIsTheAgentOnBehalfOfThem(t *testing
 	}
 	q, _ := url.Parse(u)
 	if q.Path != "/tenant-1/oauth2/v2.0/authorize" || q.Query().Get("client_id") != "client-1" || q.Query().Get("state") != "s1" ||
-		!strings.Contains(q.Query().Get("scope"), "offline_access") || q.Query().Get("redirect_uri") != c.Redirect {
+		!strings.Contains(q.Query().Get("scope"), "offline_access") || q.Query().Get("redirect_uri") != c.Redirect || q.Query().Has("prompt") {
 		t.Fatalf("consent url %s", u)
+	}
+	// The hub's silent pass asks Entra to show nothing (GRF-5013).
+	silent := c
+	silent.Silent = true
+	if u, _ := p.ConsentURL(silent); !strings.Contains(u, "prompt=none") {
+		t.Fatalf("silent consent url %s", u)
 	}
 	g, err := p.Redeem(ctx, c, "the-code")
 	if err != nil || g.Refresh != "refresh-1" || g.Person != "lead@example.com" {

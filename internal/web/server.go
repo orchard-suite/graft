@@ -54,9 +54,10 @@ type Desk interface {
 	SessionAt(ctx context.Context, address string) (string, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error
 	Admit(ctx context.Context, request string) error
-	ConsentURL(ctx context.Context, person, template, back string) (string, error)
-	Consented(ctx context.Context, person, state, code string) (desk.Consent, error)
-	Declined(ctx context.Context, person, state string) desk.Consent
+	ConsentURL(ctx context.Context, a desk.Ask) (string, error)
+	Consented(ctx context.Context, state, code string) (desk.Consent, error)
+	Declined(ctx context.Context, state string) desk.Consent
+	Holds(ctx context.Context, person string) (bool, error)
 	Fire(ctx context.Context, f desk.Fired) (*store.Request, bool, error)
 	Hint()
 }
@@ -101,6 +102,16 @@ func (s *Server) sessionRoutes() []route {
 		{"POST /api/requests/{id}/withdraw", s.withdrawRequest},
 		{"POST /api/repositories/stop", s.stopRepository},
 		{"POST /api/repositories/start", s.startRepository},
+	}
+}
+
+// passRoutes are a person's one pass through the sign-in provider. They
+// stand outside the session gate, since the person is not one of Graft's
+// own (GRF-5013): they read no identity from it, and trust only the
+// provider's answer. An estate's front door lets /api/consent through.
+func (s *Server) passRoutes() []route {
+	return []route{
+		{"GET /api/consent", s.consent},
 		{"GET /api/consent/callback", s.consentCallback},
 		{"GET /api/consent/{template}", s.consent},
 	}
@@ -126,6 +137,9 @@ func (s *Server) Session(protect func(http.Handler) http.Handler) http.Handler {
 			h = door.SameOrigin(s.origin, s.log, h)
 		}
 		mux.Handle(rt.pattern, protect(h))
+	}
+	for _, rt := range s.passRoutes() {
+		mux.Handle(rt.pattern, rt.handler)
 	}
 	// Any other API path still meets the gate before it is not found.
 	mux.Handle("/api/", protect(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -795,6 +809,17 @@ func (s *Server) intakeGet(w http.ResponseWriter, r *http.Request) {
 	if req, ok := s.sent(w, r); ok {
 		writeJSON(w, http.StatusOK, view(req))
 	}
+}
+
+// personPass answers whether Graft holds a person's grant, so the hub
+// sends their next visit through the pass when it does not (GRF-5013).
+func (s *Server) personPass(w http.ResponseWriter, r *http.Request) {
+	held, err := s.desk.Holds(r.Context(), r.PathValue("person"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"held": held})
 }
 
 // intakeAttachment answers one file of a request the app sent for the

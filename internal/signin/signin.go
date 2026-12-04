@@ -16,17 +16,21 @@ import (
 	"time"
 )
 
-// Consent is what a person is asked once for one template: to let its
-// agent act for them.
+// Consent is a person's one pass through the provider, which lets the
+// agents of every template act for them.
 type Consent struct {
+	// Template is the template the pass was asked from, or empty.
 	Template string
-	// Agent is the template's own identity at the provider.
+	// Agent is that template's own identity at the provider, or empty.
 	Agent string
-	// Person is who is signed in to Graft's page, as a hint to the provider.
+	// Person is who the pass is for, as a hint to the provider, or empty.
 	Person string
 	// State ties the provider's answer to this ask.
 	State    string
 	Redirect string
+	// Silent asks the provider to show nothing, and to answer with an
+	// error at once when it needs the person.
+	Silent bool
 }
 
 // Grant is what a person's consent yields: the renewing grant, and who the
@@ -87,7 +91,11 @@ type Fake struct {
 func (f *Fake) Name() string { return "fake" }
 
 func (f *Fake) ConsentURL(c Consent) (string, error) {
-	return "https://signin.example.com/authorize?" + url.Values{"agent": {c.Agent}, "state": {c.State}, "login_hint": {c.Person}, "redirect_uri": {c.Redirect}}.Encode(), nil
+	q := url.Values{"agent": {c.Agent}, "state": {c.State}, "login_hint": {c.Person}, "redirect_uri": {c.Redirect}}
+	if c.Silent {
+		q.Set("prompt", "none")
+	}
+	return "https://signin.example.com/authorize?" + q.Encode(), nil
 }
 
 func (f *Fake) Redeem(_ context.Context, c Consent, code string) (Grant, error) {

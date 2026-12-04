@@ -1199,9 +1199,12 @@ Graft cannot do these itself.
   pass shows no prompt. The provider sends the admin back to the same
   redirect URI, and Graft answers that the organization's consent is
   recorded; the provider holds that grant, not Graft. Graft keeps one grant for each person, taken once
-  at `/api/consent/<template>`: the hub sends a person there when they turn
-  a personal job on, and Graft asks on the item when a run on an item
-  first needs it (GRF-5010).
+  at `/api/consent`: the hub sends a person's page there silently on their
+  first visit while Graft holds no grant for them (GRF-5013). The pass
+  stands outside Graft's front door, so the estate's front door must let
+  `/api/consent` (and `/api/consent/callback`) through without its own
+  sign-in; Graft reads no identity from it, and files the grant under the
+  person the provider signed in.
 - **The seal key**, for the grants a person's consent gives. With
   `GRAFT_SEAL=azure`, a Key Vault RSA key (`GRAFT_SEAL_KEY_URL`, such as
   `https://<vault>.vault.azure.net/keys/graft-seal`) that Graft's managed

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -615,8 +614,7 @@ func (d *Desk) workQuestion(r *store.Request) string {
 	w := r.Work
 	switch {
 	case w.Consent:
-		return fmt.Sprintf("%s needs you to let it act for you, once: open %s and consent at the sign-in page. The run goes on by itself once you have.",
-			r.Template.Name, d.cfg.PublicURL+"/api/consent/"+url.PathEscape(r.Template.Name))
+		return fmt.Sprintf("%s needs your one pass through the sign-in to act for you. It happens by itself on your next visit to the hub, and the run goes on once it has.", r.Template.Name)
 	case r.State == store.StateStalled:
 		cause := "it stopped"
 		if r.Stall != nil {

@@ -65,9 +65,11 @@ type fakeDesk struct {
 	approves map[string]bool
 	// spent are the requests whose run's budget is spent, and why.
 	spent map[string]string
-	// back is where the consent asked last sends the person back; fired
-	// are the jobs the events port started, and hints the hints it gave.
+	// back is where the consent asked last sends the person back, and ask
+	// that pass as asked; fired are the jobs the events port started, and
+	// hints the hints it gave.
 	back  string
+	ask   desk.Ask
 	fired []desk.Fired
 	hints int
 }
@@ -191,23 +193,26 @@ func (f *fakeDesk) Session(_ context.Context, secret string) (string, error) {
 	}
 	return "", desk.ErrNoHandle
 }
-func (f *fakeDesk) ConsentURL(_ context.Context, person, template, back string) (string, error) {
-	if template != "writer" {
+func (f *fakeDesk) ConsentURL(_ context.Context, a desk.Ask) (string, error) {
+	if a.Template != "" && a.Template != "writer" {
 		return "", desk.ErrNoTool
 	}
-	if back != "" && !strings.HasPrefix(back, "https://vantage.example.com/") {
+	if a.Back != "" && !strings.HasPrefix(a.Back, "https://vantage.example.com/") {
 		return "", desk.ErrNoReturn
 	}
-	f.back = back
-	return "https://signin.example.com/authorize?for=" + person, nil
+	f.back, f.ask = a.Back, a
+	return "https://signin.example.com/authorize?for=" + a.Person, nil
 }
-func (f *fakeDesk) Consented(_ context.Context, person, state, code string) (desk.Consent, error) {
+func (f *fakeDesk) Holds(_ context.Context, person string) (bool, error) {
+	return person == "user@example.com", nil
+}
+func (f *fakeDesk) Consented(_ context.Context, state, code string) (desk.Consent, error) {
 	if state != "s1" || code != "c1" {
 		return desk.Consent{Back: f.back}, desk.ErrConsentRefused
 	}
 	return desk.Consent{Template: "writer", Back: f.back}, nil
 }
-func (f *fakeDesk) Declined(_ context.Context, person, state string) desk.Consent {
+func (f *fakeDesk) Declined(_ context.Context, state string) desk.Consent {
 	return desk.Consent{Template: "writer", Back: f.back}
 }
 func (f *fakeDesk) Fire(_ context.Context, fired desk.Fired) (*store.Request, bool, error) {
