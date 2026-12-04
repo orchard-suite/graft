@@ -218,8 +218,9 @@ tests:
   each person picks, as `- { name: times, choices: [morning 07:00, end
   of day 17:00] }`), `work: each` (run at every time picked), and
   `fence: own` on a personal job (its runs write only in its person's
-  own space, and none of its agent's words leave the sandbox: Graft
-  keeps counts only, GRF-5014). Graft writes them on the template's catalog entry; the hub
+  own space, and its agent's words reach only its person: Graft hands
+  them to the hub, which keeps them in the person's restricted area,
+  GRF-5014; the template needs a tool that calls the hub as its person). Graft writes them on the template's catalog entry; the hub
   that holds the installs reads and enforces them.
 - **A job** (`runs: workspace` or `runs: personal`, GRF-5010) is of the
   `work` discipline and names no `offered.kinds` and no `handed_by`: an

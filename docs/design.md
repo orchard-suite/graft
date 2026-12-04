@@ -770,9 +770,13 @@ cost, so the hub shows each job's meter from the catalog.
 none of its agent's words leave the sandbox. Graft keeps and shows only
 counts: the run's summary, what is left, and what to review become fixed
 lines, in its store, its log, the annals, and the catalog. The run's log
-names each tool called, never what the agent wrote or sent it, and its
-out/ files are not carried. The agent writes what its person must read
-in its report in their own space.
+names each tool called, never what the agent wrote or sent it. When the
+run ends, Graft hands its summary, left, review, and the text files in
+out/ to the hub that fired it, as the run's person with the run's
+headers, through the template's tool that calls the hub as its person
+(VAN-2026). The hub keeps them as the run's page in the person's
+restricted area, and the catalog gets that page's link. A report the hub
+does not take is a line left, so the run ends failed.
 
 **Scale.** Job runs take slots of their own (`limits.jobs`, eight by
 default) beside the desk's (`limits.working`), so a day's jobs for

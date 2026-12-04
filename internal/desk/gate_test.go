@@ -41,6 +41,11 @@ func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	p.bodies = append(p.bodies, string(raw))
 	p.mu.Unlock()
+	if strings.HasSuffix(r.URL.Path, "/report") {
+		// The hub keeps a fenced run's report and answers its page.
+		fmt.Fprint(w, `{"url":"https://hub.example.com/w/user-restricted/goals-run"}`)
+		return
+	}
 	fmt.Fprint(w, `{"files":["plan.docx"]}`)
 }
 

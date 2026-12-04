@@ -276,7 +276,7 @@ Write .graft-out/evidence.json, as strict JSON and nothing else:
 Say finished only when the job is done. Left is only work you could not do: anything there ends the run failed. What your next run picks up by itself is not left. Something you did and want a person to check goes in review, never in left. Never write a secret, a password, or a token in the evidence.
 `)
 	if t.Fenced() {
-		b.WriteString("\nNobody reads your evidence's words: Graft keeps only how many lines left and review hold. What your person must read, including each thing to check, goes in your report in their own space. Nothing you write to your log or to out/ leaves the sandbox either.\n")
+		b.WriteString("\nYour evidence and the text files you leave in out/ reach only your person: Graft hands them to the hub, which keeps them as this run's report in their restricted area. Anyone else sees only how many lines left and review hold.\n")
 	} else {
 		b.WriteString("\nThe summary, left, and review are shown in the catalog to whoever reads runs: name a thing by where it is (its page, item, or address), never by a person's name or words quoted from it.\n")
 	}
@@ -296,7 +296,14 @@ func (d *Desk) endJob(ctx context.Context, r *store.Request, out workOut, log io
 		w.Left = []string{"the agent did not say it is finished"}
 	}
 	if d.fenced(r) {
+		link, why := d.handReport(ctx, r, w, log)
 		keepWords(w)
+		if link != "" {
+			w.Files = []store.WorkFile{{Name: "report", URL: link}}
+		}
+		if why != "" {
+			w.Left = append(w.Left, why)
+		}
 	}
 	state, step := store.StateDone, annals.Step{Verb: "request.done"}
 	msg := "the job's run is done"
@@ -321,12 +328,12 @@ func (d *Desk) fenced(r *store.Request) bool {
 // its log, the annals, nor the catalog holds what the agent wrote: it may
 // quote what its person keeps in their restricted area (GRF-5014).
 func keepWords(w *store.Work) {
-	w.Summary = "The job's report is in its person's own space."
+	w.Summary = "The job's report is in its person's restricted area."
 	if n := len(w.Left); n > 0 {
-		w.Left = []string{fmt.Sprintf("%d %s left undone; the job's report in its person's own space says what", n, things(n))}
+		w.Left = []string{fmt.Sprintf("%d %s left undone; the job's report in its person's restricted area says what", n, things(n))}
 	}
 	if n := len(w.Review); n > 0 {
-		w.Review = []string{fmt.Sprintf("%d %s for its person to review, listed in the job's report in their own space", n, things(n))}
+		w.Review = []string{fmt.Sprintf("%d %s for its person to review, listed in the job's report in their restricted area", n, things(n))}
 	}
 }
 
