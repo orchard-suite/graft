@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.6.0](https://github.com/orchard-suite/graft/compare/v16.5.2...v16.6.0) (2026-12-04)
+
+### Features
+
+* **graft:** hold a job to its install's window ([40b5661](https://github.com/orchard-suite/graft/commit/40b56614a92cb75aaeb5b4f3e64eabde97dddbf6))
+
 ## [16.5.2](https://github.com/orchard-suite/graft/compare/v16.5.1...v16.5.2) (2026-12-04)
 
 ### Bug Fixes
