@@ -1,5 +1,11 @@
 # Changelog
 
+## [15.0.4](https://github.com/orchard-suite/graft/compare/v15.0.3...v15.0.4) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** say why the provider refused a consent ([aec613e](https://github.com/orchard-suite/graft/commit/aec613e9c402eb703dcea1efe530a2794c34561f))
+
 ## [15.0.3](https://github.com/orchard-suite/graft/compare/v15.0.2...v15.0.3) (2026-12-03)
 
 ### Bug Fixes
