@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.3.2](https://github.com/orchard-suite/graft/compare/v16.3.1...v16.3.2) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** prove the sign-in client with the pod ([6708c47](https://github.com/orchard-suite/graft/commit/6708c472e888d374a503521af85320085b1149f1))
+
 ## [16.3.1](https://github.com/orchard-suite/graft/compare/v16.3.0...v16.3.1) (2026-12-04)
 
 ### Bug Fixes
