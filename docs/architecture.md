@@ -326,8 +326,9 @@ every copy of Graft knows it. A pod per session gets it as the engine's
   go on. A job's run with no grant is refused the call, never held.
 - **The sign-in provider** is an adapter (`internal/signin`): the Entra
   agent identity adapter (`signin/entra`) trades consent with the
-  blueprint, whose credential is the pod's managed identity, and each
-  pass by the agent on-behalf-of flow. `signin.Fake` is one in memory.
+  blueprint and the sign-in client, each proving itself with the pod's
+  projected service account token, and each pass by the agent
+  on-behalf-of flow. `signin.Fake` is one in memory.
 - **The seal** (`internal/seal`) encrypts each grant with a key of its
   own and wraps that key with the vault's: a Key Vault key that never
   leaves it (`wrapkey`, `unwrapkey`), or a key file.

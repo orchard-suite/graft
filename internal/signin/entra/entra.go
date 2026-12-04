@@ -1,7 +1,6 @@
 // Package entra is the sign-in provider adapter for Microsoft Entra agent
 // identities (GRF-2009). Each agent template is an agent identity under
-// one agent identity blueprint, whose credential is a managed identity:
-// the pod's workload identity, so Graft keeps no secret for it.
+// one agent identity blueprint.
 //
 // A person passes through once: they sign in to Graft's sign-in client, an
 // ordinary app registration, for the blueprint's delegated scope, which
@@ -10,14 +9,16 @@
 // (GRF-5010). Entra lets neither a blueprint nor an agent identity sign a
 // person in (AADSTS82018), so the client does it. A pass is the agent
 // on-behalf-of flow: the grant renews the person's token to the blueprint
-// at the client; the blueprint, with its managed identity, gets an
-// exchange token for the template's agent identity; and the agent
-// identity trades the person's token for one to the product, which names
-// the agent and the person. The client's credential is the pod's own
-// projected token, which its federated credential trusts: Entra refuses a
-// token that was itself got through a federated credential, such as the
-// managed identity's, as an ordinary app's assertion (AADSTS700231). So
-// Graft keeps no secret for either.
+// at the client; the blueprint gets an exchange token for the template's
+// agent identity; and the agent identity trades the person's token for one
+// to the product, which names the agent and the person.
+//
+// The blueprint and the client each prove themselves with the token
+// Kubernetes projects into the pod, which a federated credential on each
+// trusts. Neither takes the pod's managed identity token: that token was
+// itself got through a federated credential, and Entra refuses such a
+// token as another app's assertion (AADSTS700231). So Graft keeps no
+// secret for either.
 package entra
 
 import (
@@ -55,13 +56,10 @@ type Provider struct {
 	// Scope is the delegated scope of the blueprint a person consents to,
 	// such as api://<blueprint>/access_as_user.
 	Scope string
-	// Credential is the blueprint's client assertion: a token of its
-	// managed identity for the token exchange audience.
+	// Credential is the client assertion of the blueprint and of the
+	// sign-in client: the pod's projected service account token.
 	Credential func(ctx context.Context) (string, error)
-	// ClientCredential is the sign-in client's client assertion: the
-	// pod's projected service account token.
-	ClientCredential func(ctx context.Context) (string, error)
-	HTTP             *http.Client
+	HTTP       *http.Client
 
 	mu       sync.Mutex
 	exchange map[string]token
@@ -72,8 +70,8 @@ type token struct {
 	until time.Time
 }
 
-// FromWorkload is the provider whose blueprint's credential is the pod's
-// workload identity.
+// FromWorkload is the provider whose apps prove themselves with the pod's
+// projected service account token, read afresh each time: it rotates.
 func FromWorkload(w *azure.Workload, tenant, authority, blueprint, client, scope string) *Provider {
 	if authority == "" {
 		authority = "https://login.microsoftonline.com/"
@@ -82,8 +80,7 @@ func FromWorkload(w *azure.Workload, tenant, authority, blueprint, client, scope
 		authority += "/"
 	}
 	return &Provider{Tenant: tenant, Authority: authority, Blueprint: blueprint, Client: client, Scope: scope,
-		Credential:       func(ctx context.Context) (string, error) { return w.Token(ctx, exchangeScope) },
-		ClientCredential: func(context.Context) (string, error) { return w.Assertion() }}
+		Credential: func(context.Context) (string, error) { return w.Assertion() }}
 }
 
 func (p *Provider) Name() string { return "entra" }
@@ -116,28 +113,25 @@ func (p *Provider) ConsentURL(c signin.Consent) (string, error) {
 
 // asBlueprint adds the blueprint's own client assertion to a form.
 func (p *Provider) asBlueprint(ctx context.Context, form url.Values) error {
-	cred, err := p.Credential(ctx)
-	if err != nil {
-		return fmt.Errorf("the managed identity's credential: %w", err)
-	}
-	as(form, p.Blueprint, cred)
-	return nil
+	return p.as(ctx, p.Blueprint, form)
 }
 
 // asClient adds the sign-in client's client assertion to a form.
 func (p *Provider) asClient(ctx context.Context, form url.Values) error {
-	cred, err := p.ClientCredential(ctx)
+	return p.as(ctx, p.Client, form)
+}
+
+// as adds the pod's own assertion to a form, for the app whose federated
+// credential trusts it.
+func (p *Provider) as(ctx context.Context, app string, form url.Values) error {
+	cred, err := p.Credential(ctx)
 	if err != nil {
 		return fmt.Errorf("the pod's own credential: %w", err)
 	}
-	as(form, p.Client, cred)
-	return nil
-}
-
-func as(form url.Values, app, cred string) {
 	form.Set("client_id", app)
 	form.Set("client_assertion_type", jwtBearer)
 	form.Set("client_assertion", cred)
+	return nil
 }
 
 func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (signin.Grant, error) {

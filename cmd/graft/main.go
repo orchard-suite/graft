@@ -355,7 +355,7 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 	if cfg.SignIn == config.SignInEntra {
 		wl, err := workload()
 		if err != nil {
-			return nil, nil, fmt.Errorf("GRAFT_SIGNIN=entra: the blueprint's managed identity: %w", err)
+			return nil, nil, fmt.Errorf("GRAFT_SIGNIN=entra: the pod's workload identity: %w", err)
 		}
 		provider = entra.FromWorkload(wl, cfg.SignInTenant, cfg.SignInAuthority, cfg.SignInBlueprint, cfg.SignInClient, cfg.SignInScope)
 	}

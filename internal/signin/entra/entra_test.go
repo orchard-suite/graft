@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/azure"
 	"github.com/orchard-suite/graft/internal/signin"
 )
 
@@ -38,13 +41,26 @@ func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_request")
 		return
 	}
-	as := func(app, cred string) bool {
-		return f.Get("client_id") == app && f.Get("client_assertion") == cred && f.Get("client_assertion_type") == jwtBearer
+	// The pod's managed identity trades the pod's token for its own.
+	if f.Get("client_id") == "mi-1" {
+		if f.Get("grant_type") != "client_credentials" || f.Get("client_assertion") != "pod-token" || f.Get("scope") != exchangeScope {
+			fail("invalid_client")
+			return
+		}
+		fmt.Fprint(w, `{"access_token":"mi-token","expires_in":3600}`)
+		return
 	}
-	// The blueprint trusts the managed identity. The client, an ordinary
-	// app, trusts only the pod's own token: a token got through a
-	// federated credential is no assertion for it (AADSTS700231).
-	blueprint, client := as("blueprint-1", "mi-token"), as("client-1", "pod-token")
+	// The blueprint and the client trust only the pod's own token: one got
+	// through a federated credential is no app's assertion.
+	if f.Get("client_assertion") == "mi-token" {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":"invalid_client","error_codes":[700231]}`)
+		return
+	}
+	as := func(app string) bool {
+		return f.Get("client_id") == app && f.Get("client_assertion") == "pod-token" && f.Get("client_assertion_type") == jwtBearer
+	}
+	blueprint, client := as("blueprint-1"), as("client-1")
 	switch f.Get("grant_type") {
 	case "authorization_code", "refresh_token":
 		// Entra signs a person in to an ordinary app, never to a blueprint
@@ -94,10 +110,12 @@ func provider(t *testing.T) (*Provider, *tenant) {
 	te := &tenant{}
 	srv := httptest.NewServer(te)
 	t.Cleanup(srv.Close)
-	p := &Provider{Tenant: "tenant-1", Authority: srv.URL + "/", Blueprint: "blueprint-1", Client: "client-1", Scope: "api://blueprint-1/access_as_user",
-		Credential:       func(context.Context) (string, error) { return "mi-token", nil },
-		ClientCredential: func(context.Context) (string, error) { return "pod-token", nil }}
-	return p, te
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("pod-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := &azure.Workload{TenantID: "tenant-1", ClientID: "mi-1", TokenFile: file, Authority: srv.URL + "/"}
+	return FromWorkload(w, "tenant-1", srv.URL, "blueprint-1", "client-1", "api://blueprint-1/access_as_user"), te
 }
 
 func TestAPersonSignsInToTheClientAndEachPassIsTheAgentOnBehalfOfThem(t *testing.T) {
