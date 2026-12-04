@@ -257,15 +257,47 @@ func queryOf(q any) (url.Values, string) {
 			values.Set(k, fmt.Sprint(v))
 		}
 	case string:
+		if why := queryShape(q); why != "" {
+			return nil, why
+		}
 		parsed, err := url.ParseQuery(q)
 		if err != nil {
-			return nil, "query is name=value pairs joined by &, each value URL-encoded"
+			return nil, queryRefusal
 		}
 		values = parsed
 	default:
 		return nil, "query is name=value pairs joined by &"
 	}
 	return values, ""
+}
+
+const queryRefusal = "query is name=value pairs joined by &, each value URL-encoded"
+
+// queryShape refuses query text that is not name=value pairs, such as
+// JSON, which the product would read as one name with no value. Where the
+// text is a flat JSON object, it shows the same query as pairs.
+func queryShape(q string) string {
+	text := strings.TrimSpace(q)
+	bad := strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[")
+	for _, pair := range strings.Split(q, "&") {
+		bad = bad || (pair != "" && !strings.Contains(pair, "="))
+	}
+	if !bad {
+		return ""
+	}
+	var flat map[string]any
+	if json.Unmarshal([]byte(text), &flat) != nil || len(flat) == 0 {
+		return queryRefusal
+	}
+	values := url.Values{}
+	for k, v := range flat {
+		switch v.(type) {
+		case map[string]any, []any, nil:
+			return queryRefusal
+		}
+		values.Set(k, fmt.Sprint(v))
+	}
+	return "query is name=value pairs joined by &; send " + values.Encode()
 }
 
 // bodyOf is a call's JSON body: a value from a tool's JSON inputs, or the

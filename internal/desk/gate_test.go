@@ -178,6 +178,30 @@ func TestACallFromTheHandleSendsItsTextQueryAndBodyAsTheyAre(t *testing.T) {
 	}
 }
 
+func TestTheGateRefusesAQueryThatIsNotNameValuePairs(t *testing.T) {
+	fx, _, p := gateFixture(t)
+	tool := fx.d.prog.Agents[0].Tool("files")
+	for query, want := range map[string]string{
+		`{"address":"a b"}`:         "query is name=value pairs joined by &; send address=a+b",
+		` {"top": 5, "skip": 10}`:   "query is name=value pairs joined by &; send skip=10&top=5",
+		`{"filter": {"name": "x"}}`: queryRefusal,
+		`["address", "a"]`:          queryRefusal,
+		"address":                   queryRefusal,
+		"top=5&address":             queryRefusal,
+	} {
+		_, _, _, _, why := toolCall(tool, map[string]any{"path": "/v1.0/me/drive/root", "query": query})
+		if why != want {
+			t.Errorf("query %q: refused with %q, want %q", query, why, want)
+		}
+	}
+	if _, _, q, _, why := toolCall(tool, map[string]any{"path": "/v1.0/me/drive/root", "query": "address=a%20b&flag="}); why != "" || q.Get("address") != "a b" || !q.Has("flag") {
+		t.Errorf("pairs refused: %q %v", why, q)
+	}
+	if len(p.calls) != 0 {
+		t.Error("a refused call reached the product")
+	}
+}
+
 func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	fx, provider, _ := gateFixture(t)
 	ctx := context.Background()
