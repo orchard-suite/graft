@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -561,5 +562,38 @@ func TestATemplateWrittenBeforeGraftKeptItsReachIsNotVettedAgain(t *testing.T) {
 	}
 	if got := strings.Join(fx.hub.templates, "\n"); got != "brief-writer@2 tested=passed vet=false" {
 		t.Fatalf("entries written:\n%s", got)
+	}
+}
+
+// failingOpen fails to open a sandbox until told otherwise.
+type failingOpen struct {
+	Sandboxes
+	fail bool
+}
+
+func (f *failingOpen) Open(ctx context.Context, b BoxFor) (*Box, error) {
+	if f.fail {
+		return nil, errors.New("ask the sandbox's run: orrery: 404 Unknown action")
+	}
+	return f.Sandboxes.Open(ctx, b)
+}
+
+func TestATestTheSandboxCouldNotRunIsNoResultAndRunsAgain(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	boxes := &failingOpen{Sandboxes: fx.d.boxes, fail: true}
+	fx.d.boxes = boxes
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Hello there.")
+		return nil
+	}
+	ctx := context.Background()
+	fx.d.KeepTemplates(ctx)
+	if res, err := fx.st.TemplateTest(ctx, "brief-writer", 2); err != nil || res != nil {
+		t.Fatalf("a sandbox that would not open was kept as the version's test: %+v %v", res, err)
+	}
+	boxes.fail = false
+	fx.d.KeepTemplates(ctx)
+	if res, err := fx.st.TemplateTest(ctx, "brief-writer", 2); err != nil || res == nil || !res.Passed {
+		t.Fatalf("the next pass did not test it again: %+v %v", res, err)
 	}
 }

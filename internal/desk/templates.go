@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -121,9 +122,15 @@ func (d *Desk) testTemplates(ctx context.Context) {
 		if res != nil {
 			continue
 		}
-		got := d.testTemplate(ctx, t)
+		got, err := d.testTemplate(ctx, t)
 		if ctx.Err() != nil {
 			return
+		}
+		if err != nil {
+			// The sandbox, its session, or its run failed, not the
+			// template: nothing is kept, so the next pass tests it again.
+			d.log.Warn("template not tested; trying again on the next pass", "template", t.Key(), "error", err)
+			continue
 		}
 		if err := d.store.PutTemplateTest(ctx, got); err != nil {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
@@ -164,17 +171,15 @@ func testState(res *store.TemplateTest) string {
 // testTemplate runs each test task of a template's version in a sandbox
 // of its image, with its instructions and model and no tools, and checks
 // each answer holds every word it must. Each prompt is kept with what it
-// spent, under the template.
-func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.TemplateTest {
+// spent, under the template. An error is a fault of what runs the tests
+// (the session, the sandbox, the runtime), never of the template, so it
+// is no result.
+func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.TemplateTest, error) {
 	res := store.TemplateTest{Name: t.Name, Version: t.Version, At: d.now().UTC(), Passed: true}
 	id := fmt.Sprintf("test-%s-%d", t.Name, t.Version)
 	home := filepath.Join(d.cfg.WorkDir, "tests", id)
-	fail := func(err error) store.TemplateTest {
-		res.Passed = false
-		for range t.Tests {
-			res.Tasks = append(res.Tasks, store.TaskTest{Error: clip(err.Error(), 300)})
-		}
-		return res
+	fail := func(err error) (store.TemplateTest, error) {
+		return store.TemplateTest{}, err
 	}
 	secret, err := d.openSession(ctx, store.TemplateRequest(t.Name))
 	if err != nil {
@@ -214,6 +219,9 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.Temp
 		if err := d.store.AddAgentRun(context.WithoutCancel(ctx), &a); err != nil {
 			d.log.Error("agent run not kept", "template", t.Key(), "error", err)
 		}
+		if runErr != nil && !errors.Is(runErr, runtime.ErrBudget) && !errors.Is(runErr, runtime.ErrTimeout) {
+			return fail(fmt.Errorf("task %d: %w", i+1, runErr))
+		}
 		tt := store.TaskTest{Passed: true}
 		w := &capWriter{max: maxOut}
 		if err := box.WS.Get(ctx, answer, w); err != nil {
@@ -233,7 +241,7 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) store.Temp
 		res.Passed = res.Passed && tt.Passed
 		res.Tasks = append(res.Tasks, tt)
 	}
-	return res
+	return res, nil
 }
 
 // modelFor is the model a change run uses: its template's, or Graft's own

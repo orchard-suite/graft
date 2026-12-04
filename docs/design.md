@@ -801,7 +801,9 @@ at once, and the model provider's rate for the estate's key.
 
 **Versions and test tasks.** A template carries a version and test tasks,
 each with words its answer must hold. Graft runs a version's tests once, in
-a sandbox of its image, and keeps how they went. A version serves its
+a sandbox of its image, and keeps how they went. A test the sandbox,
+its session, or its runtime could not run is no result: Graft keeps
+nothing and tests the version again on its next pass. A version serves its
 first group (`release`) alone until its tests pass, then everyone the
 template lets hand it work.
 
