@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,18 @@ const (
 )
 
 var runsKinds = []string{RunsItem, RunsWorkspace, RunsPersonal}
+
+// What a job says of itself to the hub that installs it (GRF-5010).
+const (
+	// WorkEach runs a job at every time its person picked, work or not.
+	WorkEach = "each"
+	// FenceOwn holds a job's writes to its person's own space, which the
+	// hub that holds the install enforces.
+	FenceOwn = "own"
+)
+
+// fitKind is a kind of space a job may be installed in, as the hub reads it.
+var fitKind = regexp.MustCompile(`^(personal|team|program|(program|scope|workspace):[A-Za-z0-9][A-Za-z0-9._-]*)$`)
 
 // How a tool gets its authority (GRF-2009).
 const (
@@ -120,6 +133,18 @@ type Template struct {
 	Release []Grant `yaml:"release"`
 	// Tests are the version's test tasks, each with a known answer.
 	Tests []TestTask `yaml:"tests"`
+	// Fits are the kinds of space a job may be installed in: personal,
+	// team, program, program:<key>, scope:<key>, or workspace:<slug>. A
+	// job that names none fits anywhere.
+	Fits []string `yaml:"fits"`
+	// Settings are what each person picks values for, in the hub.
+	Settings []Setting `yaml:"settings"`
+	// Work says what counts as work for a job: WorkEach, or left out for
+	// only when something changed.
+	Work string `yaml:"work"`
+	// Fence says where a job's runs may write: FenceOwn, or left out for
+	// wherever its person may.
+	Fence string `yaml:"fence"`
 
 	// File is where the template was read from.
 	File string `yaml:"-"`
@@ -156,6 +181,24 @@ type TemplateTool struct {
 	SendsOut bool `yaml:"sends_out"`
 	// Inputs names the tool's inputs, for the agent.
 	Inputs map[string]string `yaml:"inputs"`
+}
+
+// Setting is one thing each person picks for a job, and its choices. A
+// choice of the setting `times` ends in the clock time it runs at, as
+// `morning 07:00`.
+type Setting struct {
+	Name    string   `yaml:"name"`
+	Choices []string `yaml:"choices"`
+}
+
+// SettingsLine is the settings as the catalog entry says them:
+// `times: morning 07:00, end of day 17:00; tone: short, full`.
+func (t *Template) SettingsLine() string {
+	var parts []string
+	for _, s := range t.Settings {
+		parts = append(parts, s.Name+": "+strings.Join(s.Choices, ", "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Offered says which items a template may be handed. Which workspaces run
@@ -380,10 +423,45 @@ func (t *Template) check() error {
 			}
 		}
 	}
+	if err := t.checkJobFields(); err != nil {
+		return err
+	}
 	for i, tt := range t.Tests {
 		if strings.TrimSpace(tt.Task) == "" || len(tt.Expect) == 0 {
 			return fmt.Errorf("test %d: a task and the words its answer must hold", i+1)
 		}
+	}
+	return nil
+}
+
+// checkJobFields checks what a job says of itself to the hub: where it
+// fits, what each person picks, what counts as work, and its fence.
+func (t *Template) checkJobFields() error {
+	if !t.Job() && (len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "") {
+		return fmt.Errorf("runs %s: fits, settings, work, and fence are a job's", t.Runs)
+	}
+	for _, f := range t.Fits {
+		if !fitKind.MatchString(f) {
+			return fmt.Errorf("fits %q: want personal, team, program, program:<key>, scope:<key>, or workspace:<slug>", f)
+		}
+	}
+	names := map[string]bool{}
+	for _, s := range t.Settings {
+		if !slug.MatchString(s.Name) || names[s.Name] || len(s.Choices) == 0 {
+			return fmt.Errorf("setting %q: want a slug, once, with its choices", s.Name)
+		}
+		names[s.Name] = true
+		for _, c := range s.Choices {
+			if strings.TrimSpace(c) == "" || strings.ContainsAny(c, ";,") {
+				return fmt.Errorf("setting %s: choice %q: a few words, with no comma or semicolon", s.Name, c)
+			}
+		}
+	}
+	if t.Work != "" && t.Work != WorkEach {
+		return fmt.Errorf("work %q: want %s, or leave it out", t.Work, WorkEach)
+	}
+	if t.Fence != "" && (t.Fence != FenceOwn || t.Runs != RunsPersonal) {
+		return fmt.Errorf("fence %q: want %s, on a personal job", t.Fence, FenceOwn)
 	}
 	return nil
 }

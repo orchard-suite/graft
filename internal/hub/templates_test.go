@@ -359,3 +359,19 @@ func TestAJobsRunNamesItsWorkspaceInstallPersonAndModel(t *testing.T) {
 		t.Errorf("a workspace job's run: %v", put)
 	}
 }
+
+func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	src := strings.NewReplacer("handed_by: [{ values: [lead@example.com] }]\n", "", "offered: { kinds: [CR] }\n", "runs: personal\nfits: [personal]\nsettings: [{ name: times, choices: [morning 07:00, end of day 17:00] }]\nwork: each\nfence: own\n").Replace(tmpl)
+	tm, err := program.ParseTemplate([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PutTemplate(context.Background(), tm, "passed", false); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
+	if f["fits"] != "personal" || f["settings"] != "times: morning 07:00, end of day 17:00" || f["work"] != "each" || f["fence"] != "own" {
+		t.Fatalf("the job's entry says %v", f)
+	}
+}

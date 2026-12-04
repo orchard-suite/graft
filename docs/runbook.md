@@ -208,6 +208,14 @@ tests:
   `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file each, named for the template.
   Graft refuses to start without one for a template run on items. A job
   needs none unless it has a hub tool (below).
+- **What a job says to the hub.** A job may name `fits` (the kinds of
+  space it may be installed in: `personal`, `team`, `program`,
+  `program:<key>`, `scope:<key>`, `workspace:<slug>`), `settings` (what
+  each person picks, as `- { name: times, choices: [morning 07:00, end
+  of day 17:00] }`), `work: each` (run at every time picked), and
+  `fence: own` on a personal job (its runs write only in its person's
+  own space). Graft writes them on the template's catalog entry; the hub
+  that holds the installs reads and enforces them.
 - **A job** (`runs: workspace` or `runs: personal`, GRF-5010) is of the
   `work` discipline and names no `offered.kinds` and no `handed_by`: an
   admin installs it into a workspace in Vantage, and the install says who

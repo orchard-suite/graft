@@ -20,6 +20,7 @@ import (
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // The gate gives each tool call its authority (GRF-2009). It is the
@@ -169,6 +170,11 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 	}
 	req.Header.Set("Authorization", "Bearer "+pass.Token)
 	req.Header.Set("Accept", "application/json")
+	if r.Job != nil && r.Job.Run != "" {
+		// The pass says who; these say which run of which install calls.
+		req.Header.Set(vantage.RunHeader, r.Job.Run)
+		req.Header.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

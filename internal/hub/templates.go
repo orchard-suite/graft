@@ -49,10 +49,14 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"discipline": text("Discipline", "change: the desk for a repository, with every gate. work: does the work, proves each line it is done when, and a person accepts it."),
 			"runs": map[string]any{"type": "string", "title": "Runs", "enum": []string{program.RunsItem, program.RunsWorkspace, program.RunsPersonal},
 				"description": "How it runs: item, handed an item by a person; workspace, a workspace job an install fires; personal, a personal job an install fires for each person it names."},
-			"reach":   text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
-			"tools":   text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
-			"offered": text("Offered on", "The work kinds whose items it may be handed."),
-			"tested":  text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says so when its model has no entry or no price in the catalog."),
+			"reach":    text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
+			"tools":    text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
+			"offered":  text("Offered on", "The work kinds whose items it may be handed."),
+			"fits":     text("Fits", "The kinds of space a job may be installed in; none fits anywhere."),
+			"settings": text("Settings", "What each person picks for a job, and the choices of each."),
+			"work":     text("Work", "each: a job runs at every time its person picked. Empty: only when something changed."),
+			"fence":    text("Fence", "own: a job's runs write only in its person's own space, which the hub that holds the install enforces. Empty: wherever its person may."),
+			"tested":   text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says so when its model has no entry or no price in the catalog."),
 		},
 	}
 	fields, relations := bp["fields"].(map[string]any), map[string]any{}
@@ -178,7 +182,8 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested strin
 	sort.Strings(reach)
 	state := tested + h.missingLinks(ctx, t)
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "runs": t.Runs,
-		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state}
+		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state,
+		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence}
 	relations := map[string]any{}
 	if model := h.prog.ModelEntity(t.Model); model != "" {
 		relations["model"] = model

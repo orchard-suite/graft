@@ -204,3 +204,28 @@ func TestOnlyAWorkspaceJobCallsTheHubAsItsOwnAgentWithinThePathsItNames(t *testi
 		}
 	}
 }
+
+func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
+	said := strings.Replace(job, "tests:", "fits: [personal, 'program:SHOP']\nsettings:\n- { name: times, choices: [morning 07:00, end of day 17:00] }\n- { name: tone, choices: [short, full] }\nwork: each\nfence: own\ntests:", 1)
+	tm, err := ParseTemplate([]byte(said))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(tm.Fits, "; ") != "personal; program:SHOP" || tm.SettingsLine() != "times: morning 07:00, end of day 17:00; tone: short, full" || tm.Work != WorkEach || tm.Fence != FenceOwn {
+		t.Fatalf("the job says %+v", tm)
+	}
+	for name, src := range map[string]string{
+		"a kind of space nobody has":     strings.Replace(said, "fits: [personal,", "fits: [everywhere,", 1),
+		"a setting with no choices":      strings.Replace(said, "choices: [short, full]", "choices: []", 1),
+		"a setting named twice":          strings.Replace(said, "name: tone", "name: times", 1),
+		"a choice the hub would split":   strings.Replace(said, "choices: [short, full]", "choices: ['short; full']", 1),
+		"work nobody counts":             strings.Replace(said, "work: each", "work: often", 1),
+		"a fence nobody holds":           strings.Replace(said, "fence: own", "fence: team", 1),
+		"a fenced workspace job":         strings.NewReplacer("runs: personal", "runs: workspace", "- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }\n", "").Replace(said),
+		"a template run on items fenced": strings.Replace(writer, "tests:", "fence: own\ntests:", 1),
+	} {
+		if _, err := ParseTemplate([]byte(src)); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}

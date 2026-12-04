@@ -24,6 +24,15 @@ import (
 // template agent's installs token to that install's workspace.
 const InstallHeader = "X-Vantage-Install"
 
+// RunHeader names the hub's run a call belongs to, and RunKindHeader says
+// it is a background run of an install (`routine:<install>`). A job's call
+// as its person carries both, so the hub holds the call to what the
+// install lets its runs do.
+const (
+	RunHeader     = "X-Vantage-Run"
+	RunKindHeader = "X-Vantage-Run-Kind"
+)
+
 // Door is a template's own agent at the hub, for a workspace job's hub
 // tools.
 type Door interface {

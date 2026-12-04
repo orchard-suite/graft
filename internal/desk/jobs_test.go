@@ -116,6 +116,10 @@ func TestAnInstallsFireRunsItsJobForItsPersonUnderTheInstallsConsentAndModel(t *
 	if answer.State != "succeeded" || len(p.calls) != 1 || !strings.Contains(p.calls[0], "Bearer pass-") {
 		t.Fatalf("the call as the person: %+v %v", answer, p.calls)
 	}
+	// The call names the hub's run and its install, so the hub holds it to what the install lets a run do.
+	if p.runs[0] != "job-ins_1-01 routine:ins_1" {
+		t.Fatalf("the call named its run as %q", p.runs[0])
+	}
 	if model := fx.rt.models[fx.d.key(r, "work")]; model != "claude-haiku-5-5" {
 		t.Errorf("the run used %s; the install's model wins", model)
 	}
