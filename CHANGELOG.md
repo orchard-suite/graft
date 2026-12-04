@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.5.0](https://github.com/orchard-suite/graft/compare/v16.4.4...v16.5.0) (2026-12-04)
+
+### Features
+
+* **graft:** hand a fenced run's report to the hub ([e30bc63](https://github.com/orchard-suite/graft/commit/e30bc63e0de2c9db840e0e9615e9ca9836bf9bdb))
+
 ## [16.4.4](https://github.com/orchard-suite/graft/compare/v16.4.3...v16.4.4) (2026-12-04)
 
 ### Bug Fixes
