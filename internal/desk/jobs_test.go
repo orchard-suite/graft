@@ -313,3 +313,27 @@ func TestJobsTakeSlotsOfTheirOwnSoADaysJobsHoldUpNoRequest(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestAJobThatAsksItsPersonToLookEndsDoneAndShowsWhatToLookAt(t *testing.T) {
+	fx, _ := jobFixture(t)
+	ctx := context.Background()
+	fx.rt.work = func(dir, prompt string) error {
+		if !strings.Contains(prompt, `"review"`) || !strings.Contains(prompt, "never in left") {
+			t.Errorf("the brief does not say where review goes: %s", prompt)
+		}
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Moved 27 pages.", Review: []string{"a page that may be private"}})
+		return nil
+	}
+	r, _, err := fx.d.Fire(ctx, fired("user@example.com", "job-ins_1-09"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = fx.work(r)
+	if r.State != store.StateDone || r.Error != "" || len(r.Work.Review) != 1 {
+		t.Fatalf("the job's run ended %s error %q review %v", r.State, r.Error, r.Work.Review)
+	}
+	last := fx.hub.runEntries[len(fx.hub.runEntries)-1]
+	if !strings.Contains(last.Summary, "Moved 27 pages.") || !strings.Contains(last.Summary, "- a page that may be private") {
+		t.Errorf("the run's entry does not show what to look at: %q", last.Summary)
+	}
+}

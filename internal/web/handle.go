@@ -64,6 +64,7 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request, req *store.R
 	}
 	res, err := s.desk.CallTool(r.Context(), req, r.PathValue("id"), in.Env, in.Inputs)
 	if errors.Is(err, desk.ErrNoTool) {
+		s.log.WarnContext(r.Context(), "tool call refused", "request", req.ID, "tool", r.PathValue("id"), "reason", err.Error())
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}

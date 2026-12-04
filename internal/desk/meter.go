@@ -2,6 +2,8 @@ package desk
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -200,6 +202,15 @@ func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend)
 			run.Tasks = append(run.Tasks, hub.Task{Text: l.Text, Proven: l.Evidence != nil})
 		}
 		run.Summary = w.Summary
+		if len(w.Review) > 0 {
+			var b strings.Builder
+			b.WriteString(w.Summary)
+			b.WriteString("\n\n### For you to look at\n\n")
+			for _, l := range w.Review {
+				fmt.Fprintf(&b, "- %s\n", l)
+			}
+			run.Summary = strings.TrimSpace(b.String())
+		}
 		if n := len(w.Files); n > 0 {
 			run.OutputURL = w.Files[n-1].URL
 		}

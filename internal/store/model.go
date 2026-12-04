@@ -307,9 +307,11 @@ type Work struct {
 	Round   int    `json:"round"`
 	Summary string `json:"summary,omitempty"`
 	// Left is what the agent said is not done, when it stopped short.
-	Left  []string   `json:"left,omitempty"`
-	Files []WorkFile `json:"files,omitempty"`
-	Acts  []Act      `json:"acts,omitempty"`
+	Left []string `json:"left,omitempty"`
+	// Review is what a job's agent did and asks its person to look at.
+	Review []string   `json:"review,omitempty"`
+	Files  []WorkFile `json:"files,omitempty"`
+	Acts   []Act      `json:"acts,omitempty"`
 	// Asked is what a person said sending the result back, oldest first.
 	Asked []Note `json:"asked,omitempty"`
 	// Suspended is the run's sandbox while it waits for its person,

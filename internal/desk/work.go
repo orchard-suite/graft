@@ -76,6 +76,9 @@ type workOut struct {
 	Summary  string     `json:"summary"`
 	Lines    []workLine `json:"lines"`
 	Left     []string   `json:"left"`
+	// Review is what a job's agent did and wants its person to look at.
+	// It never makes a run unfinished.
+	Review []string `json:"review"`
 }
 
 type workLine struct {

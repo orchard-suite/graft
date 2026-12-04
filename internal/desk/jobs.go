@@ -23,7 +23,8 @@ import (
 // install is the consent: nobody grants a standing delegation. The
 // install's model wins over the template's. A job's run is a work run with
 // no item: it ends done when its agent says it finished with nothing left,
-// and failed otherwise. It has nobody to ask, so an act that waits for a
+// and failed otherwise. What the agent asks its person to look at is not
+// left work, so it never fails a run. It has nobody to ask, so an act that waits for a
 // person is refused, never held.
 
 // JobFired is the type of the event an install's fire sends.
@@ -270,9 +271,9 @@ func jobBrief(r *store.Request, t *program.Template) string {
 
 Write .graft-out/evidence.json, as strict JSON and nothing else:
 
-{"finished": true, "summary": "what you did", "left": ["what is not done, if anything"]}
+{"finished": true, "summary": "what you did", "left": ["what is not done, if anything"], "review": ["what you did that your person should look at, if anything"]}
 
-Say finished only when the job is done. Never write a secret, a password, or a token in the evidence.
+Say finished only when the job is done. Left is only work you could not do: anything there ends the run failed. Something you did and want a person to check goes in review, never in left. Never write a secret, a password, or a token in the evidence.
 `)
 	return b.String()
 }
@@ -285,6 +286,7 @@ func (d *Desk) endJob(ctx context.Context, r *store.Request, out workOut, log io
 	w := r.Work
 	w.Summary = clip(strings.TrimSpace(out.Summary), 2000)
 	w.Left = clipAll(out.Left, 300)
+	w.Review = clipAll(out.Review, 300)
 	if !out.Finished && len(w.Left) == 0 {
 		w.Left = []string{"the agent did not say it is finished"}
 	}

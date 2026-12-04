@@ -755,9 +755,11 @@ why. Who may do what on an item stays the hub's to judge on every call:
 a move only a person may make is refused there.
 
 **A job's run** is a work run with no item. Its agent is told what fired
-it and whom it works for, and writes what it did and what is left. It ends
-done when it finished with nothing left, and failed otherwise, or when a
-stage fails; a job has nobody to retry it, so its next fire is the next
+it and whom it works for, and writes what it did, what is left, and what
+it asks its person to look at. It ends done when it finished with nothing
+left, and failed otherwise, or when a stage fails. What it asks its person
+to look at is not left work: it never fails a run, and the run's entry
+shows it under its summary. A job has nobody to retry it, so its next fire is the next
 try. It has nobody to ask either, so an act of a tool in `waits_for` is
 refused, never held. Each run's `agent_run` entry names its workspace,
 install, person, the hub's run id, its trigger, and its model, beside its
