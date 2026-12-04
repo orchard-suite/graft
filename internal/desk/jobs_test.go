@@ -318,7 +318,7 @@ func TestAJobThatAsksItsPersonToLookEndsDoneAndShowsWhatToLookAt(t *testing.T) {
 	fx, _ := jobFixture(t)
 	ctx := context.Background()
 	fx.rt.work = func(dir, prompt string) error {
-		if !strings.Contains(prompt, `"review"`) || !strings.Contains(prompt, "never in left") {
+		if !strings.Contains(prompt, `"review"`) || !strings.Contains(prompt, "never in left") || !strings.Contains(prompt, "never by a person's name") {
 			t.Errorf("the brief does not say where review goes: %s", prompt)
 		}
 		writeEvidence(t, dir, workOut{Finished: true, Summary: "Moved 27 pages.", Review: []string{"a page that may be private"}})

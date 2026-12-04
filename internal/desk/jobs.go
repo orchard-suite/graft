@@ -273,7 +273,7 @@ Write .graft-out/evidence.json, as strict JSON and nothing else:
 
 {"finished": true, "summary": "what you did", "left": ["what is not done, if anything"], "review": ["what you did that your person should look at, if anything"]}
 
-Say finished only when the job is done. Left is only work you could not do: anything there ends the run failed. Something you did and want a person to check goes in review, never in left. Never write a secret, a password, or a token in the evidence.
+Say finished only when the job is done. Left is only work you could not do: anything there ends the run failed. Something you did and want a person to check goes in review, never in left. The summary, left, and review are shown in the catalog to whoever reads runs: name a thing by where it is (its page, item, or address), never by a person's name or words quoted from it. Never write a secret, a password, or a token in the evidence.
 `)
 	return b.String()
 }
