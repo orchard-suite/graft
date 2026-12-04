@@ -279,7 +279,7 @@ func (d *Desk) CallTool(ctx context.Context, r *store.Request, id, env string, i
 			return nil, err
 		}
 		step.Outcome, step.Reason = annals.Refused, why
-		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", fmt.Sprintf("%s (%s): refused", id, env), why)
+		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", fmt.Sprintf("%s (%s): refused", id, env), d.kept(r, why))
 		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
 		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
 	}
@@ -289,7 +289,7 @@ func (d *Desk) CallTool(ctx context.Context, r *store.Request, id, env string, i
 		}
 	}
 	title := fmt.Sprintf("%s (%s): %s", id, env, answer.State)
-	n, err := d.store.AddEvidence(ctx, r.ID, "tool", title, answer.Text)
+	n, err := d.store.AddEvidence(ctx, r.ID, "tool", title, d.kept(r, answer.Text))
 	if err != nil {
 		return nil, err
 	}
@@ -306,6 +306,10 @@ func (d *Desk) AddEvidence(ctx context.Context, r *store.Request, ref, note stri
 	ref, note = strings.TrimSpace(ref), strings.TrimSpace(note)
 	if ref == "" || note == "" {
 		return 0, errors.New("evidence needs where it is and what it shows")
+	}
+	if d.fenced(r) {
+		// A fenced job's note may quote what its person keeps (GRF-5014).
+		return d.store.AddEvidence(ctx, r.ID, "code", "a note", d.kept(r, note))
 	}
 	return d.store.AddEvidence(ctx, r.ID, "code", clip(ref, 300), clip(note, 8000))
 }
