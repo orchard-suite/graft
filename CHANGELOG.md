@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.5.2](https://github.com/orchard-suite/graft/compare/v16.5.1...v16.5.2) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** keep no notes from a fenced job ([4998990](https://github.com/orchard-suite/graft/commit/49989900ec59a1f10a5206adfc1c53def19a0114))
+
 ## [16.5.1](https://github.com/orchard-suite/graft/compare/v16.5.0...v16.5.1) (2026-12-04)
 
 ### Bug Fixes
