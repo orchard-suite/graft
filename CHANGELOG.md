@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.2.0](https://github.com/orchard-suite/graft/compare/v16.1.0...v16.2.0) (2026-12-04)
+
+### Features
+
+* **graft:** a job says where it fits and its fence ([3bb0609](https://github.com/orchard-suite/graft/commit/3bb060951f429980ff7988d4714a51e46429490e))
+
 ## [16.1.0](https://github.com/orchard-suite/graft/compare/v16.0.0...v16.1.0) (2026-12-04)
 
 ### Features
