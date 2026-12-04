@@ -39,6 +39,16 @@ type Install struct {
 	// Guidance is what the workspace's owner wrote for its runs.
 	Acts     string `json:"acts"`
 	Guidance string `json:"guidance"`
+	// Budget is what the install's runs may spend over a rolling window,
+	// as the hub sets it on the install; nil when it sets none (VAN-3119).
+	Budget *InstallBudget `json:"budget"`
+}
+
+// InstallBudget is an install's budget: Amount US dollars per window,
+// Per whole days or hours, as 7d or 36h.
+type InstallBudget struct {
+	Amount float64 `json:"amount"`
+	Per    string  `json:"per"`
 }
 
 // How an install lets its job act, as the hub's setting names it.

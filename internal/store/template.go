@@ -67,6 +67,16 @@ func (s *Store) TemplateSpend(ctx context.Context, name string, since time.Time)
 	return usd, err
 }
 
+// InstallSpend is what every run an install fired spent since t, in US
+// dollars, as the runtime reported.
+func (s *Store) InstallSpend(ctx context.Context, install string, since time.Time) (float64, error) {
+	var usd float64
+	err := s.queryRow(ctx, `SELECT coalesce(sum((a.doc->>'costUsd')::float8), 0) FROM agent_runs a
+		JOIN requests r ON r.id = a.request
+		WHERE a.at >= $2 AND r.doc->'job'->>'install' = $1`, install, since.UTC()).Scan(&usd)
+	return usd, err
+}
+
 // RunsAtWork counts a person's requests under a template, other than
 // except, that are at work: neither ended nor waiting on a person. A run
 // that waits holds no sandbox, so it holds no place under the cap.

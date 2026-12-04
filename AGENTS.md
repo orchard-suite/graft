@@ -111,7 +111,9 @@ never restate it.
   that cannot be undone, that sends something out, that the template
   holds, or of a template with all three risks waits for that person, held
   by the gate and let through once for the inputs they read. Runs per
-  person, a run's budget, and the template's window hold every run. A
+  person, a run's budget, and the template's window hold every run; a
+  job whose install has a budget is held to the install's window in its
+  place, and never past the template's run budget (GRF-5015). A
   version serves its first group until its test tasks pass (GRF-5009).
 - A template says how it runs: handed an item, a workspace job, or a
   personal job. Where a job runs is the hub's install, never the

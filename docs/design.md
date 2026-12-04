@@ -632,8 +632,10 @@ put on its item go back in its `out/`. A change run keeps its place in
 its commits, as before.
 
 **Three caps.** Runs at once for each person, a budget for each run (the
-gate stops a run at it), and a budget for each template in a window.
-Past a cap the run waits, and its item says why.
+gate stops a run at it), and a budget for each template in a window; a
+job whose install has a budget of its own is held to the install's window
+in place of the template's (GRF-5015). Past a cap the run waits, and its
+item says why.
 
 **In the catalog.** Each template is a catalog entry, with its version,
 its owner, and what it may reach, and so is each of its runs. A new
@@ -696,7 +698,7 @@ the items' sweep: an item is still read from the change feed.
 **The install, read back.** The event decides nothing alone. Graft reads
 the install from the hub with its own token, `GET
 /api/v1/installs/{id}?person=<address>`, which answers `{ id, template,
-workspace, mode, model, on, by, person: { address, on } | null, acts, guidance }`: `on`
+workspace, mode, model, budget: { amount, per } | null, on, by, person: { address, on } | null, acts, guidance }`: `on`
 and `by` say whether a workspace job is on and who turned it on (its
 owner or an admin), and `person` says whether the install names the
 person asked about and whether the job is on for them. The run starts only
@@ -734,6 +736,15 @@ holds no grant is refused the call, and its run says so.
 
 **The model.** The install's model wins over the template's; it must be a
 Claude model. A change takes effect on the next run.
+
+**The budget.** The install's budget wins over the template's window
+(GRF-5015): where the hub sets one, a job's run waits once the install's
+runs spent `amount` US dollars within the last `per` (whole days or
+hours, as `7d`), whatever the template's window says. An admin raises it
+in the hub for a catch-up and lowers it to hold a job back, with no change
+to the template. With none, the template's window holds. The cap on one
+run stays the template's. Graft keeps the budget on the request at the
+fire, so a change reaches the next run; a budget it cannot read is none.
 
 **Working the hub's items** (GRF-5012). A workspace job may work the
 items of the workspace its install is in, as its template's own agent: a

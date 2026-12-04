@@ -325,7 +325,7 @@ func (w *Wait) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&s); err != nil {
 		return err
 	}
-	got, err := parseWait(s)
+	got, err := ParseWait(s)
 	if err != nil {
 		return err
 	}
@@ -333,7 +333,8 @@ func (w *Wait) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-func parseWait(s string) (Wait, error) {
+// ParseWait reads a wait as whole days, as 7d, or a duration, as 36h.
+func ParseWait(s string) (Wait, error) {
 	s = strings.TrimSpace(s)
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(days)

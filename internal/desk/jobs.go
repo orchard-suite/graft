@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 
@@ -149,7 +150,7 @@ func (d *Desk) Fire(ctx context.Context, f Fired) (*store.Request, bool, error) 
 		Template: &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline},
 		Work:     &store.Work{},
 		Job: &store.Job{Install: in.ID, Workspace: in.Workspace, Mode: f.Mode, Person: f.Person, By: strings.ToLower(in.By),
-			Run: f.Run, Event: clip(f.Event, 200), Trigger: clip(f.Trigger, 300), Model: in.Model, Acts: actsOf(in.Acts), Guidance: guidance}}}
+			Run: f.Run, Event: clip(f.Event, 200), Trigger: clip(f.Trigger, 300), Model: in.Model, Acts: actsOf(in.Acts), Guidance: guidance, Budget: d.budgetOf(in)}}}
 	if err := d.store.CreateJob(ctx, r); errors.Is(err, store.ErrDuplicate) {
 		got, err := d.store.ByJobRun(ctx, f.Run)
 		return got, true, err
@@ -165,6 +166,21 @@ func (d *Desk) Fire(ctx context.Context, f Fired) (*store.Request, bool, error) 
 		Labels: map[string]string{"from": "install", "install": in.ID, "workspace": in.Workspace, "mode": f.Mode, "template": t.Name}})
 	d.show(ctx, r)
 	return r, false, nil
+}
+
+// budgetOf is the install's window, which holds its run in place of the
+// template's (GRF-5015). A budget Graft cannot read is none, and the
+// template's window holds.
+func (d *Desk) budgetOf(in vantage.Install) *store.JobBudget {
+	b := in.Budget
+	if b == nil {
+		return nil
+	}
+	if _, err := program.ParseWait(b.Per); err != nil || b.Amount < 0 || math.IsNaN(b.Amount) || math.IsInf(b.Amount, 0) {
+		d.log.Warn("an install's budget could not be read; the template's window holds", "install", in.ID, "per", clip(b.Per, 20))
+		return nil
+	}
+	return &store.JobBudget{Amount: b.Amount, Per: b.Per}
 }
 
 // actsOf is how an install lets its job act. A hub that says nothing, or

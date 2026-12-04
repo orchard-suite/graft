@@ -290,6 +290,17 @@ type Job struct {
 	// secrets (GRF-5012).
 	Acts     string `json:"acts,omitempty"`
 	Guidance string `json:"guidance,omitempty"`
+	// Budget is the install's window, as the hub answered it at the fire:
+	// it holds the run in place of the template's window (GRF-5015). Nil
+	// when the install has none.
+	Budget *JobBudget `json:"budget,omitempty"`
+}
+
+// JobBudget is an install's window: Amount US dollars over the Per that
+// ends now, as 7d or 36h.
+type JobBudget struct {
+	Amount float64 `json:"amount"`
+	Per    string  `json:"per"`
 }
 
 // TemplateRef is the template a request runs under.

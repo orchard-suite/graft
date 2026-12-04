@@ -171,7 +171,7 @@ image: registry.example.com/agents/brief-writer:1.4.0   # its sandbox's engine i
 model: claude-sonnet-5-5
 instructions: |
   Write a one-page brief from the files and notes on the item.
-budget: { run: 4, window: 200, per: 7d }   # US dollars: one run, and every run in a window
+budget: { run: 4, window: 200, per: 7d }   # US dollars: one run, and every run in a window; a job's install may set its own window in the hub (GRF-5015)
 runs_per_person: 2          # runs one person may have at work at once; one that waits for them holds no place
 lives: 2h                   # how long one run may work
 waits: 3d                   # how long a run may wait for a person before it ends

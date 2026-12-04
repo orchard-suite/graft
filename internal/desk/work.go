@@ -101,8 +101,9 @@ func (d *Desk) template(r *store.Request) (*program.Template, error) {
 }
 
 // capped says why a run may not start now: the person has as many of the
-// template's runs at work as it lets one person have at once, or the template spent
-// its window's budget. Empty when it may.
+// template's runs at work as it lets one person have at once, or the window
+// spent its budget: the install's for a job whose install has one, else the
+// template's. Empty when it may.
 func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template) (string, error) {
 	open, err := d.store.RunsAtWork(ctx, t.Name, r.Person, r.ID)
 	if err != nil {
@@ -110,6 +111,20 @@ func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template
 	}
 	if open >= t.RunsPerPerson {
 		return fmt.Sprintf("you have %d runs of %s at work, as many as it lets one person have at once; this one starts when one ends or waits for you", open, t.Name), nil
+	}
+	if b := installBudget(r); b != nil {
+		per, err := program.ParseWait(b.Per)
+		if err != nil {
+			return "", fmt.Errorf("the install's budget window %q: %w", b.Per, err)
+		}
+		spent, err := d.store.InstallSpend(ctx, r.Job.Install, d.now().Add(-time.Duration(per)))
+		if err != nil {
+			return "", err
+		}
+		if spent >= b.Amount {
+			return fmt.Sprintf("install %s spent its budget of $%.2f per %s; this run starts when the window moves on", r.Job.Install, b.Amount, b.Per), nil
+		}
+		return "", nil
 	}
 	spent, err := d.store.TemplateSpend(ctx, t.Name, d.now().Add(-time.Duration(t.Budget.Per)))
 	if err != nil {
@@ -119,6 +134,15 @@ func (d *Desk) capped(ctx context.Context, r *store.Request, t *program.Template
 		return fmt.Sprintf("%s spent its budget for this window; this run starts when the window moves on", t.Name), nil
 	}
 	return "", nil
+}
+
+// installBudget is the window of the install that fired a job, which holds
+// it in place of its template's (GRF-5015); nil for any other run.
+func installBudget(r *store.Request) *store.JobBudget {
+	if r.Job == nil {
+		return nil
+	}
+	return r.Job.Budget
 }
 
 // runWork runs a work run's agent once, reads its evidence, and asks the
