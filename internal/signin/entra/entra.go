@@ -3,15 +3,18 @@
 // one agent identity blueprint, whose credential is a managed identity:
 // the pod's workload identity, so Graft keeps no secret for it.
 //
-// A person passes through once: they sign in to the blueprint, for the
-// delegated scope the estate gave it, which shows no prompt where an admin
-// consented for the tenant, and the refresh token that yields is the one
-// renewing grant Graft seals for them (GRF-5010). A pass
-// is the agent on-behalf-of flow: the grant renews the person's token to
-// the blueprint; the blueprint, with its managed identity, gets an
+// A person passes through once: they sign in to Graft's sign-in client, an
+// ordinary app registration, for the blueprint's delegated scope, which
+// shows no prompt where an admin consented for the tenant, and the
+// refresh token that yields is the one renewing grant Graft seals for them
+// (GRF-5010). Entra lets neither a blueprint nor an agent identity sign a
+// person in (AADSTS82018), so the client does it. A pass is the agent
+// on-behalf-of flow: the grant renews the person's token to the blueprint
+// at the client; the blueprint, with its managed identity, gets an
 // exchange token for the template's agent identity; and the agent
 // identity trades the person's token for one to the product, which names
-// the agent and the person.
+// the agent and the person. The client's credential is the same managed
+// identity, so Graft keeps no secret for either.
 package entra
 
 import (
@@ -43,6 +46,9 @@ type Provider struct {
 	Authority string
 	// Blueprint is the agent identity blueprint's client id.
 	Blueprint string
+	// Client is the sign-in client's client id: the app registration a
+	// person signs in to, which holds their renewing grant.
+	Client string
 	// Scope is the delegated scope of the blueprint a person consents to,
 	// such as api://<blueprint>/access_as_user.
 	Scope string
@@ -62,14 +68,14 @@ type token struct {
 
 // FromWorkload is the provider whose blueprint's credential is the pod's
 // workload identity.
-func FromWorkload(w *azure.Workload, tenant, authority, blueprint, scope string) *Provider {
+func FromWorkload(w *azure.Workload, tenant, authority, blueprint, client, scope string) *Provider {
 	if authority == "" {
 		authority = "https://login.microsoftonline.com/"
 	}
 	if !strings.HasSuffix(authority, "/") {
 		authority += "/"
 	}
-	return &Provider{Tenant: tenant, Authority: authority, Blueprint: blueprint, Scope: scope,
+	return &Provider{Tenant: tenant, Authority: authority, Blueprint: blueprint, Client: client, Scope: scope,
 		Credential: func(ctx context.Context) (string, error) { return w.Token(ctx, exchangeScope) }}
 }
 
@@ -88,7 +94,7 @@ func (p *Provider) client() *http.Client {
 
 func (p *Provider) ConsentURL(c signin.Consent) (string, error) {
 	q := url.Values{
-		"client_id":     {p.Blueprint},
+		"client_id":     {p.Client},
 		"response_type": {"code"},
 		"redirect_uri":  {c.Redirect},
 		"response_mode": {"query"},
@@ -103,11 +109,22 @@ func (p *Provider) ConsentURL(c signin.Consent) (string, error) {
 
 // asBlueprint adds the blueprint's own client assertion to a form.
 func (p *Provider) asBlueprint(ctx context.Context, form url.Values) error {
+	return p.as(ctx, p.Blueprint, form)
+}
+
+// asClient adds the sign-in client's client assertion to a form.
+func (p *Provider) asClient(ctx context.Context, form url.Values) error {
+	return p.as(ctx, p.Client, form)
+}
+
+// as adds the managed identity's assertion to a form, for the app whose
+// federated credential trusts it.
+func (p *Provider) as(ctx context.Context, app string, form url.Values) error {
 	cred, err := p.Credential(ctx)
 	if err != nil {
-		return fmt.Errorf("the blueprint's credential: %w", err)
+		return fmt.Errorf("the managed identity's credential: %w", err)
 	}
-	form.Set("client_id", p.Blueprint)
+	form.Set("client_id", app)
 	form.Set("client_assertion_type", jwtBearer)
 	form.Set("client_assertion", cred)
 	return nil
@@ -115,7 +132,7 @@ func (p *Provider) asBlueprint(ctx context.Context, form url.Values) error {
 
 func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (signin.Grant, error) {
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.Redirect}, "scope": {p.Scope + " offline_access openid profile"}}
-	if err := p.asBlueprint(ctx, form); err != nil {
+	if err := p.asClient(ctx, form); err != nil {
 		return signin.Grant{}, err
 	}
 	t, err := p.post(ctx, form)
@@ -129,9 +146,10 @@ func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (s
 }
 
 func (p *Provider) Pass(ctx context.Context, g signin.Grant, agent, product string, scopes []string) (signin.Pass, signin.Grant, error) {
-	// The person's own token to the blueprint, renewed by the grant.
+	// The person's own token to the blueprint, renewed by the grant at the
+	// sign-in client that holds it.
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {g.Refresh}, "scope": {p.Scope + " offline_access"}}
-	if err := p.asBlueprint(ctx, form); err != nil {
+	if err := p.asClient(ctx, form); err != nil {
 		return signin.Pass{}, g, err
 	}
 	user, err := p.post(ctx, form)

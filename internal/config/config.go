@@ -123,11 +123,12 @@ type Config struct {
 	ModelKeyHeader string
 	// SignIn is the estate's sign-in provider, for a tool that acts as the
 	// person: entra, or empty for none. SignInTenant, SignInAuthority,
-	// SignInBlueprint, and SignInScope describe it.
+	// SignInBlueprint, SignInClient, and SignInScope describe it.
 	SignIn          string
 	SignInTenant    string
 	SignInAuthority string
 	SignInBlueprint string
+	SignInClient    string
 	SignInScope     string
 	// Seal is what seals a person's grants: azure (a Key Vault key at
 	// SealKeyURL) or file (a key at SealKeyFile).
@@ -220,6 +221,7 @@ func FromEnv() (Config, error) {
 		SignInTenant:         os.Getenv("GRAFT_SIGNIN_TENANT"),
 		SignInAuthority:      os.Getenv("GRAFT_SIGNIN_AUTHORITY"),
 		SignInBlueprint:      os.Getenv("GRAFT_SIGNIN_BLUEPRINT"),
+		SignInClient:         os.Getenv("GRAFT_SIGNIN_CLIENT"),
 		SignInScope:          os.Getenv("GRAFT_SIGNIN_SCOPE"),
 		Seal:                 os.Getenv("GRAFT_SEAL"),
 		SealKeyFile:          os.Getenv("GRAFT_SEAL_KEY_FILE"),
@@ -313,6 +315,7 @@ func (c Config) check() error {
 	case SignInEntra:
 		need("GRAFT_SIGNIN_TENANT", c.SignInTenant)
 		need("GRAFT_SIGNIN_BLUEPRINT", c.SignInBlueprint)
+		need("GRAFT_SIGNIN_CLIENT", c.SignInClient)
 		need("GRAFT_SIGNIN_SCOPE", c.SignInScope)
 	default:
 		return fmt.Errorf("GRAFT_SIGNIN %q: want %s, or leave it unset", c.SignIn, SignInEntra)

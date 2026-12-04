@@ -38,17 +38,29 @@ func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_request")
 		return
 	}
-	blueprint := f.Get("client_id") == "blueprint-1" && f.Get("client_assertion") == "mi-token" && f.Get("client_assertion_type") == jwtBearer
+	as := func(app string) bool {
+		return f.Get("client_id") == app && f.Get("client_assertion") == "mi-token" && f.Get("client_assertion_type") == jwtBearer
+	}
+	blueprint, client := as("blueprint-1"), as("client-1")
+	switch f.Get("grant_type") {
+	case "authorization_code", "refresh_token":
+		// Entra signs a person in to an ordinary app, never to a blueprint
+		// or an agent identity (AADSTS82018).
+		if !client {
+			fail("invalid_request")
+			return
+		}
+	}
 	switch f.Get("grant_type") {
 	case "authorization_code":
-		if !blueprint || f.Get("code") != "the-code" {
+		if f.Get("code") != "the-code" {
 			fail("invalid_grant")
 			return
 		}
 		claims := base64.RawURLEncoding.EncodeToString([]byte(`{"preferred_username":"Lead@Example.com"}`))
 		fmt.Fprintf(w, `{"access_token":"user-1","refresh_token":"refresh-1","id_token":"h.%s.s","expires_in":3600}`, claims)
 	case "refresh_token":
-		if !blueprint || revoked || !strings.HasPrefix(f.Get("refresh_token"), "refresh-") {
+		if revoked || !strings.HasPrefix(f.Get("refresh_token"), "refresh-") {
 			fail("invalid_grant")
 			return
 		}
@@ -79,12 +91,12 @@ func provider(t *testing.T) (*Provider, *tenant) {
 	te := &tenant{}
 	srv := httptest.NewServer(te)
 	t.Cleanup(srv.Close)
-	p := &Provider{Tenant: "tenant-1", Authority: srv.URL + "/", Blueprint: "blueprint-1", Scope: "api://blueprint-1/access_as_user",
+	p := &Provider{Tenant: "tenant-1", Authority: srv.URL + "/", Blueprint: "blueprint-1", Client: "client-1", Scope: "api://blueprint-1/access_as_user",
 		Credential: func(context.Context) (string, error) { return "mi-token", nil }}
 	return p, te
 }
 
-func TestAPersonConsentsOnceAndEachPassIsTheAgentOnBehalfOfThem(t *testing.T) {
+func TestAPersonSignsInToTheClientAndEachPassIsTheAgentOnBehalfOfThem(t *testing.T) {
 	p, te := provider(t)
 	ctx := context.Background()
 	c := signin.Consent{Template: "writer", Agent: "agent-writer", Person: "lead@example.com", State: "s1", Redirect: "https://graft.example.com/api/consent/callback"}
@@ -93,7 +105,7 @@ func TestAPersonConsentsOnceAndEachPassIsTheAgentOnBehalfOfThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, _ := url.Parse(u)
-	if q.Path != "/tenant-1/oauth2/v2.0/authorize" || q.Query().Get("client_id") != "blueprint-1" || q.Query().Get("state") != "s1" ||
+	if q.Path != "/tenant-1/oauth2/v2.0/authorize" || q.Query().Get("client_id") != "client-1" || q.Query().Get("state") != "s1" ||
 		!strings.Contains(q.Query().Get("scope"), "offline_access") || q.Query().Get("redirect_uri") != c.Redirect {
 		t.Fatalf("consent url %s", u)
 	}

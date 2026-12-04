@@ -870,6 +870,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SIGNIN_TENANT` | | With `entra`: the tenant |
 | `GRAFT_SIGNIN_AUTHORITY` | `https://login.microsoftonline.com/` | With `entra`: the sign-in host |
 | `GRAFT_SIGNIN_BLUEPRINT` | | With `entra`: the agent identity blueprint's client id; its credential is the pod's managed identity |
+| `GRAFT_SIGNIN_CLIENT` | | With `entra`: the sign-in client's client id, the app registration a person signs in to; its credential is the same managed identity |
 | `GRAFT_SIGNIN_SCOPE` | | With `entra`: the blueprint's delegated scope a person consents to |
 | `GRAFT_SEAL` | | What seals a person's grants: `azure` (a Key Vault key) or `file`. Required with `GRAFT_SIGNIN` |
 | `GRAFT_SEAL_KEY_URL` | | With `azure`: the Key Vault key's address |
@@ -1147,11 +1148,15 @@ Graft cannot do these itself.
   credential is a federated identity credential of the managed identity
   Graft's pod signs in as; a delegated scope on it that a person consents
   to, with `offline_access` (`GRAFT_SIGNIN_SCOPE`, such as
-  `api://<blueprint>/access_as_user`); a redirect URI of
-  `<GRAFT_PUBLIC_URL>/api/consent/callback`; and one agent identity under
+  `api://<blueprint>/access_as_user`); a sign-in client
+  (`GRAFT_SIGNIN_CLIENT`), an ordinary web app registration with a
+  federated identity credential of the same managed identity, the
+  blueprint's scope among its API permissions, and a redirect URI of
+  `<GRAFT_PUBLIC_URL>/api/consent/callback`, since Entra lets neither a
+  blueprint nor an agent identity sign a person in (AADSTS82018); and one agent identity under
   the blueprint for each such template, named in the template's
   `identity`, granted the product scopes its tools name. Grant the
-  blueprint's delegated scope admin consent for the tenant, so a person's
+  sign-in client admin consent for the blueprint's scope, so a person's
   pass shows no prompt. The provider sends the admin back to the same
   redirect URI, and Graft answers that the organization's consent is
   recorded; the provider holds that grant, not Graft. Graft keeps one grant for each person, taken once

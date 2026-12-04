@@ -357,7 +357,7 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("GRAFT_SIGNIN=entra: the blueprint's managed identity: %w", err)
 		}
-		provider = entra.FromWorkload(wl, cfg.SignInTenant, cfg.SignInAuthority, cfg.SignInBlueprint, cfg.SignInScope)
+		provider = entra.FromWorkload(wl, cfg.SignInTenant, cfg.SignInAuthority, cfg.SignInBlueprint, cfg.SignInClient, cfg.SignInScope)
 	}
 	switch cfg.Seal {
 	case config.SealFile:
