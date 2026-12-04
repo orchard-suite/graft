@@ -273,7 +273,7 @@ Write .graft-out/evidence.json, as strict JSON and nothing else:
 
 {"finished": true, "summary": "what you did", "left": ["what is not done, if anything"], "review": ["what you did that your person should look at, if anything"]}
 
-Say finished only when the job is done. Left is only work you could not do: anything there ends the run failed. Something you did and want a person to check goes in review, never in left. Never write a secret, a password, or a token in the evidence.
+Say finished only when the job is done. Left is only work you could not do: anything there ends the run failed. What your next run picks up by itself is not left. Something you did and want a person to check goes in review, never in left. Never write a secret, a password, or a token in the evidence.
 `)
 	if t.Fenced() {
 		b.WriteString("\nNobody reads your evidence's words: Graft keeps only how many lines left and review hold. What your person must read, including each thing to check, goes in your report in their own space. Nothing you write to your log or to out/ leaves the sandbox either.\n")
@@ -356,4 +356,19 @@ func (d *Desk) closeJob(ctx context.Context, r *store.Request, state, msg string
 	}
 	d.show(ctx, r)
 	d.log.Info("job run ended", "request", r.ID, "install", r.Job.Install, "state", state)
+}
+
+// jobWindDown is what a job's agent is told when its run reaches its
+// budget: its run's last step, such as a report, still happens.
+const jobWindDown = "Graft stopped you: this run has reached its budget. Start no new piece of work. Do what your instructions say to do last, then write .graft-out/evidence.json. What your next run picks up by itself is not left."
+
+// jobSpends is what a job's agent is told of its budget. A job works
+// through what its instructions name until they say it is done; it cannot
+// see what it has spent, so Graft stops it, and it never stops early to
+// save the budget.
+func jobSpends(budget float64) string {
+	if budget <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n\n## Budget\n\nThis run may spend $%.2f. You cannot see what you have spent, so never stop early to save it: keep working until your instructions say you are done. At $%.2f Graft stops you and gives you a few turns to do what your instructions say to do last and to write your evidence.\n", budget, budget*(1-windDownShare))
 }

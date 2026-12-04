@@ -759,7 +759,7 @@ it and whom it works for, and writes what it did, what is left, and what
 it asks its person to look at. It ends done when it finished with nothing
 left, and failed otherwise, or when a stage fails. What it asks its person
 to look at is not left work: it never fails a run, and the run's entry
-shows it under its summary. A job has nobody to retry it, so its next fire is the next
+shows it under its summary. A job works until its instructions say it is done: it cannot see what it spent, so it is told never to stop early, and at its budget's wind-down Graft gives it a few turns to do its last step, such as a report, and write its evidence. What its next run picks up by itself is not left. A job has nobody to retry it, so its next fire is the next
 try. It has nobody to ask either, so an act of a tool in `waits_for` is
 refused, never held. Each run's `agent_run` entry names its workspace,
 install, person, the hub's run id, its trigger, and its model, beside its

@@ -178,13 +178,13 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	defer d.dropHandle(ctx, r)
 	defer d.takeOut(ctx, r, log)
 	r.Work.Round++
-	brief := d.workBrief(ctx, r, t)
+	brief, windDown := d.workBrief(ctx, r, t)+spends(t.Budget.Run), workWindDown
 	if r.Job != nil {
-		brief = jobBrief(r, t)
+		brief, windDown = jobBrief(r, t)+jobSpends(t.Budget.Run), jobWindDown
 	}
 	session := runtime.Session{Dir: dir, Key: d.key(r, "work"), Model: d.modelOf(r, t), MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
-		Prompt: brief + spends(t.Budget.Run), Private: d.fenced(r)}
-	_, runErr := d.runAgent(ctx, r, agentPart{stage: store.SpendWork, round: r.Work.Round}, session, workWindDown, log)
+		Prompt: brief, Private: d.fenced(r)}
+	_, runErr := d.runAgent(ctx, r, agentPart{stage: store.SpendWork, round: r.Work.Round}, session, windDown, log)
 	d.refreshWork(ctx, r)
 	if runErr != nil && !errors.Is(runErr, runtime.ErrBudget) && !errors.Is(runErr, runtime.ErrTimeout) {
 		return runErr

@@ -11,6 +11,7 @@ import (
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
@@ -374,5 +375,33 @@ func TestAFencedJobsWordsStayInItsSandbox(t *testing.T) {
 		if strings.HasSuffix(key, "-work") && !private {
 			t.Errorf("the fenced run's session %s writes its words to its log", key)
 		}
+	}
+}
+
+func TestAJobWorksUntilGraftStopsItAndStillDoesItsLastStep(t *testing.T) {
+	fx, _ := jobFixture(t)
+	ctx := context.Background()
+	var prompts []string
+	fx.rt.work = func(dir, prompt string) error {
+		prompts = append(prompts, prompt)
+		if len(prompts) == 1 {
+			if !strings.Contains(prompt, "never stop early") || strings.Contains(prompt, "as soon as you know enough") {
+				t.Errorf("the job's budget brief lets it stop early: %s", prompt)
+			}
+			return runtime.ErrBudget
+		}
+		if !strings.Contains(prompt, "Do what your instructions say to do last") {
+			t.Errorf("the job's wind-down: %s", prompt)
+		}
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Read 50, wrote the report."})
+		return nil
+	}
+	r, _, err := fx.d.Fire(ctx, fired("user@example.com", "job-ins_1-10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = fx.work(r)
+	if len(prompts) != 2 || r.State != store.StateDone {
+		t.Fatalf("the job's run: %d prompts, ended %s %q", len(prompts), r.State, r.Error)
 	}
 }
