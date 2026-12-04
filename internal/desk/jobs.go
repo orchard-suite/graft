@@ -252,7 +252,7 @@ func jobBrief(r *store.Request, t *program.Template) string {
 	if len(t.Tools) > 0 {
 		b.WriteString("\n## Tools\n\nCall a tool with `graft tool call <id> name=value ...`, one name=value for each input; quote a value with spaces or JSON in it. `graft tool list` lists them. Each answer is kept as numbered evidence and printed with its number.\n\n")
 		for _, tool := range t.Tools {
-			fmt.Fprintf(&b, "- `%s`: %s", tool.ID, tool.Description)
+			fmt.Fprintf(&b, "- `%s`: %s", tool.ID, tool.Brief())
 			if tool.Authority == program.AsHub {
 				fmt.Fprintf(&b, " It calls the hub's API as you, %s's own agent: inputs `method` (GET unless it changes something), `path` under /api/v1 (one of %s), `query` as name=value pairs joined by &, and `body` as JSON.", t.Name, strings.Join(tool.Paths, ", "))
 			}

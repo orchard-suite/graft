@@ -240,7 +240,7 @@ func templateTools(t *program.Template) ToolList {
 		for name, what := range tool.Inputs {
 			inputs[name] = map[string]any{"description": what}
 		}
-		list.Tools = append(list.Tools, ToolInfo{ID: tool.ID, Title: tool.ID, Description: tool.Description, Tier: tool.Authority, Inputs: inputs, Environments: []string{program.NonProduction}})
+		list.Tools = append(list.Tools, ToolInfo{ID: tool.ID, Title: tool.ID, Description: tool.Brief(), Tier: tool.Authority, Inputs: inputs, Environments: []string{program.NonProduction}})
 	}
 	return list
 }

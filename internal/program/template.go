@@ -225,6 +225,16 @@ type TestTask struct {
 	Expect []string `yaml:"expect"`
 }
 
+// Brief is what the agent is told of the tool: its description, and for a
+// tool that acts as the person, that the gate writes an MCP request's
+// headers.
+func (tool *TemplateTool) Brief() string {
+	if tool.Authority != AsPerson {
+		return tool.Description
+	}
+	return strings.TrimSpace(tool.Description + " When its product is an MCP server, send only the JSON-RPC request as `body` (with `method=POST`): Graft sets the MCP headers (MCP-Protocol-Version, Mcp-Method, Mcp-Name) from it, and adds the protocol version to `params._meta` when the body names none.")
+}
+
 // PersonTools says a tool of the template acts as the person.
 func (t *Template) PersonTools() bool {
 	for _, tool := range t.Tools {

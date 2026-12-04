@@ -937,7 +937,15 @@ port, and every tool call and every model call leaves through it.
   yields, sealed with a key from the estate's vault, and trades it
   for a pass that names the template's agent and the person, for that one
   product, for minutes. The gate makes the call with the pass and hands
-  back the answer. The person takes it back at the provider.
+  back the answer. The person takes it back at the provider. A product
+  may be an MCP server, one Streamable HTTP endpoint: when the body is a
+  JSON-RPC request, the gate sets the MCP 2026-07-28 headers from it
+  (`MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for
+  `tools/call`, `resources/read`, and `prompts/get`, base64 in
+  `=?base64?...?=` when not plain ASCII), so they always say what the
+  body says. A body that names no version gets `2026-07-28` in
+  `params._meta`. The agent sends only the body; any other body goes as
+  it is, with no MCP headers.
 - **A tool that acts as a narrow machine identity.** For a shared system,
   through the hub's tool door, lent to the person, as below.
 - **Reach is the smallest of three.** The person's own (a pass never

@@ -2,7 +2,9 @@ package desk
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,12 +27,18 @@ type product struct {
 	calls []string
 	// runs are the run and run kind each call named, or " " for neither.
 	runs []string
+	// headers and bodies are what each call sent.
+	headers []http.Header
+	bodies  []string
 }
 
 func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	p.calls = append(p.calls, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
 	p.runs = append(p.runs, r.Header.Get(vantage.RunHeader)+" "+r.Header.Get(vantage.RunKindHeader))
+	p.headers = append(p.headers, r.Header.Clone())
+	raw, _ := io.ReadAll(r.Body)
+	p.bodies = append(p.bodies, string(raw))
 	p.mu.Unlock()
 	fmt.Fprint(w, `{"files":["plan.docx"]}`)
 }
@@ -186,5 +194,98 @@ func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	}
 	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g != nil {
 		t.Fatal("a grant taken back is still kept")
+	}
+}
+
+// personCall calls the gate's files tool as the person, once they have
+// consented, with the tool allowed to change things.
+func personCall(t *testing.T, inputs map[string]any) (*ToolResult, *product) {
+	t.Helper()
+	fx, _, p := gateFixture(t)
+	ctx := context.Background()
+	u, _ := fx.d.ConsentURL(ctx, "lead@example.com", "brief-writer", "")
+	q, _ := url.Parse(u)
+	if _, err := fx.d.Consented(ctx, "lead@example.com", q.Query().Get("state"), "code:lead@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := fx.d.prog.Agents[0]
+	tool := tmpl.Tool("files")
+	tool.Changes = true
+	res, why, err := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, inputs)
+	if err != nil || why != "" {
+		t.Fatalf("call: %v %s", err, why)
+	}
+	if len(p.calls) != 1 {
+		t.Fatalf("product calls %v", p.calls)
+	}
+	return res, p
+}
+
+func TestTheGateSetsTheMCPHeadersAnMCPRequestsBodySays(t *testing.T) {
+	res, p := personCall(t, map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp",
+		"body": `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_messages","arguments":{"top":5}}}`})
+	if res.State != "succeeded" {
+		t.Fatalf("answer %+v", res)
+	}
+	h := p.headers[0]
+	if h.Get("MCP-Protocol-Version") != "2026-07-28" || h.Get("Mcp-Method") != "tools/call" || h.Get("Mcp-Name") != "list_messages" {
+		t.Errorf("headers %v", h)
+	}
+	if !strings.Contains(h.Get("Accept"), "text/event-stream") {
+		t.Errorf("accept %q", h.Get("Accept"))
+	}
+	// The body names the version the header says, and keeps the rest.
+	var sent struct {
+		Method string
+		Params struct {
+			Name      string
+			Arguments map[string]any
+			Meta      map[string]string `json:"_meta"`
+		}
+	}
+	if err := json.Unmarshal([]byte(p.bodies[0]), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Params.Meta["io.modelcontextprotocol/protocolVersion"] != "2026-07-28" || sent.Params.Name != "list_messages" || sent.Params.Arguments["top"] != float64(5) {
+		t.Errorf("body %s", p.bodies[0])
+	}
+}
+
+func TestTheGateKeepsAnMCPRequestsOwnVersionAndEncodesANameThatIsNotASCII(t *testing.T) {
+	body := `{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"file:///Notizen/Größe.md","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
+	_, p := personCall(t, map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp", "body": body})
+	h := p.headers[0]
+	if want := "=?base64?ZmlsZTovLy9Ob3RpemVuL0dyw7bDn2UubWQ=?="; h.Get("Mcp-Name") != want {
+		t.Errorf("name %q, want %q", h.Get("Mcp-Name"), want)
+	}
+	if h.Get("Mcp-Method") != "resources/read" || h.Get("MCP-Protocol-Version") != "2026-07-28" {
+		t.Errorf("headers %v", h)
+	}
+	if p.bodies[0] != body {
+		t.Errorf("a body that names its version was changed: %s", p.bodies[0])
+	}
+	if mcpHeaderValue("send_mail") != "send_mail" || mcpHeaderValue(" x") == " x" {
+		t.Error("plain ASCII is sent as it is, and only that")
+	}
+}
+
+func TestTheGateSendsARestBodyWithNoMCPHeaders(t *testing.T) {
+	body := `{"value": 40, "method": "card"}`
+	_, p := personCall(t, map[string]any{"method": "POST", "path": "/v1.0/me/drive/root", "body": body})
+	h := p.headers[0]
+	for _, k := range []string{"MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"} {
+		if h.Get(k) != "" {
+			t.Errorf("%s: %q", k, h.Get(k))
+		}
+	}
+	if h.Get("Accept") != "application/json" || p.bodies[0] != body {
+		t.Errorf("accept %q body %s", h.Get("Accept"), p.bodies[0])
+	}
+}
+
+func TestAPersonToolTellsTheAgentGraftSetsTheMCPHeaders(t *testing.T) {
+	fx, _, _ := gateFixture(t)
+	if b := fx.d.prog.Agents[0].Tool("files").Brief(); !strings.Contains(b, "Reads your files.") || !strings.Contains(b, "Graft sets the MCP headers") {
+		t.Errorf("brief %q", b)
 	}
 }

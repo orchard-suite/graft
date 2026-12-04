@@ -201,6 +201,10 @@ tests:
   expect: [Example Ltd, widgets]
 ```
 
+- **A person tool on an MCP server.** Name the server's endpoint in
+  `paths` and set `changes: true`, since every MCP request is a POST. The
+  agent sends the JSON-RPC request as `body`; Graft sets the MCP headers
+  from it and tells the agent so.
 - **Its agent.** Make one automation token for each template at the hub,
   signing in an agent named for it, pinned to the workspace its items
   live in (`POST /api/v1/tokens` with `kind: automation`, `workspace`,

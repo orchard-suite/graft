@@ -141,7 +141,9 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 		target += "?" + query.Encode()
 	}
 	var body io.Reader
+	var mcp http.Header
 	if sent != nil {
+		sent, mcp = mcpRequest(sent)
 		body = bytes.NewReader(sent)
 	}
 	pass, err := d.personPass(ctx, r, t, tool)
@@ -177,6 +179,14 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if mcp != nil {
+		// An MCP server answers in JSON or as an event stream; the headers
+		// say what the body says, whatever the agent sent (MCP 2026-07-28).
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for k, v := range mcp {
+			req.Header[k] = v
+		}
 	}
 	resp, err := d.products.Do(req)
 	if err != nil {
