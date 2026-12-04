@@ -137,6 +137,28 @@ func TestAPromptStreamsWhatTheAgentDoesAndEndsWithWhatItSpent(t *testing.T) {
 	}
 }
 
+func TestAPrivateRunsLogNamesOnlyTheToolsItCalled(t *testing.T) {
+	e, _ := engine(t)
+	l := &Local{Engine: e}
+	var out strings.Builder
+	use, err := l.Run(context.Background(), runtime.Session{Dir: t.TempDir(), Key: "graft-r1-work", Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "find the bug", Private: true}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use.Reason != "success" {
+		t.Errorf("a private run's usage was not read: %+v", use)
+	}
+	got := out.String()
+	if !strings.Contains(got, "» Bash\n") {
+		t.Errorf("the log does not name the tool called:\n%s", got)
+	}
+	for _, w := range []string{"Reading: find the bug", "go test"} {
+		if strings.Contains(got, w) {
+			t.Errorf("a private run's log holds %q:\n%s", w, got)
+		}
+	}
+}
+
 func TestALaterPromptResumesTheSessionByTheIdGraftKept(t *testing.T) {
 	e, file := engine(t)
 	l := &Local{Engine: e}

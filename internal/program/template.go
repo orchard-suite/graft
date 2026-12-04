@@ -278,6 +278,10 @@ func (t *Template) Offers(kind string) bool { return slices.Contains(t.Offered.K
 // Job says an install fires the template's runs, with no item handed.
 func (t *Template) Job() bool { return t.Runs == RunsWorkspace || t.Runs == RunsPersonal }
 
+// Fenced says the template is a job that works in its person's own space,
+// whose agent's words stay with that person (GRF-5014).
+func (t *Template) Fenced() bool { return t.Job() && t.Fence == FenceOwn }
+
 // Key is the template's name and version, as the catalog names it.
 func (t *Template) Key() string { return fmt.Sprintf("%s@%d", t.Name, t.Version) }
 

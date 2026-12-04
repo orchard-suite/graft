@@ -765,6 +765,15 @@ refused, never held. Each run's `agent_run` entry names its workspace,
 install, person, the hub's run id, its trigger, and its model, beside its
 cost, so the hub shows each job's meter from the catalog.
 
+**A fenced job's words stay with its person (GRF-5014).** A job with
+`fence: own` reads what its person keeps in their restricted area, so
+none of its agent's words leave the sandbox. Graft keeps and shows only
+counts: the run's summary, what is left, and what to review become fixed
+lines, in its store, its log, the annals, and the catalog. The run's log
+names each tool called, never what the agent wrote or sent it, and its
+out/ files are not carried. The agent writes what its person must read
+in its report in their own space.
+
 **Scale.** Job runs take slots of their own (`limits.jobs`, eight by
 default) beside the desk's (`limits.working`), so a day's jobs for
 everyone never hold up a request. What else bounds a run per person a

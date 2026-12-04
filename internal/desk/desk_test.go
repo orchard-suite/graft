@@ -298,6 +298,8 @@ type fakeRuntime struct {
 	budgets map[string]float64
 	// models are the model each session ran, by its key.
 	models map[string]string
+	// private are the sessions whose words stay out of their log, by key.
+	private map[string]bool
 	// usage is what the runtime reports a prompt consumed, given how it
 	// ended; nil reports nothing.
 	usage func(s runtime.Session, err error) runtime.Usage
@@ -337,6 +339,10 @@ func (f *fakeRuntime) Run(_ context.Context, s runtime.Session, _ io.Writer) (ru
 		f.models = map[string]string{}
 	}
 	f.models[s.Key] = s.Model
+	if f.private == nil {
+		f.private = map[string]bool{}
+	}
+	f.private[s.Key] = s.Private
 	f.mu.Unlock()
 	var err error
 	switch {
