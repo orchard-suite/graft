@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.4.1](https://github.com/orchard-suite/graft/compare/v16.4.0...v16.4.1) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** a job's review list never fails a run ([dac6b2f](https://github.com/orchard-suite/graft/commit/dac6b2f26097920b495612619173b0bfad31a504))
+
 ## [16.4.0](https://github.com/orchard-suite/graft/compare/v16.3.4...v16.4.0) (2026-12-04)
 
 ### Features
