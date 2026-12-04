@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.3.3](https://github.com/orchard-suite/graft/compare/v16.3.2...v16.3.3) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** prove the blueprint with the pod too ([795666a](https://github.com/orchard-suite/graft/commit/795666ad81de62858e6f5cc170f67f3239cdeb59))
+
 ## [16.3.2](https://github.com/orchard-suite/graft/compare/v16.3.1...v16.3.2) (2026-12-04)
 
 ### Bug Fixes
