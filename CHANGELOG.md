@@ -1,5 +1,12 @@
 # Changelog
 
+## [16.4.2](https://github.com/orchard-suite/graft/compare/v16.4.1...v16.4.2) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** answer a help flag in the sandbox ([8972854](https://github.com/orchard-suite/graft/commit/897285451b8dfe8969fcd48f9b2ea63e8cff3c5a))
+* **graft:** keep names out of a job's catalog lines ([4eb7869](https://github.com/orchard-suite/graft/commit/4eb78690b8779e96628d35d4eccf3beb901853e5))
+
 ## [16.4.1](https://github.com/orchard-suite/graft/compare/v16.4.0...v16.4.1) (2026-12-04)
 
 ### Bug Fixes
