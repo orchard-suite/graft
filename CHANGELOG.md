@@ -1,5 +1,12 @@
 # Changelog
 
+## [16.7.2](https://github.com/orchard-suite/graft/compare/v16.7.1...v16.7.2) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** refuse a tool query not in name=value ([d1426f5](https://github.com/orchard-suite/graft/commit/d1426f517c1007b56ade92a52f8760987e03ab65))
+* **graft:** queue held work runs and start oldest ([3fde745](https://github.com/orchard-suite/graft/commit/3fde7458ac959d037ce507a14281d15e2a9974a9))
+
 ## [16.7.1](https://github.com/orchard-suite/graft/compare/v16.7.0...v16.7.1) (2026-12-04)
 
 ### Bug Fixes
