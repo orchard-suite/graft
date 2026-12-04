@@ -672,7 +672,9 @@ Graft declares; the admin grants. None of this is in Graft's files.
   `image`: relations to their entries where the program file names
   `models.blueprint` and `images.blueprint`, else text), and
   each run of one as an `agent_run` entry that points at it. A new
-  template, and each new version, is written marked to vet again. Hold the
+  template, and each version whose reach changed (its hosts, tools,
+  waits, risks, identity, or fence), is written marked to vet again; a
+  version that changes only its words is not (GRF-5016). Hold the
   blueprint so a new entry waits for a person (ORY-2005, Orrery 3.13 or
   later):
 

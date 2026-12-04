@@ -639,7 +639,9 @@ item says why.
 
 **In the catalog.** Each template is a catalog entry, with its version,
 its owner, and what it may reach, and so is each of its runs. A new
-template, and each new version, is written marked to vet again, so a hub
+template, and each version whose reach changed, is written marked to vet
+again (GRF-5016); a version that changes only its words is not, and its
+tests gate it. So a hub
 that holds the blueprint shows it only to its vetting audience until a
 person releases it (ORY-2005). Graft offers a template to a person only
 while the hub shows them its entry.

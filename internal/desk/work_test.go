@@ -439,7 +439,7 @@ func TestAChangeTemplateRunsTheDeskAsItStandsUnderItsOwnModelAndInstructions(t *
 	}
 }
 
-func TestEachTemplateAndRunIsACatalogEntryAndANewVersionIsVettedAgain(t *testing.T) {
+func TestEachTemplateAndRunIsACatalogEntryAndANewReachIsVettedAgain(t *testing.T) {
 	fx, _ := workFixture(t, true)
 	ctx := context.Background()
 	if err := fx.d.DeclareTemplates(ctx); err != nil {
@@ -448,11 +448,18 @@ func TestEachTemplateAndRunIsACatalogEntryAndANewVersionIsVettedAgain(t *testing
 	if err := fx.d.DeclareTemplates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	fx.d.prog.Agents[0].Version = 3
+	// A version that changes only its words is not vetted again; one that
+	// reaches more is (GRF-5016).
+	tmpl := fx.d.prog.Agents[0]
+	tmpl.Version, tmpl.Instructions = 3, tmpl.Instructions+"\nBe brief."
 	if err := fx.d.DeclareTemplates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false", "brief-writer@3 tested=not yet run vet=true"}
+	tmpl.Version, tmpl.Reach = 4, append(tmpl.Reach, "registry.npmjs.org")
+	if err := fx.d.DeclareTemplates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false", "brief-writer@3 tested=not yet run vet=false", "brief-writer@4 tested=not yet run vet=true"}
 	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
 	}
@@ -540,5 +547,19 @@ func TestARunCarriesItsOutFilesAndNamesItsSummaryPage(t *testing.T) {
 	}
 	if text := vantage.RunText(events); !strings.Contains(text, "notes.txt looked like it held a secret") {
 		t.Errorf("the run's end does not say why a file was left off:\n%s", text)
+	}
+}
+
+func TestATemplateWrittenBeforeGraftKeptItsReachIsNotVettedAgain(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	ctx := context.Background()
+	if err := fx.st.SetMark(ctx, catalogMark("brief-writer"), 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.DeclareTemplates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(fx.hub.templates, "\n"); got != "brief-writer@2 tested=passed vet=false" {
+		t.Fatalf("entries written:\n%s", got)
 	}
 }
