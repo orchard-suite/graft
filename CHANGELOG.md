@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.0](https://github.com/orchard-suite/graft/compare/v16.6.0...v16.7.0) (2026-12-04)
+
+### Features
+
+* **graft:** vet a template again only on new reach ([677fea6](https://github.com/orchard-suite/graft/commit/677fea688b43a5316590082b7e176f3927a71e93))
+
 ## [16.6.0](https://github.com/orchard-suite/graft/compare/v16.5.2...v16.6.0) (2026-12-04)
 
 ### Features
