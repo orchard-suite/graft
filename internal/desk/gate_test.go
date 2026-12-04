@@ -16,17 +16,21 @@ import (
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // product is a stand-in for a product that judges each person by a pass.
 type product struct {
 	mu    sync.Mutex
 	calls []string
+	// runs are the run and run kind each call named, or " " for neither.
+	runs []string
 }
 
 func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	p.calls = append(p.calls, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
+	p.runs = append(p.runs, r.Header.Get(vantage.RunHeader)+" "+r.Header.Get(vantage.RunKindHeader))
 	p.mu.Unlock()
 	fmt.Fprint(w, `{"files":["plan.docx"]}`)
 }

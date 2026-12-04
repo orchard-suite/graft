@@ -647,7 +647,11 @@ install is the consent (VAN-3106, ORC-0062). The hub holds the install,
 its switches, its model, and its trigger, and posts each fire straight
 to Graft's events port, in every estate, with or without a broker. Graft
 runs the job (GRF-5010). Nobody hands over an item and nobody grants a standing
-delegation.
+delegation. A job's call as its person names the hub's run and its
+install (`X-Vantage-Run`, `X-Vantage-Run-Kind: routine:<install>`), so
+the hub knows a background run of that install calls, and holds it to
+what the install lets a run do. The gate adds both; a sandbox cannot
+leave them off.
 
 **The fired event.** A CloudEvent 1.0 in structured JSON, in the shape
 of every event the hub sends, of type `vantage.job.fired`:
