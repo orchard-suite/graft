@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -344,7 +346,7 @@ func TestAFencedJobsWordsStayInItsSandbox(t *testing.T) {
 	fx.d.prog.Agents[0].Fence = program.FenceOwn
 	ctx := context.Background()
 	fx.rt.work = func(dir, prompt string) error {
-		if !strings.Contains(prompt, "Nobody reads your evidence's words") || strings.Contains(prompt, "shown in the catalog") {
+		if !strings.Contains(prompt, "reach only your person") || strings.Contains(prompt, "shown in the catalog") {
 			t.Errorf("the brief does not say the evidence's words stay put: %s", prompt)
 		}
 		writeEvidence(t, dir, workOut{Finished: false, Summary: "Moved the salary section.", Left: []string{"the salary page would not move"}, Review: []string{"the salary paragraph", "the review notes"}})
@@ -403,5 +405,46 @@ func TestAJobWorksUntilGraftStopsItAndStillDoesItsLastStep(t *testing.T) {
 	r = fx.work(r)
 	if len(prompts) != 2 || r.State != store.StateDone {
 		t.Fatalf("the job's run: %d prompts, ended %s %q", len(prompts), r.State, r.Error)
+	}
+}
+
+func TestAFencedJobsReportGoesToItsPersonsAreaThroughTheHub(t *testing.T) {
+	fx, p := jobFixture(t)
+	tmpl := fx.d.prog.Agents[0]
+	tmpl.Fence = program.FenceOwn
+	fx.d.cfg.VantageURL = tmpl.Tool("files").Product
+	ctx := context.Background()
+	fx.passThrough("user@example.com", "https://vantage.example.com/w/sales/jobs")
+	fx.rt.work = func(dir, prompt string) error {
+		if !strings.Contains(prompt, "reach only your person") {
+			t.Errorf("the brief does not say where the words go: %s", prompt)
+		}
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Moved the salary section.", Review: []string{"the salary paragraph"}})
+		return os.WriteFile(filepath.Join(dir, "out", "notes.md"), []byte("# salary notes\n"), 0o644)
+	}
+	r, _, err := fx.d.Fire(ctx, fired("user@example.com", "job-ins_1-11"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = fx.work(r)
+	p.mu.Lock()
+	var sent, runs string
+	for i, c := range p.calls {
+		if strings.Contains(c, "/api/v1/jobs/runs/job-ins_1-11/report") {
+			sent, runs = p.bodies[i], p.runs[i]
+		}
+	}
+	p.mu.Unlock()
+	if runs != "job-ins_1-11 routine:ins_1" {
+		t.Fatalf("the report was not handed in as the run: %q", runs)
+	}
+	for _, w := range []string{"Moved the salary section.", "the salary paragraph", `"name":"notes.md"`, "salary notes"} {
+		if !strings.Contains(sent, w) {
+			t.Errorf("the report the hub got lacks %q: %s", w, sent)
+		}
+	}
+	last := fx.hub.runEntries[len(fx.hub.runEntries)-1]
+	if strings.Contains(last.Summary, "salary") || last.OutputURL != "https://hub.example.com/w/user-restricted/goals-run" {
+		t.Errorf("the catalog shows %q with output %q", last.Summary, last.OutputURL)
 	}
 }
