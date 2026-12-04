@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.1.0](https://github.com/orchard-suite/graft/compare/v16.0.0...v16.1.0) (2026-12-04)
+
+### Features
+
+* **graft:** let a workspace job work the hub's items ([63dd591](https://github.com/orchard-suite/graft/commit/63dd5911223dd5fb60cb3efae42e81ba0fd5aed2))
+
 ## [16.0.0](https://github.com/orchard-suite/graft/compare/v15.0.4...v16.0.0) (2026-12-04)
 
 ### ⚠ BREAKING CHANGES
