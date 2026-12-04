@@ -337,3 +337,42 @@ func TestAJobThatAsksItsPersonToLookEndsDoneAndShowsWhatToLookAt(t *testing.T) {
 		t.Errorf("the run's entry does not show what to look at: %q", last.Summary)
 	}
 }
+
+func TestAFencedJobsWordsStayInItsSandbox(t *testing.T) {
+	fx, _ := jobFixture(t)
+	fx.d.prog.Agents[0].Fence = program.FenceOwn
+	ctx := context.Background()
+	fx.rt.work = func(dir, prompt string) error {
+		if !strings.Contains(prompt, "Nobody reads your evidence's words") || strings.Contains(prompt, "shown in the catalog") {
+			t.Errorf("the brief does not say the evidence's words stay put: %s", prompt)
+		}
+		writeEvidence(t, dir, workOut{Finished: false, Summary: "Moved the salary section.", Left: []string{"the salary page would not move"}, Review: []string{"the salary paragraph", "the review notes"}})
+		return nil
+	}
+	r, _, err := fx.d.Fire(ctx, fired("user@example.com", "job-ins_1-10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.d.Run(ctx, r.ID)
+	r = fx.reread(r)
+	if r.State != store.StateFailed {
+		t.Fatalf("a job that left work ended %s", r.State)
+	}
+	last := fx.hub.runEntries[len(fx.hub.runEntries)-1]
+	log, _ := fx.d.Log(ctx, r.ID)
+	for where, text := range map[string]string{"the catalog": last.Summary, "the error": r.Error, "the summary": r.Work.Summary, "the left": strings.Join(r.Work.Left, " "), "the review": strings.Join(r.Work.Review, " "), "the log": log} {
+		if strings.Contains(text, "salary") || strings.Contains(text, "review notes") {
+			t.Errorf("%s holds the agent's words: %q", where, text)
+		}
+	}
+	if !strings.Contains(last.Summary, "2 things for its person to review") || !strings.Contains(r.Error, "1 thing left undone") {
+		t.Errorf("the counts are not said: catalog %q, error %q", last.Summary, r.Error)
+	}
+	fx.rt.mu.Lock()
+	defer fx.rt.mu.Unlock()
+	for key, private := range fx.rt.private {
+		if strings.HasSuffix(key, "-work") && !private {
+			t.Errorf("the fenced run's session %s writes its words to its log", key)
+		}
+	}
+}

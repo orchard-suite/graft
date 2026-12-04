@@ -37,6 +37,9 @@ type Session struct {
 	// Token is the session's secret: the engine's key to the gate, which
 	// knows the session by it.
 	Token string
+	// Private keeps the run's words out of its log: the log names each tool
+	// the agent called, never what the agent wrote or sent it (GRF-5014).
+	Private bool
 }
 
 // FromRun says a run's spend is the runtime's own report of the run, as it

@@ -239,7 +239,7 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		rep.Error = err.Error()
 	}
 	var last result
-	read := newReader(out, &rep, func(res result) {
+	read := newReader(out, r.Private, &rep, func(res result) {
 		last = res
 		if id != "" && !resume && res.SessionID == id {
 			// The session exists once Claude Code answered in it.
@@ -385,14 +385,17 @@ func lastLine(s string) string {
 // says and does to out, adds each result's usage to the report, and hands
 // each result on.
 type reader struct {
-	out    io.Writer
-	rep    *Report
-	result func(result)
-	models map[string]int
+	out io.Writer
+	// private writes only the tools called, never the agent's words or a
+	// tool's inputs (GRF-5014).
+	private bool
+	rep     *Report
+	result  func(result)
+	models  map[string]int
 }
 
-func newReader(out io.Writer, rep *Report, onResult func(result)) *reader {
-	return &reader{out: out, rep: rep, result: onResult, models: map[string]int{}}
+func newReader(out io.Writer, private bool, rep *Report, onResult func(result)) *reader {
+	return &reader{out: out, private: private, rep: rep, result: onResult, models: map[string]int{}}
 }
 
 // result is the part of Claude Code's result event the engine reads.
@@ -451,11 +454,15 @@ func (rd *reader) line(b []byte) {
 		for _, c := range ev.Message.Content {
 			switch c.Type {
 			case "text":
-				if t := strings.TrimSpace(c.Text); t != "" {
+				if t := strings.TrimSpace(c.Text); t != "" && !rd.private {
 					fmt.Fprintln(rd.out, t)
 				}
 			case "tool_use":
-				fmt.Fprintf(rd.out, "» %s %s\n", c.Name, clip(string(c.Input), 200))
+				if rd.private {
+					fmt.Fprintf(rd.out, "» %s\n", c.Name)
+				} else {
+					fmt.Fprintf(rd.out, "» %s %s\n", c.Name, clip(string(c.Input), 200))
+				}
 			}
 		}
 	case "result":
@@ -483,7 +490,11 @@ func (rd *reader) line(b []byte) {
 			}
 		}
 		if res.IsError {
-			fmt.Fprintf(rd.out, "the run's turn ended in an error: %s\n", clip(firstLine(res.Result), 300))
+			if rd.private {
+				fmt.Fprintf(rd.out, "the run's turn ended in an error (%s)\n", res.Subtype)
+			} else {
+				fmt.Fprintf(rd.out, "the run's turn ended in an error: %s\n", clip(firstLine(res.Result), 300))
+			}
 		}
 		rd.result(res)
 	}

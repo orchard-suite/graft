@@ -183,7 +183,7 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 		brief = jobBrief(r, t)
 	}
 	session := runtime.Session{Dir: dir, Key: d.key(r, "work"), Model: d.modelOf(r, t), MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
-		Prompt: brief + spends(t.Budget.Run)}
+		Prompt: brief + spends(t.Budget.Run), Private: d.fenced(r)}
 	_, runErr := d.runAgent(ctx, r, agentPart{stage: store.SpendWork, round: r.Work.Round}, session, workWindDown, log)
 	d.refreshWork(ctx, r)
 	if runErr != nil && !errors.Is(runErr, runtime.ErrBudget) && !errors.Is(runErr, runtime.ErrTimeout) {

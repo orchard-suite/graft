@@ -55,6 +55,14 @@ func (d *Desk) takeOut(ctx context.Context, r *store.Request, log io.Writer) {
 	if len(names) == 0 {
 		return
 	}
+	if d.fenced(r) {
+		// A fenced job's files may hold what its person keeps restricted (GRF-5014).
+		fmt.Fprintf(log, "carried none of %d files from out/: a fenced job's files stay in its sandbox\n", len(names))
+		lv.change(func(run *store.Run) {
+			run.Left = append(run.Left, "out/: a fenced job's files stay in its sandbox; its report goes in its person's own space")
+		})
+		return
+	}
 	page := ""
 	w := &capWriter{max: 256}
 	if err := ws.Get(ctx, filepath.Join(d.reportDir(r), PageFile), w); err == nil && !w.over {
