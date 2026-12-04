@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.3.4](https://github.com/orchard-suite/graft/compare/v16.3.3...v16.3.4) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** set mcp headers on person tool calls ([ed0aac8](https://github.com/orchard-suite/graft/commit/ed0aac878795efe14ddd132bbe766bcfe223935d))
+
 ## [16.3.3](https://github.com/orchard-suite/graft/compare/v16.3.2...v16.3.3) (2026-12-04)
 
 ### Bug Fixes
