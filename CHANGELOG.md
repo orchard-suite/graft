@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.3.1](https://github.com/orchard-suite/graft/compare/v16.3.0...v16.3.1) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** read past changes the feed sends oddly ([f12baf6](https://github.com/orchard-suite/graft/commit/f12baf6cf231f642fe82e53ced687ce774bba549))
+
 ## [16.3.0](https://github.com/orchard-suite/graft/compare/v16.2.0...v16.3.0) (2026-12-04)
 
 ### Features
