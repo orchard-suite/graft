@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.3.0](https://github.com/orchard-suite/graft/compare/v16.2.0...v16.3.0) (2026-12-04)
+
+### Features
+
+* **graft:** a run carries out/ and its summary page ([b1185a9](https://github.com/orchard-suite/graft/commit/b1185a9ee570c1c1e4e4053bb7458448663f04ef))
+
 ## [16.2.0](https://github.com/orchard-suite/graft/compare/v16.1.0...v16.2.0) (2026-12-04)
 
 ### Features
