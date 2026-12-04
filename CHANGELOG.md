@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.5.1](https://github.com/orchard-suite/graft/compare/v16.5.0...v16.5.1) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** keep only a fenced answer's size ([6980e52](https://github.com/orchard-suite/graft/commit/6980e52e205d9576861dc35dbbceda03e3f8d2c5))
+
 ## [16.5.0](https://github.com/orchard-suite/graft/compare/v16.4.4...v16.5.0) (2026-12-04)
 
 ### Features
