@@ -128,6 +128,26 @@ func TestAnAdminsConsentForTheOrganizationIsTakenAsOne(t *testing.T) {
 	}
 }
 
+func TestAConsentTheProviderRefusesSaysWhyAndADeclineDoesNot(t *testing.T) {
+	s := newSite(t)
+	for q, want := range map[string]struct {
+		code int
+		says string
+	}{
+		"error=access_denied&error_description=" + url.QueryEscape("AADSTS65001: Need admin approval.\r\nTrace ID: 1"): {http.StatusForbidden, "It said: AADSTS65001: Need admin approval."},
+		"error=invalid_request":                    {http.StatusForbidden, "It said: invalid_request"},
+		"error=access_denied&error_subcode=cancel": {http.StatusOK, "You did not consent"},
+	} {
+		req := httptest.NewRequest("GET", "/api/consent/callback?state=none&"+q, nil)
+		req.Header.Set("X-Forwarded-Email", "lead@example.com")
+		rec := httptest.NewRecorder()
+		s.session.ServeHTTP(rec, req)
+		if rec.Code != want.code || !strings.Contains(rec.Body.String(), want.says) || strings.Contains(rec.Body.String(), "Trace ID") {
+			t.Errorf("%s: %d %s", q, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestAWarmSandboxCallsTheModelFromTheAddressItsSessionIsBoundTo(t *testing.T) {
 	h, _, paths := modelSite(t, false)
 	for addr, want := range map[string]int{"10.0.0.42:5000": http.StatusOK, "10.0.0.43:5000": http.StatusUnauthorized} {

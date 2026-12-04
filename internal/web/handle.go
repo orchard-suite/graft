@@ -133,12 +133,23 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e := q.Get("error"); e != "" {
-		s.log.InfoContext(r.Context(), "consent not given", "error", e)
-		if c := s.desk.Declined(r.Context(), person, q.Get("state")); c.Back != "" {
-			http.Redirect(w, r, backTo(c.Back, "declined", "you did not pass the sign-in"), http.StatusFound)
+		why, declined := providerAnswer(q)
+		c := s.desk.Declined(r.Context(), person, q.Get("state"))
+		if declined {
+			s.log.InfoContext(r.Context(), "consent declined", "error", e, "why", why)
+			if c.Back != "" {
+				http.Redirect(w, r, backTo(c.Back, "declined", "you did not pass the sign-in"), http.StatusFound)
+				return
+			}
+			writeText(w, http.StatusOK, "You did not consent, so nothing acts for you. Go back to the item when you want to.")
 			return
 		}
-		writeText(w, http.StatusOK, "You did not consent, so nothing acts for you. Go back to the item when you want to.")
+		s.log.WarnContext(r.Context(), "consent refused by the sign-in provider", "error", e, "why", why)
+		if c.Back != "" {
+			http.Redirect(w, r, backTo(c.Back, "refused", "the sign-in provider refused: "+why), http.StatusFound)
+			return
+		}
+		writeText(w, http.StatusForbidden, "The sign-in provider did not let you consent, so nothing acts for you yet. It said: "+why)
 		return
 	}
 	c, err := s.desk.Consented(r.Context(), person, q.Get("state"), q.Get("code"))
@@ -159,6 +170,21 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeText(w, http.StatusOK, "Done. "+c.Template+" may now act for you on what it asked for, and nothing more. Its runs that waited for you go on by themselves. You can close this page; you take it back at your sign-in provider.")
+}
+
+// providerAnswer reads an error the sign-in provider sent back: its reason,
+// the first line of its description or else its code, and whether the
+// person declined. Only access_denied that the person chose is a decline:
+// no description, the subcode cancel, or Entra's AADSTS65004. Any other
+// error, such as a consent only an admin may give, is the provider's refusal.
+func providerAnswer(q url.Values) (why string, declined bool) {
+	e, desc := q.Get("error"), strings.TrimSpace(q.Get("error_description"))
+	why = e
+	if line, _, _ := strings.Cut(desc, "\n"); strings.TrimSpace(line) != "" {
+		why = strings.TrimSpace(line)
+	}
+	declined = e == "access_denied" && (desc == "" || q.Get("error_subcode") == "cancel" || strings.Contains(desc, "AADSTS65004"))
+	return why, declined
 }
 
 // backTo is where a person goes back to after their pass, saying how it

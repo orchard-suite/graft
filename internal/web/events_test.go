@@ -79,6 +79,8 @@ func TestAHubSendsAPersonThroughTheSignInAndGetsThemBack(t *testing.T) {
 		"/api/consent/callback?state=s1&code=c1":             "graft=granted",
 		"/api/consent/callback?state=s2&code=c1":             "graft=refused",
 		"/api/consent/callback?state=s1&error=access_denied": "graft=declined",
+		"/api/consent/callback?state=s3&error=access_denied&error_subcode=cancel&error_description=" + url.QueryEscape("AADSTS65004: User declined to consent.\r\nTrace ID: 1"): "graft=declined",
+		"/api/consent/callback?state=s4&error=access_denied&error_description=" + url.QueryEscape("AADSTS65001: Need admin approval.\r\nTrace ID: 1"):                           "reason=the+sign-in+provider+refused%3A+AADSTS65001%3A+Need+admin+approval.",
 	} {
 		req := httptest.NewRequest("GET", path, nil)
 		for k, v := range as {

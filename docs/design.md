@@ -710,6 +710,10 @@ provider, which shows no prompt where the estate's admin consented for
 Graft's sign-in; the provider answers at `/api/consent/callback`; and
 Graft keeps the grant sealed and sends them back to `return` with
 `graft=granted`, `graft=declined`, or `graft=refused` and a `reason`.
+Only an `access_denied` the person chose is a decline. Any other error
+from the provider, such as a consent only an admin may give, is a
+refusal, and its `reason` is the first line of the provider's
+`error_description`, which Graft also logs.
 Graft sends a person back only to an origin `GRAFT_CONSENT_RETURN` names,
 the Vantage hub's by default. Each pass is the template's agent identity
 on behalf of the person, so the history names both. A job whose person
