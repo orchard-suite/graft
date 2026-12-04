@@ -772,7 +772,7 @@ counts: the run's summary, what is left, and what to review become fixed
 lines, in its store, its log, the annals, and the catalog. The run's log
 names each tool called, never what the agent wrote or sent it. Each
 tool answer goes to the agent whole, and Graft's evidence keeps only its
-size, never its text. When the
+size, never its text, and so does each note the agent keeps. When the
 run ends, Graft hands its summary, left, review, and the text files in
 out/ to the hub that fired it, as the run's person with the run's
 headers, through the template's tool that calls the hub as its person

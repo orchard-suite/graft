@@ -379,6 +379,14 @@ func TestAFencedJobsWordsStayInItsSandbox(t *testing.T) {
 	if e := evidence[0]; strings.Contains(e.Body, answer.Text) || !strings.Contains(e.Body, fmt.Sprintf("%d bytes", len(answer.Text))) {
 		t.Errorf("Graft keeps the answer the fenced run read: %q", e.Body)
 	}
+	// A note the agent keeps as evidence keeps only its size, under no name of its own.
+	n, err := fx.d.AddEvidence(ctx, r, "salary.md:3", "the salary paragraph")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evidence, _ = fx.st.Evidence(ctx, r.ID); evidence[n-1].Title != "a note" || strings.Contains(evidence[n-1].Body, "salary") {
+		t.Errorf("Graft keeps the fenced run's note: %+v", evidence[n-1])
+	}
 	if !strings.Contains(last.Summary, "2 things for its person to review") || !strings.Contains(r.Error, "1 thing left undone") {
 		t.Errorf("the counts are not said: catalog %q, error %q", last.Summary, r.Error)
 	}

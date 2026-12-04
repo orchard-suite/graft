@@ -320,8 +320,11 @@ func (d *Desk) endJob(ctx context.Context, r *store.Request, out workOut, log io
 // fenced says the request is a run of a fenced job, whose agent's words
 // stay with its person (GRF-5014).
 func (d *Desk) fenced(r *store.Request) bool {
+	if r.Job == nil || r.Template == nil {
+		return false
+	}
 	t := d.prog.Template(r.Template.Name)
-	return r.Job != nil && t != nil && t.Fenced()
+	return t != nil && t.Fenced()
 }
 
 // keepWords swaps a fenced job's words for counts, so neither Graft's store,
