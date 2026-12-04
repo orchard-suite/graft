@@ -2,6 +2,7 @@ package program
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -199,6 +200,32 @@ func (t *Template) SettingsLine() string {
 		parts = append(parts, s.Name+": "+strings.Join(s.Choices, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// Reaches is what a run of the template can touch and how, as one text that
+// changes when any of it does (GRF-5016): its sandbox's hosts, each tool's
+// authority and what it may do, which acts wait, who hands it work, what it
+// is offered, its risks, its identity, how it runs, and its fence. Its
+// words, model, image, and limits are not reach.
+func (t *Template) Reaches() string {
+	type tool struct {
+		ID, Authority, Product, Action string
+		Scopes, Paths                  []string
+		Changes, Undo, SendsOut        bool
+	}
+	r := struct {
+		Identity, Runs, Fence string
+		Hosts, WaitsFor       []string
+		Tools                 []tool
+		HandedBy              []Grant
+		Offered               Offered
+		Risks                 Risks
+	}{Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
+	for _, x := range t.Tools {
+		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut})
+	}
+	b, _ := json.Marshal(r)
+	return string(b)
 }
 
 // Offered says which items a template may be handed. Which workspaces run

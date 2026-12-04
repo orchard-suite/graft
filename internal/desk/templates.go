@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"path/filepath"
 	"strings"
@@ -42,14 +43,23 @@ func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (
 }
 
 // catalogMark names the mark that keeps which version of a template Graft
-// last wrote to the catalog.
+// last wrote to the catalog, and reachMark the mark of that version's reach.
 func catalogMark(template string) string { return "catalog:" + template }
+func reachMark(template string) string   { return "catalog-reach:" + template }
 
-// DeclareTemplates writes each template as its catalog entry: a new
-// template, or a new version, marked to vet again, so a hub that holds the
-// blueprint keeps it to its vetting audience until a person releases it
-// (ORY-2005). A version already written is written again unmarked, with
-// whether its tests passed.
+// reachSum is a template's reach as a mark's number.
+func reachSum(t *program.Template) int64 {
+	h := fnv.New64a()
+	h.Write([]byte(t.Reaches()))
+	return int64(h.Sum64() >> 1)
+}
+
+// DeclareTemplates writes each template as its catalog entry. A new
+// template, or a version whose reach differs from the one Graft last wrote,
+// is marked to vet again, so a hub that holds the blueprint keeps it to its
+// vetting audience until a person releases it (ORY-2005, GRF-5016). Any
+// other version is written unmarked, with whether its tests passed: they
+// gate it from everyone until they pass.
 func (d *Desk) DeclareTemplates(ctx context.Context) error {
 	for _, t := range d.prog.Agents {
 		was, err := d.store.Mark(ctx, catalogMark(t.Name))
@@ -60,14 +70,26 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		vet := was != int64(t.Version)
+		reach, err := d.store.Mark(ctx, reachMark(t.Name))
+		if err != nil {
+			return err
+		}
+		sum := reachSum(t)
+		// A version written before Graft kept its reach is vetted again
+		// only when its version moved.
+		vet := was == 0 || (reach != 0 && reach != sum) || (reach == 0 && was != int64(t.Version))
 		if err := d.hub.PutTemplate(ctx, t, testState(res), vet); err != nil {
 			return err
 		}
-		if vet {
+		if was != int64(t.Version) || reach != sum {
 			if err := d.store.SetMark(ctx, catalogMark(t.Name), int64(t.Version)); err != nil {
 				return err
 			}
+			if err := d.store.SetMark(ctx, reachMark(t.Name), sum); err != nil {
+				return err
+			}
+		}
+		if vet {
 			d.log.Info("template written to the catalog to be vetted", "template", t.Key())
 		}
 	}
