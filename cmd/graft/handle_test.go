@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/desk"
@@ -39,5 +40,22 @@ func TestParseCall(t *testing.T) {
 		if _, _, _, err := parseCall(bad); err == nil {
 			t.Errorf("%v parsed", bad)
 		}
+	}
+}
+
+func TestAHelpFlagIsAnsweredInTheSandboxAndNeverSentAsATool(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"--help"}, {"call", "--help"}, {"call", "-h"}, {"help"}} {
+		var out strings.Builder
+		if err := toolCommand(args, &out); err != nil || !strings.Contains(out.String(), "graft tool call <id>") {
+			t.Errorf("graft tool %v: %q %v", args, out.String(), err)
+		}
+	}
+	var out strings.Builder
+	if err := evidenceCommand([]string{"--help"}, &out); err != nil || !strings.Contains(out.String(), "graft evidence add") {
+		t.Errorf("graft evidence --help: %q %v", out.String(), err)
+	}
+	if _, _, _, err := parseCall([]string{"lookup", "--verbose"}); err == nil || !strings.Contains(err.Error(), "--verbose is not a flag") {
+		t.Errorf("an unknown flag: %v", err)
 	}
 }

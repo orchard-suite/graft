@@ -90,9 +90,24 @@ const toolUsage = `usage:
   graft tool list
   graft tool call <id> [--env production|nonproduction] [name=value ...]`
 
+// asksHelp says whether an agent asked a command for its usage. The
+// usage is answered here: a help flag is never sent to Graft.
+func asksHelp(args []string) bool {
+	for _, a := range args {
+		if a == "-h" || a == "--help" || a == "help" {
+			return true
+		}
+	}
+	return false
+}
+
 func toolCommand(args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(toolUsage)
+	}
+	if asksHelp(args) {
+		fmt.Fprintln(out, toolUsage)
+		return nil
 	}
 	switch args[0] {
 	case "list":
@@ -148,6 +163,8 @@ func parseCall(args []string) (id, env string, inputs map[string]any, err error)
 			env = args[i]
 		case strings.HasPrefix(a, "--env="):
 			env = strings.TrimPrefix(a, "--env=")
+		case strings.HasPrefix(a, "-"):
+			return "", "", nil, fmt.Errorf("%s is not a flag\n%s", a, toolUsage)
 		case id == "" && !strings.Contains(a, "="):
 			id = a
 		default:
@@ -168,6 +185,10 @@ const evidenceUsage = `usage:
   graft evidence add <file:line or command> "<what it shows>"`
 
 func evidenceCommand(args []string, out io.Writer) error {
+	if asksHelp(args[:min(len(args), 1)]) {
+		fmt.Fprintln(out, evidenceUsage)
+		return nil
+	}
 	if len(args) < 3 || args[0] != "add" {
 		return errors.New(evidenceUsage)
 	}
