@@ -131,9 +131,17 @@ func (d *Desk) keepGrant(ctx context.Context, person string, g signin.Grant) err
 // use. A person who has not consented is asked on the item, and the call
 // answers that it waits.
 func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool, inputs map[string]any) (*ToolResult, string, error) {
-	method, target, body, why := d.productCall(tool, inputs)
+	method, at, query, sent, why := toolCall(tool, inputs)
 	if why != "" {
 		return &ToolResult{State: "refused", Text: why}, why, nil
+	}
+	target := strings.TrimRight(tool.Product, "/") + at
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	var body io.Reader
+	if sent != nil {
+		body = bytes.NewReader(sent)
 	}
 	pass, err := d.personPass(ctx, r, t, tool)
 	if errors.Is(err, consentNeeded) && r.Job != nil {
@@ -180,24 +188,24 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 	return res, "", nil
 }
 
-// productCall is the call a tool's inputs ask for, held to what the tool
-// reaches: a path under its product and one of its paths, and a method
-// that reads unless the tool changes something. why says what is refused.
-func (d *Desk) productCall(tool *program.TemplateTool, inputs map[string]any) (method, target string, body io.Reader, why string) {
+// toolCall is the call a tool's inputs ask for, held to what the tool
+// reaches: one of its paths, and a method that reads unless the tool
+// changes something. why says what is refused.
+func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at string, query url.Values, body []byte, why string) {
 	method = strings.ToUpper(strings.TrimSpace(fmt.Sprint(valueOr(inputs["method"], "GET"))))
 	switch method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		if !tool.Changes {
-			return "", "", nil, fmt.Sprintf("%s reads only: %s changes something", tool.ID, method)
+			return "", "", nil, nil, fmt.Sprintf("%s reads only: %s changes something", tool.ID, method)
 		}
 	default:
-		return "", "", nil, fmt.Sprintf("%s is not a method %s takes", method, tool.ID)
+		return "", "", nil, nil, fmt.Sprintf("%s is not a method %s takes", method, tool.ID)
 	}
 	p, _ := inputs["path"].(string)
 	clean := path.Clean("/" + strings.TrimSpace(p))
 	if p == "" || strings.Contains(p, "..") || strings.ContainsAny(p, "?#") {
-		return "", "", nil, "path names where under the product to call, with no query in it"
+		return "", "", nil, nil, "path names where to call, with no query in it"
 	}
 	if strings.HasSuffix(p, "/") && clean != "/" {
 		clean += "/"
@@ -207,24 +215,19 @@ func (d *Desk) productCall(tool *program.TemplateTool, inputs map[string]any) (m
 		reached = reached || strings.HasPrefix(clean, prefix) || clean+"/" == prefix
 	}
 	if !reached {
-		return "", "", nil, fmt.Sprintf("%s reaches only %s", tool.ID, strings.Join(tool.Paths, ", "))
+		return "", "", nil, nil, fmt.Sprintf("%s reaches only %s", tool.ID, strings.Join(tool.Paths, ", "))
 	}
-	target = strings.TrimRight(tool.Product, "/") + clean
-	values, why := queryOf(inputs["query"])
+	query, why = queryOf(inputs["query"])
 	if why != "" {
-		return "", "", nil, why
-	}
-	if len(values) > 0 {
-		target += "?" + values.Encode()
+		return "", "", nil, nil, why
 	}
 	if b, ok := inputs["body"]; ok && b != nil && b != "" {
-		raw, why := bodyOf(b)
+		body, why = bodyOf(b)
 		if why != "" {
-			return "", "", nil, why
+			return "", "", nil, nil, why
 		}
-		body = bytes.NewReader(raw)
 	}
-	return method, target, body, ""
+	return method, clean, query, body, ""
 }
 
 // queryOf is a call's query: a map from a tool's JSON inputs, or the text

@@ -89,6 +89,9 @@ type Deps struct {
 	// template's name (GRF-5009): what a template's run writes on its item
 	// reads as that agent.
 	Agents map[string]vantage.Tracker
+	// Doors are each workspace job template's own agent at the hub, by
+	// the template's name, for its hub tools (GRF-5012).
+	Doors map[string]vantage.Door
 	// SignIn is the estate's sign-in provider, and Seal what seals the
 	// grants a person's consent gives (GRF-2009). Either nil, no tool acts
 	// as a person.
@@ -109,6 +112,7 @@ type Desk struct {
 	// vantage keeps each request's ticket as an item.
 	vantage vantage.Tracker
 	agents  map[string]vantage.Tracker
+	doors   map[string]vantage.Door
 	signin  signin.Provider
 	sealer  seal.Wrapper
 	// passes are the passes the gate holds, until shortly before each ends;
@@ -150,13 +154,16 @@ type Desk struct {
 	// metered is when each request's run record was last written for a
 	// model call the gate counted.
 	metered map[string]time.Time
+	// refused are the acts the hub refused in each job's run now, by the
+	// call's shape, with why.
+	refused map[string]map[string]string
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
-	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
+	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
 		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, listened: map[string]time.Time{}, runs: map[string]*live{},
-		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}}
+		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}, refused: map[string]map[string]string{}}
 }
 
 // tracker is the hub as the agent that works the request signs in to it:

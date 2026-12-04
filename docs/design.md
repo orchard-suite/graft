@@ -690,7 +690,7 @@ the items' sweep: an item is still read from the change feed.
 **The install, read back.** The event decides nothing alone. Graft reads
 the install from the hub with its own token, `GET
 /api/v1/installs/{id}?person=<address>`, which answers `{ id, template,
-workspace, mode, model, on, by, person: { address, on } | null }`: `on`
+workspace, mode, model, on, by, person: { address, on } | null, acts, guidance }`: `on`
 and `by` say whether a workspace job is on and who turned it on (its
 owner or an admin), and `person` says whether the install names the
 person asked about and whether the job is on for them. The run starts only
@@ -721,6 +721,25 @@ holds no grant is refused the call, and its run says so.
 
 **The model.** The install's model wins over the template's; it must be a
 Claude model. A change takes effect on the next run.
+
+**Working the hub's items** (GRF-5012). A workspace job may work the
+items of the workspace its install is in, as its template's own agent: a
+tool with `authority: hub` calls the hub's API at the paths it names. The
+agent's token is an automation token an admin makes with `workspace:
+installs`, which reaches every workspace the template is installed in.
+Only the gate holds it; the sandbox holds the session's secret alone.
+Every call names the run's install in `X-Vantage-Install`, and the hub
+narrows the token to that install's workspace. Before the run starts,
+Graft asks the hub which workspaces the token reaches for the install,
+and runs nothing unless the answer is that workspace alone. The install's
+`acts` and `guidance` are read back with it and reach the run's brief:
+under `suggest` the agent is told to change nothing itself and to say
+each change in a note or a proposal; `do` lets it act. Guidance is swept
+for secrets. An act the hub refuses is kept as evidence and is final for
+the run: the gate refuses the same call again without sending it, and
+the agent writes it in what is left, so the run ends failed and says
+why. Who may do what on an item stays the hub's to judge on every call:
+a move only a person may make is refused there.
 
 **A job's run** is a work run with no item. Its agent is told what fired
 it and whom it works for, and writes what it did and what is left. It ends

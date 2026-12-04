@@ -533,7 +533,12 @@ that agent, and the hub names a person's note by their sign-in.
   hub, signed in by its own token (`GRAFT_VANTAGE_AGENT_TOKEN_DIR`). The
   desk writes on a template's items as that agent (`tracker`), and the
   sweep reads each template agent's feed after a mark of its own
-  (`vantage:<template>`), for the kinds the template is offered on.
+  (`vantage:<template>`), for the kinds the template is offered on. A
+  workspace job with a hub tool has its agent too, as a `vantage.Door`
+  (`door.go`) the gate alone calls: `confined` (`hubtools.go`) checks the
+  hub narrows it to the run's install before the run, and `callAsHub`
+  names the install on every call and keeps what the hub refused, so the
+  same act is never sent twice in a run (GRF-5012).
 - **One seam.** `Hear` (`hear.go`) takes what changed on Graft's items,
   as `vantage.Change`s: the sweep calls it with the feed after its mark,
   and a subscriber to the estate's broker calls it the same way, with each

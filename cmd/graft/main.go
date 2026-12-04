@@ -203,7 +203,7 @@ func serve(log *slog.Logger) error {
 	if err := vt.Open(ctx); err != nil {
 		return fmt.Errorf("vantage: %w", err)
 	}
-	agents, err := templateAgents(ctx, cfg)
+	agents, doors, err := templateAgents(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h, Incidents: incidents,
+	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, Doors: doors, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h, Incidents: incidents,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Log: log})
 
 	if cfg.OTLPEndpoint == "" {
@@ -376,28 +376,40 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 	return provider, sealer, nil
 }
 
-// templateAgents signs in the own agent of each agent template run on
-// items, at the hub, with the token kept for it, so what its runs write
-// reads as that agent and the items handed to it are heard (GRF-5009). A
-// job is handed no item and writes on none, so it needs no token: its
-// install says where it runs (GRF-5010).
-func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, error) {
-	out := map[string]vantage.Tracker{}
+// templateAgents signs in the own agent of each agent template at the hub,
+// with the token kept for it in the agent token folder. A template run on
+// items signs in pinned to its workspace, so what its runs write reads as
+// that agent and the items handed to it are heard (GRF-5009). A workspace
+// job with a hub tool signs in with a token made with `workspace:
+// installs`, which the gate alone holds and confines to each run's
+// install (GRF-5012). Any other job needs no token: its install says
+// where it runs (GRF-5010).
+func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, map[string]vantage.Door, error) {
+	agents, doors := map[string]vantage.Tracker{}, map[string]vantage.Door{}
 	for _, t := range cfg.Program.Agents {
-		if t.Job() {
+		if t.Job() && !t.HubTools() {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(cfg.AgentTokenDir, t.Name))
 		if err != nil {
-			return nil, fmt.Errorf("template %s: its agent's token: %w", t.Name, err)
+			return nil, nil, fmt.Errorf("template %s: its agent's token: %w", t.Name, err)
 		}
-		c := vantage.New(cfg.VantageURL, strings.TrimSpace(string(raw)))
+		token := strings.TrimSpace(string(raw))
+		if t.Job() {
+			a := vantage.NewAgent(cfg.VantageURL, token)
+			if err := a.Open(ctx); err != nil {
+				return nil, nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
+			}
+			doors[t.Name] = a
+			continue
+		}
+		c := vantage.New(cfg.VantageURL, token)
 		if err := c.Open(ctx); err != nil {
-			return nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
+			return nil, nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
 		}
-		out[t.Name] = c
+		agents[t.Name] = c
 	}
-	return out, nil
+	return agents, doors, nil
 }
 
 // openStore opens the database the environment names, signed in with the

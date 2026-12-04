@@ -141,6 +141,11 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 	}
 	r.Held, r.NotBefore = "", time.Time{}
 	r.Template.Version = t.Version
+	if r.Job != nil && t.HubTools() {
+		if err := d.confined(ctx, r, t); err != nil {
+			return err
+		}
+	}
 	resumed, err := d.resumeOrEnter(ctx, r, t, log)
 	if err != nil {
 		return err

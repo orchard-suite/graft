@@ -123,6 +123,12 @@ never restate it.
   keeps one sealed grant per person; the authority to use it for a
   template is the item they handed or the install that names them
   (GRF-5010).
+- A workspace job works its install's workspace in the hub as its
+  template's own agent, through a tool with `authority: hub`. Its token
+  (`workspace: installs`) stays in the gate, every call names the
+  install, and a run starts only once the hub shows it reaches that
+  workspace alone. The install's `acts` and `guidance` reach the brief.
+  An act the hub refuses is never sent again in the run (GRF-5012).
 - Each template and each run is a catalog entry. A new template or version
   is written `vet: true`, and a template is offered only to a person the
   hub shows its entry to; Graft keeps no list of its own of what is vetted

@@ -164,9 +164,11 @@ type Config struct {
 	VantageURL   string
 	VantageToken string
 	// AgentTokenDir holds one file for each agent template run on items,
-	// named for it, holding an automation token that signs in the
-	// template's own agent (GRF-5009). Required when the program names
-	// such a template.
+	// and for each workspace job with a hub tool, named for it, holding an
+	// automation token that signs in the template's own agent: pinned to
+	// its workspace for a template run on items (GRF-5009), made with
+	// `workspace: installs` for a job (GRF-5012). Required when the program
+	// names such a template.
 	AgentTokenDir string
 	// DispatchURL is the incident desk's API port and DispatchToken a token
 	// it issued. Either empty, Graft checks no incident and tells nobody.
@@ -341,7 +343,8 @@ func (c Config) check() error {
 	need("GRAFT_VANTAGE_TOKEN", c.VantageToken)
 	items, jobs := false, false
 	for _, t := range c.Program.Agents {
-		items, jobs = items || !t.Job(), jobs || t.Job()
+		// A workspace job that calls the hub signs in as its own agent too.
+		items, jobs = items || !t.Job() || t.HubTools(), jobs || t.Job()
 	}
 	if items {
 		need("GRAFT_VANTAGE_AGENT_TOKEN_DIR", c.AgentTokenDir)

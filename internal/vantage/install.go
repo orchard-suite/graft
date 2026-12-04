@@ -35,7 +35,19 @@ type Install struct {
 	// Person is the person asked about, as the install names them: nil
 	// when it does not name them.
 	Person *InstallPerson `json:"person"`
+	// Acts is how the workspace lets the job act, ActsSuggest or ActsDo;
+	// Guidance is what the workspace's owner wrote for its runs.
+	Acts     string `json:"acts"`
+	Guidance string `json:"guidance"`
 }
+
+// How an install lets its job act, as the hub's setting names it.
+const (
+	// ActsSuggest suggests changes and makes none itself.
+	ActsSuggest = "suggest"
+	// ActsDo makes changes.
+	ActsDo = "do"
+)
 
 // InstallPerson is one person a personal job's install names: their
 // sign-in address, and whether the job is on for them.

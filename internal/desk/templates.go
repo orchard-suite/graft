@@ -292,8 +292,12 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 			return res, err
 		}
 	}
-	if tool.Authority == program.AsPerson {
-		res, why, err := d.callAsPerson(ctx, r, t, tool, inputs)
+	if tool.Authority == program.AsPerson || tool.Authority == program.AsHub {
+		call, answers := d.callAsPerson, "product"
+		if tool.Authority == program.AsHub {
+			call, answers = d.callAsHub, "hub"
+		}
+		res, why, err := call(ctx, r, t, tool, inputs)
 		if err != nil {
 			return nil, err
 		}
@@ -306,7 +310,7 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 		if why != "" {
 			step.Outcome, step.Reason = annals.Refused, why
 		} else if res.State != "succeeded" {
-			step.Outcome, step.Reason = annals.Failed, "the product answered with a failure"
+			step.Outcome, step.Reason = annals.Failed, "the "+answers+" answered with a failure"
 		}
 		n, err := d.store.AddEvidence(ctx, r.ID, "tool", title, res.Text)
 		if err != nil {

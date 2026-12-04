@@ -285,6 +285,11 @@ type Job struct {
 	// Model is the install's model, which wins over the template's; empty
 	// runs the template's.
 	Model string `json:"model,omitempty"`
+	// Acts is how the install lets the job act, suggest or do; Guidance is
+	// what the workspace's owner wrote on it for the job's runs, swept for
+	// secrets (GRF-5012).
+	Acts     string `json:"acts,omitempty"`
+	Guidance string `json:"guidance,omitempty"`
 }
 
 // TemplateRef is the template a request runs under.

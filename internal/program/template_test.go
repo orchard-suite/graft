@@ -183,3 +183,24 @@ func TestATemplateSaysHowItRunsAndAJobNamesNoItemsOrWorkspaces(t *testing.T) {
 		t.Fatalf("a workspace job: %v", err)
 	}
 }
+
+func TestOnlyAWorkspaceJobCallsTheHubAsItsOwnAgentWithinThePathsItNames(t *testing.T) {
+	ws := strings.NewReplacer("runs: personal", "runs: workspace", "- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }\n",
+		"- { id: hub, authority: hub, paths: [/items, /kinds/], changes: true, undo: true }\n").Replace(job)
+	tm, err := ParseTemplate([]byte(ws))
+	if err != nil || !tm.HubTools() || tm.Tool("hub").Authority != AsHub {
+		t.Fatalf("a workspace job with a hub tool: %v", err)
+	}
+	for name, src := range map[string]string{
+		"a personal job":          strings.Replace(ws, "runs: workspace", "runs: personal", 1),
+		"a template run on items": strings.Replace(strings.Replace(ws, "runs: workspace", "runs: item", 1), "tests:", "handed_by: [{ values: [lead@example.com] }]\noffered: { kinds: [cr] }\ntests:", 1),
+		"no paths":                strings.Replace(ws, "paths: [/items, /kinds/]", "paths: []", 1),
+		"a path with the api":     strings.Replace(ws, "paths: [/items, /kinds/]", "paths: [/api/v1/items]", 1),
+		"a product":               strings.Replace(ws, "authority: hub,", "authority: hub, product: https://vantage.example.com,", 1),
+		"an action":               strings.Replace(ws, "authority: hub,", "authority: hub, action: acme_x,", 1),
+	} {
+		if _, err := ParseTemplate([]byte(src)); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}

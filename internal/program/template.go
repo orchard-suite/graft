@@ -53,6 +53,11 @@ const (
 	// AsMachine goes through the hub's tool door as a narrow machine
 	// identity, for the person.
 	AsMachine = "machine"
+	// AsHub calls the Vantage hub's API as the template's own agent, with
+	// its token, which only the gate holds: a workspace job's way to read
+	// and work the items of the workspace its install is in, and no other
+	// (GRF-5012).
+	AsHub = "hub"
 )
 
 // Kinds of evidence a "done when" line may carry.
@@ -136,7 +141,8 @@ type TemplateTool struct {
 	Authority string `yaml:"authority"`
 	// Product is the address of what an AsPerson tool's pass is for, as
 	// the sign-in provider names it; Scopes are what the pass may do there,
-	// and Paths the paths under the product a call may reach.
+	// and Paths the paths under the product a call may reach. An AsHub
+	// tool's Paths are under the hub's API, /api/v1.
 	Product string   `yaml:"product"`
 	Scopes  []string `yaml:"scopes"`
 	Paths   []string `yaml:"paths"`
@@ -180,6 +186,16 @@ type TestTask struct {
 func (t *Template) PersonTools() bool {
 	for _, tool := range t.Tools {
 		if tool.Authority == AsPerson {
+			return true
+		}
+	}
+	return false
+}
+
+// HubTools says a tool of the template calls the hub as its own agent.
+func (t *Template) HubTools() bool {
+	for _, tool := range t.Tools {
+		if tool.Authority == AsHub {
 			return true
 		}
 	}
@@ -254,6 +270,8 @@ func (t *Template) check() error {
 		return fmt.Errorf("runs %s: an install fires a job, so it names no handed_by and no offered.kinds", t.Runs)
 	case t.Runs == RunsWorkspace && t.PersonTools():
 		return fmt.Errorf("runs %s: a workspace job acts for no one person, so no tool acts as the person", t.Runs)
+	case t.Runs != RunsWorkspace && t.HubTools():
+		return fmt.Errorf("runs %s: only a workspace job calls the hub as its own agent; a run for a person reaches the hub as them", t.Runs)
 	case strings.TrimSpace(t.Image) == "":
 		return fmt.Errorf("image: the image its sandbox starts from")
 	case strings.TrimSpace(t.Model) == "":
@@ -329,8 +347,17 @@ func (t *Template) check() error {
 			if !actionID.MatchString(tool.Action) || tool.Product != "" || len(tool.Scopes) > 0 || len(tool.Paths) > 0 {
 				return fmt.Errorf("tool %s: a tool that acts as a machine identity names its hub action, and no product or scopes", tool.ID)
 			}
+		case AsHub:
+			if len(tool.Paths) == 0 || tool.Product != "" || len(tool.Scopes) > 0 || tool.Action != "" {
+				return fmt.Errorf("tool %s: a tool that calls the hub names the paths under /api/v1 it may reach, and no product, scopes, or action", tool.ID)
+			}
+			for _, p := range tool.Paths {
+				if !strings.HasPrefix(p, "/") || strings.Contains(p, "..") || strings.HasPrefix(p, "/api/") {
+					return fmt.Errorf("tool %s: path %q: a path under the hub's /api/v1, starting with /, such as /items", tool.ID, p)
+				}
+			}
 		default:
-			return fmt.Errorf("tool %s: authority %q: want %s or %s", tool.ID, tool.Authority, AsPerson, AsMachine)
+			return fmt.Errorf("tool %s: authority %q: want %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub)
 		}
 		if tool.Undo && !tool.Changes {
 			return fmt.Errorf("tool %s: undo says what it changes can be undone, and it changes nothing", tool.ID)

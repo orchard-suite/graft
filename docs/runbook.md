@@ -179,7 +179,7 @@ reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets
 tools:
 - id: lookup                # graft tool call lookup
   description: Looks a customer up in the CRM.
-  authority: machine        # machine: through the hub's tool door; person: a pass from the sign-in provider
+  authority: machine        # machine: through the hub's tool door; person: a pass from the sign-in provider; hub: a workspace job's own agent at the Vantage hub
   action: acme_crm_lookup   # machine: the hub action it calls
   inputs: { customer: the customer's name }
 - id: send-mail
@@ -207,7 +207,7 @@ tests:
   `role: author`, and `agent: <template name>`). Mount the tokens in
   `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file each, named for the template.
   Graft refuses to start without one for a template run on items. A job
-  needs none.
+  needs none unless it has a hub tool (below).
 - **A job** (`runs: workspace` or `runs: personal`, GRF-5010) is of the
   `work` discipline and names no `offered.kinds` and no `handed_by`: an
   admin installs it into a workspace in Vantage, and the install says who
@@ -216,6 +216,29 @@ tests:
   (`GRAFT_EVENTS_TOKEN_DIR`, required once a template is a job); docs/design.md
   has the event and the install read back. The install's model wins over
   `model`.
+- **A workspace job that works the hub's items** (GRF-5012) names a tool
+  with `authority: hub` and the `paths` under the hub's `/api/v1` it may
+  call; `changes: true` lets it write. Its agent signs in with a token an
+  org admin makes with `workspace: installs` (`POST /api/v1/tokens` with
+  `kind: automation`, `workspace: installs`, `role: author`, and `agent:
+  <template name>`), mounted in `GRAFT_VANTAGE_AGENT_TOKEN_DIR` like any
+  other. Only the gate holds it. Every call names the run's install in
+  `X-Vantage-Install`, and the hub narrows the token to that install's
+  workspace; a hub that does not is found before the run, which then ends
+  failed and says so. The install's `acts` and `guidance` reach the run's
+  brief: `suggest` tells the agent to change nothing itself. An act the
+  hub refuses is final for the run: the gate never sends it again.
+
+  ```yaml
+  runs: workspace
+  tools:
+  - id: hub
+    authority: hub
+    paths: [/items, /kinds]   # under /api/v1
+    changes: true
+    undo: true
+    description: Reads and works the workspace's items.
+  ```
 - **Its model and image in the catalog** (GRF-5009). Where the program
   file names `models.blueprint`, a template's `model` names an entity
   there, keyed by the model's id (`claude-sonnet-5-5`); where it names
@@ -881,7 +904,7 @@ approvers let in (GRF-2008).
 | `ORRERY_PUSH_TOKEN` | required | The source token |
 | `GRAFT_ORRERY_PUBLIC_URL` | | Where a person opens the hub, for the link to a plan's run |
 | `GRAFT_VANTAGE_URL` | required | The Vantage hub where each request's ticket is an item |
-| `GRAFT_VANTAGE_AGENT_TOKEN_DIR` | | One file for each agent template, named for it, holding an automation token that signs in the template's own agent. Required when the program names templates |
+| `GRAFT_VANTAGE_AGENT_TOKEN_DIR` | | One file for each agent template run on items and each workspace job with a hub tool, named for it, holding an automation token that signs in the template's own agent (a job's made with `workspace: installs`). Required when the program names such a template |
 | `GRAFT_VANTAGE_TOKEN` | required | Graft's automation token there, pinned to one workspace, signing in Graft's agent (The ticket in Vantage, above) |
 | `GRAFT_DISPATCH_URL` | | The incident desk's API port. Unset, no incident is checked or opened and nobody is told |
 | `GRAFT_DISPATCH_TOKEN` | | A token the incident desk issued Graft. Required when `hours.schedule` is set |
