@@ -183,6 +183,14 @@ func (d *Desk) runEnd(r *store.Request, lv *live) {
 		}
 	}
 	e.Evidence = evidenceOf(run, r, shots)
+	for _, f := range run.Files {
+		if id, ok := vantage.FileID(f.URL); ok {
+			e.Files = append(e.Files, id)
+			if f.Name == run.Page {
+				e.Report = id
+			}
+		}
+	}
 	if t := run.Agents; d.prog.Ticket.Cost && t != nil && t.Prompts > 0 {
 		e.Cost = &vantage.Cost{Amount: t.USD, Currency: "USD", Tokens: t.Tokens}
 	}

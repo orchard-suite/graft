@@ -112,6 +112,10 @@ type Run struct {
 	Shots   []Shot `json:"shots,omitempty"`
 	NoShots string `json:"noShots,omitempty"`
 	Data    string `json:"data,omitempty"`
+	// Files are the files the run's agent left in out/ that Graft carried
+	// to the item (GRF-6008), and Page the one that is its summary page.
+	Files []WorkFile `json:"files,omitempty"`
+	Page  string     `json:"page,omitempty"`
 	// Left are what Graft left off the comment, and why, one line each.
 	Left []string `json:"left,omitempty"`
 	// Closing is what the run says last, such as where its round is decided.

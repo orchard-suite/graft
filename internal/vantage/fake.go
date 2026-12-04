@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -170,6 +171,9 @@ func RunText(events []RunEvent) string {
 				for _, l := range list {
 					fmt.Fprintf(&b, "%s: %s\n", name, l)
 				}
+			}
+			if e.Report != "" {
+				fmt.Fprintf(&b, "report: %s\n", e.Report)
 			}
 			if e.Tests != nil {
 				fmt.Fprintf(&b, "tests: %d passed, %d failed\n", e.Tests.Passed, e.Tests.Failed)
@@ -461,6 +465,10 @@ func (f *Fake) Report(_ context.Context, key, id string, e RunEvent) error {
 	if e.Event == RunEnded && len(strings.TrimSpace(e.Summary)) > RunTextMax {
 		f.mu.Unlock()
 		return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 400, Body: fmt.Sprintf("summary: at most %d characters", RunTextMax)}
+	}
+	if e.Event == RunEnded && e.Report != "" && !slices.Contains(e.Files, e.Report) {
+		f.mu.Unlock()
+		return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 400, Body: fmt.Sprintf("report names %s, which is not one of the run's files", e.Report)}
 	}
 	if e.Event != RunStarted {
 		if live, working := it.live(); live != e.Run || !working {

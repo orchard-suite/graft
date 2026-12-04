@@ -2,10 +2,13 @@ package desk
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -496,5 +499,46 @@ func TestAFailedTestSaysWhyOnItsCatalogEntry(t *testing.T) {
 	last := fx.hub.templates[len(fx.hub.templates)-1]
 	if last != "brief-writer@2 tested=failed: task 1 lacked hello vet=true" {
 		t.Fatalf("entry written: %s", last)
+	}
+}
+
+// A run carries the files its agent leaves in out/, beside its clone, and
+// names the one it calls its summary page (GRF-6008). A page with pictures
+// packed in it passes the sweep; a file that holds a secret is left off,
+// and the run's end says why.
+func TestARunCarriesItsOutFilesAndNamesItsSummaryPage(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	rng := rand.New(rand.NewPCG(7, 7))
+	picture := make([]byte, 300<<10)
+	for i := range picture {
+		picture[i] = byte(rng.Uint32())
+	}
+	page := `<!doctype html><title>Brief</title><style>p{color:teal}</style><p>Done.</p><img src="data:image/webp;base64,` + base64.StdEncoding.EncodeToString(picture) + `">`
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, "out/brief.md", "# Acme\n")
+		report := filepath.Join(dir, "..", ReportDir)
+		write(t, report, OutDir+"/summary.html", page)
+		write(t, report, OutDir+"/notes.txt", "token: ghp_"+strings.Repeat("a", 36)+"\n")
+		write(t, report, PageFile, "summary.html\n")
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Wrote the brief.", Lines: []workLine{{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "yes"}}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	events := fx.vantage.RunsOf(key, runID(r.ID, 1))
+	end := events[len(events)-1]
+	if end.Event != vantage.RunEnded || end.Report == "" || !slices.Contains(end.Files, end.Report) {
+		t.Fatalf("the run's end names no summary page: %+v", end)
+	}
+	if got := string(fx.vantage.Item(key).Files[end.Report]); got != page {
+		t.Fatalf("the summary page on the item is %d bytes, want %d", len(got), len(page))
+	}
+	for _, id := range end.Files {
+		if strings.Contains(string(fx.vantage.Item(key).Files[id]), "ghp_") {
+			t.Fatal("a file that held a secret went on the item")
+		}
+	}
+	if text := vantage.RunText(events); !strings.Contains(text, "notes.txt looked like it held a secret") {
+		t.Errorf("the run's end does not say why a file was left off:\n%s", text)
 	}
 }

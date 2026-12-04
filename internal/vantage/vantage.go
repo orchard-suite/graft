@@ -152,9 +152,11 @@ type RunEvent struct {
 	Tests     *Tests     `json:"tests,omitempty"`
 	Evidence  []Evidence `json:"evidence,omitempty"`
 	// Files are ids of files on the item, such as screenshots.
-	Files   []string `json:"files,omitempty"`
-	Seconds float64  `json:"seconds,omitempty"`
-	Cost    *Cost    `json:"cost,omitempty"`
+	Files []string `json:"files,omitempty"`
+	// Report is the one of Files that is the run's summary page (GRF-6008).
+	Report  string  `json:"report,omitempty"`
+	Seconds float64 `json:"seconds,omitempty"`
+	Cost    *Cost   `json:"cost,omitempty"`
 }
 
 // Tests counts a run's tests.

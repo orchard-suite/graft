@@ -146,7 +146,9 @@ again before it acts.
 
 - **The agent writes files, never the ticket.** It reports in a folder
   beside its clone, as progress lines and screenshots with a manifest, with
-  `graft report`. Graft reads them as data, sweeps them for secrets, and
+  `graft report`. Any run may leave files to carry to its item, with
+  `graft report file`, and name one its summary page with `graft report
+  summary` (GRF-6008); whether it does is its template's own. Graft reads them as data, sweeps them for secrets, and
   makes every note, edit, and upload with its own credential.
 - **Screenshots show the finished work.** A plan says which screens its
   build changes and how they are shown. The builder takes a before

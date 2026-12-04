@@ -656,9 +656,17 @@ stage held, goes on in its run.
 - **The agent's report.** A folder beside the clone, `report/`, cleared at
   the start of each agent stage: `progress.jsonl`, one strict JSON entry a
   line (`step`, `found`, `test`, `stuck`), and `shots/` with
-  `manifest.json` and the pictures. `graft report` writes them and calls
-  nothing. Graft reads them through the workspace, at most 256 KB of
-  progress and 64 KB of manifest, and sweeps every line for secrets.
+  `manifest.json` and the pictures, and `out/` with the files the run
+  carries and `page`, the name of the one that is its summary page.
+  `graft report` writes them and calls nothing. Graft reads them through
+  the workspace, at most 256 KB of progress and 64 KB of manifest, and
+  sweeps every line for secrets.
+- **The files a run carries** (GRF-6008). Once the agent of a build or a
+  work run has stopped, and before the sandbox shuts, Graft takes each
+  file in `report/out/`: at most 7, 10 MB each, swept for secrets, put on
+  the item, and kept on the run. The run's end names their ids in `files`
+  and the summary page in `report`. A file left off is named on the run
+  with why. Graft opens none of them and makes none.
 - **Screenshots.** At the end of an investigation whose findings pass, and
   of a build whose gate passes, Graft reads each picture through the
   workspace, holds it to its kind by its bytes and to the limits (12 a run,

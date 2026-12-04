@@ -181,6 +181,9 @@ func (d *Desk) build(ctx context.Context, r *store.Request, log io.Writer) error
 		return err
 	}
 	defer d.unwatchReport(ctx, r)
+	// The files the builder left go to the item before the sandbox shuts,
+	// whether the build finished or stalls (GRF-6008).
+	defer d.takeOut(ctx, r, log)
 	d.prepare(ctx, r, dir, log)
 	check := d.checkCmd(ctx, r, dir)
 	if u == nil || u.Part == store.PartBuild {

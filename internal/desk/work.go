@@ -162,6 +162,10 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 		if err := d.stageKept(ctx, r, log); err != nil {
 			return err
 		}
+		// A run carries only the files it leaves itself (GRF-6008).
+		if err := ws.Remove(ctx, d.reportDir(r)); err != nil {
+			return err
+		}
 	}
 	if _, err := ws.Run(ctx, log, shell.Cmd{Dir: dir, Args: []string{"rm", "-f", filepath.Join(outDir, "evidence.json")}}); err != nil {
 		return err
@@ -170,6 +174,7 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 		return err
 	}
 	defer d.dropHandle(ctx, r)
+	defer d.takeOut(ctx, r, log)
 	r.Work.Round++
 	brief := d.workBrief(ctx, r, t)
 	if r.Job != nil {
@@ -460,29 +465,39 @@ func (d *Desk) takeFile(ctx context.Context, r *store.Request, name string, log 
 	if clean == "" || strings.Contains(clean, "/") {
 		return "", fmt.Sprintf("%q is not the name of a file in out/", name)
 	}
-	w := &capWriter{max: maxWorkFile}
-	if err := d.box(r).WS.Get(ctx, filepath.Join(d.dir(r), "out", clean), w); err != nil {
-		return "", fmt.Sprintf("%s could not be read from out/", clean)
-	}
-	if w.over {
-		return "", fmt.Sprintf("%s is larger than 10 MB", clean)
-	}
-	data := w.buf.Bytes()
-	if kinds, _ := sweep.Scan(string(data)); len(kinds) > 0 {
-		d.log.Warn("a work run's file looked like it held a secret; not put on the item", "request", r.ID, "secrets", strings.Join(kinds, ","))
-		return "", fmt.Sprintf("%s looked like it held a secret (%s), so it was not put on the item", clean, strings.Join(kinds, ", "))
-	}
-	name = fmt.Sprintf("%s-r%d-%s", r.ID, r.Work.Round, clean)
-	url, err := d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType(clean), data)
-	if err != nil {
-		fmt.Fprintf(log, "file %s not put on the item: %v\n", clean, err)
-		return "", fmt.Sprintf("%s could not be put on the item", clean)
+	data, url, why := d.carry(ctx, r, filepath.Join(d.dir(r), "out"), clean, fmt.Sprintf("%s-r%d-%s", r.ID, r.Work.Round, clean), log)
+	if why != "" {
+		return "", why
 	}
 	if err := d.store.PutFile(ctx, r.ID, keptID(clean), data); err != nil {
 		d.log.Warn("a work run's file not kept for the next round", "request", r.ID, "error", err)
 	}
 	r.Work.Files = append(r.Work.Files, store.WorkFile{Name: clean, URL: url, Size: len(data)})
 	return url, ""
+}
+
+// carry reads one file a run left in dir, sweeps it, and puts it on the
+// item as name: at most 10 MB, and nothing that looks like a secret. It
+// answers the file and where a person opens it, or why it was not taken.
+func (d *Desk) carry(ctx context.Context, r *store.Request, dir, file, name string, log io.Writer) ([]byte, string, string) {
+	w := &capWriter{max: maxWorkFile}
+	if err := d.box(r).WS.Get(ctx, filepath.Join(dir, file), w); err != nil {
+		return nil, "", fmt.Sprintf("%s could not be read from out/", file)
+	}
+	if w.over {
+		return nil, "", fmt.Sprintf("%s is larger than 10 MB", file)
+	}
+	data := w.buf.Bytes()
+	if kinds, _ := sweep.Scan(string(data)); len(kinds) > 0 {
+		d.log.Warn("a run's file looked like it held a secret; not put on the item", "request", r.ID, "secrets", strings.Join(kinds, ","))
+		return nil, "", fmt.Sprintf("%s looked like it held a secret (%s), so it was not put on the item", file, strings.Join(kinds, ", "))
+	}
+	url, err := d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType(file), data)
+	if err != nil {
+		fmt.Fprintf(log, "file %s not put on the item: %v\n", file, err)
+		return nil, "", fmt.Sprintf("%s could not be put on the item", file)
+	}
+	return data, url, ""
 }
 
 func contentType(name string) string {

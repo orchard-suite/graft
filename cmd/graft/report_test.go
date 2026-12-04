@@ -26,6 +26,11 @@ func TestTheReportIsWrittenBesideTheCloneInTheShapesGraftReads(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(clone, "form-after.png"), []byte("\x89PNG\r\n\x1a\nafter"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for name, text := range map[string]string{"build.log": "ok\n", "summary.html": "<p>Done.</p>"} {
+		if err := os.WriteFile(filepath.Join(clone, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	wd, _ := os.Getwd()
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 	if err := os.Chdir(clone); err != nil {
@@ -40,6 +45,8 @@ func TestTheReportIsWrittenBesideTheCloneInTheShapesGraftReads(t *testing.T) {
 		{"proof", "1", "--shot", "form-after.png"},
 		{"proof", "2", "--test", "RequestFormComponent saves the unit"},
 		{"data", "the e2e fixtures"},
+		{"file", "build.log"},
+		{"summary", "summary.html"},
 	} {
 		if err := reportCommand(args, io.Discard); err != nil {
 			t.Fatalf("%v: %v", args, err)
@@ -84,6 +91,16 @@ func TestTheReportIsWrittenBesideTheCloneInTheShapesGraftReads(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(report, desk.ShotsDir, "form-after.png")); string(got) != "\x89PNG\r\n\x1a\nafter" {
 		t.Errorf("the shot was not copied into the folder: %q", got)
+	}
+	// The files the run carries go beside the clone, and one is named its summary page.
+	if got, _ := os.ReadFile(filepath.Join(report, desk.OutDir, "summary.html")); string(got) != "<p>Done.</p>" {
+		t.Errorf("the summary page was not copied out: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(report, desk.OutDir, "build.log")); string(got) != "ok\n" {
+		t.Errorf("the file was not copied out: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(report, desk.PageFile)); string(got) != "summary.html\n" {
+		t.Errorf("the summary page is named %q", got)
 	}
 }
 

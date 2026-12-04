@@ -93,8 +93,10 @@ func (d *Desk) watchReport(ctx context.Context, r *store.Request) error {
 	if err := ws.Remove(ctx, dir); err != nil {
 		return err
 	}
-	if _, err := ws.Run(ctx, io.Discard, cmdMkdir(d.home(r), filepath.Join(dir, ShotsDir))); err != nil {
-		return err
+	for _, sub := range []string{ShotsDir, OutDir} {
+		if _, err := ws.Run(ctx, io.Discard, cmdMkdir(d.home(r), filepath.Join(dir, sub))); err != nil {
+			return err
+		}
 	}
 	if lv == nil {
 		return nil

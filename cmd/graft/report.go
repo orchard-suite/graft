@@ -30,7 +30,9 @@ const reportUsage = `usage:
   graft report data "<what data the screens show>"
   graft report noshots "<why there are no screenshots>"
   graft report done "<what you built>"
-  graft report left "<what is left, and why>"`
+  graft report left "<what is left, and why>"
+  graft report file <file>
+  graft report summary <file>`
 
 func reportCommand(args []string, out io.Writer) error {
 	if len(args) < 2 {
@@ -67,6 +69,11 @@ func reportCommand(args []string, out io.Writer) error {
 		return addEntry(dir, e, out)
 	case "shot":
 		return addShot(dir, args[1:], out)
+	case "file", "summary":
+		if len(args) != 2 {
+			return errors.New(reportUsage)
+		}
+		return addOut(dir, args[1], args[0] == "summary", out)
 	case "proof":
 		return addProof(dir, args[1:], out)
 	case "done", "left":
@@ -186,6 +193,36 @@ func addShot(dir string, args []string, out io.Writer) error {
 		m.Shots = append(m.Shots, shot)
 		return nil
 	}, out)
+}
+
+// addOut puts a file in the out folder, for the run to carry to its item
+// (GRF-6008). A summary is also named as the run's summary page; naming
+// another replaces it.
+func addOut(dir, file string, summary bool, out io.Writer) error {
+	name := filepath.Base(file)
+	if name == "." || name == string(filepath.Separator) || strings.HasPrefix(name, ".") {
+		return fmt.Errorf("%q is not a file to carry; give the file a plain name", file)
+	}
+	outs := filepath.Join(dir, desk.OutDir)
+	if err := os.MkdirAll(outs, 0o755); err != nil {
+		return err
+	}
+	if dst := filepath.Join(outs, name); filepath.Clean(file) != dst {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
+	}
+	if summary {
+		if err := os.WriteFile(filepath.Join(dir, desk.PageFile), []byte(name+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(out, "reported")
+	return nil
 }
 
 // addProof says what proves one criterion of the plan.
