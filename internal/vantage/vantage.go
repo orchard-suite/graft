@@ -329,6 +329,57 @@ type Data struct {
 	Act      string          `json:"act,omitempty"`
 }
 
+// UnmarshalJSON reads a change loosely: the hub may add change types and
+// fields, or send a field in a shape Graft does not expect, and none of that
+// may stop the feed. A member of an unexpected type reads as absent, and a
+// change that is not an object reads as nothing Graft acts on.
+func (c *Change) UnmarshalJSON(b []byte) error {
+	f := looseObject(b)
+	*c = Change{Position: f.int("position"), Item: f.str("item"), Kind: f.str("kind"), Type: f.str("type"),
+		At: f.str("at"), Actor: f.str("actor"), Agent: f.str("agent"), ActorKind: f.str("actorKind")}
+	return c.Data.UnmarshalJSON(f["data"])
+}
+
+// UnmarshalJSON keeps only what Graft reads of a change's data, each in the
+// shape Graft reads it; anything else in it reads as absent.
+func (d *Data) UnmarshalJSON(b []byte) error {
+	f := looseObject(b)
+	*d = Data{Text: f.str("text"), Note: f.str("note"), Question: f.bool("question"), Answer: f.str("answer"),
+		FileID: f.str("fileId"), Name: f.str("name"), To: f["to"], Run: f["run"], Act: f.str("act")}
+	return nil
+}
+
+// loose is a JSON object read member by member, so a member of a type the
+// reader does not expect reads as absent instead of failing the object.
+type loose map[string]json.RawMessage
+
+// looseObject reads b as an object; anything else reads as an empty one.
+func looseObject(b []byte) loose {
+	var f loose
+	if json.Unmarshal(b, &f) != nil {
+		return nil
+	}
+	return f
+}
+
+func (f loose) str(k string) string {
+	var v string
+	_ = json.Unmarshal(f[k], &v)
+	return v
+}
+
+func (f loose) int(k string) int64 {
+	var v int64
+	_ = json.Unmarshal(f[k], &v)
+	return v
+}
+
+func (f loose) bool(k string) bool {
+	var v bool
+	_ = json.Unmarshal(f[k], &v)
+	return v
+}
+
 // Addressee is the run a note was written to, by its id, or NextRound; empty
 // for a note to nobody and for any other change.
 func (c Change) Addressee() string {

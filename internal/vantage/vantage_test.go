@@ -339,3 +339,38 @@ func TestTheFeedSaysWhomANoteIsToAndWhatAPersonPickedOrDid(t *testing.T) {
 		t.Errorf("acted: %+v", changes[4])
 	}
 }
+
+// A change Graft does not understand never stops the feed: a retracted
+// note names its note by a number, a field may come in another shape, a
+// change type may be new, and each reads as nothing Graft acts on while
+// the changes beside it read as before.
+func TestTheFeedReadsPastAChangeItDoesNotUnderstand(t *testing.T) {
+	h := &hub{page: `{"changes":[` +
+		`{"position":1,"item":"WORK-7","kind":"WORK","type":"note-retracted","actor":"lead@example.com","actorKind":"person","data":{"note": 1091238, "type": "note-retracted", "reason": "Posted to the wrong item."}},` +
+		`{"position":2,"item":"WORK-7","kind":"WORK","type":"moved","actor":"lead@example.com","actorKind":"person","data":{"type":"moved","note":{"id":4},"question":"yes","answer":7}},` +
+		`{"position":3,"item":"WORK-7","kind":"WORK","type":"reshaped","actor":["lead@example.com"],"actorKind":"person","data":"anything"},` +
+		`"not a change",` +
+		`{"position":5,"item":"WORK-7","kind":"WORK","type":"noted","actor":"lead@example.com","actorKind":"person","data":{"type":"noted","text":"Use the cache.","to":"r1.2"}}` +
+		`],"next":5}`}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	changes, next, err := New(srv.URL, "vat_test").Changes(context.Background(), 0, []string{"WORK"})
+	if err != nil || len(changes) != 5 || next != 5 {
+		t.Fatalf("%d changes, next %d: %v", len(changes), next, err)
+	}
+	retracted := changes[0]
+	if retracted.Type != "note-retracted" || retracted.Position != 1 || !retracted.Person() {
+		t.Errorf("a retracted note keeps its envelope: %+v", retracted)
+	}
+	for i, c := range changes[:4] {
+		if c.Said() != "" || c.Addressee() != "" || c.Picked() != "" || c.Acted() != "" {
+			t.Errorf("change %d reads as something Graft acts on: %+v", i, c)
+		}
+	}
+	if changes[2].Actor != "" || changes[2].Person() || changes[3].Position != 0 {
+		t.Errorf("a field of another shape reads as absent: %+v %+v", changes[2], changes[3])
+	}
+	if changes[4].Said() != "Use the cache." || changes[4].Addressee() != "r1.2" {
+		t.Errorf("the change after them reads as before: %+v", changes[4])
+	}
+}
