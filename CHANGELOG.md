@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.4.4](https://github.com/orchard-suite/graft/compare/v16.4.3...v16.4.4) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** a job works until graft stops it ([cff06d2](https://github.com/orchard-suite/graft/commit/cff06d2346d25a72fa5880d23863309edc50da3f))
+
 ## [16.4.3](https://github.com/orchard-suite/graft/compare/v16.4.2...v16.4.3) (2026-12-04)
 
 ### Bug Fixes
