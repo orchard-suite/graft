@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.4.3](https://github.com/orchard-suite/graft/compare/v16.4.2...v16.4.3) (2026-12-04)
+
+### Bug Fixes
+
+* **graft:** keep a fenced job's words in its sandbox ([b611207](https://github.com/orchard-suite/graft/commit/b61120702da29daa297d4d56a37a41754d1e63e0))
+
 ## [16.4.2](https://github.com/orchard-suite/graft/compare/v16.4.1...v16.4.2) (2026-12-04)
 
 ### Bug Fixes
