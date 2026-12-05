@@ -381,7 +381,9 @@ agent ── graft tool call ──▶ handle port ──▶ the hub's tool door
   approved plan, that plan's run. The hub checks the tier on every call and
   runs the command on its own runner with that runner's key.
 - The answer is kept as numbered evidence and printed with its number. A
-  call the hub refuses is an answer too, so the agent reads why.
+  call the hub refuses is an answer too, so the agent reads why. A call
+  that failed or was refused is kept as its own kind, and proves no
+  "done when" line.
 - A call that read production marks the request. Annals gets the shape
   of the call: which tool, which tier, which environment, how it ended.
   Never its inputs or its answer.

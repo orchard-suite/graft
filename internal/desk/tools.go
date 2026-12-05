@@ -279,7 +279,7 @@ func (d *Desk) CallTool(ctx context.Context, r *store.Request, id, env string, i
 			return nil, err
 		}
 		step.Outcome, step.Reason = annals.Refused, why
-		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", fmt.Sprintf("%s (%s): refused", id, env), d.kept(r, why))
+		n, _ := d.store.AddEvidence(ctx, r.ID, toolEvidence("refused"), fmt.Sprintf("%s (%s): refused", id, env), d.kept(r, why))
 		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
 		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
 	}
@@ -289,7 +289,7 @@ func (d *Desk) CallTool(ctx context.Context, r *store.Request, id, env string, i
 		}
 	}
 	title := fmt.Sprintf("%s (%s): %s", id, env, answer.State)
-	n, err := d.store.AddEvidence(ctx, r.ID, "tool", title, d.kept(r, answer.Text))
+	n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence(answer.State), title, d.kept(r, answer.Text))
 	if err != nil {
 		return nil, err
 	}

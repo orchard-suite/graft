@@ -601,7 +601,9 @@ A template names its discipline.
   `.graft-out/evidence.json`: a file it made in `out/`, a link, a tool's
   answer kept as numbered evidence, or the person's yes. Graft checks each
   one: a file is swept for secrets and put on the item, a link must be an
-  http address, an answer must be the run's own. The run's end on the item
+  http address, an answer must be the run's own and one the tool gave: a
+  call that failed or was refused is kept for the person to read, and
+  proves no line. The run's end on the item
   lists every line with what proves it. Only the person it is for accepts
   it, by picking "Accept" or writing `/graft accept` once every line is
   proven; their words send it back for another run, and "Withdraw" or

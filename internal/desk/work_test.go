@@ -615,3 +615,29 @@ func TestARunThatDidNotFinishSaysWhatIsLeftAndTryAgainSendsItBack(t *testing.T) 
 		t.Fatalf("after Try again: %s asked %+v", r.State, r.Work.Asked)
 	}
 }
+
+func TestAFailedCallProvesNoLine(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.hub.tool = func(string) (*orrery.ToolAnswer, error) {
+		return &orrery.ToolAnswer{State: "failed", Text: "401 Unauthorized"}, nil
+	}
+	fx.rt.work = func(dir, prompt string) error {
+		if !strings.Contains(prompt, "A call that failed or was refused proves nothing") {
+			return fmt.Errorf("the brief does not say a failed call proves nothing")
+		}
+		res := fx.agentCalls(dir, "lookup", map[string]any{"customer": "acme"})
+		write(t, dir, "out/brief.md", "# Acme\n")
+		writeEvidence(t, dir, workOut{Summary: "The lookup failed.", Lines: []workLine{
+			{Line: 1, Kind: "file", Ref: "brief.md"}, {Line: 2, Kind: "answer", Ref: fmt.Sprint(res.Evidence), Note: "lookup refused with 401"}},
+			Left: []string{"the customer is not looked up"}})
+		return nil
+	}
+	_, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if proven(r.Work) != 1 || r.Work.Lines[1].Evidence != nil || acceptable(r.Work) {
+		t.Fatalf("a failed call proved a line: %+v", r.Work)
+	}
+	if !slices.ContainsFunc(r.Work.Left, func(l string) bool { return strings.Contains(l, "a failed call proves nothing") }) {
+		t.Errorf("left does not say why: %q", r.Work.Left)
+	}
+}
