@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.3](https://github.com/orchard-suite/graft/compare/v16.7.2...v16.7.3) (2026-12-05)
+
+### Bug Fixes
+
+* **graft:** ask in plain words with what is left ([dbf61c4](https://github.com/orchard-suite/graft/commit/dbf61c4f7ef4f9292a3dee344e7c58ac4f9ef5d6))
+
 ## [16.7.2](https://github.com/orchard-suite/graft/compare/v16.7.1...v16.7.2) (2026-12-04)
 
 ### Bug Fixes
