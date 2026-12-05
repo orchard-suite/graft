@@ -305,7 +305,7 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 		// refused, never held (GRF-5010).
 		why := "this act waits for a person: " + actHeld + " A job has nobody to ask, so it may not take it."
 		step.Outcome, step.Reason = annals.Refused, "the act waits for a person, and a job has nobody to ask"
-		n, err := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", why)
+		n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence("refused"), id+": refused", why)
 		if err != nil {
 			return nil, err
 		}
@@ -342,7 +342,7 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 		} else if res.State != "succeeded" {
 			step.Outcome, step.Reason = annals.Failed, "the "+answers+" answered with a failure"
 		}
-		n, err := d.store.AddEvidence(ctx, r.ID, "tool", title, d.kept(r, res.Text))
+		n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence(res.State), title, d.kept(r, res.Text))
 		if err != nil {
 			return nil, err
 		}
@@ -357,11 +357,11 @@ func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *progra
 			return nil, err
 		}
 		step.Outcome, step.Reason = annals.Refused, why
-		n, _ := d.store.AddEvidence(ctx, r.ID, "tool", id+": refused", d.kept(r, why))
+		n, _ := d.store.AddEvidence(ctx, r.ID, toolEvidence("refused"), id+": refused", d.kept(r, why))
 		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
 		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
 	}
-	n, err := d.store.AddEvidence(ctx, r.ID, "tool", id+": "+answer.State, d.kept(r, answer.Text))
+	n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence(answer.State), id+": "+answer.State, d.kept(r, answer.Text))
 	if err != nil {
 		return nil, err
 	}
