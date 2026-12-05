@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.4](https://github.com/orchard-suite/graft/compare/v16.7.3...v16.7.4) (2026-12-05)
+
+### Bug Fixes
+
+* **graft:** a failed call proves no line ([c688609](https://github.com/orchard-suite/graft/commit/c688609a5d01a4e463c4c6a2cc6dd25de2b5d468))
+
 ## [16.7.3](https://github.com/orchard-suite/graft/compare/v16.7.2...v16.7.3) (2026-12-05)
 
 ### Bug Fixes
