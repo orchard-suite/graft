@@ -232,7 +232,7 @@ func TestAnActThatSendsSomethingOutWaitsForThePersonAndGoesAheadOnceAllowed(t *t
 	if r.State != store.StateAwaitingAcceptance || len(pendingActs(r.Work)) != 1 || len(sent) != 0 || acceptable(r.Work) {
 		t.Fatalf("state %s acts %+v sent %v", r.State, r.Work.Acts, sent)
 	}
-	if it := fx.vantage.Item(key); !strings.Contains(last(it.Asked), "Act 1: `send-mail`") || strings.Join(it.Options[len(it.Options)-1], ",") != "Allow act 1,Withdraw" {
+	if it := fx.vantage.Item(key); !strings.Contains(last(it.Asked), "Act 1: I want to run `send-mail`") || strings.Join(it.Options[len(it.Options)-1], ",") != "Allow act 1,Withdraw" {
 		t.Fatalf("the item asks %q offering %q", it.Asked, it.Options)
 	}
 	fx.vantage.Say(key, "lead@example.com", AcceptCommand)
@@ -594,5 +594,24 @@ func TestATestTheSandboxCouldNotRunIsNoResultAndRunsAgain(t *testing.T) {
 	fx.d.KeepTemplates(ctx)
 	if res, err := fx.st.TemplateTest(ctx, "brief-writer", 2); err != nil || res == nil || !res.Passed {
 		t.Fatalf("the next pass did not test it again: %+v %v", res, err)
+	}
+}
+
+func TestARunThatDidNotFinishSaysWhatIsLeftAndTryAgainSendsItBack(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"write the two-sentence answer"}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	it := fx.vantage.Item(key)
+	if r.State != store.StateAwaitingAcceptance || !strings.HasPrefix(last(it.Asked), "I didn't finish. Left:\n\n- write the two-sentence answer") || strings.Join(it.Options[len(it.Options)-1], ",") != "Try again,Withdraw" {
+		t.Fatalf("state %s, the item asks %q offering %q", r.State, it.Asked, it.Options)
+	}
+	fx.vantage.Pick(key, "lead@example.com", "Try again", "")
+	fx.d.SweepItems(context.Background())
+	if r = fx.reread(r); r.State != store.StateWorking || len(r.Work.Asked) != 1 || r.Work.Asked[0].Text != "Try again." {
+		t.Fatalf("after Try again: %s asked %+v", r.State, r.Work.Asked)
 	}
 }

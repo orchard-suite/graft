@@ -40,6 +40,7 @@ const (
 const (
 	pickAccept   = "Accept"
 	pickAllow    = "Allow act %d"
+	pickRetry    = "Try again"
 	pickWithdraw = "Withdraw"
 )
 
@@ -50,6 +51,8 @@ func pickCommand(pick string) string {
 		return AcceptCommand
 	case pickWithdraw:
 		return WithdrawCommand
+	case pickRetry:
+		return RetryCommand
 	}
 	var n int
 	if _, err := fmt.Sscanf(pick, pickAllow, &n); err == nil && fmt.Sprintf(pickAllow, n) == pick {
@@ -680,22 +683,44 @@ func (d *Desk) workQuestion(r *store.Request) string {
 	w := r.Work
 	switch {
 	case w.Consent:
-		return fmt.Sprintf("%s needs your one pass through the sign-in to act for you. It happens by itself on your next visit to the hub, and the run goes on once it has.", r.Template.Name)
+		return "I need you to sign in once so I can act for you. It happens by itself the next time you open the hub, and then I go on."
 	case r.State == store.StateStalled:
-		cause := "it stopped"
+		cause := "something went wrong"
 		if r.Stall != nil {
 			cause = sentence(r.Stall.Cause)
 		}
-		return fmt.Sprintf("The run stopped: %s. Retry, refine, or withdraw it here, or note `%s` to try again, or `%s` to end it.", cause, RetryCommand, WithdrawCommand)
+		return fmt.Sprintf("I stopped: %s.\n\nTry again, write what to change, or withdraw.", cause)
 	case len(pendingActs(w)) > 0:
-		acts := pendingActs(w)
-		a := acts[0]
-		return fmt.Sprintf("The run waits for you to allow %d act(s). Act %d: `%s` with %s. %s Pick **%s** to let it go ahead once, write what to do instead to send the run back, or pick **%s** to end it.",
-			len(acts), a.N, a.Tool, clip(a.Inputs, 300), clip(plain(a.Why), 300), fmt.Sprintf(pickAllow, a.N), pickWithdraw)
+		a := pendingActs(w)[0]
+		return fmt.Sprintf("Act %d: I want to run `%s` with %s. %s.\n\nAllow it once, write what to do instead, or withdraw.", a.N, a.Tool, clip(a.Inputs, 300), clip(sentence(plain(a.Why)), 300))
 	case acceptable(w):
-		return fmt.Sprintf("The result is ready, with evidence for each line in the run. Pick **%s** to accept it, write what to change to send it back, or pick **%s** to end it.", pickAccept, pickWithdraw)
+		return "Done. Each line has its evidence in the run.\n\nAccept it, write what to change, or withdraw."
 	}
-	return fmt.Sprintf("The run is not finished: what is left is in its last note. Write what to do to send it back, or `%s` to end it.", WithdrawCommand)
+	var b strings.Builder
+	b.WriteString("I didn't finish.")
+	if left := stillLeft(w); len(left) > 0 {
+		b.WriteString(" Left:\n")
+		for _, l := range left {
+			b.WriteString("\n- " + clip(plain(l), 300))
+		}
+	}
+	b.WriteString("\n\nTry again, write what to change, or withdraw.")
+	return b.String()
+}
+
+// stillLeft is what is not done: what the agent said is left, or else each
+// line with no evidence yet.
+func stillLeft(w *store.Work) []string {
+	if len(w.Left) > 0 {
+		return w.Left
+	}
+	var out []string
+	for _, l := range w.Lines {
+		if l.Evidence == nil {
+			out = append(out, l.Text)
+		}
+	}
+	return out
 }
 
 // listenWork reads what the person it is for said and did on a work run's
@@ -772,7 +797,12 @@ func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 				d.comment(ctx, r, io.Discard, fmt.Sprintf("[This note](%s) looked like it held a secret (%s), so the run did not read it. Change that secret.", w.URL, strings.Join(kinds, ", ")))
 				continue
 			}
-			r.Work.Asked = append(r.Work.Asked, store.Note{Round: r.Work.Round, From: store.FromTicket, By: w.Who, At: w.At, Text: clip(body, 4000), URL: w.URL, Ref: w.Ref})
+			text := body
+			if isRetry(body) {
+				// Try again on a result sends it back as it stands.
+				text = "Try again."
+			}
+			r.Work.Asked = append(r.Work.Asked, store.Note{Round: r.Work.Round, From: store.FromTicket, By: w.Who, At: w.At, Text: clip(text, 4000), URL: w.URL, Ref: w.Ref})
 			for i := range r.Work.Acts {
 				if r.Work.Acts[i].Allowed == "" {
 					// A send-back says no to every act that waited.

@@ -608,7 +608,8 @@ withdrawn, and once it ended while a retry may still bring it back.
   run on the item, from the person who asked, ends the request declined
   while it waits (`withdraw` in `withdraw.go`).
 - On a work run's item, a picked answer is its command (`pickCommand`):
-  "Accept", "Allow act n", and "Withdraw". `options` in `item.go` gives
+  "Accept", "Allow act n", "Try again", and "Withdraw". "Try again" on a
+  result sends it back as it stands. `options` in `item.go` gives
   the answers a question offers; a plan's offers none.
   The person who asked is matched before any approver check; everyone
   else is held to the approvers by `approverOf`.

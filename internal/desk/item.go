@@ -147,12 +147,18 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 }
 
 // options are the answers the item's question offers, where the choices
-// are known: a work run's act to allow, or its result to accept, or the run
-// to withdraw (VAN-3065). Words still answer any question. A plan is
+// are known: a work run's act to allow, its result to accept, a run that
+// stopped or did not finish to try again, and the run to withdraw (VAN-3065). Words still answer any question. A plan is
 // decided in the hub, never on its item, so its question offers none.
 func (d *Desk) options(r *store.Request) []string {
 	w := r.Work
-	if w == nil || store.Ended(r.State) || w.Consent || r.State != store.StateAwaitingAcceptance {
+	if w == nil || store.Ended(r.State) || w.Consent {
+		return nil
+	}
+	if r.State == store.StateStalled {
+		return []string{pickRetry, pickWithdraw}
+	}
+	if r.State != store.StateAwaitingAcceptance {
 		return nil
 	}
 	if acts := pendingActs(w); len(acts) > 0 {
@@ -161,7 +167,7 @@ func (d *Desk) options(r *store.Request) []string {
 	if acceptable(w) {
 		return []string{pickAccept, pickWithdraw}
 	}
-	return nil
+	return []string{pickRetry, pickWithdraw}
 }
 
 // question is what the item asks a person while the request waits on one.

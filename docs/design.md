@@ -127,9 +127,11 @@ a work run is for (GRF-5009). Each note is swept for secrets first. A note
 that reached a run is never read again as a word on the plan.
 
 **A question offers its answers where Graft knows them.** A work run's
-item offers "Allow act n" and "Withdraw" while an act waits, and "Accept"
-and "Withdraw" when the result is ready; the person picks one, or answers
-in words. A plan's question offers none: a plan is approved, declined, or
+item offers "Allow act n" and "Withdraw" while an act waits, "Accept"
+and "Withdraw" when the result is ready, and "Try again" and "Withdraw"
+when the run stopped or did not finish; the person picks one, or answers
+in words. The question says it in the agent's own plain words, first
+person, with what is left as a list: "I didn't finish. Left: ...". A plan's question offers none: a plan is approved, declined, or
 sent back in the hub, never on its item.
 
 **A failed run asks for a person.** Its end says whether trying again can

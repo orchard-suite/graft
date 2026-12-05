@@ -91,7 +91,7 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 		t.Fatalf("before consent: %+v consent %v product calls %v", answers[0], r.Work.Consent, p.calls)
 	}
 	asked := fx.vantage.Item(key).Asked
-	if !strings.Contains(asked[len(asked)-1], "next visit to the hub") || strings.Contains(asked[len(asked)-1], "graft.example.com") {
+	if !strings.Contains(asked[len(asked)-1], "next time you open the hub") || strings.Contains(asked[len(asked)-1], "graft.example.com") {
 		t.Fatalf("the item asks %q", asked)
 	}
 	// Somebody else cannot answer the pass asked for the person.
