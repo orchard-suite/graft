@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.7](https://github.com/orchard-suite/graft/compare/v16.7.6...v16.7.7) (2026-12-06)
+
+### Bug Fixes
+
+* **graft:** speak each mcp server's own version ([4da3eec](https://github.com/orchard-suite/graft/commit/4da3eec7557a65f2444af33567fa66aa05fa6fa1))
+
 ## [16.7.6](https://github.com/orchard-suite/graft/compare/v16.7.5...v16.7.6) (2026-12-06)
 
 ### Bug Fixes
