@@ -47,8 +47,8 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"version":    map[string]any{"type": "number", "title": "Version", "description": "Raised by each change to the template's file; each new version waits to be vetted again where the hub holds this blueprint."},
 			"owner":      map[string]any{"type": "user", "title": "Owner", "description": "Who answers for the template, by sign-in."},
 			"discipline": text("Discipline", "change: the desk for a repository, with every gate. work: does the work, proves each line it is done when, and a person accepts it."),
-			"runs": map[string]any{"type": "string", "title": "Runs", "enum": []string{program.RunsItem, program.RunsWorkspace, program.RunsPersonal},
-				"description": "How it runs: item, handed an item by a person; workspace, a workspace job an install fires; personal, a personal job an install fires for each person it names."},
+			"runs": map[string]any{"type": "string", "title": "Runs", "enum": []string{program.RunsItem, program.RunsWorkspace, program.RunsPersonal, program.RunsLive},
+				"description": "How it runs: item, handed an item by a person; workspace, a workspace job an install fires; personal, a personal job an install fires for each person it names; live, tools the hub's own agent calls for a person who is there, with no agent, image, or sandbox of its own."},
 			"reach":    text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
 			"tools":    text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
 			"offered":  text("Offered on", "The work kinds whose items it may be handed."),
@@ -161,7 +161,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested strin
 	id := h.prog.TemplateAction(t.Name)
 	action := orrery.Action{
 		"title":       fmt.Sprintf("Graft %s: hand work to %s", h.prog.Name, t.Name),
-		"description": fmt.Sprintf("Who may ask this action may hand an item to the agent template %s, and a tool its runs call through the tool door is judged on it. Graft asks nothing of it itself; it reads its access.", t.Name),
+		"description": fmt.Sprintf("Who may ask this action may hand an item to the agent template %s, and a tool its runs or its live sessions call through the tool door is judged on it. Graft asks nothing of it itself; it reads its access.", t.Name),
 		"group":       "Graft",
 		"blueprint":   []string{program.TemplateBlueprint},
 		"form":        false,
@@ -180,19 +180,23 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested strin
 	}
 	reach := append([]string(nil), t.Reach...)
 	sort.Strings(reach)
-	state := tested + h.missingLinks(ctx, t)
+	state := tested
+	if !t.Live() {
+		state += h.missingLinks(ctx, t)
+	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "runs": t.Runs,
 		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state,
 		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence}
 	relations := map[string]any{}
-	if model := h.prog.ModelEntity(t.Model); model != "" {
+	// A live template names no model and no image: it has no agent.
+	if model := h.prog.ModelEntity(t.Model); model != "" && !t.Live() {
 		relations["model"] = model
-	} else {
+	} else if !t.Live() {
 		fields["model"] = t.Model
 	}
-	if image := h.prog.ImageEntity(t.Image); image != "" {
+	if image := h.prog.ImageEntity(t.Image); image != "" && !t.Live() {
 		relations["image"] = image
-	} else {
+	} else if !t.Live() {
 		fields["image"] = t.Image
 	}
 	body := map[string]any{"title": t.Name, "fields": fields}

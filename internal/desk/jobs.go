@@ -109,6 +109,8 @@ func (d *Desk) Fire(ctx context.Context, f Fired) (*store.Request, bool, error) 
 	switch {
 	case t == nil:
 		return nil, false, ErrJobRefused(fmt.Sprintf("%s is not a template of %s", f.Template, d.prog.Name))
+	case t.Live():
+		return nil, false, ErrJobRefused(fmt.Sprintf("%s serves a live session, and runs no job", t.Name))
 	case !t.Job():
 		return nil, false, ErrJobRefused(fmt.Sprintf("%s runs on items handed to it, not as a job", t.Name))
 	case modeOf(t) != f.Mode:

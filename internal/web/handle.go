@@ -11,14 +11,17 @@ import (
 )
 
 // Handle builds the handle port: what the agent's own `graft` CLI and its
-// engine call from inside the sandbox. It trusts one thing, the secret of
-// an agent session that runs now, which names that request and nothing
-// else. It is the gate: every tool call and model call leaves a sandbox
-// through it, and it adds each one's authority after (GRF-2009).
+// engine call from inside the sandbox, and what the hub's own agent calls
+// for a live session. It trusts one thing, a secret: of an agent session
+// that runs now, which names that request and nothing else, or of a live
+// session open now, which names its person's tools and nothing else
+// (ORC-0063). It is the gate: every tool call and model call leaves a
+// sandbox through it, and it adds each one's authority after (GRF-2009).
+// A live session has its tools here, and no evidence and no model.
 func (s *Server) Handle() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /tools", s.handled(s.handleTools))
-	mux.HandleFunc("POST /tools/{id}/call", s.handled(s.handleCall))
+	mux.HandleFunc("GET /tools", s.gated(s.handleTools, s.liveTools))
+	mux.HandleFunc("POST /tools/{id}/call", s.gated(s.handleCall, s.liveCall))
 	mux.HandleFunc("POST /evidence", s.handled(s.handleEvidence))
 	// The model's door: an agent session's engine calls the model here,
 	// and the gate adds the credential (GRF-2009).

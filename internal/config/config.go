@@ -58,6 +58,12 @@ type Config struct {
 	// Empty serves no events port.
 	EventsListen   string
 	EventsTokenDir string
+	// LiveSender names the one sender on the events port that may open,
+	// end, and answer the acts of live sessions: the Vantage hub, by its
+	// token file's name in EventsTokenDir (ORC-0063). An open answers a
+	// session's secret, so no other sender may ask for one. Empty opens no
+	// live session.
+	LiveSender string
 	// ConsentReturn are the origins Graft may send a person back to after
 	// their pass through the sign-in provider: the Vantage hub's, unless
 	// GRAFT_CONSENT_RETURN names others.
@@ -199,6 +205,7 @@ func FromEnv() (Config, error) {
 		IntakeTokenDir:       os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
 		EventsListen:         env("GRAFT_EVENTS_LISTEN", ":8083"),
 		EventsTokenDir:       os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
+		LiveSender:           os.Getenv("GRAFT_LIVE_SENDER"),
 		DatabaseURL:          os.Getenv("GRAFT_DATABASE_URL"),
 		DatabaseAuth:         env("GRAFT_DATABASE_AUTH", DatabasePassword),
 		DataDir:              env("GRAFT_DATA_DIR", "data"),
@@ -341,8 +348,12 @@ func (c Config) check() error {
 	need("ORRERY_PUSH_TOKEN", c.OrreryPushToken)
 	need("GRAFT_VANTAGE_URL", c.VantageURL)
 	need("GRAFT_VANTAGE_TOKEN", c.VantageToken)
-	items, jobs := false, false
+	items, jobs, lives := false, false, false
 	for _, t := range c.Program.Agents {
+		if t.Live() {
+			lives = true
+			continue
+		}
 		// A workspace job that calls the hub signs in as its own agent too.
 		items, jobs = items || !t.Job() || t.HubTools(), jobs || t.Job()
 	}
@@ -352,6 +363,12 @@ func (c Config) check() error {
 	if jobs {
 		// A job runs only when the broker's fired event reaches Graft.
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
+	}
+	if lives || c.LiveSender != "" {
+		// A live session opens only when the hub's call reaches Graft, and
+		// only the hub may ask for a session's secret.
+		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
+		need("GRAFT_LIVE_SENDER", c.LiveSender)
 	}
 	app := c.GitHubAppID != "" && c.GitHubAppKeyFile != ""
 	switch {

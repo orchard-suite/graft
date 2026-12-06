@@ -240,6 +240,28 @@ DROP TABLE grants;
 ALTER TABLE consents ADD COLUMN back TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX requests_job_run ON requests ((doc->'job'->>'run')) WHERE doc ? 'job';
 CREATE INDEX agent_runs_at ON agent_runs (at);`,
+	// A live session the hub opened for a person (ORC-0063), known by the
+	// hub's own id for it and by the hash of its secret, with the set of
+	// templates it holds. An act of it that waits for the person's Send is
+	// the person's, so it outlasts the session that held it (ORC-0068).
+	`CREATE TABLE live_sessions (
+  id TEXT PRIMARY KEY,
+  hash TEXT NOT NULL UNIQUE,
+  person TEXT NOT NULL,
+  doc JSONB NOT NULL,
+  opened TIMESTAMPTZ NOT NULL,
+  until TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE live_acts (
+  id TEXT PRIMARY KEY,
+  person TEXT NOT NULL,
+  template TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  shape TEXT NOT NULL,
+  held TIMESTAMPTZ NOT NULL,
+  allowed TIMESTAMPTZ,
+  UNIQUE (person, template, tool, shape)
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

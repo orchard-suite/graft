@@ -809,6 +809,110 @@ everyone never hold up a request. What else bounds a run per person a
 day is outside Graft: the sandboxes the estate's sandbox service starts
 at once, and the model provider's rate for the estate's key.
 
+### Live sessions for the hub's own agent
+
+A person who is there talks to the hub's own agent, which runs inside the
+hub with no sandbox (ORC-0063). Its tools outside the hub are a template
+that runs `live`: tools, how each gets its authority, and its risks. It
+names no image, model, instructions, budget, or tests, because it has no
+agent of its own, and no tool that calls the hub, because the hub's agent
+already holds the hub's. It is a catalog entry, vetted like any other.
+
+**Open.** The hub tells Graft a session started, on the events port:
+
+```json
+POST /v1/live
+{ "session": "live_01JZ...", "person": "user@example.com" }
+```
+
+That is a hint. Graft reads the session back from the hub with its own
+token (`GET /api/v1/live/{id}`):
+
+```json
+{
+  "id": "live_01JZ...",
+  "person": "user@example.com",
+  "open": true,
+  "scheduled": false,
+  "grants": [{ "template": "desk", "version": 0, "install": "ins_1", "workspace": "sales" }],
+  "hub": {
+    "risks": { "strangers": true, "private": true, "acts": true },
+    "tools": [{ "id": "vantage_publish", "sends_out": true }]
+  }
+}
+```
+
+`grants` are the live templates the hub gives the person, each by the
+install that covers them. `version` 0 takes the version Graft serves.
+Graft reads each install back, as it does for a job: it must be of that
+template and workspace, of mode `live`, on, and name the person. The
+install is the consent. The catalog must also offer the person the
+template, so a version held for vetting serves only its vetting audience.
+A template that fails any of this is skipped, with why, and the session
+holds the rest. `hub` is what the hub declares of its own tools, the way
+a template does.
+
+Graft answers the session's secret, once, with its tools:
+
+```json
+{
+  "session": "live_01JZ...",
+  "secret": "...",
+  "until": "2026-01-01T12:00:00Z",
+  "grant": true,
+  "tools": [{ "id": "desk.send", "tier": "person", "waits": true }],
+  "skipped": [],
+  "all_risks": true,
+  "hub_waits": ["vantage_publish"]
+}
+```
+
+Only the one sender the estate names (`GRAFT_LIVE_SENDER`, the hub) may
+open a session, because the answer is a secret. `grant` says whether
+Graft holds the person's grant; without one the hub sends them through
+the pass (GRF-5013) before a tool that acts as them works.
+
+**Call.** The hub's agent lists and calls the session's tools on the
+gate, with the secret: `GET /tools` and `POST /tools/<template>.<tool>/call`
+with `{ "inputs": { ... } }`, the same routes a sandbox's agent calls. A
+tool that acts as the person is called with a pass traded for their one
+grant, held to the tool's paths and methods. A machine tool goes through
+the hub's tool door, lent to the person. Nothing of a call is kept:
+there is no request and no evidence, and Annals gets the call's shape. A
+live session's secret opens no model door and keeps no evidence.
+
+**The three risks, on the whole set.** A template's own risks are still
+checked when it loads. When a session opens, Graft checks the set it
+holds: every template's risks and the hub's. A set that reads text from
+strangers, reaches private data, and can act is never refused. In that
+session every tool that sends out waits (ORC-0068): the templates' are
+held by the gate, and `hub_waits` names the hub's own for the hub to
+hold.
+
+**An act that waits.** A tool its template names in `waits_for`, or one
+that sends out in a set with all three risks, answers:
+
+```json
+{ "state": "waiting", "act": "a1b2...", "text": "This act waits for the person..." }
+```
+
+The hub shows the person a card that says what will go, with Send and
+Cancel; it holds the words, and Graft holds only the hash of the call's
+inputs. On Send the hub posts `POST /v1/live/{session}/acts/{act}/send`,
+and the hub's agent calls the tool again with the same inputs: that one
+call goes through, and the yes is gone. On Cancel it sends
+`DELETE /v1/live/{session}/acts/{act}`. No setting turns the card off.
+
+**A scheduled turn.** The hub opens a session the same way for one turn
+a person scheduled (ORC-0066), and the read-back says `scheduled`. It
+lives an hour at most and ends when the hub ends it. Nobody is there to
+click, so its session sends no act: an act that waits is left as a card
+in the conversation. The act is the person's, so they send it later from
+the session they read it in.
+
+**End.** `DELETE /v1/live/{session}` when the person left. The secret
+stops working at once. A session the hub never ends stops after 12 hours.
+
 **Versions and test tasks.** A template carries a version and test tasks,
 each with words its answer must hold. Graft runs a version's tests once, in
 a sandbox of its image, and keeps how they went. A test the sandbox,
@@ -981,8 +1085,9 @@ port, and every tool call and every model call leaves through it.
   each person: their files, their mail, their tracked work. The person
   passes through the estate's sign-in provider once, which shows no
   prompt where the estate's admin consented for Graft's sign-in; what
-  lets a template act for them is the item they handed it or the install
-  that names them (GRF-5010). Graft keeps the one renewing grant that
+  lets a template act for them is the item they handed it, the install
+  that names them (GRF-5010), or a live session the hub opened for them
+  (ORC-0063). Graft keeps the one renewing grant that
   yields, sealed with a key from the estate's vault, and trades it
   for a pass that names the template's agent and the person, for that one
   product, for minutes. The gate makes the call with the pass and hands
@@ -1005,7 +1110,8 @@ port, and every tool call and every model call leaves through it.
 - **Reach is the smallest of three.** The person's own (a pass never
   widens what they may do), the template's (its scopes, its paths, and
   whether it may change anything), and the item's (the secret names one
-  run, live only while it works).
+  run, live only while it works) or the live session's (the secret names
+  one person's session, only while the hub says they are there).
 - **Every call's shape goes to Annals**: the tool, how it got its
   authority, the person, the agent, the item, and how it ended. Never its
   inputs or its answer.

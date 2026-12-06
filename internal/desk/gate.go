@@ -50,26 +50,26 @@ type passKey struct{ person, template, tool string }
 // consentNeeded is a pass that waits for the person's consent.
 var consentNeeded = errors.New("consent needed")
 
-// personPass is a pass for the person a run is for, for one of its
-// template's tools: kept until shortly before it ends, else traded for
-// the person's sealed grant, which is sealed again when the provider
-// renewed it. The grant is the person's one pass through the sign-in
-// provider; what lets this template use it is the run's own authority, an
-// install that names the person or the item they handed over (GRF-5010).
-// A grant that no longer stands is forgotten, and the person passes
-// through the provider again.
-func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool) (signin.Pass, error) {
+// personPass is a pass for a person, for one of a template's tools: kept
+// until shortly before it ends, else traded for the person's sealed grant,
+// which is sealed again when the provider renewed it. The grant is the
+// person's one pass through the sign-in provider; what lets this template
+// use it is the caller's own authority: an install that names the person,
+// the item they handed over (GRF-5010), or a live session the hub opened
+// for them (ORC-0063). A grant that no longer stands is forgotten, and the
+// person passes through the provider again.
+func (d *Desk) personPass(ctx context.Context, person string, t *program.Template, tool *program.TemplateTool) (signin.Pass, error) {
 	if d.signin == nil || d.sealer == nil {
 		return signin.Pass{}, ErrNoSignIn
 	}
-	key := passKey{strings.ToLower(r.Person), t.Name, tool.ID}
+	key := passKey{strings.ToLower(person), t.Name, tool.ID}
 	d.mu.Lock()
 	p, ok := d.passes[key]
 	d.mu.Unlock()
 	if ok && d.now().Add(passEarly).Before(p.Until) {
 		return p, nil
 	}
-	sealed, err := d.store.Grant(ctx, r.Person)
+	sealed, err := d.store.Grant(ctx, person)
 	if err != nil {
 		return signin.Pass{}, err
 	}
@@ -79,7 +79,7 @@ func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Temp
 	plain, err := seal.Open(ctx, d.sealer, *sealed)
 	if errors.Is(err, seal.ErrOtherKey) {
 		d.log.Warn("a grant sealed under another key; the person passes through the provider again", "template", t.Name)
-		_ = d.store.DropGrant(ctx, r.Person)
+		_ = d.store.DropGrant(ctx, person)
 		return signin.Pass{}, consentNeeded
 	}
 	if err != nil {
@@ -91,14 +91,14 @@ func (d *Desk) personPass(ctx context.Context, r *store.Request, t *program.Temp
 	}
 	p, renewed, err := d.signin.Pass(ctx, g, t.Identity, tool.Product, tool.Scopes)
 	if errors.Is(err, signin.ErrConsent) {
-		_ = d.store.DropGrant(ctx, r.Person)
+		_ = d.store.DropGrant(ctx, person)
 		return signin.Pass{}, consentNeeded
 	}
 	if err != nil {
 		return signin.Pass{}, err
 	}
 	if renewed.Refresh != g.Refresh {
-		if err := d.keepGrant(ctx, r.Person, renewed); err != nil {
+		if err := d.keepGrant(ctx, person, renewed); err != nil {
 			d.log.Warn("renewed grant not kept", "template", t.Name, "error", err)
 		}
 	}
@@ -127,20 +127,17 @@ func (d *Desk) keepGrant(ctx context.Context, person string, g signin.Grant) err
 	return d.store.PutGrant(ctx, person, sealed)
 }
 
-// callAsPerson calls one of a template's tools that acts as the person:
-// with a pass for them, at a path the tool reaches, with a method it may
-// use. A person who has not consented is asked on the item, and the call
-// answers that it waits.
+// callAsPerson calls one of a template's tools that acts as the person,
+// for a run. A person who has not consented is asked on the item, and the
+// call answers that it waits.
 func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool, inputs map[string]any) (*ToolResult, string, error) {
-	method, at, query, sent, why := toolCall(tool, inputs)
-	if why != "" {
-		return &ToolResult{State: "refused", Text: why}, why, nil
-	}
-	target := strings.TrimRight(tool.Product, "/") + at
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
-	pass, err := d.personPass(ctx, r, t, tool)
+	res, why, err := d.callProduct(ctx, r.Person, t, tool, inputs, func(req *http.Request) {
+		if r.Job != nil && r.Job.Run != "" {
+			// The pass says who; these say which run of which install calls.
+			req.Header.Set(vantage.RunHeader, r.Job.Run)
+			req.Header.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
+		}
+	})
 	if errors.Is(err, consentNeeded) && r.Job != nil {
 		// A job has nobody to ask: the person passes through the sign-in
 		// provider when they turn the job on, from the hub (GRF-5010).
@@ -154,20 +151,33 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 		why := fmt.Sprintf("%s has not let %s act for them yet. Graft asks them on the item when this run ends; stop here and say so in what is left.", r.Person, t.Name)
 		return &ToolResult{State: "waiting", Text: why}, "the person has not consented", nil
 	}
+	return res, why, err
+}
+
+// callProduct calls one of a template's tools as a person: with a pass for
+// them, at a path the tool reaches, with a method it may use. stamp adds
+// what says which run calls. A person Graft holds no grant for answers
+// consentNeeded, for the caller to say what happens next.
+func (d *Desk) callProduct(ctx context.Context, person string, t *program.Template, tool *program.TemplateTool, inputs map[string]any, stamp func(*http.Request)) (*ToolResult, string, error) {
+	method, at, query, sent, why := toolCall(tool, inputs)
+	if why != "" {
+		return &ToolResult{State: "refused", Text: why}, why, nil
+	}
+	target := strings.TrimRight(tool.Product, "/") + at
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	pass, err := d.personPass(ctx, person, t, tool)
 	if errors.Is(err, ErrNoSignIn) {
 		return &ToolResult{State: "refused", Text: err.Error()}, err.Error(), nil
 	}
 	if err != nil {
 		return nil, "", err
 	}
-	// send makes one request to the product as the person, for this run.
+	// send makes one request to the product as the person.
 	send := func(req *http.Request) (*http.Response, error) {
 		req.Header.Set("Authorization", "Bearer "+pass.Token)
-		if r.Job != nil && r.Job.Run != "" {
-			// The pass says who; these say which run of which install calls.
-			req.Header.Set(vantage.RunHeader, r.Job.Run)
-			req.Header.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
-		}
+		stamp(req)
 		return d.products.Do(req)
 	}
 	var body io.Reader

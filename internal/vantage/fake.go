@@ -25,6 +25,8 @@ type Fake struct {
 	fetched []string
 	// installs are the jobs' installs it holds.
 	installs map[string]fakeInstall
+	// lives are the live sessions it holds.
+	lives map[string]Live
 	// Down says the hub takes nothing.
 	Down bool
 }

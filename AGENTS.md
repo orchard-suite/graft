@@ -81,7 +81,7 @@ never restate it.
 - Each port trusts one thing. The page's port trusts the front door's
   headers. The token port trusts an intake app's token. The events port
   trusts a sender's token: the Vantage hub's, or the estate's broker's. The handle port trusts the secret
-  of a request an agent is on now. Never let one port
+  of a request an agent is on now, or of a live session open now. Never let one port
   read another's credential. Nothing calls Graft to say a ticket changed:
   the items' sweep reads the hub's change feed (GRF-5007) and hands it to
   `Hear`, the one seam a broker's events reach too.
@@ -115,8 +115,8 @@ never restate it.
   job whose install has a budget is held to the install's window in its
   place, and never past the template's run budget (GRF-5015). A
   version serves its first group until its test tasks pass (GRF-5009).
-- A template says how it runs: handed an item, a workspace job, or a
-  personal job. Where a job runs is the hub's install, never the
+- A template says how it runs: handed an item, a workspace job, a
+  personal job, or live. Where a job runs is the hub's install, never the
   template's. An install's fired event is a hint: `Fire` reads the
   install back from the hub before any run, and the install is the
   consent; nobody grants a standing delegation. The install's model wins
@@ -125,6 +125,18 @@ never restate it.
   keeps one sealed grant per person; the authority to use it for a
   template is the item they handed or the install that names them
   (GRF-5010).
+- A template that runs `live` is tools alone, for the hub's own agent
+  to call for a person who is there (ORC-0063): no agent, image, model,
+  sandbox, tests, or tool that calls the hub. The hub's word that a
+  session opened is a hint: `OpenLive` reads the session back from the
+  hub, and each install it names, before it answers a secret, and only
+  the sender `GRAFT_LIVE_SENDER` names may ask for one. A live session
+  keeps no request and no evidence; Annals gets each call's shape. The
+  three risks are checked on the session's whole set, the hub's own
+  tools included: a set with all three is never refused, and each tool
+  that sends out waits (ORC-0068). An act that waits is held by its
+  shape until the hub says its person clicked Send, goes through once,
+  and nothing remembers the yes; a scheduled turn's session sends none.
 - A workspace job works its install's workspace in the hub as its
   template's own agent, through a tool with `authority: hub`. Its token
   (`workspace: installs`) stays in the gate, every call names the

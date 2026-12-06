@@ -18,14 +18,15 @@ import (
 // from the hub that holds the install before it runs, so the event alone
 // decides nothing; an event about the hub's items wakes the items' sweep,
 // which reads the change feed as it always does (GRF-5007). The hub also
-// asks here whether Graft holds a person's grant (GRF-5013).
+// asks here whether Graft holds a person's grant (GRF-5013), and opens and
+// ends each live session (ORC-0063).
 
 // eventRoutes are the events port's routes, for the hub and the estate's broker.
 func (s *Server) eventRoutes() []route {
-	return []route{
+	return append([]route{
 		{"POST /v1/events", s.event},
 		{"GET /v1/people/{person}/pass", s.personPass},
-	}
+	}, s.liveRoutes()...)
 }
 
 // Events builds the events port. protect must leave the sender's name on

@@ -57,7 +57,7 @@ func (d *Desk) handReport(ctx context.Context, r *store.Request, w *store.Work, 
 	if tool == nil {
 		return "", fmt.Sprintf("the run's report was not handed to the hub: %s names no tool that calls the hub as its person", t.Name)
 	}
-	pass, err := d.personPass(ctx, r, t, tool)
+	pass, err := d.personPass(ctx, r.Person, t, tool)
 	if err != nil {
 		return "", "the run's report was not handed to the hub: its person's pass was not given (" + firstLine(err.Error()) + ")"
 	}

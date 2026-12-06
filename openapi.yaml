@@ -18,7 +18,10 @@ info:
     - The events port serves `POST /v1/events` to the estate's broker,
       which presents its own bearer token. A fired job's install is read
       back from the Vantage hub that holds it before the job runs
-      (GRF-5010).
+      (GRF-5010). It serves `/v1/live...` to the Vantage hub alone: the
+      one sender the estate names in `GRAFT_LIVE_SENDER` opens and ends
+      live sessions, and says when a person answered an act's card
+      (ORC-0063).
 
     A plan is approved, declined, or sent back in the catalog hub, never
     here. A request says where (`plan.url`) and how it was decided. Its
@@ -549,6 +552,101 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/live:
+    post:
+      operationId: liveOpen
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: Open a live session for a person (ORC-0063)
+      description: |
+        The Vantage hub says a person started its own agent, or that one
+        turn they scheduled starts. Graft takes that as a hint: it reads
+        the session back from the hub (`GET /api/v1/live/{id}`) with its
+        own token, and reads back each install the session names. It
+        holds a template only while that install is live, on, and names
+        the person, and the catalog offers them the template. A template
+        it cannot hold is skipped, with why, and the rest stands. The
+        answer carries the session's secret, once: the hub's agent calls
+        the session's tools on the gate's port with it. The three risks
+        are checked on the whole set, the hub's own tools included
+        (ORC-0068). Only the sender `GRAFT_LIVE_SENDER` names may call
+        this.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session, person]
+              properties:
+                session: { type: string, description: The hub's id for the live session. }
+                person: { type: string, description: Who it acts for, by sign-in address. }
+      responses:
+        "201": { description: The session is open., content: { application/json: { schema: { $ref: "#/components/schemas/LiveOpened" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/live/{session}:
+    delete:
+      operationId: liveEnd
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: End a live session
+      description: |
+        The hub says the person left, or the scheduled turn ended. The
+        session's secret stops working at once. A session the hub never
+        ends stops by itself: after 12 hours, or 1 hour for a scheduled
+        turn.
+      parameters:
+        - { name: session, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Whether the session was open.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ended]
+                properties:
+                  ended: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/live/{session}/acts/{act}/send:
+    post:
+      operationId: liveActSend
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: The person clicked Send on an act that waits (ORC-0068)
+      description: |
+        The next call of exactly that tool with exactly those inputs
+        goes through, once; nothing remembers the yes. The act is its
+        person's: any open session of theirs may send it, so a card a
+        scheduled turn left is sent from the session they read it in. A
+        scheduled turn's own session sends nothing.
+      parameters:
+        - { name: session, in: path, required: true, schema: { type: string } }
+        - { name: act, in: path, required: true, description: The act's id, from the tool call that waits., schema: { type: string } }
+      responses:
+        "200": { description: The act may go through once., content: { application/json: { schema: { $ref: "#/components/schemas/LiveAct" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/live/{session}/acts/{act}:
+    delete:
+      operationId: liveActCancel
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: The person clicked Cancel on an act that waits
+      parameters:
+        - { name: session, in: path, required: true, schema: { type: string } }
+        - { name: act, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The act is forgotten., content: { application/json: { schema: { $ref: "#/components/schemas/LiveAct" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -899,6 +997,42 @@ components:
         request: { type: string }
         run: { type: string }
         state: { type: string }
+    LiveOpened:
+      type: object
+      required: [session, secret, until, grant, tools, skipped, all_risks, hub_waits]
+      properties:
+        session: { type: string }
+        secret: { type: string, description: What the hub's agent calls the gate's port with. Graft keeps only its hash. }
+        until: { type: string, format: date-time, description: When the secret stops working if the hub never ends the session. }
+        grant: { type: boolean, description: Whether Graft holds the person's grant. Without one a tool that acts as the person is refused until they pass through the sign-in provider. }
+        tools:
+          type: array
+          items:
+            type: object
+            required: [id, tier]
+            properties:
+              id: { type: string, description: "`<template>.<tool>`." }
+              description: { type: string }
+              tier: { type: string, enum: [person, machine], description: How the tool gets its authority. }
+              inputs: { type: object }
+              waits: { type: boolean, description: Each act of the tool waits for the person's Send in this session. }
+        skipped:
+          type: array
+          description: The templates the hub named that the session does not hold.
+          items:
+            type: object
+            required: [template, why]
+            properties:
+              template: { type: string }
+              why: { type: string }
+        all_risks: { type: boolean, description: "The whole set reads text from strangers, reaches private data, and can act: every tool that sends out waits." }
+        hub_waits: { type: array, items: { type: string }, description: The hub's own tools that wait for the person's Send in this session. }
+    LiveAct:
+      type: object
+      required: [act, state]
+      properties:
+        act: { type: string }
+        state: { type: string, enum: [sent, cancelled] }
     Event:
       type: object
       required: [at, stage, message]

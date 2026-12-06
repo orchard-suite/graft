@@ -125,3 +125,30 @@ func TestTemplatesNeedTheirAgentsTokens(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestALiveTemplateNeedsTheSenderThatOpensItsSessions(t *testing.T) {
+	set(t)
+	dir := filepath.Dir(os.Getenv("GRAFT_PROGRAM_FILE"))
+	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := "name: desk\nversion: 1\nowner: lead@example.com\nruns: live\ntools:\n- { id: lookup, authority: machine, action: acme_lookup }\n"
+	if err := os.WriteFile(filepath.Join(dir, "agents", "desk.yaml"), []byte(tmpl), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("GRAFT_PROGRAM_FILE"), []byte(file+"templates: agents\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A live template signs in as no agent of its own, so it needs no token.
+	t.Setenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR", "")
+	t.Setenv("GRAFT_EVENTS_TOKEN_DIR", "")
+	t.Setenv("GRAFT_LIVE_SENDER", "")
+	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), "GRAFT_EVENTS_TOKEN_DIR") || !strings.Contains(err.Error(), "GRAFT_LIVE_SENDER") {
+		t.Fatalf("a live template with no way to open a session: %v", err)
+	}
+	t.Setenv("GRAFT_EVENTS_TOKEN_DIR", "/run/secrets/events")
+	t.Setenv("GRAFT_LIVE_SENDER", "vantage")
+	if c, err := FromEnv(); err != nil || c.LiveSender != "vantage" || !c.Program.Template("desk").Live() {
+		t.Fatalf("%v", err)
+	}
+}
