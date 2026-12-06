@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.6](https://github.com/orchard-suite/graft/compare/v16.7.5...v16.7.6) (2026-12-06)
+
+### Bug Fixes
+
+* **graft:** log each read of a waiting item ([eff9d2a](https://github.com/orchard-suite/graft/commit/eff9d2a41086a282023481eabd4bc7745c1e3ceb))
+
 ## [16.7.5](https://github.com/orchard-suite/graft/compare/v16.7.4...v16.7.5) (2026-12-06)
 
 ### Bug Fixes
