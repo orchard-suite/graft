@@ -524,7 +524,8 @@ the ticket's description.
   environment after a release uses Test with demo data, never production.
 - **Where to find them.** The catalog's `change_request` record lists every
   run in its `runs` field, each linked to its note, and so does a
-  request's **Details** on Graft's page.
+  request's sheet on Graft's page, which lays each run and its agent
+  prompts out on one clock.
 - **The forge token** needs nothing new on GitLab: `api` writes and edits
   a note and uploads a file. The agent never holds it.
 
@@ -541,9 +542,10 @@ its first result, a crash) is `unknown` and adds no dollars. The gate's own
 count, priced from the catalog, sits beside it on the run's entry
 (below).
 
-- **On the page.** A request's **Details** show its spend: the total, each
-  stage of each round, and every agent run, folded. Only who runs its
-  repository and who decides its plans get it. The person who asked never
+- **On the page.** A request's sheet shows its spend: the total, and each
+  run with every agent prompt in it, laid out on one clock, a prompt that
+  spent past its run's budget in red. The floor sums them by line and by
+  day. Only who runs its repository and who decides its plans get it. The person who asked never
   does, on the page or through an intake app: the server leaves it out.
 - **In the catalog.** Graft offers `change_request` these fields and keeps
   them current as each agent run ends. All are numbers; the dollars are US
@@ -688,8 +690,7 @@ warns once that notices are held.
 
 Turning it back to `send` (or leaving the key out) sends the notices that
 come after. The held ones are never sent: the owner decides what to tell
-people. To read them, open a request's **Details** on the page and read its
-steps, or ask `GET /api/requests/{id}/events` and keep the messages that
+people. To read them, open a request on the page and follow its steps, or ask `GET /api/requests/{id}/events` and keep the messages that
 start `notice held: `. Whoever runs the repository or decides its plans
 may.
 
@@ -1029,6 +1030,8 @@ approvers let in (GRF-2008).
 | `GRAFT_PIPELINE_WAIT` | `30m` | How long to wait for a landed commit's pipeline |
 | `GRAFT_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the requests' metrics. Unset, none are sent |
 | `GRAFT_METRICS_EVERY` | `30s` | How often they are sent |
+| `FARO_URL` | | Where the page's browser telemetry is relayed: sessions, web vitals, errors, and how long a person waits for each view. Unset, the page's batches are taken and dropped |
+| `FARO_API_KEY` | | The relay's key, read optional |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the server's own telemetry, set up by the platform kit: a span and `http.server.request.duration` per route and port, build info, and the process's CPU and memory |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
 | `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
@@ -1415,23 +1418,65 @@ approvers open them from the run. A picture or a PDF is shown in the
 browser, as the kind its own bytes say it is, with `nosniff` and a policy
 under which nothing runs and nothing loads but the file.
 
+## The page
+
+Graft's page is its admins' console (GRF-2011). Apps and hubs send Graft
+its work; the page is where the people who run the program watch it,
+set it right, and try it. Who runs the program is anyone holding a lane
+above the lowest. Anyone else who opens the page reads that it is for
+Graft's admins, and a request they may read opens there by its link.
+
+One read of the program, `GET /api/floor`, feeds two views:
+
+- **The floor.** At the top, what is at work now against the program's
+  limits. Then what needs a person: plans that wait, stalled and failed
+  runs, runs that spent past a budget, a stopped repository, a template
+  whose tests fail or could not run, and a line or an app the program file
+  no longer names. Then one sentence of what the window spent and where,
+  and the spend of each day by line. Then each line, a repository's change
+  requests or an agent template, with where its runs stand now, its runs
+  of the window, and what it spent against its template's budget. Lines
+  that did nothing fold at the bottom.
+- **The map.** Who calls each line (intake apps, item kinds, a workspace's
+  or a person's installs, the hub's agent live, the page), the lines, and
+  what each reaches (models, tools, the forge). A link's width is how many
+  runs or how much spend passed that way in the window; a dashed link is
+  set up in the program file and carried nothing. A column longer than the
+  canvas folds its quietest into one node. Pick a node to see what it
+  touches. On a phone the map is a list, one line at a time.
+
+Any line, run, or node opens a sheet. A repository's sheet holds its stop
+switch and a form to send a test request down its line, which runs every
+stage as an app's request does. A template's sheet shows its tools, risks,
+budget, and tests, and asks the lead to run its tests again: the lead
+takes one template at a time, on its next turn, and keeps the result as a
+pass of its own (`POST /api/templates/{name}/tests`). The program button
+opens the program file as Graft loaded it.
+
+The page remembers three settings in the browser: the view, the window
+(7, 30, or 90 days), and the theme (auto, light, or dark). It reads the
+floor again every 20 seconds while it is open, and a request that has not
+ended every 5.
+
 ## Reading a request
 
-The page shows each request's state and answer, the files sent with it,
+A request's sheet shows its state and answer, the files sent with it,
 and, once a plan was asked about, where it is decided and how it was: by
 whom, when, and with what note. Three kinds of reader see a request
-(GRF-2003):
+(GRF-2003, GRF-2011):
 
-- **The person who asked** sees their own.
-- **Who runs the repository**, anyone holding a lane above the lowest,
-  sees every request there and opens **Details** for the verdict, the
-  plan, what its agents spent, and links to the evidence, the steps, the log, the ticket, the
-  pull request, and the plan's run in the hub. Only they stop and start the
-  repository.
+- **The person who asked** sees their own, by its link, and may retry or
+  withdraw it there.
+- **Who runs the program**, anyone holding a lane above the lowest, reads
+  every request and every template's run, on the floor and in full: the
+  verdict, the plan, each run and what its agents spent, and links to the
+  evidence, the steps, the log, the ticket, the pull request, and the
+  plan's run in the hub. Only they stop and start a repository, send a
+  test request, and ask a template's tests to run again.
 - **Who decides its plans**, anyone the repository's `approvers` (else the
-  program's) let in, sees every request there and its **Details**, as who
-  runs it does. Nothing more is set for this: the program file's
-  `approvers` already name them.
+  program's) let in, reads the request in full by its link, as who runs it
+  does. Nothing more is set for this: the program file's `approvers`
+  already name them.
 
 Anyone else signed in gets 404 for the request, its steps, and its files.
 A link to one request is the page's address with `#<id>`; the plan's run
@@ -1456,11 +1501,12 @@ one as `graft.refusals` with `reason="not_a_reader"`.
 | `failed` | Graft could not work it, and nobody could be told on its ticket, or it failed before the investigation; the log says why |
 
 A request in `building` or `landing` with a hold is waiting for working
-hours or for the repository to be started; **Details** says which.
+hours or for the repository to be started; its sheet says which.
 
 ## When something is wrong
 
-- **Nobody holds a lane.** The page says so. Check the lane action's
+- **Someone who runs the program sees the outside page.** They hold no
+  lane above the lowest. Check the lane action's
   access rule in the hub, and that the rule names the person rather than
   leaning on an admin's override.
 - **A plan never moves.** Open its run in the hub. `awaiting` waits for a

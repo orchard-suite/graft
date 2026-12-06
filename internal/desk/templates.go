@@ -122,6 +122,11 @@ func (d *Desk) KeepTemplates(ctx context.Context) {
 }
 
 func (d *Desk) testTemplates(ctx context.Context) {
+	if !d.testing.TryLock() {
+		// An admin's ask runs now; this pass tests what is left next time.
+		return
+	}
+	defer d.testing.Unlock()
 	for _, t := range d.prog.Agents {
 		if t.Live() {
 			continue
@@ -154,6 +159,75 @@ func (d *Desk) testTemplates(ctx context.Context) {
 			d.log.Warn("template tests failed", "template", t.Key(), "tasks", len(got.Tasks), "why", testState(&got))
 		}
 	}
+}
+
+// AskTest keeps an admin's ask to run a template version's tests again
+// (GRF-2011). The lead runs it on its next tick.
+func (d *Desk) AskTest(ctx context.Context, name, by string) error {
+	t := d.prog.Template(name)
+	if t == nil || t.Live() {
+		return ErrNoTests
+	}
+	return d.store.AskTemplateTest(ctx, store.TestAsk{Name: t.Name, Version: t.Version, By: by, At: d.now().UTC()})
+}
+
+// ErrNoTests is an ask for the tests of a template Graft does not hold,
+// or of one that runs live and has none.
+var ErrNoTests = errors.New("no such template has tests to run")
+
+// TestAsked runs, one at a time and beside the lead's other work, the tests
+// an admin asked to run again. Its result is kept as any pass's is, so a
+// version whose tests now fail stops serving everyone (GRF-5009).
+func (d *Desk) TestAsked(ctx context.Context) {
+	asks, err := d.store.TemplateTestAsks(ctx)
+	if err != nil {
+		d.log.Error("asked template tests not read", "error", err)
+		return
+	}
+	var next *store.TestAsk
+	for i := range asks {
+		if asks[i].Error == "" {
+			next = &asks[i]
+			break
+		}
+	}
+	if next == nil || !d.testing.TryLock() {
+		return
+	}
+	go func(a store.TestAsk) {
+		defer d.testing.Unlock()
+		t := d.prog.Template(a.Name)
+		if t == nil || t.Version != a.Version || t.Live() {
+			// The version is gone since it was asked: nothing runs it.
+			if err := d.store.DropTemplateTestAsk(ctx, a.Name, a.Version); err != nil {
+				d.log.Error("template test ask not dropped", "template", a.Name, "error", err)
+			}
+			return
+		}
+		d.log.Info("template tests asked again", "template", t.Key())
+		got, err := d.testTemplate(ctx, t)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			d.log.Warn("asked template tests could not run", "template", t.Key(), "error", err)
+			if err := d.store.FailTemplateTestAsk(context.WithoutCancel(ctx), a.Name, a.Version, clip(firstLine(err.Error()), 200)); err != nil {
+				d.log.Error("template test ask not kept", "template", t.Key(), "error", err)
+			}
+			return
+		}
+		if err := d.store.PutTemplateTest(ctx, got); err != nil {
+			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
+			return
+		}
+		if err := d.store.DropTemplateTestAsk(ctx, a.Name, a.Version); err != nil {
+			d.log.Error("template test ask not dropped", "template", t.Key(), "error", err)
+		}
+		d.log.Info("template tested", "template", t.Key(), "passed", got.Passed, "tasks", len(got.Tasks), "asked", true)
+		if err := d.DeclareTemplates(ctx); err != nil {
+			d.log.Warn("templates not written to the catalog", "error", err)
+		}
+	}(*next)
 }
 
 // testState is how a version's tests went, as its catalog entry says it:

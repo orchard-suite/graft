@@ -3,65 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Graft</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main>
-    <header>
-      <h1>Graft</h1>
-      <p class="tagline">Report a problem or ask for a change. Graft looks into it, and answers.</p>
-      <p id="who" class="note"></p>
-    </header>
-
-    <form id="ask-form" hidden>
-      <div class="row picks">
-        <select id="repo" aria-label="Repository"></select>
-        <select id="lane" aria-label="Lane"></select>
-      </div>
-      <textarea id="text" rows="5" placeholder="What happened, what you expected, and where. Or what you would like changed." required minlength="10"></textarea>
-      <label class="files note">Pictures of the page or PDFs, up to 5 (10 MB each, 25 MB together)
-        <input id="files" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf">
+  <header class="top">
+    <div class="brand">
+      <img src="/logo.svg" alt="" width="28" height="28">
+      <span class="name">Graft</span>
+      <button type="button" class="program link" id="program" hidden></button>
+    </div>
+    <nav class="views" id="views" aria-label="Views" hidden>
+      <button type="button" data-view="floor" aria-pressed="true">Floor</button>
+      <button type="button" data-view="map" aria-pressed="false">Map</button>
+    </nav>
+    <div class="controls" id="controls" hidden>
+      <label class="window">Window
+        <select id="days">
+          <option value="7">7 days</option>
+          <option value="30">30 days</option>
+          <option value="90">90 days</option>
+        </select>
       </label>
-      <div class="row">
-        <span id="form-note" class="note"></span>
-        <button type="submit" id="go">Send</button>
-      </div>
-    </form>
-    <p id="no-lanes" class="note" hidden>You hold no lane on any repository of this program, so there is nothing to ask here.</p>
+      <button type="button" class="theme" id="theme" aria-label="Theme"></button>
+    </div>
+    <div class="gauges" id="gauges" aria-label="At work now"></div>
+  </header>
 
-    <section id="repos" aria-label="Repositories"></section>
-    <section id="requests" aria-live="polite"></section>
+  <main id="main">
+    <p class="status" id="status" role="status"></p>
+
+    <section id="floor" hidden>
+      <h2>Needs a person</h2>
+      <div id="bench"></div>
+      <h2 id="ledger-title">Spend</h2>
+      <div class="ledger">
+        <p class="lede" id="lede"></p>
+        <figure class="chart" id="chart"></figure>
+        <div class="keys" id="keys"></div>
+      </div>
+      <h2>Lines</h2>
+      <div class="lines" id="lines"></div>
+      <details class="idle" id="idle" hidden><summary></summary><div class="lines"></div></details>
+    </section>
+
+    <section id="map" hidden>
+      <div class="mapbar">
+        <input type="search" id="find" placeholder="Find an app, a line, a tool, a model" aria-label="Find on the map">
+        <div class="zoom">
+          <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+          <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+          <button type="button" data-zoom="fit">Fit</button>
+        </div>
+      </div>
+      <div class="canvas" id="canvas"></div>
+      <div class="maplist" id="maplist"></div>
+      <p class="hint">Line width is how many runs or how much spend passed that way in the window. A dashed line is set up in the program file and carried nothing. Pick anything to see what it touches.</p>
+    </section>
+
+    <section id="outside" hidden>
+      <h1>Graft</h1>
+      <p>This page is for the people who run Graft's program. Graft takes its work from the apps and hubs that call it, not from here.</p>
+      <div id="own"></div>
+    </section>
   </main>
 
-  <template id="repo-row">
-    <div class="repo-row">
-      <span class="path"></span>
-      <span class="stopped note"></span>
-      <button class="switch" type="button"></button>
-    </div>
-  </template>
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden></aside>
 
-  <template id="request-card">
-    <article class="request">
-      <div class="head">
-        <h2 class="title"></h2>
-        <span class="state"></span>
-      </div>
-      <p class="meta note"></p>
-      <p class="text"></p>
-      <p class="answer"></p>
-      <p class="plan note" hidden></p>
-      <ul class="files" hidden></ul>
-      <div class="links">
-        <a class="ticket" target="_blank" rel="noopener">ticket</a>
-        <a class="incident" target="_blank" rel="noopener">incident</a>
-        <button class="more" type="button">Details</button>
-      </div>
-      <div class="detail" hidden></div>
-    </article>
-  </template>
-
+  <script src="/faro-web-sdk.iife.js"></script>
+  <script src="/faro-web-tracing.iife.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

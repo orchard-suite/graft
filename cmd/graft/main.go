@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/dispatch"
+	"github.com/orchard-suite/platformkit/v3/faro"
 	kittelemetry "github.com/orchard-suite/platformkit/v3/telemetry"
 
 	"github.com/orchard-suite/graft/internal/annals"
@@ -276,6 +277,12 @@ func serve(log *slog.Logger) error {
 	})
 
 	site := web.New(st, d, prog, log, version, cfg.PublicURL)
+	site.WithSandbox(cfg.Sandbox)
+	relay, err := faro.NewRelay(faro.Config{Service: "graft", Version: version, URL: cfg.FaroURL, Key: cfg.FaroKey}, log)
+	if err != nil {
+		return err
+	}
+	site.WithTelemetry(relay)
 	upstream, err := url.Parse(cfg.ModelURL)
 	if err != nil || upstream.Host == "" {
 		return fmt.Errorf("GRAFT_MODEL_URL %q is not an address", cfg.ModelURL)

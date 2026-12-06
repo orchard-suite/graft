@@ -160,6 +160,9 @@ type Desk struct {
 	// mcpVersions is the protocol version each MCP server a person tool
 	// calls said it speaks, by its URL.
 	mcpVersions map[string]string
+	// testing is held while a template's tests run, so two passes never
+	// open the same test sandbox at once.
+	testing sync.Mutex
 }
 
 func New(cfg config.Config, deps Deps) *Desk {

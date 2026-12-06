@@ -27,10 +27,13 @@ consumes:
 # What Graft lets people and agents do (decision ORC-1011). `api` is every
 # route of the page's port, the token port, and the handle port, as
 # `METHOD /path`; `pages` is the page; `commands` are the agent's handle
-# CLI inside its sandbox. The probes, the static files, the process
-# commands (serve, workspace, git-credential, version), and what Graft
-# declares to the suite at start are plumbing and belong to no feature.
+# CLI inside its sandbox. The probes, the static files, the browser
+# telemetry relay, the process commands (serve, workspace, git-credential,
+# version), and what Graft declares to the suite at start are plumbing and
+# belong to no feature.
 areas:
+- id: console
+  title: The admins' console
 - id: requests
   title: Requests
 - id: repositories
@@ -38,13 +41,25 @@ areas:
 - id: agent-sessions
   title: Agent sessions
 features:
-- id: ask
-  title: Asking for a change
-  area: requests
+- id: floor
+  title: The floor and the map
+  area: console
   status: released
   surfaces:
-    api: [GET /api/me, POST /api/requests]
+    api: [GET /api/me, GET /api/floor]
     pages: [/]
+- id: template-tests
+  title: Running a template's tests again
+  area: console
+  status: released
+  surfaces:
+    api: ["POST /api/templates/{name}/tests"]
+- id: ask
+  title: Test requests from the page
+  area: console
+  status: released
+  surfaces:
+    api: [POST /api/requests]
 - id: app-intake
   title: Intake from applications
   area: requests

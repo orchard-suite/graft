@@ -108,7 +108,15 @@ the forge's hook ─secret─▶└───────────────
   `desk/attachments.go` sweeps them and shows them to the investigator and
   the builder.
 - `internal/web`: the four ports. `reaches` and `readerOf` are the one
-  place the page decides who reads a request (GRF-2003).
+  place the page decides who reads a request (GRF-2003); a template's run
+  that changes no repository is the program's, read by who runs it.
+  `floor.go` is the admins' read of the whole program (GRF-2011): the
+  window's requests by line, their spend from `agent_runs`, the spend of
+  each hour by line and model, the live sessions opened, and the program
+  file as loaded. The page's floor and map both draw from it; the map is
+  laid out in the browser. `static/` is the page itself, plain files the
+  binary embeds, with the Grafana Faro scripts it relays through
+  `POST /api/telemetry`.
 - `internal/auth`: who is calling. The page's port reads the front door's
   headers through the platform kit's `door`. The token port matches a
   bearer token against the intake token directory, and the events port
@@ -282,11 +290,15 @@ Each port trusts one thing and reads no other port's credential.
 | Events | `:8083` | `POST /v1/events`, `/v1/live...` | A sender's bearer token, matched against the events token directory. An event decides nothing: a fired job's install is read back from the hub (below, Jobs). Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session, and that too is read back (below, Live sessions) |
 | Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence`, `/model/` | The secret of an agent session that runs now, or of a live session open now, which has its tools alone. With a pod per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it. In the shared kind, `/model/` also takes the pod's own loopback |
 
-The page shows a person their own requests: what they sent, the files
-they sent with it, where it stands, where its plan is decided and how it
-was, and the answer. Someone who holds a lane above the lowest sees every
-request in the program's repositories, with the verdict, the plan, the
-evidence, the steps, and the log, and may stop and start the repository.
+The page is the admins' console (GRF-2011). Someone who holds a lane
+above the lowest reads the whole program: every request and every
+template's run, with the verdict, the plan, each run and its spend, the
+evidence, the steps, and the log. They stop and start a repository, send
+a test request down its line, and ask a template's tests to run again;
+the lead takes that ask on its next turn, one template at a time
+(`Desk.TestAsked`). Anyone else reads one request they may read by its
+link: the person who asked sees what they sent, the files, where it
+stands, where its plan is decided and how it was, and the answer.
 
 An intake app sees what it sent itself for the person it names, and
 what that person sent on Graft's own page. It never sees what another app
@@ -924,7 +936,9 @@ it consumed (GRF-6004).
   tally (`Run.Agents`). A request's spend is read from its rows, never kept
   twice: `store.Spend` is its total and each stage of each round.
 - **Where it shows.** The catalog record, written again as each run ends
-  (`show`). The page's detail, for whole readers alone (`Full.Spend`). The
+  (`show`). The page's detail, for whole readers alone (`Full.Spend`), and
+  the floor's sums by request, line, and hour (`store.RequestSpends`,
+  `store.SpendHours`). The
   ticket, only with `ticket.cost`: otherwise a run says its prompts and
   turns, and no dollar, its end carries no cost, and causes name the
   program key that gives more room, never an amount.

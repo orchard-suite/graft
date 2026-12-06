@@ -262,6 +262,16 @@ CREATE TABLE live_acts (
   allowed TIMESTAMPTZ,
   UNIQUE (person, template, tool, shape)
 );`,
+	// An admin's ask to run a template version's tests again, which the
+	// lead takes on its next tick (GRF-2011).
+	`CREATE TABLE template_test_asks (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  by TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
+  error TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (name, version)
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

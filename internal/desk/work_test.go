@@ -709,3 +709,36 @@ func TestAWorkRunsBriefNamesTheItemItWorksOn(t *testing.T) {
 		t.Errorf("the brief does not name its item: want %q in\n%s", want, brief)
 	}
 }
+
+func TestAnAdminsAskRunsATemplatesTestsAgainAndKeepsWhatTheyFound(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	ctx := context.Background()
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Hello there.")
+		return nil
+	}
+	fx.d.KeepTemplates(ctx)
+	if res, _ := fx.st.TemplateTest(ctx, "brief-writer", 2); res == nil || !res.Passed {
+		t.Fatalf("first pass %+v", res)
+	}
+	if err := fx.d.AskTest(ctx, "nobody", "lead@example.com"); !errors.Is(err, ErrNoTests) {
+		t.Fatalf("a template Graft does not hold: %v", err)
+	}
+	if err := fx.d.AskTest(ctx, "brief-writer", "lead@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	// What the agent answers now lacks the word its test wants.
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Good day.")
+		return nil
+	}
+	fx.d.TestAsked(ctx)
+	fx.d.testing.Lock()
+	fx.d.testing.Unlock()
+	if res, _ := fx.st.TemplateTest(ctx, "brief-writer", 2); res == nil || res.Passed {
+		t.Fatalf("asked again %+v", res)
+	}
+	if asks, _ := fx.st.TemplateTestAsks(ctx); len(asks) != 0 {
+		t.Fatalf("the ask stands once its tests ran: %+v", asks)
+	}
+}

@@ -68,6 +68,7 @@ type Desk interface {
 	LiveBySecret(ctx context.Context, secret string) (*store.LiveSession, error)
 	LiveTools(ls *store.LiveSession) desk.ToolList
 	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)
+	AskTest(ctx context.Context, name, by string) error
 }
 
 type Server struct {
@@ -82,6 +83,10 @@ type Server struct {
 	// model is the model's door on the handle port; nil answers that none
 	// is set.
 	model *Model
+	// sandbox names the sandbox service, as the floor shows it.
+	sandbox string
+	// relay takes the page's browser telemetry; nil drops it.
+	relay http.Handler
 }
 
 func New(st *store.Store, d Desk, prog *program.Program, log *slog.Logger, version, publicURL string) *Server {
@@ -110,6 +115,9 @@ func (s *Server) sessionRoutes() []route {
 		{"POST /api/requests/{id}/withdraw", s.withdrawRequest},
 		{"POST /api/repositories/stop", s.stopRepository},
 		{"POST /api/repositories/start", s.startRepository},
+		{"GET /api/floor", s.floor},
+		{"POST /api/templates/{name}/tests", s.askTests},
+		{"POST /api/telemetry", s.telemetry},
 	}
 }
 
@@ -299,7 +307,7 @@ type reach struct {
 func (r reach) reads() bool { return r.runs || r.approves }
 
 // reaches works out, for each repository, what the person may do there
-// beyond their own requests. Who runs a repository is by lane, which is the
+// beyond their own requests, and under "" for the runs of no repository. Who runs a repository is by lane, which is the
 // program's: every repository or none. Who approves is by the repository's
 // approvers, or the program's; repositories that share them cost one ask.
 func (s *Server) reaches(ctx context.Context, person string) (map[string]reach, error) {
@@ -317,6 +325,9 @@ func (s *Server) reaches(ctx context.Context, person string) (map[string]reach, 
 		}
 		out[repo.Path] = reach{runs: runs, approves: approves}
 	}
+	// A template's run that changes no repository is the program's: who
+	// runs the program reads it (GRF-2011).
+	out[""] = reach{runs: runs}
 	return out, nil
 }
 
@@ -404,6 +415,11 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	files, ok := readRequest(w, r, &in)
 	if !ok {
+		return
+	}
+	// The page is the admins' console: only who runs the program sends a
+	// request here, to test a repository's line (GRF-2011).
+	if _, ok := s.admin(w, r); !ok {
 		return
 	}
 	s.submit(w, r, desk.Submission{Person: door.From(r.Context()).Email, App: program.PageApp, Repository: in.Repository, Lane: in.Lane, Text: in.Text, Attachments: files})
@@ -572,6 +588,18 @@ func (s *Server) full(ctx context.Context, req *store.Request, as reader) (Full,
 	spend, err := s.store.Spend(ctx, req.ID)
 	if err != nil {
 		return Full{}, err
+	}
+	// Its runs are read as they stand, with when each ran and its budget,
+	// so the page lays its agent prompts out against them.
+	runs, err := s.store.Runs(ctx, req.ID)
+	if err != nil {
+		return Full{}, err
+	}
+	if len(runs) > 0 {
+		req.Runs = make([]store.RunLink, len(runs))
+		for i := range runs {
+			req.Runs[i] = runs[i].Link()
+		}
 	}
 	return Full{View: view(req), Detail: &req.Doc, Staff: true, Retry: desk.Retryable(req), MayRetry: may, MayWithdraw: withdraw, Spend: &spend}, nil
 }

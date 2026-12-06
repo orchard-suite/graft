@@ -74,6 +74,17 @@ type fakeDesk struct {
 	hints int
 	// live is what the desk holds of live sessions.
 	live fakeLive
+	// tests are the templates whose tests an admin asked to run again.
+	tests []string
+}
+
+// AskTest keeps the ask; the fake knows every template but "nope".
+func (f *fakeDesk) AskTest(_ context.Context, name, _ string) error {
+	if name == "nope" {
+		return desk.ErrNoTests
+	}
+	f.tests = append(f.tests, name)
+	return nil
 }
 
 // MayRetry and Retry judge as the desk does: a retry is for an approver,
@@ -608,11 +619,11 @@ func TestThePageSendsFilesTheSameWay(t *testing.T) {
 	s := newSite(t)
 	body, kind := form(t, `{"repository":"acme/web","text":"the save button on the Delta Portal form does nothing"}`, map[string][]byte{"shot.png": png}, []string{"shot.png"}, nil)
 	var got View
-	if code := s.call(s.session, "POST", "/api/requests", body, with(as("user@example.com"), kind), &got); code != http.StatusCreated || len(got.Attachments) != 1 {
+	if code := s.call(s.session, "POST", "/api/requests", body, with(as("dev@example.com"), kind), &got); code != http.StatusCreated || len(got.Attachments) != 1 {
 		t.Fatalf("status %d %+v", code, got)
 	}
 	var plain View
-	if code := s.call(s.session, "POST", "/api/requests", `{"repository":"acme/web","text":"a plain request with no file"}`, as("user@example.com"), &plain); code != http.StatusCreated || plain.Attachments == nil || len(plain.Attachments) != 0 {
+	if code := s.call(s.session, "POST", "/api/requests", `{"repository":"acme/web","text":"a plain request with no file"}`, as("dev@example.com"), &plain); code != http.StatusCreated || plain.Attachments == nil || len(plain.Attachments) != 0 {
 		t.Errorf("JSON still works and says it has no files: %d %+v", code, plain)
 	}
 }

@@ -300,6 +300,7 @@ func (d *Desk) Serve(ctx context.Context) {
 			return
 		case <-work.C:
 			d.Tick(ctx)
+			d.TestAsked(ctx)
 		case <-wait.C:
 			d.SweepItems(ctx)
 			d.PollAll(ctx)

@@ -10,11 +10,12 @@ its roots and gains the change.
 ## What happens to a request
 
 1. **Capture.** An application's own server sends what a signed-in person
-   wrote, with where they were, to Graft's token port. Or a person writes
-   it on Graft's page. The request enters the highest lane the person
-   holds in the program: a lane's members are named in the program file,
-   and everyone else is in the fallback lane. What the person may see in
-   the catalog hub plays no part.
+   wrote, with where they were, to Graft's token port. Or one of Graft's
+   admins sends a test request down a repository's line from its page. The
+   request enters the highest lane the person holds in the program: a
+   lane's members are named in the program file, and everyone else is in
+   the fallback lane. What the person may see in the catalog hub plays no
+   part.
    Or a person hands an item of their own to Graft's agent in Vantage:
    the item is the ticket, its state picks the lane, and Graft starts at
    the investigation.

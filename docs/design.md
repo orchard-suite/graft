@@ -187,8 +187,9 @@ spend is the sum of its runs, the total and each stage of each round.
 - **In the catalog**, on the request's record: what it spent in all, on the
   screen, on its plan, and on its build, and how many agent runs it took,
   current as each run ends. Who sees those fields is the hub's to say.
-- **On Graft's page**, under Details, to the request's staff and
-  approvers. Never to the person who asked.
+- **On Graft's page**, in a request's sheet, to who runs the program and
+  the request's approvers, and summed by line and day on the floor for who
+  runs the program. Never to the person who asked.
 - **Not on the ticket**, which every member of the project reads, unless
   the program file's `ticket.cost` says so.
 
@@ -539,16 +540,19 @@ There are two stops, and a lane's settings say which apply:
 
 ### Who reads a request
 
-Graft's page shows a request to three kinds of reader, and to nobody
-else (GRF-2003):
+Graft's page is its admins' console (GRF-2011): apps and hubs send Graft
+its work, and the page is where the people who run the program watch it,
+set it right, and try it. It shows a request to three kinds of reader, and
+to nobody else (GRF-2003):
 
 | Reader | Who | Reads |
 |---|---|---|
-| The person who asked | Its requester | What they sent, where it stands, the answer, how its plan was decided, and its files |
-| Who runs its repository | Anyone holding a lane above the program's lowest | Every request there, whole: also the verdict, the plan, the steps, the evidence, and the log. Only they stop and start the repository |
-| Who decides its plans | Anyone the repository's `approvers`, else the program's, let in | Every request there, whole, as who runs it does |
+| The person who asked | Its requester | By its link: what they sent, where it stands, the answer, how its plan was decided, and its files |
+| Who runs the program | Anyone holding a lane above the program's lowest | The whole program: every request and every template's run, whole, also the verdict, the plan, each run and its spend, the steps, the evidence, and the log; the floor and the map. Only they stop and start a repository, send a test request, and ask a template's tests to run again |
+| Who decides its plans | Anyone the repository's `approvers`, else the program's, let in | By its link, the request whole, as who runs the program does |
 
-A lane is the program's, so who runs one repository runs them all. Whether
+A lane is the program's, so who runs one repository runs them all, and a
+template's run that changes no repository is the program's too. Whether
 someone approves is the hub's answer to the same grants that hold a
 decision (`POST /v1/access/lets-in`), kept a minute for reading; a decision
 is checked afresh. Anyone else gets the same 404 a request that does not

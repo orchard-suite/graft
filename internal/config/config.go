@@ -191,6 +191,11 @@ type Config struct {
 	OTLPEndpoint string
 	MetricsEvery time.Duration
 
+	// FaroURL and FaroKey are where the page's browser telemetry is
+	// relayed, and its key; either empty, each batch is taken and dropped.
+	FaroURL string
+	FaroKey string
+
 	// PublicURL is where a person opens Graft.
 	PublicURL string
 }
@@ -250,6 +255,8 @@ func FromEnv() (Config, error) {
 		AnnalsURL:            os.Getenv("GRAFT_ANNALS_URL"),
 		AnnalsToken:          os.Getenv("GRAFT_ANNALS_TOKEN"),
 		OTLPEndpoint:         os.Getenv("GRAFT_OTLP_ENDPOINT"),
+		FaroURL:              os.Getenv("FARO_URL"),
+		FaroKey:              os.Getenv("FARO_API_KEY"),
 		PublicURL:            strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
 	}
 	c.HandleURL = env("GRAFT_HANDLE_URL", "http://"+c.HandleListen)

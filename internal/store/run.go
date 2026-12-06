@@ -216,11 +216,16 @@ type RunLink struct {
 	Attempt int    `json:"attempt"`
 	Outcome string `json:"outcome,omitempty"`
 	URL     string `json:"url,omitempty"`
+	// Started and Ended are when it ran, and Budget what each of its agent
+	// prompts may spend, so a reader lays its prompts out against it.
+	Started time.Time `json:"started,omitzero"`
+	Ended   time.Time `json:"ended,omitzero"`
+	Budget  float64   `json:"budget,omitempty"`
 }
 
 // Link is the run as the request lists it.
 func (r *Run) Link() RunLink {
-	l := RunLink{N: r.N, Kind: r.Kind, Round: r.Round, Attempt: r.Attempt, Outcome: r.Outcome}
+	l := RunLink{N: r.N, Kind: r.Kind, Round: r.Round, Attempt: r.Attempt, Outcome: r.Outcome, Started: r.Started, Ended: r.Ended, Budget: r.Budget}
 	if r.Note != nil {
 		l.URL = r.Note.URL
 	}

@@ -82,9 +82,11 @@ paths:
       operationId: createRequest
       tags: [page]
       security: [{ frontDoor: [] }]
-      summary: Ask for something
+      summary: Send a test request down a repository's line
       description: |
-        The request enters the highest lane the person holds in the program,
+        The page is Graft's admins' console (GRF-2011): only who runs the
+        program (a lane above the lowest) sends a request here, to try a
+        repository's line; anyone else gets 403. The request enters the highest lane the person holds in the program,
         unless `lane` names another they hold: a lane's members, in the
         program file, hold it, and everyone else holds the fallback lane. A
         lane they do not hold is refused with 403. No approval moves it to
@@ -309,6 +311,85 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/floor:
+    get:
+      operationId: floor
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: The whole program, for who runs it
+      description: |
+        Every line of the program (each repository's change requests and
+        each agent template), its runs of the window and what they spent,
+        the spend of each hour by line and model, the live sessions
+        opened, and the program file as Graft loaded it. Both of the
+        page's views draw from it. Only who runs the program (a lane above
+        the lowest) reads it; anyone else gets 403 (GRF-2011).
+      parameters:
+        - name: days
+          in: query
+          description: How many days back the window reaches, from 1 to 90. 30 when not given.
+          schema: { type: integer, minimum: 1, maximum: 90 }
+      responses:
+        "200":
+          description: The floor.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Floor" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/templates/{name}/tests:
+    post:
+      operationId: askTemplateTests
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Run a template's tests again
+      description: |
+        Asks the lead to run the test tasks of the template's version
+        loaded now, on its next turn, one template at a time. An ask that
+        waits stands; one that could not run is asked afresh. Only who runs
+        the program asks (GRF-2011). A template Graft does not hold, or one
+        that runs live and has no tests, is 404.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Asked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [template, asked]
+                properties:
+                  template: { type: string }
+                  asked: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/telemetry:
+    post:
+      operationId: browserTelemetry
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: The page's browser telemetry
+      description: |
+        One Grafana Faro batch from the page. Graft names it as its own web
+        client, stamps the person the front door signed in, and relays it
+        with its key; without a relay it is taken and dropped. A batch past
+        256 KB is 413, and one that is not a JSON object 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "202": { description: Taken. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
   /api/consent:
     get:
       operationId: consent
@@ -972,6 +1053,9 @@ components:
         attempt: { type: integer, description: Which attempt of this kind and round it is, from 1. }
         outcome: { type: string, enum: [done, failed], description: How it ended; left out while it runs. }
         url: { type: string, description: Its note on the ticket; left out until it is written. }
+        started: { type: string, format: date-time }
+        ended: { type: string, format: date-time, description: Left out while it runs. }
+        budget: { type: number, description: What each of its agent prompts may spend, in US dollars. }
     CloudEvent:
       type: object
       required: [specversion, id, source, type]
@@ -1052,6 +1136,240 @@ components:
         title: { type: string }
         body: { type: string }
         at: { type: string, format: date-time }
+    Floor:
+      type: object
+      required: [program, days, since, capacity, totalUsd, prompts, unknown, lines, hours, live]
+      properties:
+        program: { $ref: "#/components/schemas/ProgramView" }
+        days: { type: integer }
+        since: { type: string, format: date-time }
+        capacity:
+          type: object
+          description: What a worker is on now, against the program's limits.
+          required: [working, workingLimit, jobs, jobsLimit]
+          properties:
+            working: { type: integer }
+            workingLimit: { type: integer }
+            jobs: { type: integer }
+            jobsLimit: { type: integer }
+        totalUsd: { type: number, description: What every agent run of the window spent, as the runtime reported. }
+        prompts: { type: integer }
+        unknown: { type: integer, description: The agent runs that reported no cost. }
+        lines:
+          type: array
+          description: The repositories, then the templates, in the program file's order, then lines with runs that the program file no longer names.
+          items: { $ref: "#/components/schemas/Line" }
+        hours:
+          type: array
+          items:
+            type: object
+            required: [hour, line, model, usd, prompts]
+            properties:
+              hour: { type: string, format: date-time }
+              line: { type: string, description: "A line's key: `repo:<path>` or `template:<name>`." }
+              model: { type: string }
+              usd: { type: number }
+              prompts: { type: integer }
+        live:
+          type: object
+          required: [opened, byTemplate]
+          properties:
+            opened: { type: integer }
+            byTemplate: { type: object, additionalProperties: { type: integer } }
+    Line:
+      type: object
+      required: [key, kind, name, count, usd, runs]
+      properties:
+        key: { type: string }
+        kind: { type: string, enum: [repository, template] }
+        name: { type: string }
+        repository: { $ref: "#/components/schemas/RepoView" }
+        template: { $ref: "#/components/schemas/TemplateView" }
+        count: { type: integer, description: Every run of the window. }
+        usd: { type: number }
+        runs:
+          type: array
+          description: The newest 300 runs that ended, and every run that has not.
+          items: { $ref: "#/components/schemas/RunCard" }
+    RunCard:
+      type: object
+      required: [id, title, state, ended, createdAt, updatedAt, app, usd, prompts]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        state: { type: string }
+        ended: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        app: { type: string }
+        lane: { type: string }
+        usd: { type: number }
+        prompts: { type: integer }
+        unknown: { type: integer }
+        overrun: { type: boolean, description: One of its prompts spent more than its run's budget. }
+        held: { type: string }
+        ticket:
+          type: object
+          properties:
+            item: { type: string }
+            number: { type: integer }
+            url: { type: string }
+            asked: { type: string }
+        job:
+          type: object
+          properties:
+            install: { type: string }
+            workspace: { type: string }
+            mode: { type: string }
+        handed: { type: string, description: The kind of the item a person handed to the template. }
+    Grant:
+      type: object
+      properties:
+        path: { type: string }
+        field: { type: string }
+        values: { type: array, items: { type: string } }
+    ProgramView:
+      type: object
+      description: The program file as Graft loaded it.
+      required: [name, version, sandbox, forge, notices, ticket, approvers, lanes, limits, intake, items]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        sandbox: { type: string }
+        forge: { type: string }
+        notices: { type: string, enum: [send, hold] }
+        ticket:
+          type: object
+          properties:
+            runs: { type: boolean }
+            screenshots: { type: boolean }
+            cost: { type: boolean }
+        approvers: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        lanes:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              members: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+              fallback: { type: boolean }
+              outside: { type: boolean }
+              waits: { type: boolean }
+              smallFix: { type: boolean }
+              selfApprove: { type: boolean }
+              protected: { type: boolean }
+              review: { type: boolean }
+              unasked: { type: integer }
+              asked: { type: integer }
+              retryHours: { type: number }
+        limits:
+          type: object
+          properties:
+            smallFixLines: { type: integer }
+            spendUsd: { type: number }
+            investigate: { type: number }
+            revise: { type: number }
+            build: { type: number }
+            prove: { type: number }
+            tokens: { type: integer }
+            working: { type: integer }
+            jobs: { type: integer }
+            planRounds: { type: integer }
+            requestsPerHour: { type: integer }
+            contextDays: { type: integer }
+        intake:
+          type: array
+          items:
+            type: object
+            properties:
+              app: { type: string }
+              repository: { type: string }
+              environment: { type: string }
+              paths: { type: array, items: { type: string } }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string }
+              repository: { type: string }
+              lanes: { type: object, additionalProperties: { type: string } }
+        hours: { type: string }
+        templates: { type: string }
+        models: { type: string }
+        images: { type: string }
+        sandboxHour: { type: number }
+    RepoView:
+      type: object
+      required: [path, protected, approvers, stopped]
+      properties:
+        path: { type: string }
+        service: { type: string }
+        entity: { type: string }
+        work: { type: string }
+        protected: { type: array, items: { type: string } }
+        approvers: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        stopped: { type: boolean }
+        reason: { type: string }
+        by: { type: string }
+        at: { type: string, format: date-time }
+    TemplateView:
+      type: object
+      required: [name, version, owner, discipline, runs, tools, risks, tests]
+      properties:
+        name: { type: string }
+        version: { type: integer }
+        owner: { type: string }
+        discipline: { type: string }
+        runs: { type: string }
+        covers: { type: string }
+        model: { type: string }
+        image: { type: string }
+        runUsd: { type: number }
+        windowUsd: { type: number }
+        windowHours: { type: number }
+        spent: { type: number, description: What its runs spent in its budget window, back from now. }
+        runsPerPerson: { type: integer }
+        livesMinutes: { type: number }
+        waitsHours: { type: number }
+        tools:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              description: { type: string }
+              authority: { type: string }
+              product: { type: string }
+              changes: { type: boolean }
+              sendsOut: { type: boolean }
+              undo: { type: boolean }
+        risks:
+          type: object
+          properties:
+            strangers: { type: boolean }
+            private: { type: boolean }
+            acts: { type: boolean }
+        offered: { type: array, items: { type: string } }
+        fits: { type: array, items: { type: string } }
+        fence: { type: string }
+        handedBy: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        tests:
+          type: object
+          required: [tasks, state]
+          properties:
+            tasks: { type: integer }
+            state: { type: string, enum: [none, untested, passed, failed] }
+            at: { type: string, format: date-time }
+            failed: { type: array, items: { type: string } }
+            asked:
+              type: object
+              description: An ask to run them again, while it waits, or once it could not run.
+              properties:
+                name: { type: string }
+                version: { type: integer }
+                at: { type: string, format: date-time }
+                error: { type: string }
     Switch:
       type: object
       required: [repository]
