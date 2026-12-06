@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.5](https://github.com/orchard-suite/graft/compare/v16.7.4...v16.7.5) (2026-12-06)
+
+### Bug Fixes
+
+* **graft:** read a waiting run's item on its poll ([c948d17](https://github.com/orchard-suite/graft/commit/c948d17ded0fe877b81a990c0f47ece86d7eb86d))
+
 ## [16.7.4](https://github.com/orchard-suite/graft/compare/v16.7.3...v16.7.4) (2026-12-05)
 
 ### Bug Fixes
