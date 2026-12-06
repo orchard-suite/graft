@@ -1,5 +1,15 @@
 # Changelog
 
+## [17.0.0](https://github.com/orchard-suite/graft/compare/v16.8.0...v17.0.0) (2026-12-06)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** switch a person's tools on for all ([b40c149](https://github.com/orchard-suite/graft/commit/b40c1491d7f10f742072ccd0168a2c6449b66aba))
+
+### Features
+
+* **graft:** switch a person's tools on for all ([b40c149](https://github.com/orchard-suite/graft/commit/b40c1491d7f10f742072ccd0168a2c6449b66aba))
+
 ## [16.8.0](https://github.com/orchard-suite/graft/compare/v16.7.8...v16.8.0) (2026-12-06)
 
 ### Features
