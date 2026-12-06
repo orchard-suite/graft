@@ -68,6 +68,37 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 	}
 }
 
+func TestALiveTemplatesEntrySaysWhoseToolsItNames(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	tm, err := program.ParseTemplate([]byte(`
+name: mail
+version: 1
+owner: lead@example.com
+runs: live
+covers: personal
+tools:
+- { id: lookup, authority: machine, action: acme_lookup }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PutTemplate(context.Background(), tm, "none", true); err != nil {
+		t.Fatal(err)
+	}
+	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/mail"]["fields"].(map[string]any)
+	if fields["runs"] != "live" || fields["covers"] != "personal" || fields["tools"] != "lookup: machine" {
+		t.Fatalf("the entry: %v", fields)
+	}
+	// A template with an agent of its own says nothing here.
+	other, _ := program.ParseTemplate([]byte(tmpl))
+	if err := h.PutTemplate(context.Background(), other, "passed", false); err != nil {
+		t.Fatal(err)
+	}
+	if fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any); fields["covers"] != "" {
+		t.Fatalf("an item template's entry covers %v", fields["covers"])
+	}
+}
+
 func TestSeesAsksWhetherThePersonSeesTheEntity(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false}`}

@@ -231,30 +231,95 @@ tests:
   has the event and the install read back. The install's model wins over
   `model`.
 - **A live template** (`runs: live`, ORC-0063) is tools for the hub's
-  own agent to call for a person who is there. It names `tools`, each
-  with `authority: person` or `machine`, `identity` when a tool acts as
-  the person, `risks`, `waits_for`, and `fits`, and nothing else: no
+  own agent to call for a person who is there. It names `covers`,
+  `tools`, each with `authority: person` or `machine`, `identity` when a
+  tool acts as the person, `risks`, `waits_for`, and `fits`, and nothing
+  else: no
   `discipline`, `image`, `model`, `instructions`, `budget`,
   `runs_per_person`, `lives`, `waits`, `reach`, `handed_by`, `offered`,
   `proof`, `tests`, `release`, `settings`, `work`, or `fence`, and no
-  tool with `authority: hub`. It needs no agent token. An admin installs
-  it into a workspace in Vantage, and the hub opens a session for each
-  person the install covers (`GRAFT_LIVE_SENDER` and
+  tool with `authority: hub`. It needs no agent token. The hub opens a
+  session for each person (`GRAFT_LIVE_SENDER` and
   `GRAFT_EVENTS_TOKEN_DIR`, required once a template runs live). A new
   version is vetted in the catalog like any other, and a session opened
   on the version before is refused its calls until the hub opens it
   again.
 
+  `covers` says whose tools it names (ORC-0067). `covers: workspace` is
+  a system a team uses: an admin installs it into a workspace in
+  Vantage, and it serves the people that install names. `covers:
+  personal` is one person's own things: an admin switches it on in
+  Vantage for the whole organization, at one version, and it serves
+  everyone with no install; it names no `fits`. After a new version of a
+  personal template loads, nobody holds it until the admin switches that
+  version on.
+
+  A tool that acts as the person reads under its `paths`. Past a read,
+  it makes any call under them when it says `changes: true`, or only the
+  calls it names in `calls`: each a method and a path, where `*` stands
+  for one part of the path. Name the calls wherever the product puts a
+  call that reaches other people under the same path as one that does
+  not. A call named there may be a read the product takes as a POST, on
+  a tool that changes nothing.
+
+  Mail and calendar on Microsoft Graph, as one personal template: mail
+  is read and searched, a draft is written and never sent, the calendar
+  is read, a free time is found, and an invite waits for the person's
+  Send. The template's agent identity needs these delegated scopes,
+  consented by the tenant's admin.
+
   ```yaml
-  name: desk
+  name: mail
   version: 1
   owner: lead@example.com
   runs: live
+  covers: personal
   identity: 00000000-0000-0000-0000-000000000002
   tools:
-  - { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }
-  - { id: send, authority: person, product: https://graph.example.com, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true, description: Sends a mail. }
-  risks: { private: true, acts: true }
+  - id: read
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Mail.Read]
+    paths: [/v1.0/me/messages, /v1.0/me/mailFolders]
+    description: Reads and searches your mail. Send $search, $filter, $select, and $top in query.
+  - id: draft
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Mail.ReadWrite]
+    paths: [/v1.0/me/messages]
+    changes: true
+    undo: true
+    calls:
+    - POST /v1.0/me/messages
+    - PATCH /v1.0/me/messages/*
+    - POST /v1.0/me/messages/*/createReply
+    - POST /v1.0/me/messages/*/createReplyAll
+    - POST /v1.0/me/messages/*/createForward
+    description: Writes a draft in your mailbox, new or as a reply. It cannot send; you send it from your mail.
+  - id: calendar
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Calendars.Read]
+    paths: [/v1.0/me/calendarView, /v1.0/me/events, /v1.0/me/calendars]
+    description: Reads your calendar. Send startDateTime and endDateTime in query to /v1.0/me/calendarView.
+  - id: free-time
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Calendars.Read.Shared, Calendars.Read]
+    paths: [/v1.0/me/findMeetingTimes, /v1.0/me/calendar/getSchedule]
+    calls: [POST /v1.0/me/findMeetingTimes, POST /v1.0/me/calendar/getSchedule]
+    description: Finds a time that is free for you and the people you name. It changes nothing.
+  - id: invite
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Calendars.ReadWrite]
+    paths: [/v1.0/me/events]
+    changes: true
+    sends_out: true
+    calls: [POST /v1.0/me/events]
+    description: Puts a meeting on your calendar and invites the people you name. It waits for your Send.
+  risks: { strangers: true, private: true, acts: true }
+  waits_for: [invite]
   ```
 - **A workspace job that works the hub's items** (GRF-5012) names a tool
   with `authority: hub` and the `paths` under the hub's `/api/v1` it may
@@ -1264,8 +1329,9 @@ Graft cannot do these itself.
   `GRAFT_LIVE_SENDER`: a broker with a token of its own on that port can
   post events, and can open no session. Give the hub the events port's
   address and the handle port's. Graft's Vantage token must read live
-  sessions (`GET /api/v1/live/{id}`) and the installs of its live
-  templates. The handle port answers a live session's secret its tools
+  sessions (`GET /api/v1/live/{id}`), the installs of its workspace
+  templates, and the organization's switches of its personal ones
+  (`GET /api/v1/switches/{template}`). The handle port answers a live session's secret its tools
   alone: no evidence and no model.
 - **A browser for screenshots.** The image carries the system libraries
   Chromium needs, and no browser. Before each build the workspace installs

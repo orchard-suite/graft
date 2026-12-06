@@ -370,11 +370,17 @@ holds, and nothing of what was said.
   refused, since the answer is a secret. `OpenLive` reads the session
   back (`vantage.Client.Live`, `GET /api/v1/live/{id}`): it must be
   open and for that person. For each template the hub names,
-  `liveGrant` reads the install back as `Fire` does
+  `liveGrant` reads the consent behind it back. A workspace template's
+  is its install, read as `Fire` reads one
   (`GET /api/v1/installs/{id}?person=`): of this template and workspace,
-  of mode `live`, on, and naming the person; and the catalog offers them
-  the template (`jobServes`). A template that fails is skipped with why,
-  and the rest stands. The answer is the secret, the tools as
+  of mode `live`, on, and naming the person. A personal template's is
+  the organization's switch (`liveSwitch`, `vantage.Client.Switch`,
+  `GET /api/v1/switches/{template}?person=`, ORC-0067): on, at the
+  version Graft serves, and covering the person. Either way the catalog
+  must offer them the template (`jobServes`). A template that fails is
+  skipped with why, and the rest stands, so a session holds the
+  person's whole set: their personal tools and each workspace template
+  that covers them. The answer is the secret, the tools as
   `<template>.<tool>`, what was skipped, and whether Graft holds the
   person's grant.
 - **The set check.** `OpenLive` ors the three risks over every template
@@ -387,7 +393,9 @@ holds, and nothing of what was said.
   finds a request's handle first, then a live session. `CallLive` makes
   a person tool's call through `callProduct`, the same reach and pass as
   a sandbox's, and a machine tool's through the hub's tool door, lent to
-  the person on the template's action. It keeps nothing: Annals gets
+  the person on the template's action. `toolCall` holds a call to the
+  tool's paths, and past a read to the calls it names
+  (`program/calls.go`). It keeps nothing: Annals gets
   the call's shape (`annals.PostLive`, target `live_session`). With no
   grant, the call is refused and says so (`consent`), and the hub sends
   the person through the pass. A template whose version moved since the

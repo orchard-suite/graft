@@ -132,7 +132,7 @@ func TestALiveTemplateNeedsTheSenderThatOpensItsSessions(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tmpl := "name: desk\nversion: 1\nowner: lead@example.com\nruns: live\ntools:\n- { id: lookup, authority: machine, action: acme_lookup }\n"
+	tmpl := "name: desk\nversion: 1\nowner: lead@example.com\nruns: live\ncovers: workspace\ntools:\n- { id: lookup, authority: machine, action: acme_lookup }\n"
 	if err := os.WriteFile(filepath.Join(dir, "agents", "desk.yaml"), []byte(tmpl), 0o600); err != nil {
 		t.Fatal(err)
 	}

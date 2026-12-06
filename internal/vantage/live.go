@@ -39,8 +39,9 @@ type LiveGrant struct {
 	// Version is the version the consent names; 0 takes the version Graft
 	// serves.
 	Version int `json:"version"`
-	// Install and Workspace name the install that covers the person; both
-	// are empty for a template switched on for the whole organization.
+	// Install and Workspace name the install that covers the person, for a
+	// workspace template. A personal template names neither: the
+	// organization's switch gives it, and Graft reads that back (ORC-0067).
 	Install   string `json:"install"`
 	Workspace string `json:"workspace"`
 }

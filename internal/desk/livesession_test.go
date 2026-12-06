@@ -28,6 +28,7 @@ name: desk
 version: 2
 owner: lead@example.com
 runs: live
+covers: workspace
 identity: agent-desk
 tools:
 - { id: files, authority: person, product: PRODUCT, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }
@@ -477,4 +478,220 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	if _, _, err := fx.d.Fire(ctx, Fired{Event: "e1", Install: "ins_live", Template: "desk", Workspace: "sales", Mode: vantage.ModePersonal, Person: "user@example.com", Run: "job-1"}); err == nil || !strings.Contains(err.Error(), "serves a live session") {
 		t.Fatalf("a live template fired as a job: %v", err)
 	}
+}
+
+// mail is a personal live template: tools over one person's own mail and
+// calendar, which an admin switches on for the whole organization
+// (ORC-0067). Its draft tool names its calls, so it cannot send.
+const mailLive = `
+name: mail
+version: 3
+owner: lead@example.com
+runs: live
+covers: personal
+identity: agent-mail
+tools:
+- { id: read, authority: person, product: PRODUCT, scopes: [Mail.Read], paths: [/v1.0/me/messages, /v1.0/me/mailFolders], description: Reads and searches your mail. }
+- id: draft
+  authority: person
+  product: PRODUCT
+  scopes: [Mail.ReadWrite]
+  paths: [/v1.0/me/messages]
+  changes: true
+  undo: true
+  calls: [POST /v1.0/me/messages, PATCH /v1.0/me/messages/*, POST /v1.0/me/messages/*/createReply]
+  description: Writes a draft in your mailbox. It cannot send.
+- { id: calendar, authority: person, product: PRODUCT, scopes: [Calendars.Read], paths: [/v1.0/me/calendarView, /v1.0/me/events], description: Reads your calendar. }
+- { id: free-time, authority: person, product: PRODUCT, scopes: [Calendars.Read], paths: [/v1.0/me/findMeetingTimes], calls: [POST /v1.0/me/findMeetingTimes], description: Finds a time that is free. }
+- { id: invite, authority: person, product: PRODUCT, scopes: [Calendars.ReadWrite], paths: [/v1.0/me/events], changes: true, sends_out: true, calls: [POST /v1.0/me/events], description: Invites people to a meeting. }
+risks: { strangers: true, private: true, acts: true }
+waits_for: [invite]
+`
+
+// setFixture is the live fixture with the mail template beside desk: a
+// person's whole set is their personal tools and each workspace template
+// that covers them.
+func setFixture(t *testing.T) (*fixture, *product) {
+	t.Helper()
+	fx, p := liveFixture(t)
+	src := strings.ReplaceAll(mailLive, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product)
+	tmpl, err := program.ParseTemplate([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.d.prog.Agents = append(fx.d.prog.Agents, tmpl)
+	return fx, p
+}
+
+// hubSet is the live session the hub holds for a person with the mail
+// template beside desk, and hub tools that add no risk of their own.
+func hubSet(id, person string) vantage.Live {
+	l := hubLive(id, person)
+	l.Hub.Risks = vantage.LiveRisks{}
+	l.Grants = append(l.Grants, vantage.LiveGrant{Template: "mail"})
+	return l
+}
+
+func toolIDs(out *LiveOpened) string {
+	var ids []string
+	for _, tool := range out.Tools {
+		ids = append(ids, tool.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+const mailTools = "mail.read mail.draft mail.calendar mail.free-time mail.invite"
+
+func TestAnAdminSwitchesAPersonalTemplateOnForTheWholeOrganizationAndOffAgain(t *testing.T) {
+	fx, _ := setFixture(t)
+	skipped := func(id, person, want string) {
+		t.Helper()
+		out := fx.opened(hubSet(id, person))
+		var why string
+		for _, s := range out.Skipped {
+			if s.Template == "mail" {
+				why = s.Why
+			}
+		}
+		if !strings.Contains(why, want) || strings.Contains(toolIDs(out), "mail.") {
+			t.Fatalf("%s: skipped %+v, tools %s, want %q", id, out.Skipped, toolIDs(out), want)
+		}
+	}
+	// Nobody switched it on: the hub's word that the session holds it is not enough.
+	skipped("live-none", "user@example.com", "has not switched mail on")
+	// The switch names a version: one the admin did not switch on waits for them.
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 2, On: true, By: "admin@example.com"})
+	skipped("live-old", "user@example.com", "switched on version 2 of mail, and Graft serves version 3")
+	// On, it is every person's consent: nobody is asked one by one, and no
+	// install names anybody.
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, On: true, By: "admin@example.com"}, "guest@example.net")
+	for _, person := range []string{"user@example.com", "other@example.com", "stranger@example.com"} {
+		out := fx.opened(hubSet("live-on-"+strings.Split(person, "@")[0], person))
+		if !strings.Contains(toolIDs(out), mailTools) {
+			t.Fatalf("%s: tools %s, skipped %+v", person, toolIDs(out), out.Skipped)
+		}
+	}
+	skipped("live-guest", "guest@example.net", "not one of the organization")
+	// The switch gives it, whatever install the hub named beside it.
+	named := hubSet("live-named", "user@example.com")
+	named.Grants[1] = vantage.LiveGrant{Template: "mail", Install: "ins_9", Workspace: "sales"}
+	out := fx.opened(named)
+	ls, err := fx.d.LiveBySecret(context.Background(), out.Secret)
+	if err != nil || !ls.Holds("mail") || ls.Grants[1].Install != "" || ls.Grants[1].Version != 3 || ls.Grants[0].Install != "ins_live" {
+		t.Fatalf("the session's grants: %+v %v", ls, err)
+	}
+	// A hub that does not answer is no refusal: the hub sends the open again.
+	fx.vantage.Down = true
+	if _, err := fx.d.OpenLive(context.Background(), "live-named", "user@example.com"); err == nil || refusedLive(err, "") {
+		t.Fatalf("a switch that could not be read: %v", err)
+	}
+	fx.vantage.Down = false
+	// The catalog still decides who a version serves.
+	fx.hub.hidden = map[string]bool{program.TemplateEntity("mail"): true}
+	skipped("live-vet", "user@example.com", "does not offer mail")
+	fx.hub.hidden = nil
+	// Off again, the same way.
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, By: "admin@example.com"})
+	skipped("live-off", "user@example.com", "switched off for the organization")
+}
+
+func TestALiveSessionHoldsThePersonsWholeSetPersonalAndWorkspace(t *testing.T) {
+	fx, _ := setFixture(t)
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, On: true})
+	// A person an install covers holds the workspace template's tools and
+	// their personal ones, as one set.
+	out := fx.opened(hubSet("live-1", "user@example.com"))
+	if got := toolIDs(out); got != "desk.files desk.send desk.lookup "+mailTools || len(out.Skipped) != 0 {
+		t.Fatalf("the whole set: %s, skipped %+v", got, out.Skipped)
+	}
+	// The set is checked as one: mail reads text from strangers, so desk's
+	// send waits beside mail's invite, though neither template alone holds it.
+	var waits []string
+	for _, tool := range out.Tools {
+		if tool.Waits {
+			waits = append(waits, tool.ID)
+		}
+	}
+	if !out.AllRisks || strings.Join(waits, " ") != "desk.send mail.invite" {
+		t.Fatalf("the set's check: all %v, waits %v", out.AllRisks, waits)
+	}
+	// A person no install covers still holds their personal tools.
+	out = fx.opened(hubSet("live-2", "stranger@example.com"))
+	if got := toolIDs(out); got != mailTools || len(out.Skipped) != 1 || out.Skipped[0].Template != "desk" {
+		t.Fatalf("a person with no workspace template: %s, skipped %+v", got, out.Skipped)
+	}
+}
+
+func TestAMailToolDraftsAndCannotSendAndAnInviteWaitsForThePersonsSend(t *testing.T) {
+	fx, p := setFixture(t)
+	ctx := context.Background()
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, On: true})
+	fx.consents("user@example.com")
+	out := fx.opened(hubSet("live-1", "user@example.com"))
+	sent := 0
+	call := func(tool, method, at string, body map[string]any, state, want string) *ToolResult {
+		t.Helper()
+		inputs := map[string]any{"path": at, "method": method}
+		if body != nil {
+			inputs["body"] = body
+		}
+		res := fx.calls(out.Secret, tool, inputs)
+		if res.State == "succeeded" {
+			sent++
+		}
+		if res.State != state || !strings.Contains(res.Text, want) || len(p.calls) != sent {
+			t.Fatalf("%s %s %s: %+v, want %s %q; the product took %d calls, want %d", tool, method, at, res, state, want, len(p.calls), sent)
+		}
+		if state == "succeeded" && !strings.HasPrefix(p.calls[sent-1], method+" "+at) {
+			t.Fatalf("%s: the product took %s", tool, p.calls[sent-1])
+		}
+		return res
+	}
+	note := map[string]any{"subject": "The plan", "body": map[string]any{"content": "Here it is."}}
+
+	// Mail: it reads and searches, and reads only.
+	if res := fx.calls(out.Secret, "mail.read", map[string]any{"path": "/v1.0/me/messages", "query": map[string]any{"$search": "plan"}}); res.State != "succeeded" || !strings.Contains(p.calls[0], "search=plan") {
+		t.Fatalf("a search: %+v %v", res, p.calls)
+	}
+	sent++
+	call("mail.read", "GET", "/v1.0/me/mailFolders/inbox/messages", nil, "succeeded", "")
+	call("mail.read", "POST", "/v1.0/me/messages", note, "refused", "reads only")
+
+	// A draft: written, changed, and a reply begun; never sent.
+	call("mail.draft", "POST", "/v1.0/me/messages", note, "succeeded", "")
+	call("mail.draft", "PATCH", "/v1.0/me/messages/AAA", note, "succeeded", "")
+	call("mail.draft", "POST", "/v1.0/me/messages/AAA/createReply", nil, "succeeded", "")
+	call("mail.draft", "GET", "/v1.0/me/messages/AAA", nil, "succeeded", "")
+	for _, c := range [][2]string{
+		{"POST", "/v1.0/me/messages/AAA/send"},
+		{"POST", "/v1.0/me/messages/AAA/reply"},
+		{"POST", "/v1.0/me/messages/AAA/forward"},
+		{"POST", "/v1.0/me/messages/AAA/createReply/send"},
+		{"PATCH", "/v1.0/me/messages/AAA%2Fsend"},
+		{"DELETE", "/v1.0/me/messages/AAA"},
+	} {
+		call("mail.draft", c[0], c[1], note, "refused", "makes only these calls past a read")
+	}
+	call("mail.draft", "POST", "/v1.0/me/sendMail", note, "refused", "reaches only")
+
+	// The calendar: read, and a free time found by a call that changes nothing.
+	call("mail.calendar", "GET", "/v1.0/me/calendarView", nil, "succeeded", "")
+	call("mail.calendar", "POST", "/v1.0/me/events", note, "refused", "reads only")
+	call("mail.free-time", "POST", "/v1.0/me/findMeetingTimes", map[string]any{"meetingDuration": "PT30M"}, "succeeded", "")
+	call("mail.free-time", "POST", "/v1.0/me/events", note, "refused", "reaches only")
+
+	// An invite reaches other people, so it waits for the person's Send.
+	invite := map[string]any{"subject": "The plan", "attendees": []any{map[string]any{"emailAddress": map[string]any{"address": "customer@example.com"}}}}
+	held := call("mail.invite", "POST", "/v1.0/me/events", invite, "waiting", "")
+	if held.Act == "" {
+		t.Fatal("the invite waits under no act")
+	}
+	if err := fx.d.SendLiveAct(ctx, "live-1", held.Act); err != nil {
+		t.Fatal(err)
+	}
+	call("mail.invite", "POST", "/v1.0/me/events", invite, "succeeded", "")
+	if !strings.Contains(p.bodies[len(p.bodies)-1], "customer@example.com") {
+		t.Errorf("the invite the person sent: %s", p.bodies[len(p.bodies)-1])
+	}
+	call("mail.invite", "POST", "/v1.0/me/events", invite, "waiting", "")
 }
