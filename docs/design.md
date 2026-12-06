@@ -986,13 +986,18 @@ port, and every tool call and every model call leaves through it.
   product, for minutes. The gate makes the call with the pass and hands
   back the answer. The person takes it back at the provider. A product
   may be an MCP server, one Streamable HTTP endpoint: when the body is a
-  JSON-RPC request, the gate sets the MCP 2026-07-28 headers from it
+  JSON-RPC request, the gate sets the MCP headers from it
   (`MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for
   `tools/call`, `resources/read`, and `prompts/get`, base64 in
   `=?base64?...?=` when not plain ASCII), so they always say what the
-  body says. A body that names no version gets `2026-07-28` in
-  `params._meta`. The agent sends only the body; any other body goes as
-  it is, with no MCP headers.
+  body says. A body that names no version gets the version the server
+  speaks in `params._meta`: the gate asks each server once with
+  `initialize`, offering `2026-07-28`, keeps what it answers, and asks
+  again after the server refuses a call. A server that answers no
+  version gets `2026-07-28`. The agent sends only the body; any other
+  body goes as it is, with no MCP headers. A tool that reaches one path
+  is called there when the agent names none, and its brief tells the
+  agent to call `tools/list` first.
 - **A tool that acts as a narrow machine identity.** For a shared system,
   through the hub's tool door, lent to the person, as below.
 - **Reach is the smallest of three.** The person's own (a pass never

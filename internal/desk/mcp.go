@@ -1,19 +1,26 @@
 package desk
 
 import (
+	"bufio"
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
+	"runtime/debug"
+	"strings"
 )
 
 // A person tool's product may be an MCP server, one Streamable HTTP
-// endpoint. MCP 2026-07-28 wants a request's headers to say what its
-// JSON-RPC body says, and a server refuses a call whose headers are
-// missing or differ. The agent writes only the body; the gate derives the
-// headers from it, so they always agree.
+// endpoint. MCP wants a request's headers to say what its JSON-RPC body
+// says, and a server refuses a call whose headers are missing or differ,
+// or that names a protocol version it does not speak. The agent writes
+// only the body; the gate derives the headers from it, so they always
+// agree, and names the version the server said it speaks.
 
-// mcpVersion is the MCP protocol version the gate speaks for a body that
-// names none.
+// mcpVersion is the newest MCP protocol version the gate speaks: what it
+// offers a server, and what it sends one that never says its own.
 const mcpVersion = "2026-07-28"
 
 // mcpVersionMeta is where in a request's params._meta its protocol
@@ -28,11 +35,24 @@ var mcpNamed = map[string]string{
 	"prompts/get":    "name",
 }
 
+// mcpMethod is the method of a JSON-RPC request, or empty for any other
+// body.
+func mcpMethod(body []byte) string {
+	var msg struct {
+		JSONRPC string `json:"jsonrpc"`
+		Method  string `json:"method"`
+	}
+	if json.Unmarshal(body, &msg) != nil || msg.JSONRPC == "" {
+		return ""
+	}
+	return msg.Method
+}
+
 // mcpRequest answers the body to send and the MCP headers for it, when
 // body is a JSON-RPC request; any other body comes back as it is, with no
-// headers. A request that names no protocol version is given this one in
-// params._meta, and the header says it too.
-func mcpRequest(body []byte) ([]byte, http.Header) {
+// headers. A request that names no protocol version is given version's in
+// params._meta, and the header says it too; version is asked only then.
+func mcpRequest(body []byte, version func() string) ([]byte, http.Header) {
 	var msg map[string]json.RawMessage
 	if json.Unmarshal(body, &msg) != nil || msg["jsonrpc"] == nil {
 		return body, nil
@@ -62,23 +82,98 @@ func mcpRequest(body []byte) ([]byte, http.Header) {
 			return body, h
 		}
 	}
-	var version string
 	if raw, ok := meta[mcpVersionMeta]; ok {
-		if json.Unmarshal(raw, &version) != nil || version == "" {
+		var own string
+		if json.Unmarshal(raw, &own) != nil || own == "" {
 			return body, h
 		}
-		h.Set("MCP-Protocol-Version", version)
+		h.Set("MCP-Protocol-Version", own)
 		return body, h
 	}
-	meta[mcpVersionMeta], _ = json.Marshal(mcpVersion)
+	v := version()
+	meta[mcpVersionMeta], _ = json.Marshal(v)
 	params["_meta"], _ = json.Marshal(meta)
 	msg["params"], _ = json.Marshal(params)
 	sent, err := json.Marshal(msg)
 	if err != nil {
 		return body, h
 	}
-	h.Set("MCP-Protocol-Version", mcpVersion)
+	h.Set("MCP-Protocol-Version", v)
 	return sent, h
+}
+
+// mcpVersionOf is the protocol version the MCP server at target speaks:
+// what it answered the gate's initialize, kept for the server, or
+// mcpVersion when it answers none. call sends one request to the server
+// with the person's pass and the run's headers.
+func (d *Desk) mcpVersionOf(ctx context.Context, target string, call func(*http.Request) (*http.Response, error)) string {
+	d.mu.Lock()
+	v, ok := d.mcpVersions[target]
+	d.mu.Unlock()
+	if ok {
+		return v
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": map[string]any{
+		"protocolVersion": mcpVersion, "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "graft", "version": buildVersion()},
+	}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return mcpVersion
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Method", "initialize")
+	resp, err := call(req)
+	if err != nil {
+		d.log.Warn("mcp version not asked: the server did not answer", "server", target, "error", err)
+		return mcpVersion
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	v = mcpAnswerVersion(raw, resp.Header.Get("Content-Type"))
+	if resp.StatusCode >= 300 || v == "" {
+		d.log.Warn("mcp version not asked: the server named none", "server", target, "status", resp.StatusCode, "sends", mcpVersion)
+		return mcpVersion
+	}
+	d.mu.Lock()
+	d.mcpVersions[target] = v
+	d.mu.Unlock()
+	d.log.Info("mcp version asked", "server", target, "version", v)
+	return v
+}
+
+// forgetMCPVersion drops the version kept for a server that refused a
+// call, so the next call asks it again.
+func (d *Desk) forgetMCPVersion(target string) {
+	d.mu.Lock()
+	delete(d.mcpVersions, target)
+	d.mu.Unlock()
+}
+
+// mcpAnswerVersion is the protocol version an initialize answer names,
+// in JSON or as the data of an event stream, or empty.
+func mcpAnswerVersion(raw []byte, contentType string) string {
+	if strings.HasPrefix(contentType, "text/event-stream") {
+		sc := bufio.NewScanner(bytes.NewReader(raw))
+		sc.Buffer(make([]byte, 0, 64<<10), maxAnswer)
+		for sc.Scan() {
+			if data, ok := strings.CutPrefix(sc.Text(), "data:"); ok {
+				if v := mcpAnswerVersion([]byte(strings.TrimSpace(data)), "application/json"); v != "" {
+					return v
+				}
+			}
+		}
+		return ""
+	}
+	var msg struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(raw, &msg) != nil {
+		return ""
+	}
+	return msg.Result.ProtocolVersion
 }
 
 // mcpHeaderValue is a value as an MCP header carries it: plain ASCII as it
@@ -92,4 +187,13 @@ func mcpHeaderValue(v string) string {
 		return v
 	}
 	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(v)) + "?="
+}
+
+// buildVersion is the module version Graft was built at, for the client
+// it names to an MCP server.
+func buildVersion() string {
+	if b, ok := debug.ReadBuildInfo(); ok && b.Main.Version != "" {
+		return b.Main.Version
+	}
+	return "dev"
 }

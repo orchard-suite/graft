@@ -140,12 +140,6 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	var body io.Reader
-	var mcp http.Header
-	if sent != nil {
-		sent, mcp = mcpRequest(sent)
-		body = bytes.NewReader(sent)
-	}
 	pass, err := d.personPass(ctx, r, t, tool)
 	if errors.Is(err, consentNeeded) && r.Job != nil {
 		// A job has nobody to ask: the person passes through the sign-in
@@ -166,33 +160,54 @@ func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Te
 	if err != nil {
 		return nil, "", err
 	}
+	// send makes one request to the product as the person, for this run.
+	send := func(req *http.Request) (*http.Response, error) {
+		req.Header.Set("Authorization", "Bearer "+pass.Token)
+		if r.Job != nil && r.Job.Run != "" {
+			// The pass says who; these say which run of which install calls.
+			req.Header.Set(vantage.RunHeader, r.Job.Run)
+			req.Header.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
+		}
+		return d.products.Do(req)
+	}
+	var body io.Reader
+	var mcp http.Header
+	if sent != nil {
+		sent, mcp = mcpRequest(sent, func() string {
+			if mcpMethod(sent) == "initialize" {
+				return mcpVersion
+			}
+			// Each server is asked once which version it speaks.
+			return d.mcpVersionOf(ctx, target, send)
+		})
+		body = bytes.NewReader(sent)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+pass.Token)
 	req.Header.Set("Accept", "application/json")
-	if r.Job != nil && r.Job.Run != "" {
-		// The pass says who; these say which run of which install calls.
-		req.Header.Set(vantage.RunHeader, r.Job.Run)
-		req.Header.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
-	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if mcp != nil {
 		// An MCP server answers in JSON or as an event stream; the headers
-		// say what the body says, whatever the agent sent (MCP 2026-07-28).
+		// say what the body says, whatever the agent sent.
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		for k, v := range mcp {
 			req.Header[k] = v
 		}
 	}
-	resp, err := d.products.Do(req)
+	resp, err := send(req)
 	if err != nil {
 		return &ToolResult{State: "failed", Text: "the product did not answer: " + firstLine(err.Error())}, "", nil
 	}
 	defer resp.Body.Close()
+	if mcp != nil && resp.StatusCode == http.StatusBadRequest {
+		// A server that refused the call may no longer speak the version
+		// it named: the next call asks it again.
+		d.forgetMCPVersion(target)
+	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	res := &ToolResult{State: "succeeded", Text: fmt.Sprintf("%d %s\n%s", resp.StatusCode, http.StatusText(resp.StatusCode), raw)}
 	if len(raw) > maxAnswer {
@@ -219,6 +234,11 @@ func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at str
 		return "", "", nil, nil, fmt.Sprintf("%s is not a method %s takes", method, tool.ID)
 	}
 	p, _ := inputs["path"].(string)
+	if strings.TrimSpace(p) == "" && len(tool.Paths) == 1 {
+		// A tool that reaches one path is called there when the agent
+		// names none.
+		p = tool.Paths[0]
+	}
 	clean := path.Clean("/" + strings.TrimSpace(p))
 	if p == "" || strings.Contains(p, "..") || strings.ContainsAny(p, "?#") {
 		return "", "", nil, nil, "path names where to call, with no query in it"

@@ -31,9 +31,29 @@ type product struct {
 	// headers and bodies are what each call sent.
 	headers []http.Header
 	bodies  []string
+	// speaks is the MCP protocol version the product answers an
+	// initialize with, and the only one it takes on a call; empty, it
+	// answers an initialize as any other call. inits counts them.
+	speaks string
+	inits  int
+	// url is where the product listens.
+	url string
 }
 
 func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Mcp-Method") == "initialize" {
+		p.mu.Lock()
+		p.inits++
+		p.mu.Unlock()
+		if p.speaks != "" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":%q}}\n\n", p.speaks)
+			return
+		}
+		// A product that is no MCP server answers as it does any call.
+		fmt.Fprint(w, `{"files":["plan.docx"]}`)
+		return
+	}
 	p.mu.Lock()
 	p.calls = append(p.calls, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
 	p.runs = append(p.runs, r.Header.Get(vantage.RunHeader)+" "+r.Header.Get(vantage.RunKindHeader))
@@ -41,6 +61,11 @@ func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	p.bodies = append(p.bodies, string(raw))
 	p.mu.Unlock()
+	if p.speaks != "" && r.Header.Get("Mcp-Method") != "" && r.Header.Get("MCP-Protocol-Version") != p.speaks {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","error":{"code":-32000,"message":"Bad Request: Unsupported protocol version: %s"},"id":null}`, r.Header.Get("MCP-Protocol-Version"))
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/report") {
 		// The hub keeps a fenced run's report and answers its page.
 		fmt.Fprint(w, `{"url":"https://hub.example.com/w/user-restricted/goals-run"}`)
@@ -57,6 +82,7 @@ func gateFixture(t *testing.T) (*fixture, *signin.Fake, *product) {
 	p := &product{}
 	srv := httptest.NewTLSServer(p)
 	t.Cleanup(srv.Close)
+	p.url = srv.URL
 	src := strings.Replace(briefWriter, "tools:\n", "identity: agent-writer\ntools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }\n", 1)
 	tmpl, err := program.ParseTemplate([]byte(src))
 	if err != nil {
@@ -231,7 +257,16 @@ func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 // consented, with the tool allowed to change things.
 func personCall(t *testing.T, inputs map[string]any) (*ToolResult, *product) {
 	t.Helper()
+	res, p := personCalls(t, "", inputs)
+	return res[0], p
+}
+
+// personCalls makes each call in turn to a product that speaks the MCP
+// version speaks, or answers none when it is empty.
+func personCalls(t *testing.T, speaks string, calls ...map[string]any) ([]*ToolResult, *product) {
+	t.Helper()
 	fx, _, p := gateFixture(t)
+	p.speaks = speaks
 	ctx := context.Background()
 	u, _ := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
 	q, _ := url.Parse(u)
@@ -241,14 +276,65 @@ func personCall(t *testing.T, inputs map[string]any) (*ToolResult, *product) {
 	tmpl := fx.d.prog.Agents[0]
 	tool := tmpl.Tool("files")
 	tool.Changes = true
-	res, why, err := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, inputs)
-	if err != nil || why != "" {
-		t.Fatalf("call: %v %s", err, why)
+	var out []*ToolResult
+	for _, inputs := range calls {
+		res, why, err := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, inputs)
+		if err != nil || why != "" {
+			t.Fatalf("call: %v %s", err, why)
+		}
+		out = append(out, res)
 	}
-	if len(p.calls) != 1 {
+	if len(p.calls) != len(calls) {
 		t.Fatalf("product calls %v", p.calls)
 	}
-	return res, p
+	return out, p
+}
+
+func TestTheGateSpeaksTheMCPVersionTheServerSaysAndAsksItOnce(t *testing.T) {
+	list := map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp", "body": `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`}
+	res, p := personCalls(t, "2025-11-25", list, list)
+	for i, r := range res {
+		if r.State != "succeeded" {
+			t.Fatalf("call %d: %+v", i, r)
+		}
+		if v := p.headers[i].Get("MCP-Protocol-Version"); v != "2025-11-25" {
+			t.Errorf("call %d sent version %q", i, v)
+		}
+	}
+	if !strings.Contains(p.bodies[0], `"io.modelcontextprotocol/protocolVersion":"2025-11-25"`) {
+		t.Errorf("body %s", p.bodies[0])
+	}
+	if p.inits != 1 {
+		t.Errorf("the server was asked its version %d times", p.inits)
+	}
+}
+
+func TestTheGateAsksAgainAfterAServerRefusesItsVersion(t *testing.T) {
+	fx, _, p := gateFixture(t)
+	p.speaks = "2025-11-25"
+	fx.d.mcpVersions[p.url+"/v1.0/me/drive/mcp"] = "2026-07-28"
+	ctx := context.Background()
+	u, _ := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
+	q, _ := url.Parse(u)
+	if _, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := fx.d.prog.Agents[0]
+	tool := tmpl.Tool("files")
+	tool.Changes = true
+	list := map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp", "body": `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`}
+	first, _, _ := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, list)
+	second, _, _ := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, list)
+	if first.State != "failed" || second.State != "succeeded" || p.inits != 1 {
+		t.Errorf("first %s, second %s, asked %d times", first.State, second.State, p.inits)
+	}
+}
+
+func TestAToolThatReachesOnePathIsCalledThereWhenTheAgentNamesNone(t *testing.T) {
+	res, p := personCall(t, map[string]any{"method": "GET"})
+	if res.State != "succeeded" || !strings.HasPrefix(p.calls[0], "GET /v1.0/me/drive/ ") {
+		t.Errorf("%+v %v", res, p.calls)
+	}
 }
 
 func TestTheGateSetsTheMCPHeadersAnMCPRequestsBodySays(t *testing.T) {
