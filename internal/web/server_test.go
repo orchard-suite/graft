@@ -72,6 +72,8 @@ type fakeDesk struct {
 	ask   desk.Ask
 	fired []desk.Fired
 	hints int
+	// live is what the desk holds of live sessions.
+	live fakeLive
 }
 
 // MayRetry and Retry judge as the desk does: a retry is for an approver,

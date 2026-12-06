@@ -387,7 +387,7 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, map[string]vantage.Door, error) {
 	agents, doors := map[string]vantage.Tracker{}, map[string]vantage.Door{}
 	for _, t := range cfg.Program.Agents {
-		if t.Job() && !t.HubTools() {
+		if t.Live() || (t.Job() && !t.HubTools()) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(cfg.AgentTokenDir, t.Name))

@@ -27,6 +27,11 @@ import (
 // group alone until its test tasks pass, and then everyone it lets hand it
 // work.
 func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (string, error) {
+	if t.Live() {
+		// A live template has no agent of its own, so no tests to pass:
+		// the catalog's vetting is what holds a new version (ORC-0063).
+		return "", nil
+	}
 	res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
 	if err != nil {
 		return "", err
@@ -79,7 +84,11 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		// A version written before Graft kept its reach is vetted again
 		// only when its version moved.
 		vet := was == 0 || (reach != 0 && reach != sum) || (reach == 0 && was != int64(t.Version))
-		if err := d.hub.PutTemplate(ctx, t, testState(res), vet); err != nil {
+		tested := testState(res)
+		if t.Live() {
+			tested = "none: it has no agent of its own to test"
+		}
+		if err := d.hub.PutTemplate(ctx, t, tested, vet); err != nil {
 			return err
 		}
 		if was != int64(t.Version) || reach != sum {
@@ -114,6 +123,9 @@ func (d *Desk) KeepTemplates(ctx context.Context) {
 
 func (d *Desk) testTemplates(ctx context.Context) {
 	for _, t := range d.prog.Agents {
+		if t.Live() {
+			continue
+		}
 		res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
 		if err != nil {
 			d.log.Error("template tests not read", "template", t.Key(), "error", err)

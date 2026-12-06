@@ -43,9 +43,15 @@ const (
 	// RunsPersonal is a personal job: an install fires it for one person it
 	// names, and it acts for that person.
 	RunsPersonal = "personal"
+	// RunsLive serves a person who is there, in the hub's own agent
+	// (ORC-0063): tools, their authority and what each reaches, and nothing
+	// else. It has no agent of its own, so no image, sandbox, model,
+	// instructions, budget, or test tasks. The hub opens a live session for
+	// the person, and the gate gives each call its authority.
+	RunsLive = "live"
 )
 
-var runsKinds = []string{RunsItem, RunsWorkspace, RunsPersonal}
+var runsKinds = []string{RunsItem, RunsWorkspace, RunsPersonal, RunsLive}
 
 // What a job says of itself to the hub that installs it (GRF-5010).
 const (
@@ -97,8 +103,8 @@ type Template struct {
 	// acts as the person names one.
 	Identity   string `yaml:"identity"`
 	Discipline string `yaml:"discipline"`
-	// Runs is how it runs: RunsItem, RunsWorkspace, or RunsPersonal. An
-	// item when left out.
+	// Runs is how it runs: RunsItem, RunsWorkspace, RunsPersonal, or
+	// RunsLive. An item when left out.
 	Runs         string         `yaml:"runs"`
 	Image        string         `yaml:"image"`
 	Model        string         `yaml:"model"`
@@ -305,6 +311,10 @@ func (t *Template) Offers(kind string) bool { return slices.Contains(t.Offered.K
 // Job says an install fires the template's runs, with no item handed.
 func (t *Template) Job() bool { return t.Runs == RunsWorkspace || t.Runs == RunsPersonal }
 
+// Live says the template serves a person who is there, through a live
+// session, and runs no agent of its own (ORC-0063).
+func (t *Template) Live() bool { return t.Runs == RunsLive }
+
 // Fenced says the template is a job that works in its person's own space,
 // whose agent's words stay with that person (GRF-5014).
 func (t *Template) Fenced() bool { return t.Job() && t.Fence == FenceOwn }
@@ -344,10 +354,12 @@ func (t *Template) check() error {
 		return fmt.Errorf("version: a whole number above 0, raised by each change")
 	case !email.MatchString(t.Owner):
 		return fmt.Errorf("owner: the sign-in address of who answers for it")
-	case t.Discipline != DisciplineChange && t.Discipline != DisciplineWork:
-		return fmt.Errorf("discipline %q: want %s or %s", t.Discipline, DisciplineChange, DisciplineWork)
 	case !slices.Contains(runsKinds, t.Runs):
 		return fmt.Errorf("runs %q: want %s", t.Runs, strings.Join(runsKinds, ", "))
+	case t.Live():
+		return t.checkLive()
+	case t.Discipline != DisciplineChange && t.Discipline != DisciplineWork:
+		return fmt.Errorf("discipline %q: want %s or %s", t.Discipline, DisciplineChange, DisciplineWork)
 	case t.Job() && t.Discipline != DisciplineWork:
 		return fmt.Errorf("runs %s: a job changes no repository, so its discipline is %s", t.Runs, DisciplineWork)
 	case t.Job() && (len(t.HandedBy) > 0 || len(t.Offered.Kinds) > 0):
@@ -407,6 +419,54 @@ func (t *Template) check() error {
 			return fmt.Errorf("reach %q: a host name, such as registry.npmjs.org", h)
 		}
 	}
+	if err := t.checkTools(); err != nil {
+		return err
+	}
+	if err := t.checkJobFields(); err != nil {
+		return err
+	}
+	for i, tt := range t.Tests {
+		if strings.TrimSpace(tt.Task) == "" || len(tt.Expect) == 0 {
+			return fmt.Errorf("test %d: a task and the words its answer must hold", i+1)
+		}
+	}
+	return nil
+}
+
+// checkLive checks a live template: tools and what each reaches, and none
+// of what an agent of its own would need.
+func (t *Template) checkLive() error {
+	switch {
+	case t.Discipline != "" || strings.TrimSpace(t.Image) != "" || strings.TrimSpace(t.Model) != "" || strings.TrimSpace(t.Instructions) != "":
+		return fmt.Errorf("runs %s: the hub's own agent calls its tools, so it names no discipline, image, model, or instructions", t.Runs)
+	case t.Budget != (TemplateBudget{}) || t.RunsPerPerson != 0 || t.Lives != 0 || t.Waits != 0:
+		return fmt.Errorf("runs %s: it has no run of its own, so it names no budget, runs_per_person, lives, or waits", t.Runs)
+	case len(t.Reach) > 0:
+		return fmt.Errorf("runs %s: it has no sandbox, so it names no reach", t.Runs)
+	case len(t.HandedBy) > 0 || len(t.Offered.Kinds) > 0 || len(t.Proof) > 0:
+		return fmt.Errorf("runs %s: nobody hands it an item, so it names no handed_by, offered.kinds, or proof", t.Runs)
+	case len(t.Tests) > 0 || len(t.Release) > 0:
+		return fmt.Errorf("runs %s: it has no agent to test, so it names no tests and no release group; the catalog's vetting holds a new version", t.Runs)
+	case len(t.Settings) > 0 || t.Work != "" || t.Fence != "":
+		return fmt.Errorf("runs %s: settings, work, and fence are a job's", t.Runs)
+	case len(t.Tools) == 0:
+		return fmt.Errorf("runs %s: its tools are all it is, so it names at least one", t.Runs)
+	case t.HubTools():
+		return fmt.Errorf("runs %s: the hub's agent holds the hub's own tools, so no tool here calls the hub", t.Runs)
+	}
+	if err := checkGrants("release", t.Release); err != nil {
+		return err
+	}
+	for _, f := range t.Fits {
+		if !fitKind.MatchString(f) {
+			return fmt.Errorf("fits %q: want personal, team, program, program:<key>, scope:<key>, or workspace:<slug>", f)
+		}
+	}
+	return t.checkTools()
+}
+
+// checkTools checks each tool, which acts wait, and the three risks.
+func (t *Template) checkTools() error {
 	seen := map[string]bool{}
 	acts := false
 	for _, tool := range t.Tools {
@@ -462,14 +522,6 @@ func (t *Template) check() error {
 			if tool.SendsOut && !slices.Contains(t.WaitsFor, tool.ID) {
 				return fmt.Errorf("tool %s: it sends something out of the estate, and this template reads text from strangers and reaches private data; name it in waits_for, or take it off", tool.ID)
 			}
-		}
-	}
-	if err := t.checkJobFields(); err != nil {
-		return err
-	}
-	for i, tt := range t.Tests {
-		if strings.TrimSpace(tt.Task) == "" || len(tt.Expect) == 0 {
-			return fmt.Errorf("test %d: a task and the words its answer must hold", i+1)
 		}
 	}
 	return nil

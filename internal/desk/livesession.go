@@ -1,0 +1,264 @@
+package desk
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+// A live session serves a person who is there, in the hub's own agent
+// (ORC-0063): no sandbox, no agent of Graft's, and no evidence kept. The
+// hub says a session opened. Graft takes that as a hint: it reads the
+// session back from the hub with its own token, reads back each install
+// the session names, and answers a secret. The hub's agent calls the
+// session's tools on the gate with that secret, and each call is made as
+// the person, the way a sandbox's is (GRF-2009). The session ends when the
+// hub says its person left, or at its end, and the secret stops working.
+
+const (
+	// liveLives is how long a live session's secret works when the hub
+	// never says its person left; liveTurnLives the same for the one turn a
+	// person scheduled (ORC-0066).
+	liveLives     = 12 * time.Hour
+	liveTurnLives = time.Hour
+)
+
+// ErrNoLive is a secret that names no live session open now.
+var ErrNoLive = errors.New("no live session is open under this secret")
+
+// ErrLiveRefused is something asked of a live session that Graft does not
+// do: the hub does not stand behind it as it says. Its text says why.
+type ErrLiveRefused string
+
+func (e ErrLiveRefused) Error() string { return string(e) }
+
+// LiveOpened is what Graft answers the hub when a live session opens.
+type LiveOpened struct {
+	Session string `json:"session"`
+	// Secret is what the hub's agent calls the gate with. Graft keeps only
+	// its hash, so it is answered once.
+	Secret string    `json:"secret"`
+	Until  time.Time `json:"until"`
+	// Grant says Graft holds the person's grant. Without one, a tool that
+	// acts as the person is refused until the hub sends them through the
+	// sign-in provider (GRF-5013).
+	Grant bool `json:"grant"`
+	// Tools are the session's tools, each named `<template>.<tool>`.
+	Tools []ToolInfo `json:"tools"`
+	// Skipped are the templates the hub named that the session does not
+	// hold, each with why. The rest of the session stands.
+	Skipped []LiveSkipped `json:"skipped"`
+	// AllRisks says the whole set reads text from strangers, reaches
+	// private data, and can act, so every tool that sends out waits for the
+	// person's Send. HubWaits are the hub's own tools that do (ORC-0068).
+	AllRisks bool     `json:"all_risks"`
+	HubWaits []string `json:"hub_waits"`
+}
+
+// LiveSkipped is one template a live session does not hold, and why.
+type LiveSkipped struct {
+	Template string `json:"template"`
+	Why      string `json:"why"`
+}
+
+// LiveSender says sender is the one that may open, end, and answer the
+// acts of live sessions on the events port: an open answers a secret, so
+// only the hub may ask for one.
+func (d *Desk) LiveSender(sender string) bool {
+	return sender != "" && sender == d.cfg.LiveSender
+}
+
+// OpenLive opens the live session the hub says it started for person. The
+// hub's word is a hint: the session is read back from the hub, and each
+// template it names is held only while the install behind it names the
+// person, is on, and the catalog offers them the template. A template
+// Graft cannot hold is skipped, with why. The three risks are checked on
+// the whole set, the hub's own tools included (ORC-0068).
+func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpened, error) {
+	person = strings.ToLower(strings.TrimSpace(person))
+	switch {
+	case !runIDPattern.MatchString(session):
+		return nil, ErrLiveRefused("session is the hub's id for the live session")
+	case !strings.Contains(person, "@"):
+		return nil, ErrLiveRefused("person names who the session acts for, by sign-in address")
+	}
+	got, err := d.vantage.Live(ctx, session)
+	if errors.Is(err, vantage.ErrNoLive) {
+		return nil, ErrLiveRefused("the hub holds no live session " + session)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the live session back: %w", err)
+	}
+	switch {
+	case !got.Open:
+		return nil, ErrLiveRefused("the hub says live session " + session + " is over")
+	case !strings.EqualFold(got.Person, person):
+		return nil, ErrLiveRefused("the hub's live session " + session + " acts for someone else")
+	}
+	now := d.now().UTC()
+	ls := store.LiveSession{ID: session, Person: person, Scheduled: got.Scheduled, Opened: now, Until: now.Add(liveLives)}
+	if ls.Scheduled {
+		ls.Until = now.Add(liveTurnLives)
+	}
+	out := &LiveOpened{Session: session, Until: ls.Until, Tools: []ToolInfo{}, Skipped: []LiveSkipped{}, HubWaits: []string{}}
+	risks := program.Risks{Strangers: got.Hub.Risks.Strangers, Private: got.Hub.Risks.Private, Acts: got.Hub.Risks.Acts}
+	for _, g := range got.Grants {
+		if ls.Holds(g.Template) {
+			continue
+		}
+		why, err := d.liveGrant(ctx, person, g)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			out.Skipped = append(out.Skipped, LiveSkipped{Template: g.Template, Why: why})
+			continue
+		}
+		t := d.prog.Template(g.Template)
+		ls.Grants = append(ls.Grants, store.LiveGrant{Template: t.Name, Version: t.Version, Install: g.Install, Workspace: g.Workspace})
+		risks.Strangers, risks.Private, risks.Acts = risks.Strangers || t.Risks.Strangers, risks.Private || t.Risks.Private, risks.Acts || t.Risks.Acts
+	}
+	ls.AllRisks = risks.All()
+	out.AllRisks = ls.AllRisks
+	out.Tools = d.LiveTools(&ls).Tools
+	if ls.AllRisks {
+		for _, tool := range got.Hub.Tools {
+			if tool.SendsOut {
+				out.HubWaits = append(out.HubWaits, tool.ID)
+			}
+		}
+	}
+	if out.Grant, err = d.Holds(ctx, person); err != nil {
+		return nil, err
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	out.Secret = hex.EncodeToString(b)
+	if err := d.store.OpenLive(ctx, ls, HashSecret(out.Secret)); err != nil {
+		return nil, err
+	}
+	d.log.Info("live session opened", "session", session, "templates", len(ls.Grants), "skipped", len(out.Skipped), "scheduled", ls.Scheduled, "allRisks", ls.AllRisks, "grant", out.Grant)
+	d.annals.PostLive(ctx, session, person, d.liveStep(), annals.Step{Verb: "live.opened", Labels: map[string]string{
+		"templates": liveTemplates(&ls), "scheduled": strconv.FormatBool(ls.Scheduled), "all_risks": strconv.FormatBool(ls.AllRisks)}})
+	return out, nil
+}
+
+// liveGrant says why a live session does not hold a template the hub
+// named for its person, or nothing when it does: the template runs live
+// at the version the hub names, the install behind it is read back from
+// the hub and names the person, and the catalog offers them the template
+// (ORY-2005). The install is the consent.
+func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant) (string, error) {
+	t := d.prog.Template(g.Template)
+	switch {
+	case t == nil:
+		return fmt.Sprintf("%s is not a template of %s", g.Template, d.prog.Name), nil
+	case !t.Live():
+		return t.Name + " does not run live", nil
+	case g.Version != 0 && g.Version != t.Version:
+		return fmt.Sprintf("the hub names version %d of %s, and Graft serves version %d", g.Version, t.Name, t.Version), nil
+	case g.Install == "":
+		return "no install gives " + t.Name + " to the person", nil
+	}
+	in, err := d.vantage.Install(ctx, g.Install, person)
+	if errors.Is(err, vantage.ErrNoInstall) {
+		return "the hub holds no install " + g.Install, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the install back: %w", err)
+	}
+	switch {
+	case in.Template != t.Name:
+		return fmt.Sprintf("install %s is of %s, not %s", in.ID, in.Template, t.Name), nil
+	case in.Workspace != g.Workspace:
+		return fmt.Sprintf("install %s is in %s, not %s", in.ID, in.Workspace, g.Workspace), nil
+	case in.Mode != vantage.ModeLive:
+		return fmt.Sprintf("install %s is a %s job, not a live template", in.ID, in.Mode), nil
+	case !in.On:
+		return t.Name + " is off in " + in.Workspace, nil
+	case in.Person == nil:
+		return fmt.Sprintf("install %s does not name the person", in.ID), nil
+	case !in.Person.On:
+		return t.Name + " is off for the person", nil
+	}
+	return d.jobServes(ctx, t, person)
+}
+
+// liveTemplates are the templates a live session holds, as one label.
+func liveTemplates(ls *store.LiveSession) string {
+	keys := make([]string, 0, len(ls.Grants))
+	for _, g := range ls.Grants {
+		keys = append(keys, fmt.Sprintf("%s@%d", g.Template, g.Version))
+	}
+	return strings.Join(keys, ",")
+}
+
+// liveStep tells a live session's steps apart in Annals.
+func (d *Desk) liveStep() string {
+	return strconv.FormatInt(d.now().UnixNano(), 36) + store.NewID()[:6]
+}
+
+// LiveBySecret is the live session a secret serves, while it is open.
+func (d *Desk) LiveBySecret(ctx context.Context, secret string) (*store.LiveSession, error) {
+	if secret == "" {
+		return nil, ErrNoLive
+	}
+	ls, err := d.store.LiveByHash(ctx, HashSecret(secret))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrNoLive
+	}
+	return ls, err
+}
+
+// liveWaits says an act of the tool waits for the person's Send in this
+// session: its template names it in waits_for, or the session's whole set
+// has all three risks and the tool sends out (ORC-0068).
+func liveWaits(ls *store.LiveSession, t *program.Template, tool *program.TemplateTool) bool {
+	return t.ActWaits(tool) || (ls.AllRisks && tool.SendsOut)
+}
+
+// LiveTools lists a live session's tools: every tool of each template it
+// holds, named `<template>.<tool>`.
+func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
+	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
+	for _, g := range ls.Grants {
+		t := d.prog.Template(g.Template)
+		if t == nil || !t.Live() || t.Version != g.Version {
+			continue
+		}
+		for _, info := range templateTools(t).Tools {
+			tool := t.Tool(info.ID)
+			info.ID, info.Title, info.Waits = t.Name+"."+tool.ID, t.Name+"."+tool.ID, liveWaits(ls, t, tool)
+			list.Tools = append(list.Tools, info)
+		}
+	}
+	return list
+}
+
+// EndLive ends a live session: the hub says its person left, or its
+// scheduled turn ended. It says whether the session was open.
+func (d *Desk) EndLive(ctx context.Context, session string) (bool, error) {
+	ls, err := d.store.Live(ctx, session)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	was, err := d.store.EndLive(ctx, session)
+	if err != nil || !was || ls == nil {
+		return was, err
+	}
+	d.log.Info("live session ended", "session", session, "scheduled", ls.Scheduled)
+	d.annals.PostLive(ctx, session, ls.Person, d.liveStep(), annals.Step{Verb: "live.closed"})
+	return true, nil
+}

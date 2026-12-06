@@ -60,6 +60,14 @@ type Desk interface {
 	Holds(ctx context.Context, person string) (bool, error)
 	Fire(ctx context.Context, f desk.Fired) (*store.Request, bool, error)
 	Hint()
+	LiveSender(sender string) bool
+	OpenLive(ctx context.Context, session, person string) (*desk.LiveOpened, error)
+	EndLive(ctx context.Context, session string) (bool, error)
+	SendLiveAct(ctx context.Context, session, act string) error
+	CancelLiveAct(ctx context.Context, session, act string) error
+	LiveBySecret(ctx context.Context, secret string) (*store.LiveSession, error)
+	LiveTools(ls *store.LiveSession) desk.ToolList
+	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)
 }
 
 type Server struct {

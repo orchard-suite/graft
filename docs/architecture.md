@@ -279,8 +279,8 @@ Each port trusts one thing and reads no other port's credential.
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin` |
 | Token | `:8081` | `/v1/...` | An intake app's bearer token, matched against the token directory. The app says who is signed in to it |
-| Events | `:8083` | `POST /v1/events` | The estate's broker's bearer token, matched against the events token directory. An event decides nothing: a fired job's install is read back from the hub (below, Jobs) |
-| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence`, `/model/` | The secret of an agent session that runs now. With a pod per session it listens on the pod's address, and only sandbox pods may reach it. In the shared kind, `/model/` also takes the pod's own loopback |
+| Events | `:8083` | `POST /v1/events`, `/v1/live...` | A sender's bearer token, matched against the events token directory. An event decides nothing: a fired job's install is read back from the hub (below, Jobs). Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session, and that too is read back (below, Live sessions) |
+| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence`, `/model/` | The secret of an agent session that runs now, or of a live session open now, which has its tools alone. With a pod per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it. In the shared kind, `/model/` also takes the pod's own loopback |
 
 The page shows a person their own requests: what they sent, the files
 they sent with it, where it stands, where its plan is decided and how it
@@ -302,7 +302,7 @@ every copy of Graft knows it. A pod per session gets it as the engine's
 `/model`; the agent's handle file carries the same secret for its tools.
 
 - **The model's door.** `/model/v1/messages`, its token count, and
-  `/v1/models` alone, for a live session's secret. The gate strips the
+  `/v1/models` alone, for the secret of an agent session that runs now. The gate strips the
   caller's credentials and adds the model's, read from
   `GRAFT_MODEL_KEY_FILE` on each call, then streams the answer back. It
   reads each message's usage as the answer passes (`web/meter.go`), and
@@ -356,6 +356,52 @@ The worker takes job runs in slots of their own, `limits.jobs`, beside
 `limits.working` (`Tick`, `store.ReadyNow`, which reads ids alone), and
 the start-up catalog write reads only requests of a repository, so a run
 per person a day never slows the desk's own work.
+
+## Live sessions
+
+A live session serves a person who is there, in the hub's own agent
+(ORC-0063), `desk/livesession.go` and `desk/liveacts.go`. It has no
+sandbox, no agent of Graft's, and no request: `live_sessions` keeps the
+hub's id for it, its secret's hash, its person, and the templates it
+holds, and nothing of what was said.
+
+- **Open.** The hub posts `POST /v1/live` on the events port, as the
+  sender `GRAFT_LIVE_SENDER` names (`web/live.go`); any other sender is
+  refused, since the answer is a secret. `OpenLive` reads the session
+  back (`vantage.Client.Live`, `GET /api/v1/live/{id}`): it must be
+  open and for that person. For each template the hub names,
+  `liveGrant` reads the install back as `Fire` does
+  (`GET /api/v1/installs/{id}?person=`): of this template and workspace,
+  of mode `live`, on, and naming the person; and the catalog offers them
+  the template (`jobServes`). A template that fails is skipped with why,
+  and the rest stands. The answer is the secret, the tools as
+  `<template>.<tool>`, what was skipped, and whether Graft holds the
+  person's grant.
+- **The set check.** `OpenLive` ors the three risks over every template
+  it holds and what the hub declares of its own tools. A set with all
+  three is kept, marked `AllRisks`: `liveWaits` then holds each tool that
+  sends out, and the answer names the hub's own tools that wait
+  (`hub_waits`) for the hub to hold (ORC-0068).
+- **Call.** The hub's agent calls `GET /tools` and
+  `POST /tools/{id}/call` on the handle port with the secret; `gated`
+  finds a request's handle first, then a live session. `CallLive` makes
+  a person tool's call through `callProduct`, the same reach and pass as
+  a sandbox's, and a machine tool's through the hub's tool door, lent to
+  the person on the template's action. It keeps nothing: Annals gets
+  the call's shape (`annals.PostLive`, target `live_session`). With no
+  grant, the call is refused and says so (`consent`), and the hub sends
+  the person through the pass. A template whose version moved since the
+  open is refused until the hub opens the session again.
+- **An act that waits.** `CallLive` keeps it in `live_acts` by person,
+  template, tool, and the hash of its inputs, never the inputs, and
+  answers `waiting` with the act's id. The hub shows the card and posts
+  `.../acts/{act}/send` or deletes the act. Sent, the next call of
+  exactly that shape is taken out of `live_acts` and goes through: one
+  yes, one call. An act belongs to its person, not to a session, so a
+  card a scheduled turn left is sent from the session they read it in.
+- **End.** The hub deletes the session when its person left or the
+  scheduled turn ended. A session the hub never ends stops after 12
+  hours, or 1 hour for a scheduled turn (`liveLives`, `liveTurnLives`).
 
 ## The handle
 

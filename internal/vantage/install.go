@@ -14,10 +14,13 @@ import (
 // and reads the install back from the hub before it runs anything
 // (GRF-5010), so the event's sender never decides who a job acts for.
 
-// Modes of a job, as an install names them.
+// Modes of an install, as the hub names them: a workspace job, a personal
+// job, or a live template, whose tools the hub's own agent holds for each
+// person the install covers (ORC-0063).
 const (
 	ModeWorkspace = "workspace"
 	ModePersonal  = "personal"
+	ModeLive      = "live"
 )
 
 // Install is a job's install as the hub answers it now.

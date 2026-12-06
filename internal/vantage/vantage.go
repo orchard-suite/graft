@@ -82,6 +82,9 @@ type Tracker interface {
 	// Install reads a job's install back from the hub, and whether it
 	// names person and is on for them (GRF-5010).
 	Install(ctx context.Context, id, person string) (Install, error)
+	// Live reads a live session back from the hub: who it is for, whether
+	// they are still there, and the set it holds (ORC-0063).
+	Live(ctx context.Context, id string) (Live, error)
 }
 
 // MaxOptions is the most answers a question offers.

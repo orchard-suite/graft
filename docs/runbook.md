@@ -165,7 +165,7 @@ name: brief-writer          # the template's slug, and its agent's name in the h
 version: 3                  # raise it with each change; a new version is tested again
 owner: lead@example.com     # who answers for it
 discipline: work            # work: do it, prove it, a person accepts; change: the desk for a repository
-runs: item                  # item: handed an item (the default); workspace or personal: a job an install fires
+runs: item                  # item: handed an item (the default); workspace or personal: a job an install fires; live: tools for the hub's own agent
 identity: 00000000-0000-0000-0000-000000000001   # its agent's own identity at the sign-in provider, for a tool that acts as the person
 image: registry.example.com/agents/brief-writer:1.4.0   # its sandbox's engine image, built from a pack
 model: claude-sonnet-5-5
@@ -230,6 +230,32 @@ tests:
   (`GRAFT_EVENTS_TOKEN_DIR`, required once a template is a job); docs/design.md
   has the event and the install read back. The install's model wins over
   `model`.
+- **A live template** (`runs: live`, ORC-0063) is tools for the hub's
+  own agent to call for a person who is there. It names `tools`, each
+  with `authority: person` or `machine`, `identity` when a tool acts as
+  the person, `risks`, `waits_for`, and `fits`, and nothing else: no
+  `discipline`, `image`, `model`, `instructions`, `budget`,
+  `runs_per_person`, `lives`, `waits`, `reach`, `handed_by`, `offered`,
+  `proof`, `tests`, `release`, `settings`, `work`, or `fence`, and no
+  tool with `authority: hub`. It needs no agent token. An admin installs
+  it into a workspace in Vantage, and the hub opens a session for each
+  person the install covers (`GRAFT_LIVE_SENDER` and
+  `GRAFT_EVENTS_TOKEN_DIR`, required once a template runs live). A new
+  version is vetted in the catalog like any other, and a session opened
+  on the version before is refused its calls until the hub opens it
+  again.
+
+  ```yaml
+  name: desk
+  version: 1
+  owner: lead@example.com
+  runs: live
+  identity: 00000000-0000-0000-0000-000000000002
+  tools:
+  - { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }
+  - { id: send, authority: person, product: https://graph.example.com, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true, description: Sends a mail. }
+  risks: { private: true, acts: true }
+  ```
 - **A workspace job that works the hub's items** (GRF-5012) names a tool
   with `authority: hub` and the `paths` under the hub's `/api/v1` it may
   call; `changes: true` lets it write. Its agent signs in with a token an
@@ -877,9 +903,10 @@ approvers let in (GRF-2008).
 | `GRAFT_API_LISTEN` | `:8081` | The token port |
 | `GRAFT_INTAKE_TOKEN_DIR` | | A directory with one file per intake app, named for the app, holding its token. Read on every request. Unset, the token port is off |
 | `GRAFT_EVENTS_LISTEN` | `:8083` | The events port, where the Vantage hub posts each fired job as a CloudEvent (GRF-5010) |
-| `GRAFT_EVENTS_TOKEN_DIR` | | A directory with one file per sender, named for it, holding the bearer token it sends. Read on every request. Unset, the events port is off; required once a template is a job |
+| `GRAFT_EVENTS_TOKEN_DIR` | | A directory with one file per sender, named for it, holding the bearer token it sends. Read on every request. Unset, the events port is off; required once a template is a job or runs live |
+| `GRAFT_LIVE_SENDER` | | The one sender, by its file's name in `GRAFT_EVENTS_TOKEN_DIR`, that may open and end live sessions and answer their acts: the Vantage hub (ORC-0063). Unset, Graft opens none; required once a template runs live |
 | `GRAFT_CONSENT_RETURN` | the origin of `GRAFT_VANTAGE_URL` | Comma-separated addresses whose origins Graft may send a person back to after their pass through the sign-in provider |
-| `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only |
+| `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only, unless sandboxes run as pods or the hub runs live sessions; then `:8082`, behind a network policy |
 | `GRAFT_HANDLE_URL` | `http://<GRAFT_HANDLE_LISTEN>` | How the agent's CLI reaches the handle port from the engine's container |
 | `GRAFT_PUBLIC_URL` | | Where a person opens Graft. It is the origin a change on the page must come from, and the link in notices, tickets, and the hub |
 | `GRAFT_DATABASE_URL` | required | The Postgres database Graft keeps everything in (The database, above) |
@@ -1158,8 +1185,10 @@ a proof, as release-damnit does.
 Graft cannot do these itself.
 
 - **Network.** The page's port admits the front door alone. The token port
-  admits the intake apps alone. The handle port is loopback. Graft
-  reaches the Vantage hub; nothing reaches Graft for it. The engine's
+  admits the intake apps alone. The handle port is loopback, or admits
+  the sandbox pods alone. Graft reaches the Vantage hub; the hub reaches
+  Graft's events port, and nothing else of Graft's, unless the estate
+  runs live sessions (below). The engine's
   container needs the model provider and nothing else that is not asked
   for: a run that read production must have no open internet, and that is
   the pod's network policy.
@@ -1226,6 +1255,18 @@ Graft cannot do these itself.
   straight here, in every estate, with or without a broker. Let the hub's
   pods reach the events port. Graft's Vantage token must read the installs of its
   program's job templates (`GET /api/v1/installs/{id}`).
+- **Live sessions**, where a template runs `live` (ORC-0063). The hub's
+  agent calls its tools on the handle port, so that port must listen
+  past loopback (`GRAFT_HANDLE_LISTEN=:8082`) behind a Service. Network
+  policy: the hub's pods reach Graft's events port and handle port, and
+  nothing else new reaches either; a sandbox still reaches the handle
+  port alone. Name the hub's token file in `GRAFT_EVENTS_TOKEN_DIR` in
+  `GRAFT_LIVE_SENDER`: a broker with a token of its own on that port can
+  post events, and can open no session. Give the hub the events port's
+  address and the handle port's. Graft's Vantage token must read live
+  sessions (`GET /api/v1/live/{id}`) and the installs of its live
+  templates. The handle port answers a live session's secret its tools
+  alone: no evidence and no model.
 - **A browser for screenshots.** The image carries the system libraries
   Chromium needs, and no browser. Before each build the workspace installs
   the browser each Playwright version the repository pins wants (the
@@ -1275,6 +1316,12 @@ its name where the program names it (a template's model or a stage's), and
 | `graft.gate.tokens` | Tokens the gate read from the model's answers, by `model` and `kind` (`input`, `output`, `cache_read`, `cache_write`) |
 | `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
 | `graft.sandbox.seconds` | Seconds agent sandboxes ran, by `program` and `template` (`none` for Graft's own sessions), added as each span ends |
+
+One counts what live sessions asked of the gate (ORC-0063):
+
+| Metric | Counts |
+|---|---|
+| `graft.live.tool_calls` | Tool calls live sessions made, by `state` (`succeeded`, `failed`, `refused`, `waiting`) |
 
 No metric carries anything a person wrote. Graft also checks in at the
 incident desk as the heartbeat `graft`, every minute, expected within

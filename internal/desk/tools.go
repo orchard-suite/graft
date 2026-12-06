@@ -174,6 +174,9 @@ type ToolInfo struct {
 	Inputs      map[string]map[string]any `json:"inputs,omitempty"`
 	// Environments are the tiers the tool can be called in.
 	Environments []string `json:"environments"`
+	// Waits says each act of the tool waits for the person's Send, in a
+	// live session (ORC-0068).
+	Waits bool `json:"waits,omitempty"`
 }
 
 // ToolList is what `graft tool list` shows.
@@ -224,6 +227,12 @@ type ToolResult struct {
 	State     string `json:"state"`
 	Text      string `json:"text"`
 	Truncated bool   `json:"truncated"`
+	// Act names the act a live session's call waits on, for the hub to
+	// send or cancel when its person answers the card (ORC-0068).
+	Act string `json:"act,omitempty"`
+	// Consent says a live session's call was refused because Graft holds
+	// no grant for its person: the hub sends them through the sign-in.
+	Consent bool `json:"consent,omitempty"`
 }
 
 // CallTool calls one declared tool through the hub's door, lent to the

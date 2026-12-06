@@ -73,14 +73,33 @@ func (c *Client) Post(ctx context.Context, r *store.Request, n string, s Step) s
 	if c == nil {
 		return r.AnnalsKey
 	}
-	outcome := s.Outcome
-	if outcome == "" {
-		outcome = OK
-	}
 	key := fmt.Sprintf("request:%s:%s:%s", r.ID, n, s.Verb)
 	labels := map[string]string{"lane": r.Lane, "app": r.App}
 	if r.Environment != "" {
 		labels["environment"] = r.Environment
+	}
+	c.send(ctx, key, r.AnnalsKey, r.Person, kit.Target{System: "graft", Kind: "request", ID: r.ID, Title: r.Repo}, labels, s)
+	return key
+}
+
+// PostLive records one step of a live session, under Graft on behalf of
+// the session's person (ORC-0063). A live session keeps no chain: each
+// step stands alone, named by the session and n, which tells its steps
+// apart.
+func (c *Client) PostLive(ctx context.Context, session, person, n string, s Step) {
+	if c == nil {
+		return
+	}
+	key := fmt.Sprintf("live:%s:%s:%s", session, n, s.Verb)
+	c.send(ctx, key, "", person, kit.Target{System: "graft", Kind: "live_session", ID: session}, map[string]string{}, s)
+}
+
+// send posts one event: s, about target, on behalf of person, caused by
+// the event under cause where there is one.
+func (c *Client) send(ctx context.Context, key, cause, person string, target kit.Target, labels map[string]string, s Step) {
+	outcome := s.Outcome
+	if outcome == "" {
+		outcome = OK
 	}
 	for k, v := range s.Labels {
 		labels[k] = v
@@ -88,18 +107,14 @@ func (c *Client) Post(ctx context.Context, r *store.Request, n string, s Step) s
 	ev := kit.Event{
 		At:       c.now().UTC().Truncate(time.Second),
 		EventKey: key,
-		Actor:    kit.Actor{Kind: "system", ID: "graft", Name: "Graft", OnBehalfOf: r.Person},
-		Action: kit.Action{
-			Verb:    s.Verb,
-			Target:  kit.Target{System: "graft", Kind: "request", ID: r.ID, Title: r.Repo},
-			Outcome: outcome,
-		},
-		Change: s.Change,
-		Items:  s.Items,
-		Labels: labels,
+		Actor:    kit.Actor{Kind: "system", ID: "graft", Name: "Graft", OnBehalfOf: person},
+		Action:   kit.Action{Verb: s.Verb, Target: target, Outcome: outcome},
+		Change:   s.Change,
+		Items:    s.Items,
+		Labels:   labels,
 	}
-	if r.AnnalsKey != "" && r.AnnalsKey != key {
-		ev.Cause = r.AnnalsKey
+	if cause != "" && cause != key {
+		ev.Cause = cause
 	}
 	if outcome != OK {
 		ev.Action.Reason = kit.Clip(s.Reason)
@@ -118,5 +133,4 @@ func (c *Client) Post(ctx context.Context, r *store.Request, n string, s Step) s
 	default:
 		c.log.Warn("annals post dropped", "event_key", key, "error", err)
 	}
-	return key
 }
