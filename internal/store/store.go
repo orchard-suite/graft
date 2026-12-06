@@ -521,6 +521,14 @@ func (s *Store) ByHandle(ctx context.Context, hash string) (*Request, error) {
 	return r, err
 }
 
+// KeepSeen records how far Graft has read a request's ticket. It changes
+// that one field alone and leaves the request's updated time, so reading
+// a ticket never makes a request look newer than it is.
+func (s *Store) KeepSeen(ctx context.Context, id string, seen int64) error {
+	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{seen}', to_jsonb($2::bigint)) WHERE id = $1`, id, seen)
+	return err
+}
+
 // MarkReadProduction records that a tool read production for the request.
 // It changes that one field alone, so a worker holding its own copy of the
 // request loses nothing.

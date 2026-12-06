@@ -144,7 +144,9 @@ retries, and only the person who asked withdraws.
 handoffs, notes to a run, words, answers, files, and acts. The sweep of
 the hub's change feed calls it; a subscriber to the estate's broker calls
 it the same way. An event is a hint: Graft reads the item and the request
-again before it acts.
+again before it acts. A work run that waits for its person does not rest on
+the hint: every two minutes its poll reads its item itself, so a word the
+feed never brought still reaches it.
 
 - **The agent writes files, never the ticket.** It reports in a folder
   beside its clone, as progress lines and screenshots with a manifest, with
