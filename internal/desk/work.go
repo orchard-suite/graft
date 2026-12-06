@@ -764,7 +764,7 @@ func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 		return fmt.Errorf("read the item: %w", err)
 	}
 	from := r.State
-	changed := r.Seen != seen
+	changed := false
 	for _, w := range words {
 		if told[w.Seen] {
 			continue
@@ -822,6 +822,7 @@ func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 				// Try again on a result sends it back as it stands.
 				text = "Try again."
 			}
+			d.log.Info("item note taken: it sends the run back", "request", r.ID, "note", w.Ref)
 			r.Work.Asked = append(r.Work.Asked, store.Note{Round: r.Work.Round, From: store.FromTicket, By: w.Who, At: w.At, Text: clip(text, 4000), URL: w.URL, Ref: w.Ref})
 			for i := range r.Work.Acts {
 				if r.Work.Acts[i].Allowed == "" {
@@ -837,7 +838,11 @@ func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 		}
 	}
 	if !changed {
-		return nil
+		if r.Seen == seen {
+			return nil
+		}
+		// Only the mark moved: what was said elsewhere in the kind.
+		return d.store.KeepSeen(ctx, r.ID, r.Seen)
 	}
 	if err := d.saveIf(ctx, r, from); err != nil {
 		return err
@@ -860,12 +865,31 @@ func (d *Desk) allow(r *store.Request, n int, who string) bool {
 	return false
 }
 
-// pollWork drops a waiting run's snapshot once its end comes, and stalls
-// the run, which a retry starts again from the work kept (GRF-1002); it
-// ends a work run that waited longer than its template lets it.
+// pollWork reads the item of a run that waits for its person again, so
+// a word the feed never brought still reaches it; drops a waiting run's
+// snapshot once its end comes, and stalls the run, which a retry starts
+// again from the work kept (GRF-1002); and ends a work run that waited
+// longer than its template lets it.
 func (d *Desk) pollWork(ctx context.Context, r *store.Request) error {
 	if r.State == store.StateQueued {
 		return d.pollQueued(ctx, r)
+	}
+	d.mu.Lock()
+	due := d.now().Sub(d.listened[r.ID]) >= listenEvery
+	d.mu.Unlock()
+	if due {
+		if err := d.Listen(ctx, r.ID); err != nil {
+			return fmt.Errorf("read the item: %w", err)
+		}
+		cur, err := d.store.Get(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		if cur.State != r.State {
+			d.log.Info("item read on its poll: a word on it moved the run", "request", r.ID, "item", item(r), "from", r.State, "to", cur.State)
+			return nil
+		}
+		r = cur
 	}
 	t := d.prog.Template(templateOf(r))
 	if r.Work.Suspended != nil && !d.now().Before(r.Work.Suspended.Until) && r.State == store.StateAwaitingAcceptance {

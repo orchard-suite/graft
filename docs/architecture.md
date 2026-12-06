@@ -565,7 +565,10 @@ that agent, and the hub names a person's note by their sign-in.
   hands it all to `Hear`; a delegation counts when it names the agent
   `GET /me` names for the token. The mark moves only once `Hear` acted on
   all of it. Each request reads the feed from its own `Seen`, so nothing
-  is read twice.
+  is read twice. A work run that waits for its person is read again on
+  its poll (`pollWork`), every `listenEvery`, whatever the feed brought;
+  when only its `Seen` moved, `KeepSeen` writes that one field and leaves
+  the request's updated time, which its wait is counted from.
 - **A note to a run.** A note a person wrote to the run working an item
   names the run by its id on the hub (`runID`: the request and the run's
   number). `tellRun` takes it only for the request's open run, from

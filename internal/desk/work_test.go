@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
@@ -639,5 +640,57 @@ func TestAFailedCallProvesNoLine(t *testing.T) {
 	}
 	if !slices.ContainsFunc(r.Work.Left, func(l string) bool { return strings.Contains(l, "a failed call proves nothing") }) {
 		t.Errorf("left does not say why: %q", r.Work.Left)
+	}
+}
+
+func TestAnAnswerTheFeedNeverBroughtIsReadOnTheWaitingRunsPoll(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"ask which word"}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if r.State != store.StateAwaitingAcceptance {
+		t.Fatalf("state %s", r.State)
+	}
+	ctx := context.Background()
+	fx.vantage.Pick(key, "lead@example.com", "Try again: sandbox", "")
+	// The feed's mark passed the answer without bringing it.
+	if err := fx.st.SetMark(ctx, itemsMark+":brief-writer", 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.SweepItems(ctx)
+	if r = fx.reread(r); r.State != store.StateAwaitingAcceptance {
+		t.Fatalf("the sweep read past its mark: %s", r.State)
+	}
+	later := time.Now().Add(listenEvery + time.Second)
+	fx.d.now = func() time.Time { return later }
+	fx.d.PollAll(ctx)
+	if r = fx.reread(r); r.State != store.StateWorking || len(r.Work.Asked) != 1 || r.Work.Asked[0].Text != "Try again: sandbox" {
+		t.Fatalf("after its poll: %s asked %+v", r.State, r.Work.Asked)
+	}
+}
+
+func TestAnAnswerToAQuestionGraftDidNotAskSendsTheRunBack(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.rt.work = func(dir, prompt string) error {
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"ask which word"}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if r.State != store.StateAwaitingAcceptance {
+		t.Fatalf("state %s", r.State)
+	}
+	ctx := context.Background()
+	if err := fx.vantage.Move(ctx, key, "doing", "Try again. The word is sandbox."); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.SweepItems(ctx)
+	fx.vantage.Pick(key, "lead@example.com", "Try again: sandbox", "")
+	fx.d.SweepItems(ctx)
+	if r = fx.reread(r); r.State != store.StateWorking || len(r.Work.Asked) != 1 || r.Work.Asked[0].Text != "Try again: sandbox" {
+		t.Fatalf("after the answer: %s asked %+v", r.State, r.Work.Asked)
 	}
 }
