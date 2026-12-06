@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.1.0](https://github.com/orchard-suite/graft/compare/v17.0.0...v17.1.0) (2026-12-06)
+
+### Features
+
+* **graft:** make the page its admins' console ([3e9e5e3](https://github.com/orchard-suite/graft/commit/3e9e5e3966cfb8650a4b7eaf42b9ba083920827b))
+
 ## [17.0.0](https://github.com/orchard-suite/graft/compare/v16.8.0...v17.0.0) (2026-12-06)
 
 ### ⚠ BREAKING CHANGES
