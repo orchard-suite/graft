@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.8.0](https://github.com/orchard-suite/graft/compare/v16.7.8...v16.8.0) (2026-12-06)
+
+### Features
+
+* **graft:** serve a live session at the gate ([89a76ab](https://github.com/orchard-suite/graft/commit/89a76ab5103900b7b9f8c501a16f9899551d9618))
+
 ## [16.7.8](https://github.com/orchard-suite/graft/compare/v16.7.7...v16.7.8) (2026-12-06)
 
 ### Bug Fixes
