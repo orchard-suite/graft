@@ -103,8 +103,8 @@ func mcpRequest(body []byte, version func() string) ([]byte, http.Header) {
 }
 
 // mcpVersionOf is the protocol version the MCP server at target speaks:
-// what it answered the gate's initialize, kept for the server, or
-// mcpVersion when it answers none. call sends one request to the server
+// what it answered the gate's initialize, or mcpVersion when it answers
+// none, kept for the server until it refuses a call. call sends one request to the server
 // with the person's pass and the run's headers.
 func (d *Desk) mcpVersionOf(ctx context.Context, target string, call func(*http.Request) (*http.Response, error)) string {
 	d.mu.Lock()
@@ -132,13 +132,16 @@ func (d *Desk) mcpVersionOf(ctx context.Context, target string, call func(*http.
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	v = mcpAnswerVersion(raw, resp.Header.Get("Content-Type"))
 	if resp.StatusCode >= 300 || v == "" {
-		d.log.Warn("mcp version not asked: the server named none", "server", target, "status", resp.StatusCode, "sends", mcpVersion)
-		return mcpVersion
+		// A stateless server has no initialize: it takes mcpVersion, and
+		// a refusal of a call asks it again.
+		v = mcpVersion
+		d.log.Info("mcp version asked: the server named none, so it gets the newest", "server", target, "status", resp.StatusCode, "version", v)
+	} else {
+		d.log.Info("mcp version asked", "server", target, "version", v)
 	}
 	d.mu.Lock()
 	d.mcpVersions[target] = v
 	d.mu.Unlock()
-	d.log.Info("mcp version asked", "server", target, "version", v)
 	return v
 }
 

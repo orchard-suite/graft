@@ -694,3 +694,18 @@ func TestAnAnswerToAQuestionGraftDidNotAskSendsTheRunBack(t *testing.T) {
 		t.Fatalf("after the answer: %s asked %+v", r.State, r.Work.Asked)
 	}
 }
+
+func TestAWorkRunsBriefNamesTheItemItWorksOn(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	var brief string
+	fx.rt.work = func(dir, prompt string) error {
+		brief = prompt
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"only the brief was read"}})
+		return nil
+	}
+	key, r := fx.hand("lead@example.com")
+	fx.work(r)
+	if want := "Your item is " + key + " (" + r.Ticket.URL + ")"; !strings.Contains(brief, want) {
+		t.Errorf("the brief does not name its item: want %q in\n%s", want, brief)
+	}
+}
