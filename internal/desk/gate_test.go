@@ -445,3 +445,16 @@ func TestAPassIsFiledUnderWhoTheProviderSignedInAndNeverForAnother(t *testing.T)
 		}
 	}
 }
+
+func TestAStatelessMCPServerIsAskedItsVersionOnce(t *testing.T) {
+	list := map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp", "body": `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`}
+	res, p := personCalls(t, "", list, list)
+	for i, r := range res {
+		if r.State != "succeeded" || p.headers[i].Get("MCP-Protocol-Version") != mcpVersion {
+			t.Errorf("call %d: %s, version %q", i, r.State, p.headers[i].Get("MCP-Protocol-Version"))
+		}
+	}
+	if p.inits != 1 {
+		t.Errorf("a server that names no version was asked %d times", p.inits)
+	}
+}

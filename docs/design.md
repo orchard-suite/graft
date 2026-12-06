@@ -599,7 +599,9 @@ A template names its discipline.
 - **`work`** is shorter: do the work, prove it, and a person accepts it.
   No clone, no forge, no landing. The item's "done when" lines are the
   contract (the list under a "Done when" line in its body, or its title
-  where it has none). The agent brings evidence for each line, in
+  where it has none). The brief names the item by its key and link, so
+  the agent's tools reach the item the work means by "this item". The
+  agent brings evidence for each line, in
   `.graft-out/evidence.json`: a file it made in `out/`, a link, a tool's
   answer kept as numbered evidence, or the person's yes. Graft checks each
   one: a file is swept for secrets and put on the item, a link must be an
@@ -994,7 +996,7 @@ port, and every tool call and every model call leaves through it.
   speaks in `params._meta`: the gate asks each server once with
   `initialize`, offering `2026-07-28`, keeps what it answers, and asks
   again after the server refuses a call. A server that answers no
-  version gets `2026-07-28`. The agent sends only the body; any other
+  version, as a stateless one does, gets `2026-07-28`, kept the same way. The agent sends only the body; any other
   body goes as it is, with no MCP headers. A tool that reaches one path
   is called there when the agent names none, and its brief tells the
   agent to call `tools/list` first.
