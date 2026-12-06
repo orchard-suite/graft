@@ -125,7 +125,12 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 			continue
 		}
 		t := d.prog.Template(g.Template)
-		ls.Grants = append(ls.Grants, store.LiveGrant{Template: t.Name, Version: t.Version, Install: g.Install, Workspace: g.Workspace})
+		kept := store.LiveGrant{Template: t.Name, Version: t.Version, Install: g.Install, Workspace: g.Workspace}
+		if t.LivePersonal() {
+			// The switch gives it, whatever install the hub named.
+			kept.Install, kept.Workspace = "", ""
+		}
+		ls.Grants = append(ls.Grants, kept)
 		risks.Strangers, risks.Private, risks.Acts = risks.Strangers || t.Risks.Strangers, risks.Private || t.Risks.Private, risks.Acts || t.Risks.Acts
 	}
 	ls.AllRisks = risks.All()
@@ -157,9 +162,10 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 
 // liveGrant says why a live session does not hold a template the hub
 // named for its person, or nothing when it does: the template runs live
-// at the version the hub names, the install behind it is read back from
-// the hub and names the person, and the catalog offers them the template
-// (ORY-2005). The install is the consent.
+// at the version the hub names, the consent behind it is read back from
+// the hub, and the catalog offers them the template (ORY-2005). A
+// workspace template's consent is the install that names the person; a
+// personal template's is the organization's switch (ORC-0067).
 func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant) (string, error) {
 	t := d.prog.Template(g.Template)
 	switch {
@@ -169,6 +175,8 @@ func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant
 		return t.Name + " does not run live", nil
 	case g.Version != 0 && g.Version != t.Version:
 		return fmt.Sprintf("the hub names version %d of %s, and Graft serves version %d", g.Version, t.Name, t.Version), nil
+	case t.LivePersonal():
+		return d.liveSwitch(ctx, person, t)
 	case g.Install == "":
 		return "no install gives " + t.Name + " to the person", nil
 	}
@@ -192,6 +200,30 @@ func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant
 		return fmt.Sprintf("install %s does not name the person", in.ID), nil
 	case !in.Person.On:
 		return t.Name + " is off for the person", nil
+	}
+	return d.jobServes(ctx, t, person)
+}
+
+// liveSwitch says why the organization's switch does not give a personal
+// template to a person, or nothing when it does: the switch is on, for the
+// version Graft serves, and the person is one of the organization's. The
+// switch is every person's consent, so no person is asked one by one, and
+// a new version waits for the admin to switch it on.
+func (d *Desk) liveSwitch(ctx context.Context, person string, t *program.Template) (string, error) {
+	sw, err := d.vantage.Switch(ctx, t.Name, person)
+	if errors.Is(err, vantage.ErrNoSwitch) {
+		return "the organization has not switched " + t.Name + " on", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the organization's switch back: %w", err)
+	}
+	switch {
+	case !sw.On:
+		return t.Name + " is switched off for the organization", nil
+	case sw.Version != t.Version:
+		return fmt.Sprintf("the organization switched on version %d of %s, and Graft serves version %d", sw.Version, t.Name, t.Version), nil
+	case !sw.Covers:
+		return "the person is not one of the organization that switched " + t.Name + " on", nil
 	}
 	return d.jobServes(ctx, t, person)
 }

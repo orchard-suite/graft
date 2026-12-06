@@ -231,13 +231,14 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 
 // toolCall is the call a tool's inputs ask for, held to what the tool
 // reaches: one of its paths, and a method that reads unless the tool
-// changes something. why says what is refused.
+// changes something. A tool that names its calls makes only those past a
+// read. why says what is refused.
 func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at string, query url.Values, body []byte, why string) {
 	method = strings.ToUpper(strings.TrimSpace(fmt.Sprint(valueOr(inputs["method"], "GET"))))
 	switch method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		if !tool.Changes {
+		if !tool.Changes && len(tool.Calls) == 0 {
 			return "", "", nil, nil, fmt.Sprintf("%s reads only: %s changes something", tool.ID, method)
 		}
 	default:
@@ -262,6 +263,9 @@ func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at str
 	}
 	if !reached {
 		return "", "", nil, nil, fmt.Sprintf("%s reaches only %s", tool.ID, strings.Join(tool.Paths, ", "))
+	}
+	if read := method == http.MethodGet || method == http.MethodHead; !read && len(tool.Calls) > 0 && !tool.NamesCall(method, clean) {
+		return "", "", nil, nil, fmt.Sprintf("%s makes only these calls past a read: %s", tool.ID, strings.Join(tool.Calls, ", "))
 	}
 	query, why = queryOf(inputs["query"])
 	if why != "" {

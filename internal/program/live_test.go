@@ -1,6 +1,7 @@
 package program
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -12,6 +13,7 @@ name: desk
 version: 1
 owner: lead@example.com
 runs: live
+covers: workspace
 identity: agent-desk
 fits: [personal, team]
 tools:
@@ -76,5 +78,161 @@ func TestALiveTemplatesOwnThreeRisksAreCheckedWhenItLoads(t *testing.T) {
 	noIdentity := strings.Replace(live, "identity: agent-desk\n", "", 1)
 	if _, err := ParseTemplate([]byte(noIdentity)); err == nil || !strings.Contains(err.Error(), "identity") {
 		t.Fatalf("a tool as the person and no identity: %v", err)
+	}
+}
+
+// mailbox is a personal live template: tools over one person's own mail
+// and calendar, which an admin switches on for everyone (ORC-0067).
+const mailbox = `
+name: mail
+version: 3
+owner: lead@example.com
+runs: live
+covers: personal
+identity: agent-mail
+tools:
+- { id: read, authority: person, product: https://graph.example.com, scopes: [Mail.Read], paths: [/v1.0/me/messages, /v1.0/me/mailFolders] }
+- id: draft
+  authority: person
+  product: https://graph.example.com
+  scopes: [Mail.ReadWrite]
+  paths: [/v1.0/me/messages]
+  changes: true
+  undo: true
+  calls: [POST /v1.0/me/messages, PATCH /v1.0/me/messages/*, POST /v1.0/me/messages/*/createReply]
+- { id: free-time, authority: person, product: https://graph.example.com, scopes: [Calendars.Read], paths: [/v1.0/me/findMeetingTimes], calls: [POST /v1.0/me/findMeetingTimes] }
+- { id: invite, authority: person, product: https://graph.example.com, scopes: [Calendars.ReadWrite], paths: [/v1.0/me/events], changes: true, sends_out: true, calls: [POST /v1.0/me/events] }
+risks: { strangers: true, private: true, acts: true }
+waits_for: [invite]
+`
+
+func TestALiveTemplateSaysWhoseToolsItNames(t *testing.T) {
+	personal, err := ParseTemplate([]byte(mailbox))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := ParseTemplate([]byte(live))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !personal.LivePersonal() || workspace.LivePersonal() || workspace.Covers != CoversWorkspace {
+		t.Fatalf("covers: %q and %q", personal.Covers, workspace.Covers)
+	}
+	for name, c := range map[string]struct{ src, want string }{
+		"a live template that does not say":  {strings.Replace(live, "covers: workspace\n", "", 1), "says whose tools it names"},
+		"a kind that is none":                {strings.Replace(live, "covers: workspace", "covers: team", 1), "says whose tools it names"},
+		"a personal template with fits":      {mailbox + "fits: [team]\n", "names no fits"},
+		"a template with an agent that says": {strings.Replace(job, "runs: personal", "runs: personal\ncovers: personal", 1), "only a template that runs live"},
+	} {
+		if _, err := ParseTemplate([]byte(c.src)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+func TestAToolThatNamesItsCallsMakesNoOtherPastARead(t *testing.T) {
+	tmpl, err := ParseTemplate([]byte(mailbox))
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := tmpl.Tool("draft")
+	for call, want := range map[string]bool{
+		"POST /v1.0/me/messages":                         true,
+		"POST /v1.0/me/messages/":                        true,
+		"PATCH /v1.0/me/messages/AAA":                    true,
+		"POST /v1.0/me/messages/AAA/createReply":         true,
+		"POST /v1.0/me/messages/AAA/send":                false,
+		"POST /v1.0/me/messages/AAA/createReply/send":    false,
+		"POST /v1.0/me/messages/AAA":                     false,
+		"DELETE /v1.0/me/messages/AAA":                   false,
+		"PATCH /v1.0/me/messages":                        false,
+		"PATCH /v1.0/me/messages/AAA%2Fsend":             false,
+		"PATCH /v1.0/me/messages/AAA%5csend":             false,
+		"POST /v1.0/me/messages//createReply":            false,
+		"POST /v1.0/me/messages/AAA%2fsend/createReply":  false,
+		"post /v1.0/me/messages":                         false,
+		"POST /v1.0/me/Messages":                         false,
+		"POST /v1.0/me/sendMail":                         false,
+		"POST /v1.0/users/other@example.com/messages":    false,
+		"POST /v1.0/me/messages/AAA/createReply/../send": false,
+	} {
+		method, at, _ := strings.Cut(call, " ")
+		if got := draft.NamesCall(method, at); got != want {
+			t.Errorf("%s: named %v, want %v", call, got, want)
+		}
+	}
+	// A tool that names no call names none: the gate then goes by `changes`.
+	if tmpl.Tool("read").NamesCall("POST", "/v1.0/me/messages") {
+		t.Error("a tool with no calls named one")
+	}
+	for name, c := range map[string]struct{ old, new, want string }{
+		"a read":                   {"POST /v1.0/me/findMeetingTimes", "GET /v1.0/me/findMeetingTimes", "a read needs no call"},
+		"no method":                {"POST /v1.0/me/findMeetingTimes", "/v1.0/me/findMeetingTimes", "want a method and a path"},
+		"a path past its paths":    {"POST /v1.0/me/findMeetingTimes", "POST /v1.0/me/sendMail", "under none of its paths"},
+		"a part that is half star": {"PATCH /v1.0/me/messages/*", "PATCH /v1.0/me/messages/A*", "one whole part"},
+		"a path that ends open":    {"POST /v1.0/me/events]", "POST /v1.0/me/events/]", "ending in a name"},
+		"a query":                  {"POST /v1.0/me/events]", `"POST /v1.0/me/events?send=1"]`, "ending in a name"},
+	} {
+		if _, err := ParseTemplate([]byte(strings.Replace(mailbox, c.old, c.new, 1))); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+	// A call a tool gains is more reach, so the version is vetted again
+	// (GRF-5016); so is a template that moves from a workspace to everyone.
+	wider, err := ParseTemplate([]byte(strings.Replace(mailbox, "POST /v1.0/me/messages/*/createReply]", "POST /v1.0/me/messages/*/createReply, POST /v1.0/me/messages/*/send]", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wider.Reaches() == tmpl.Reaches() {
+		t.Error("a tool that gained a call reaches what it did")
+	}
+	team, err := ParseTemplate([]byte(strings.Replace(mailbox, "covers: personal", "covers: workspace", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if team.Reaches() == tmpl.Reaches() {
+		t.Error("a template that covers everyone reaches what a workspace's did")
+	}
+	if agent, err := ParseTemplate([]byte(job)); err != nil || strings.Contains(agent.Reaches(), "Calls") || strings.Contains(agent.Reaches(), "Covers") {
+		t.Errorf("a template that names neither keeps the reach it had: %v", err)
+	}
+	machine := strings.Replace(live, "- { id: lookup, authority: machine, action: acme_lookup }", "- { id: lookup, authority: machine, action: acme_lookup, calls: [POST /lookup] }", 1)
+	if _, err := ParseTemplate([]byte(machine)); err == nil || !strings.Contains(err.Error(), "acts as the person") {
+		t.Errorf("a machine tool that names calls: %v", err)
+	}
+}
+
+// The runbook's mail and calendar template is what an estate copies, so it
+// loads as it is written there, and holds what the runbook says it holds.
+func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/runbook.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(doc), "  ```yaml\n  name: mail\n")
+	block, _, closed := strings.Cut(rest, "  ```\n")
+	if !found || !closed {
+		t.Fatal("the runbook has no mail template")
+	}
+	var src strings.Builder
+	for _, line := range strings.Split("  name: mail\n"+block, "\n") {
+		src.WriteString(strings.TrimPrefix(line, "  ") + "\n")
+	}
+	tmpl, err := ParseTemplate([]byte(src.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tmpl.LivePersonal() || len(tmpl.Tools) != 5 {
+		t.Fatalf("parsed: %+v", tmpl)
+	}
+	draft, free, invite := tmpl.Tool("draft"), tmpl.Tool("free-time"), tmpl.Tool("invite")
+	if !draft.NamesCall("POST", "/v1.0/me/messages/AAA/createForward") || draft.NamesCall("POST", "/v1.0/me/messages/AAA/send") || draft.SendsOut {
+		t.Error("the draft tool writes a draft and cannot send one")
+	}
+	if free.Changes || !free.NamesCall("POST", "/v1.0/me/calendar/getSchedule") {
+		t.Error("the free-time tool reads by POST and changes nothing")
+	}
+	if !tmpl.ActWaits(invite) || tmpl.ActWaits(draft) || invite.NamesCall("PATCH", "/v1.0/me/events/AAA") {
+		t.Error("only the invite waits, and it makes one call")
 	}
 }

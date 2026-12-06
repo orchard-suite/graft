@@ -27,6 +27,8 @@ type Fake struct {
 	installs map[string]fakeInstall
 	// lives are the live sessions it holds.
 	lives map[string]Live
+	// switches are the organization's switches it holds, by template.
+	switches map[string]fakeSwitch
 	// Down says the hub takes nothing.
 	Down bool
 }

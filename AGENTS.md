@@ -127,9 +127,12 @@ never restate it.
   (GRF-5010).
 - A template that runs `live` is tools alone, for the hub's own agent
   to call for a person who is there (ORC-0063): no agent, image, model,
-  sandbox, tests, or tool that calls the hub. The hub's word that a
-  session opened is a hint: `OpenLive` reads the session back from the
-  hub, and each install it names, before it answers a secret, and only
+  sandbox, tests, or tool that calls the hub. It says whose tools it
+  names (`covers`, ORC-0067): `workspace`, which an install gives to the
+  people it names, or `personal`, which the organization's switch gives
+  to everyone at one version. The hub's word that a session opened is a
+  hint: `OpenLive` reads the session back from the hub, and each install
+  or switch behind what it names, before it answers a secret, and only
   the sender `GRAFT_LIVE_SENDER` names may ask for one. A live session
   keeps no request and no evidence; Annals gets each call's shape. The
   three risks are checked on the session's whole set, the hub's own
@@ -137,6 +140,13 @@ never restate it.
   that sends out waits (ORC-0068). An act that waits is held by its
   shape until the hub says its person clicked Send, goes through once,
   and nothing remembers the yes; a scheduled turn's session sends none.
+- A tool that acts as the person reads under its `paths`. Past a read
+  it makes any call there when it says it `changes` something, or only
+  the calls it names in `calls`, each a method and a path. Where a
+  product puts a safe call and one that reaches other people under one
+  path, such as a draft and its send, the tool names its calls: scopes
+  alone do not hold it, because one pass may carry every scope the
+  person's set was given.
 - A workspace job works its install's workspace in the hub as its
   template's own agent, through a tool with `authority: hub`. Its token
   (`workspace: installs`) stays in the gate, every call names the

@@ -53,6 +53,17 @@ const (
 
 var runsKinds = []string{RunsItem, RunsWorkspace, RunsPersonal, RunsLive}
 
+// Whose tools a live template names (ORC-0067).
+const (
+	// CoversPersonal names tools over what belongs to one person: their
+	// mail, their calendar, their chat, their files. An admin switches it
+	// on for the whole organization, once, and that is each person's consent.
+	CoversPersonal = "personal"
+	// CoversWorkspace names tools over a system a team uses. An admin
+	// installs it into one workspace, and the install is the consent.
+	CoversWorkspace = "workspace"
+)
+
 // What a job says of itself to the hub that installs it (GRF-5010).
 const (
 	// WorkEach runs a job at every time its person picked, work or not.
@@ -105,7 +116,10 @@ type Template struct {
 	Discipline string `yaml:"discipline"`
 	// Runs is how it runs: RunsItem, RunsWorkspace, RunsPersonal, or
 	// RunsLive. An item when left out.
-	Runs         string         `yaml:"runs"`
+	Runs string `yaml:"runs"`
+	// Covers is whose tools a live template names, CoversPersonal or
+	// CoversWorkspace. Only a live template says.
+	Covers       string         `yaml:"covers"`
 	Image        string         `yaml:"image"`
 	Model        string         `yaml:"model"`
 	Instructions string         `yaml:"instructions"`
@@ -178,6 +192,13 @@ type TemplateTool struct {
 	Product string   `yaml:"product"`
 	Scopes  []string `yaml:"scopes"`
 	Paths   []string `yaml:"paths"`
+	// Calls names each call past a read that an AsPerson tool may make,
+	// exactly: a method and a path, as `POST /v1.0/me/messages`, where `*`
+	// stands for one part of the path. A tool that names any makes no other
+	// call that is not a read, so a tool that writes a draft cannot send it.
+	// A call named here may be a read the product takes as a POST, on a
+	// tool that changes nothing.
+	Calls []string `yaml:"calls"`
 	// Action is the hub action an AsMachine tool calls through the door.
 	Action string `yaml:"action"`
 	// Changes says the tool changes something outside the hub; Undo that
@@ -211,24 +232,28 @@ func (t *Template) SettingsLine() string {
 // Reaches is what a run of the template can touch and how, as one text that
 // changes when any of it does (GRF-5016): its sandbox's hosts, each tool's
 // authority and what it may do, which acts wait, who hands it work, what it
-// is offered, its risks, its identity, how it runs, and its fence. Its
-// words, model, image, and limits are not reach.
+// is offered, its risks, its identity, how it runs, whose tools it names,
+// and its fence. Its words, model, image, and limits are not reach. What a
+// template may leave out is left out of the text, so a template that says
+// nothing new keeps the reach it had.
 func (t *Template) Reaches() string {
 	type tool struct {
 		ID, Authority, Product, Action string
 		Scopes, Paths                  []string
+		Calls                          []string `json:",omitempty"`
 		Changes, Undo, SendsOut        bool
 	}
 	r := struct {
 		Identity, Runs, Fence string
+		Covers                string `json:",omitempty"`
 		Hosts, WaitsFor       []string
 		Tools                 []tool
 		HandedBy              []Grant
 		Offered               Offered
 		Risks                 Risks
-	}{Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
+	}{Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
 	for _, x := range t.Tools {
-		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut})
+		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut})
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
@@ -315,6 +340,10 @@ func (t *Template) Job() bool { return t.Runs == RunsWorkspace || t.Runs == Runs
 // session, and runs no agent of its own (ORC-0063).
 func (t *Template) Live() bool { return t.Runs == RunsLive }
 
+// LivePersonal says a live template names one person's own tools, which
+// the organization's switch gives to everyone (ORC-0067).
+func (t *Template) LivePersonal() bool { return t.Live() && t.Covers == CoversPersonal }
+
 // Fenced says the template is a job that works in its person's own space,
 // whose agent's words stay with that person (GRF-5014).
 func (t *Template) Fenced() bool { return t.Job() && t.Fence == FenceOwn }
@@ -356,6 +385,8 @@ func (t *Template) check() error {
 		return fmt.Errorf("owner: the sign-in address of who answers for it")
 	case !slices.Contains(runsKinds, t.Runs):
 		return fmt.Errorf("runs %q: want %s", t.Runs, strings.Join(runsKinds, ", "))
+	case !t.Live() && t.Covers != "":
+		return fmt.Errorf("covers: only a template that runs %s says whose tools it names", RunsLive)
 	case t.Live():
 		return t.checkLive()
 	case t.Discipline != DisciplineChange && t.Discipline != DisciplineWork:
@@ -437,6 +468,8 @@ func (t *Template) check() error {
 // of what an agent of its own would need.
 func (t *Template) checkLive() error {
 	switch {
+	case t.Covers != CoversPersonal && t.Covers != CoversWorkspace:
+		return fmt.Errorf("covers %q: a template that runs %s says whose tools it names: %s, one person's own things, or %s, a system a team uses", t.Covers, t.Runs, CoversPersonal, CoversWorkspace)
 	case t.Discipline != "" || strings.TrimSpace(t.Image) != "" || strings.TrimSpace(t.Model) != "" || strings.TrimSpace(t.Instructions) != "":
 		return fmt.Errorf("runs %s: the hub's own agent calls its tools, so it names no discipline, image, model, or instructions", t.Runs)
 	case t.Budget != (TemplateBudget{}) || t.RunsPerPerson != 0 || t.Lives != 0 || t.Waits != 0:
@@ -454,8 +487,8 @@ func (t *Template) checkLive() error {
 	case t.HubTools():
 		return fmt.Errorf("runs %s: the hub's agent holds the hub's own tools, so no tool here calls the hub", t.Runs)
 	}
-	if err := checkGrants("release", t.Release); err != nil {
-		return err
+	if t.LivePersonal() && len(t.Fits) > 0 {
+		return fmt.Errorf("covers %s: the organization's switch gives it to everyone, so it names no fits", t.Covers)
 	}
 	for _, f := range t.Fits {
 		if !fitKind.MatchString(f) {
@@ -487,6 +520,9 @@ func (t *Template) checkTools() error {
 			if t.Identity == "" {
 				return fmt.Errorf("tool %s acts as the person, so identity names the template's agent at the sign-in provider", tool.ID)
 			}
+			if err := tool.checkCalls(); err != nil {
+				return err
+			}
 		case AsMachine:
 			if !actionID.MatchString(tool.Action) || tool.Product != "" || len(tool.Scopes) > 0 || len(tool.Paths) > 0 {
 				return fmt.Errorf("tool %s: a tool that acts as a machine identity names its hub action, and no product or scopes", tool.ID)
@@ -502,6 +538,9 @@ func (t *Template) checkTools() error {
 			}
 		default:
 			return fmt.Errorf("tool %s: authority %q: want %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub)
+		}
+		if tool.Authority != AsPerson && len(tool.Calls) > 0 {
+			return fmt.Errorf("tool %s: calls names what a tool that acts as the person may call at its product", tool.ID)
 		}
 		if tool.Undo && !tool.Changes {
 			return fmt.Errorf("tool %s: undo says what it changes can be undone, and it changes nothing", tool.ID)

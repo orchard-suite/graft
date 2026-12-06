@@ -49,6 +49,7 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"discipline": text("Discipline", "change: the desk for a repository, with every gate. work: does the work, proves each line it is done when, and a person accepts it."),
 			"runs": map[string]any{"type": "string", "title": "Runs", "enum": []string{program.RunsItem, program.RunsWorkspace, program.RunsPersonal, program.RunsLive},
 				"description": "How it runs: item, handed an item by a person; workspace, a workspace job an install fires; personal, a personal job an install fires for each person it names; live, tools the hub's own agent calls for a person who is there, with no agent, image, or sandbox of its own."},
+			"covers":   text("Covers", "Whose tools a live template names: personal, one person's own things, which an admin switches on for the whole organization; workspace, a system a team uses, which an admin installs into a workspace."),
 			"reach":    text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
 			"tools":    text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
 			"offered":  text("Offered on", "The work kinds whose items it may be handed."),
@@ -186,7 +187,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested strin
 	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "runs": t.Runs,
 		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state,
-		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence}
+		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "covers": t.Covers}
 	relations := map[string]any{}
 	// A live template names no model and no image: it has no agent.
 	if model := h.prog.ModelEntity(t.Model); model != "" && !t.Live() {

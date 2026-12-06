@@ -818,6 +818,16 @@ names no image, model, instructions, budget, or tests, because it has no
 agent of its own, and no tool that calls the hub, because the hub's agent
 already holds the hub's. It is a catalog entry, vetted like any other.
 
+A live template says whose tools it names (ORC-0067). `covers: workspace`
+names tools over a system a team uses: an admin installs it into one
+workspace, and the install is the consent of the people it names.
+`covers: personal` names tools over what belongs to one person, their
+mail, calendar, chat, and files: an admin switches it on for the whole
+organization once, with its version, and that is every person's consent.
+Nobody is asked one by one, and the admin switches it off the same way.
+A session holds the person's whole set: their personal tools, and the
+tools of each workspace template that covers them.
+
 **Open.** The hub tells Graft a session started, on the events port:
 
 ```json
@@ -842,12 +852,23 @@ token (`GET /api/v1/live/{id}`):
 }
 ```
 
-`grants` are the live templates the hub gives the person, each by the
-install that covers them. `version` 0 takes the version Graft serves.
-Graft reads each install back, as it does for a job: it must be of that
-template and workspace, of mode `live`, on, and name the person. The
-install is the consent. The catalog must also offer the person the
-template, so a version held for vetting serves only its vetting audience.
+`grants` are the live templates the hub gives the person. `version` 0
+takes the version Graft serves. A workspace template is named with the
+install that covers the person. Graft reads that install back, as it does
+for a job: it must be of that template and workspace, of mode `live`, on,
+and name the person. A personal template is named alone, as
+`{ "template": "mail" }`, and Graft reads the organization's switch back
+(`GET /api/v1/switches/{template}?person=`):
+
+```json
+{ "template": "mail", "version": 3, "on": true, "by": "admin@example.com", "covers": true }
+```
+
+The switch must be on, for the version Graft serves, and `covers` must say
+the person is one of the organization's. A new version of a personal
+template waits until the admin switches that version on. The catalog must
+also offer the person the template, so a version held for vetting serves
+only its vetting audience.
 A template that fails any of this is skipped, with why, and the session
 holds the rest. `hub` is what the hub declares of its own tools, the way
 a template does.
@@ -877,7 +898,10 @@ gate, with the secret: `GET /tools` and `POST /tools/<template>.<tool>/call`
 with `{ "inputs": { ... } }`, the same routes a sandbox's agent calls. A
 tool that acts as the person is called with a pass traded for their one
 grant, held to the tool's paths and methods. A machine tool goes through
-the hub's tool door, lent to the person. Nothing of a call is kept:
+the hub's tool door, lent to the person. Past a read, a tool that names
+its `calls` makes only those: the mail template's draft tool may
+`POST /v1.0/me/messages` and may not `POST /v1.0/me/messages/{id}/send`,
+whatever scopes the person's pass carries. Nothing of a call is kept:
 there is no request and no evidence, and Annals gets the call's shape. A
 live session's secret opens no model door and keeps no evidence.
 

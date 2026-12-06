@@ -85,6 +85,9 @@ type Tracker interface {
 	// Live reads a live session back from the hub: who it is for, whether
 	// they are still there, and the set it holds (ORC-0063).
 	Live(ctx context.Context, id string) (Live, error)
+	// Switch reads the organization's switch for a personal live template
+	// back from the hub, and whether it covers the person (ORC-0067).
+	Switch(ctx context.Context, template, person string) (Switch, error)
 }
 
 // MaxOptions is the most answers a question offers.

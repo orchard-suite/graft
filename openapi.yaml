@@ -562,9 +562,12 @@ paths:
         The Vantage hub says a person started its own agent, or that one
         turn they scheduled starts. Graft takes that as a hint: it reads
         the session back from the hub (`GET /api/v1/live/{id}`) with its
-        own token, and reads back each install the session names. It
-        holds a template only while that install is live, on, and names
-        the person, and the catalog offers them the template. A template
+        own token, and reads back the consent behind each template the
+        session names. It holds a workspace template only while its
+        install is live, on, and names the person, and a personal
+        template only while the organization's switch is on for the
+        version Graft serves and covers the person (ORC-0067). The
+        catalog must offer them the template either way. A template
         it cannot hold is skipped, with why, and the rest stands. The
         answer carries the session's secret, once: the hub's agent calls
         the session's tools on the gate's port with it. The three risks
