@@ -259,7 +259,7 @@ func (tool *TemplateTool) Brief() string {
 	if tool.Authority != AsPerson {
 		return tool.Description
 	}
-	return strings.TrimSpace(tool.Description + " When its product is an MCP server, send only the JSON-RPC request as `body` (with `method=POST`): Graft sets the MCP headers (MCP-Protocol-Version, Mcp-Method, Mcp-Name) from it, and adds the protocol version to `params._meta` when the body names none.")
+	return strings.TrimSpace(tool.Description + " When its product is an MCP server, send only the JSON-RPC request as `body` (with `method=POST`): Graft sets the MCP headers (MCP-Protocol-Version, Mcp-Method, Mcp-Name) from it, and the protocol version the server speaks in `params._meta` when the body names none. Call `tools/list` first: it names every tool the server offers and the arguments each takes, which the description may not.")
 }
 
 // PersonTools says a tool of the template acts as the person.
