@@ -752,6 +752,7 @@ func stillLeft(w *store.Work) []string {
 func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 	t := d.tickets(r)
 	if t == nil || store.Ended(r.State) || store.Working(r.State) {
+		d.log.Info("item not read: the run neither waits nor has an item", "request", r.ID, "state", r.State)
 		return nil
 	}
 	told, err := d.toldOn(ctx, r)
@@ -763,10 +764,12 @@ func (d *Desk) listenWork(ctx context.Context, r *store.Request) error {
 	if err != nil {
 		return fmt.Errorf("read the item: %w", err)
 	}
+	d.log.Info("item read", "request", r.ID, "item", item(r), "after", seen, "to", r.Seen, "words", len(words), "template", templateOf(r))
 	from := r.State
 	changed := false
 	for _, w := range words {
 		if told[w.Seen] {
+			d.log.Info("item note not taken: a run read it as it worked", "request", r.ID, "note", w.Ref)
 			continue
 		}
 		if w.Why != "" || !strings.EqualFold(w.Who, r.Person) {
@@ -878,6 +881,7 @@ func (d *Desk) pollWork(ctx context.Context, r *store.Request) error {
 	due := d.now().Sub(d.listened[r.ID]) >= listenEvery
 	d.mu.Unlock()
 	if due {
+		d.log.Info("item read on its poll", "request", r.ID, "item", item(r), "state", r.State)
 		if err := d.Listen(ctx, r.ID); err != nil {
 			return fmt.Errorf("read the item: %w", err)
 		}
