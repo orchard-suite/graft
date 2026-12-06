@@ -1,5 +1,11 @@
 # Changelog
 
+## [16.7.8](https://github.com/orchard-suite/graft/compare/v16.7.7...v16.7.8) (2026-12-06)
+
+### Bug Fixes
+
+* **graft:** name a work run's own item in its brief ([a8f1ad5](https://github.com/orchard-suite/graft/commit/a8f1ad582587d14e982a46ab822f3e20e0e2e380))
+
 ## [16.7.7](https://github.com/orchard-suite/graft/compare/v16.7.6...v16.7.7) (2026-12-06)
 
 ### Bug Fixes
