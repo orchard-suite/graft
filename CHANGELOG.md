@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.1.1](https://github.com/orchard-suite/graft/compare/v17.1.0...v17.1.1) (2026-12-07)
+
+### Bug Fixes
+
+* **graft:** a job agent's hub calls name the run ([11875ea](https://github.com/orchard-suite/graft/commit/11875ea3eecf00ba7cb694a6ef33ca36111f6e98))
+
 ## [17.1.0](https://github.com/orchard-suite/graft/compare/v17.0.0...v17.1.0) (2026-12-06)
 
 ### Features
