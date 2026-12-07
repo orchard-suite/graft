@@ -50,7 +50,7 @@ func (h *hubStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	body, _ := io.ReadAll(r.Body)
-	h.calls = append(h.calls, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization")+" "+r.Header.Get(vantage.InstallHeader)+" "+string(body))
+	h.calls = append(h.calls, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization")+" "+r.Header.Get(vantage.InstallHeader)+" "+r.Header.Get(vantage.RunHeader)+" "+r.Header.Get(vantage.RunKindHeader)+" "+string(body))
 	if r.Header.Get("Authorization") != "Bearer triage-token" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -143,6 +143,9 @@ func TestAWorkspaceJobWorksTheHubAsItsAgentInItsInstallsWorkspaceAndARefusedActI
 		}
 		if strings.Contains(c, "/installs") {
 			t.Errorf("a call outside the tool's paths reached the hub: %s", c)
+		}
+		if strings.Contains(c, "/api/v1/items") && !strings.Contains(c, "ins_3 job-ins_3-01 routine:ins_3 ") {
+			t.Errorf("a run's call that does not name its run and install: %s", c)
 		}
 		if strings.HasPrefix(c, "POST /api/v1/items/REQ-1/move") {
 			moves++

@@ -15,7 +15,8 @@ import (
 
 // A workspace job works the hub's items as its template's own agent
 // (GRF-5012). Its token reaches each workspace the template is installed
-// in, and only the gate holds it. Every call names the run's install, and
+// in, and only the gate holds it. Every call names the run's install and
+// the hub's run, and
 // the hub narrows the token to that install's workspace; before the run
 // starts, Graft asks the hub what the token reaches for the install and
 // runs nothing unless it is that workspace alone. An act the hub refuses
@@ -95,7 +96,7 @@ func (d *Desk) callAsHub(ctx context.Context, r *store.Request, t *program.Templ
 		text := "The hub refused this exact act earlier in this run: " + before + " It is not sent again. Do not try it another way; say in what is left that it was refused, and why."
 		return &ToolResult{State: "refused", Text: text}, "the hub refused this act before", nil
 	}
-	ans, err := door.Call(ctx, r.Job.Install, vantage.HubCall{Method: method, Path: at, Query: query, Body: body}, maxAnswer)
+	ans, err := door.Call(ctx, r.Job.Install, vantage.HubCall{Method: method, Path: at, Query: query, Body: body, Run: r.Job.Run}, maxAnswer)
 	if err != nil {
 		return &ToolResult{State: "failed", Text: "the hub did not answer: " + firstLine(err.Error())}, "", nil
 	}

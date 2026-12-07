@@ -25,9 +25,10 @@ import (
 const InstallHeader = "X-Vantage-Install"
 
 // RunHeader names the hub's run a call belongs to, and RunKindHeader says
-// it is a background run of an install (`routine:<install>`). A job's call
-// as its person carries both, so the hub holds the call to what the
-// install lets its runs do.
+// it is a background run of an install (`routine:<install>`). Every call a
+// job's run makes carries both, as its person or as its template's agent,
+// so the hub holds the call to what the install lets its runs do and
+// keeps what the run did as that run's (the acts on a person's Desk).
 const (
 	RunHeader     = "X-Vantage-Run"
 	RunKindHeader = "X-Vantage-Run-Kind"
@@ -53,6 +54,8 @@ type HubCall struct {
 	Path   string
 	Query  url.Values
 	Body   []byte
+	// Run is the hub's run the call belongs to; none for a call outside a run.
+	Run string
 }
 
 // HubAnswer is the hub's answer to a call: its status and body, and
@@ -141,6 +144,10 @@ func (a *Agent) Call(ctx context.Context, install string, c HubCall, max int64) 
 	req.Header.Set("Accept", "application/json")
 	if install != "" {
 		req.Header.Set(InstallHeader, install)
+	}
+	if c.Run != "" && install != "" {
+		req.Header.Set(RunHeader, c.Run)
+		req.Header.Set(RunKindHeader, "routine:"+install)
 	}
 	if c.Body != nil {
 		req.Header.Set("Content-Type", "application/json")
