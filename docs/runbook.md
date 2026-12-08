@@ -332,7 +332,12 @@ tests:
   workspace; a hub that does not is found before the run, which then ends
   failed and says so. The install's `acts` and `guidance` reach the run's
   brief: `suggest` tells the agent to change nothing itself. An act the
-  hub refuses is final for the run: the gate never sends it again.
+  hub refuses is final for the run: the gate never sends it again. A
+  call carries a file each way, at most 10 MB, and the agent never reads
+  its bytes: `graft tool call hub method=POST path=/items/REQ-1/files
+  query=name=page.html file=out/page.html` sends a file on the sandbox's
+  disk as the body, swept for secrets first, and `save=<path>` on a read
+  writes the answer to the disk and prints its size and type.
 
   ```yaml
   runs: workspace

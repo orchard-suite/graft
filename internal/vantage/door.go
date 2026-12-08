@@ -2,6 +2,7 @@ package vantage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,21 +49,26 @@ type Door interface {
 }
 
 // HubCall is one call to the hub's API: a method, a path under /api/v1,
-// its query, and a JSON body or none.
+// its query, and a body or none.
 type HubCall struct {
 	Method string
 	Path   string
 	Query  url.Values
 	Body   []byte
+	// Type is the body's content type; JSON when it names none.
+	Type string
+	// Accept is the content type asked for; JSON when it names none.
+	Accept string
 	// Run is the hub's run the call belongs to; none for a call outside a run.
 	Run string
 }
 
-// HubAnswer is the hub's answer to a call: its status and body, and
-// whether the body was cut.
+// HubAnswer is the hub's answer to a call: its status, its body and the
+// body's content type, and whether the body was cut.
 type HubAnswer struct {
 	Status    int
 	Body      []byte
+	Type      string
 	Truncated bool
 }
 
@@ -141,7 +147,7 @@ func (a *Agent) Call(ctx context.Context, install string, c HubCall, max int64) 
 		return HubAnswer{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+a.token)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", cmp.Or(c.Accept, "application/json"))
 	if install != "" {
 		req.Header.Set(InstallHeader, install)
 	}
@@ -150,7 +156,7 @@ func (a *Agent) Call(ctx context.Context, install string, c HubCall, max int64) 
 		req.Header.Set(RunKindHeader, "routine:"+install)
 	}
 	if c.Body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", cmp.Or(c.Type, "application/json"))
 	}
 	if c.Method != http.MethodGet && c.Method != http.MethodHead {
 		// The hub lands a write sent twice once.
@@ -165,7 +171,7 @@ func (a *Agent) Call(ctx context.Context, install string, c HubCall, max int64) 
 	if err != nil {
 		return HubAnswer{}, err
 	}
-	ans := HubAnswer{Status: res.StatusCode, Body: raw}
+	ans := HubAnswer{Status: res.StatusCode, Body: raw, Type: res.Header.Get("Content-Type")}
 	if int64(len(raw)) > max {
 		ans.Body, ans.Truncated = raw[:max], true
 	}

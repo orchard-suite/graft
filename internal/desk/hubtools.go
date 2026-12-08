@@ -2,6 +2,9 @@ package desk
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/sweep"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -91,16 +95,47 @@ func (d *Desk) callAsHub(ctx context.Context, r *store.Request, t *program.Templ
 	if why != "" {
 		return &ToolResult{State: "refused", Text: why}, why, nil
 	}
-	shape, _ := shapeOf(tool.ID, map[string]any{"method": method, "path": at, "query": query.Encode(), "body": string(body)})
+	call := vantage.HubCall{Method: method, Path: at, Query: query, Body: body, Run: r.Job.Run}
+	shaped := string(body)
+	if sent, why := fileSent(inputs["file"]); why != "" {
+		return &ToolResult{State: "refused", Text: why}, why, nil
+	} else if sent != nil {
+		if body != nil {
+			why := "a call sends a body or a file, never both"
+			return &ToolResult{State: "refused", Text: why}, why, nil
+		}
+		if kinds, _ := sweep.Scan(string(sent.data)); len(kinds) > 0 {
+			d.log.Warn("a job's file looked like it held a secret; not sent to the hub", "request", r.ID, "secrets", strings.Join(kinds, ","))
+			why := fmt.Sprintf("the file looked like it held a secret (%s), so it was not sent", strings.Join(kinds, ", "))
+			return &ToolResult{State: "refused", Text: why}, why, nil
+		}
+		sum := sha256.Sum256(sent.data)
+		call.Body, call.Type, shaped = sent.data, sent.kind, "file:"+hex.EncodeToString(sum[:])
+	}
+	save := inputs["save"] != nil && inputs["save"] != "" && inputs["save"] != false
+	max := int64(maxAnswer)
+	if save {
+		call.Accept, max = "*/*", maxWorkFile
+	}
+	shape, _ := shapeOf(tool.ID, map[string]any{"method": method, "path": at, "query": query.Encode(), "body": shaped})
 	if before, ok := d.refusedBefore(r, shape); ok {
 		text := "The hub refused this exact act earlier in this run: " + before + " It is not sent again. Do not try it another way; say in what is left that it was refused, and why."
 		return &ToolResult{State: "refused", Text: text}, "the hub refused this act before", nil
 	}
-	ans, err := door.Call(ctx, r.Job.Install, vantage.HubCall{Method: method, Path: at, Query: query, Body: body, Run: r.Job.Run}, maxAnswer)
+	ans, err := door.Call(ctx, r.Job.Install, call, max)
 	if err != nil {
 		return &ToolResult{State: "failed", Text: "the hub did not answer: " + firstLine(err.Error())}, "", nil
 	}
 	res := &ToolResult{State: "succeeded", Text: fmt.Sprintf("%d %s\n%s", ans.Status, http.StatusText(ans.Status), ans.Body), Truncated: ans.Truncated}
+	if save && ans.Status < 300 {
+		// The answer is a file for the sandbox's disk: the agent reads its size and type, never its bytes.
+		if ans.Truncated {
+			res.State, res.Text, res.Truncated = "failed", fmt.Sprintf("the answer is larger than %d MB, so it was not saved", maxWorkFile>>20), false
+			return res, "", nil
+		}
+		res.File = &ToolFile{Type: ans.Type, Data: base64.StdEncoding.EncodeToString(ans.Body)}
+		res.Text = fmt.Sprintf("%d %s\n%d bytes of %s", ans.Status, http.StatusText(ans.Status), len(ans.Body), ans.Type)
+	}
 	switch {
 	case slices.Contains(refusals, ans.Status):
 		why := fmt.Sprintf("%d %s: %s", ans.Status, http.StatusText(ans.Status), firstLine(string(ans.Body)))
@@ -112,4 +147,39 @@ func (d *Desk) callAsHub(ctx context.Context, r *store.Request, t *program.Templ
 		res.State = "failed"
 	}
 	return res, "", nil
+}
+
+// MaxToolFile is the largest file a hub tool's call carries either way.
+const MaxToolFile = maxWorkFile
+
+// sentFile is a file a call sends as its body.
+type sentFile struct {
+	data []byte
+	kind string
+}
+
+// fileSent is the file a call's `file` input carries, as the sandbox's
+// command packs it: its bytes in base64 and its content type, at most 10
+// MB. why says what is wrong with it; no file is nil.
+func fileSent(in any) (*sentFile, string) {
+	if in == nil || in == "" {
+		return nil, ""
+	}
+	f, ok := in.(map[string]any)
+	if !ok {
+		return nil, "file is a file on the sandbox's disk, sent by `graft tool call <id> file=<path>`"
+	}
+	text, _ := f["data"].(string)
+	data, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || len(data) == 0 {
+		return nil, "the file is empty or could not be read"
+	}
+	if len(data) > maxWorkFile {
+		return nil, fmt.Sprintf("the file is larger than %d MB", maxWorkFile>>20)
+	}
+	kind, _ := f["type"].(string)
+	if kind == "" {
+		kind = "application/octet-stream"
+	}
+	return &sentFile{data: data, kind: kind}, ""
 }

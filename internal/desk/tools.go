@@ -233,6 +233,17 @@ type ToolResult struct {
 	// Consent says a live session's call was refused because Graft holds
 	// no grant for its person: the hub sends them through the sign-in.
 	Consent bool `json:"consent,omitempty"`
+	// File is the answer's body where the call asked to save it: the
+	// sandbox's command writes it to disk, and the agent never reads it.
+	File *ToolFile `json:"file,omitempty"`
+}
+
+// ToolFile is a file that crosses between a sandbox and the hub in a hub
+// tool's call: its bytes in base64, and its content type.
+type ToolFile struct {
+	Name string `json:"name,omitempty"`
+	Type string `json:"type"`
+	Data string `json:"data"`
 }
 
 // CallTool calls one declared tool through the hub's door, lent to the

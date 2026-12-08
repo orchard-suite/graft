@@ -1,7 +1,9 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -62,7 +64,9 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request, req *store.R
 		Env    string         `json:"env"`
 		Inputs map[string]any `json:"inputs"`
 	}
-	if !readJSON(w, r, &in) {
+	// A hub tool's call may carry a file in base64, which runs a third longer than the file.
+	if err := json.NewDecoder(io.LimitReader(r.Body, int64(desk.MaxToolFile)/3*4+jsonMax)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "the body must be JSON")
 		return
 	}
 	res, err := s.desk.CallTool(r.Context(), req, r.PathValue("id"), in.Env, in.Inputs)
