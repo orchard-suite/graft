@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.2.0](https://github.com/orchard-suite/graft/compare/v17.1.3...v17.2.0) (2026-12-08)
+
+### Features
+
+* **graft:** carry a file each way on a hub call ([8a248eb](https://github.com/orchard-suite/graft/commit/8a248ebed3e213235430fed3825595e4d0854ad7))
+
 ## [17.1.3](https://github.com/orchard-suite/graft/compare/v17.1.2...v17.1.3) (2026-12-08)
 
 ### Bug Fixes
