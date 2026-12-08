@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const file = `
@@ -150,5 +151,34 @@ func TestALiveTemplateNeedsTheSenderThatOpensItsSessions(t *testing.T) {
 	t.Setenv("GRAFT_LIVE_SENDER", "vantage")
 	if c, err := FromEnv(); err != nil || c.LiveSender != "vantage" || !c.Program.Template("desk").Live() {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestTheIdleLimitStandsPastTheStartWait(t *testing.T) {
+	for name, tc := range map[string]struct {
+		start, idle string
+		want        time.Duration
+		refused     bool
+	}{
+		"the default":                            {want: 15 * time.Minute},
+		"a long start wait moves the default":    {start: "15m", want: 20 * time.Minute},
+		"a limit set longer than the start wait": {start: "15m", idle: "30m", want: 30 * time.Minute},
+		"a limit set inside the start wait":      {start: "15m", idle: "10m", refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set(t)
+			t.Setenv("GRAFT_SANDBOX_START_WAIT", tc.start)
+			t.Setenv("GRAFT_SANDBOX_IDLE", tc.idle)
+			c, err := FromEnv()
+			if tc.refused {
+				if err == nil {
+					t.Fatal("an idle limit inside the start wait was taken")
+				}
+				return
+			}
+			if err != nil || c.SandboxIdle != tc.want {
+				t.Fatalf("idle %s, %v; want %s", c.SandboxIdle, err, tc.want)
+			}
+		})
 	}
 }

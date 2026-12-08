@@ -299,11 +299,12 @@ func FromEnv() (Config, error) {
 	if c.SandboxLives, err = durationEnv("GRAFT_SANDBOX_LIVES", 24*time.Hour); err != nil {
 		return c, err
 	}
-	if c.SandboxIdle, err = durationEnv("GRAFT_SANDBOX_IDLE", 15*time.Minute); err != nil {
+	// A sandbox still starting for a live session is not idle: the
+	// default stands past the start wait.
+	if c.SandboxIdle, err = durationEnv("GRAFT_SANDBOX_IDLE", max(15*time.Minute, c.SandboxStartWait+5*time.Minute)); err != nil {
 		return c, err
 	}
 	if c.SandboxIdle <= c.SandboxStartWait {
-		// A sandbox still starting for a live session is not idle.
 		return c, fmt.Errorf("GRAFT_SANDBOX_IDLE (%s) must be longer than GRAFT_SANDBOX_START_WAIT (%s)", c.SandboxIdle, c.SandboxStartWait)
 	}
 	file := os.Getenv("GRAFT_PROGRAM_FILE")
