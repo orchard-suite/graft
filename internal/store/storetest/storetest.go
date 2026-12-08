@@ -150,23 +150,33 @@ func start() (string, func(), error) {
 		os.RemoveAll(dir)
 		return "", nil, fmt.Errorf("initdb: %v: %s", err, out)
 	}
-	pg := exec.Command(filepath.Join(bin, "postgres"), "-D", data, "-k", dir, "-c", "listen_addresses=", "-c", "fsync=off",
+	// The server ends with the process that started it. A test that panics
+	// or is killed runs no stop, and each server left behind keeps a shared
+	// memory segment, of which a machine has few. The shell holds the server
+	// until its standard input closes, which a dead test process's does.
+	pg := exec.Command("/bin/sh", "-c", `"$0" "$@" & pid=$!; cat >/dev/null; kill -INT $pid 2>/dev/null; wait $pid`,
+		filepath.Join(bin, "postgres"), "-D", data, "-k", dir, "-c", "listen_addresses=", "-c", "fsync=off",
 		"-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=300")
 	pg.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	logf, _ := os.Create(filepath.Join(dir, "postgres.log"))
 	pg.Stdout, pg.Stderr = logf, logf
+	held, err := pg.StdinPipe()
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", nil, err
+	}
 	if err := pg.Start(); err != nil {
 		os.RemoveAll(dir)
 		return "", nil, err
 	}
 	stop := func() {
-		_ = pg.Process.Signal(syscall.SIGINT)
+		_ = held.Close()
 		done := make(chan struct{})
 		go func() { _ = pg.Wait(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
-			_ = pg.Process.Kill()
+			_ = syscall.Kill(-pg.Process.Pid, syscall.SIGKILL)
 		}
 		logf.Close()
 		os.RemoveAll(dir)
