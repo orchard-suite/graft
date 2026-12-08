@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.1.2](https://github.com/orchard-suite/graft/compare/v17.1.1...v17.1.2) (2026-12-08)
+
+### Bug Fixes
+
+* **graft:** end sandboxes no session holds ([15ab692](https://github.com/orchard-suite/graft/commit/15ab6921ea23a0462089ec4e15227cdcadad946a))
+
 ## [17.1.1](https://github.com/orchard-suite/graft/compare/v17.1.0...v17.1.1) (2026-12-07)
 
 ### Bug Fixes
