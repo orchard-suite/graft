@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.1.3](https://github.com/orchard-suite/graft/compare/v17.1.2...v17.1.3) (2026-12-08)
+
+### Bug Fixes
+
+* **graft:** idle limit default clears start wait ([690d570](https://github.com/orchard-suite/graft/commit/690d570d6f803bddf08896ad92434b851d09306b))
+
 ## [17.1.2](https://github.com/orchard-suite/graft/compare/v17.1.1...v17.1.2) (2026-12-08)
 
 ### Bug Fixes
