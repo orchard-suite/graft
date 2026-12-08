@@ -781,7 +781,7 @@ func newFixtureOf(t *testing.T, programFile string) *fixture {
 		t.Fatal(err)
 	}
 	st := storetest.Open(t)
-	cfg := config.Config{Program: prog, WorkDir: t.TempDir(), RepoDir: t.TempDir(), BuildRounds: 2, PipelineWait: time.Minute,
+	cfg := config.Config{Program: prog, WorkDir: t.TempDir(), RepoDir: t.TempDir(), BuildRounds: 2, PipelineWait: time.Minute, SandboxIdle: 15 * time.Minute,
 		HandleURL: "http://127.0.0.1:1", ScreenModel: "s", InvestigateModel: "i", BuildModel: "b", PublicURL: "https://graft.example.com", ConsentReturn: []string{"https://vantage.example.com"}}
 	srv := httptest.NewServer((&workspace.Server{Root: cfg.WorkDir}).Handler())
 	t.Cleanup(srv.Close)

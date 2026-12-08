@@ -99,6 +99,10 @@ type Config struct {
 	SandboxNamespace string
 	SandboxPort      int
 	SandboxStartWait time.Duration
+	// SandboxIdle is how long a sandbox Graft asked for may stand with no
+	// session of the leading Graft holding it and no waiting run keeping
+	// it, before Graft ends it (GRF-1004).
+	SandboxIdle time.Duration
 	// With the starter kind, each sandbox is a run of a job action the
 	// hub's job starter starts (ORY-4005): SandboxStarter names the
 	// starter's source, SandboxJobTemplate the starter's template for
@@ -294,6 +298,13 @@ func FromEnv() (Config, error) {
 	}
 	if c.SandboxLives, err = durationEnv("GRAFT_SANDBOX_LIVES", 24*time.Hour); err != nil {
 		return c, err
+	}
+	if c.SandboxIdle, err = durationEnv("GRAFT_SANDBOX_IDLE", 15*time.Minute); err != nil {
+		return c, err
+	}
+	if c.SandboxIdle <= c.SandboxStartWait {
+		// A sandbox still starting for a live session is not idle.
+		return c, fmt.Errorf("GRAFT_SANDBOX_IDLE (%s) must be longer than GRAFT_SANDBOX_START_WAIT (%s)", c.SandboxIdle, c.SandboxStartWait)
 	}
 	file := os.Getenv("GRAFT_PROGRAM_FILE")
 	if file == "" {

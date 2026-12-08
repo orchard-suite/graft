@@ -140,6 +140,9 @@ type Desk struct {
 	open map[string]*Box
 	// secrets are the secret of each open box's session.
 	secrets map[string]string
+	// loose are the sandboxes open for no request, by their id at the
+	// sandbox service: a template's tests.
+	loose map[string]bool
 	// listened is when each waiting request's ticket was last read for
 	// comments.
 	listened map[string]time.Time
@@ -160,6 +163,9 @@ type Desk struct {
 	// mcpVersions is the protocol version each MCP server a person tool
 	// calls said it speaks, by its URL.
 	mcpVersions map[string]string
+	// workers are the goroutines Serve started that may hold a sandbox:
+	// each request's worker, and an admin's asked tests.
+	workers sync.WaitGroup
 	// testing is held while a template's tests run, so two passes never
 	// open the same test sandbox at once.
 	testing sync.Mutex
@@ -168,7 +174,7 @@ type Desk struct {
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
-		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, listened: map[string]time.Time{}, runs: map[string]*live{}, mcpVersions: map[string]string{},
+		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, loose: map[string]bool{}, listened: map[string]time.Time{}, runs: map[string]*live{}, mcpVersions: map[string]string{},
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}, refused: map[string]map[string]string{}}
 }
 

@@ -1,0 +1,103 @@
+package desk
+
+import (
+	"context"
+	"time"
+)
+
+// A sandbox outlives its session only when the Graft that held it stopped
+// before the session did: a rollout, a crash, a lost lead. Nothing then
+// hands it work, and only its run's ceiling would end it. The leading
+// Graft ends each one that no session of its own holds and no waiting run
+// keeps, once it has stood past the idle limit (GRF-1004).
+
+// Standing is a sandbox Graft asked for that still stands: its id at the
+// sandbox service, and when it was asked for.
+type Standing struct {
+	ID    string
+	Asked time.Time
+}
+
+// Strays is a sandbox service that can list the sandboxes Graft asked it
+// for that still stand, and end one. A service that cannot leaves this
+// out, and what it leaves behind ends at its run's ceiling.
+type Strays interface {
+	Standing(ctx context.Context) ([]Standing, error)
+	EndStray(ctx context.Context, id, why string) error
+}
+
+// strayWhy is what a sandbox's run says when Graft ends it as a stray.
+const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
+
+// held are the sandboxes this Graft's sessions hold now, by their id at the
+// sandbox service: each request's open box, and a template test's.
+func (d *Desk) held() map[string]bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[string]bool{}
+	for _, box := range d.open {
+		if box.Run != "" {
+			out[box.Run] = true
+		}
+	}
+	for id := range d.loose {
+		out[id] = true
+	}
+	return out
+}
+
+// holdLoose and letGoLoose keep a sandbox held for no request: a
+// template's tests.
+func (d *Desk) holdLoose(id string) {
+	if id == "" {
+		return
+	}
+	d.mu.Lock()
+	d.loose[id] = true
+	d.mu.Unlock()
+}
+
+func (d *Desk) letGoLoose(id string) {
+	d.mu.Lock()
+	delete(d.loose, id)
+	d.mu.Unlock()
+}
+
+// EndStrays ends every sandbox Graft asked for that nothing holds: no
+// session of this Graft, and no waiting run that keeps it suspended
+// (GRF-1002). One younger than the idle limit is left, since a session may
+// still be opening it. It answers how many it ended.
+func (d *Desk) EndStrays(ctx context.Context) int {
+	s, ok := d.boxes.(Strays)
+	if !ok {
+		return 0
+	}
+	standing, err := s.Standing(ctx)
+	if err != nil {
+		d.log.Warn("standing sandboxes not read; reading again on the next pass", "error", err)
+		return 0
+	}
+	if len(standing) == 0 {
+		return 0
+	}
+	kept, err := d.store.SuspendedSandboxes(ctx)
+	if err != nil {
+		d.log.Warn("suspended sandboxes not read; ending none this pass", "error", err)
+		return 0
+	}
+	held := d.held()
+	before := d.now().Add(-d.cfg.SandboxIdle)
+	ended := 0
+	for _, sb := range standing {
+		if held[sb.ID] || kept[sb.ID] || sb.Asked.After(before) {
+			continue
+		}
+		if err := s.EndStray(ctx, sb.ID, strayWhy); err != nil {
+			d.log.Error("stray sandbox not ended", "sandbox", sb.ID, "error", err)
+			continue
+		}
+		ended++
+		d.log.Warn("stray sandbox ended", "sandbox", sb.ID, "asked", sb.Asked, "idle", d.cfg.SandboxIdle)
+	}
+	return ended
+}

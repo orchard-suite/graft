@@ -79,6 +79,16 @@ func newCluster(t *testing.T) (*Kubernetes, *cluster) {
 			}
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write(raw)
+		case r.Method == http.MethodGet && r.URL.Path == base:
+			// A list answers the pods that carry the label it selects.
+			var items []map[string]any
+			for n, pod := range c.pods {
+				labels, _ := pod["metadata"].(map[string]any)["labels"].(map[string]any)
+				if _, ok := labels[r.URL.Query().Get("labelSelector")]; ok {
+					items = append(items, map[string]any{"metadata": map[string]any{"name": n, "creationTimestamp": "2026-01-02T03:04:05Z"}})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		case r.Method == http.MethodGet && c.pods[name] != nil && c.status != "":
 			_, _ = w.Write([]byte(c.status))
 		case r.Method == http.MethodGet && c.pods[name] != nil:
@@ -288,5 +298,33 @@ func TestTheEngineReachesTheModelThroughTheGateWithItsSessionsSecret(t *testing.
 	}
 	if a := pod["metadata"].(map[string]any)["annotations"].(map[string]any); a["graft.reach"] != "registry.npmjs.org" {
 		t.Fatalf("annotations %v", a)
+	}
+}
+
+func TestThePodsGraftMadeStandUntilAStrayOneIsDeleted(t *testing.T) {
+	k, c := newCluster(t)
+	ctx := context.Background()
+	box, err := k.Open(ctx, desk.BoxFor{Request: "abc", Stage: "investigate", Key: "graft-abc-investigate", Home: filepath.Join(c.work, "requests", "abc")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box.Run != "graft-abc-investigate" {
+		t.Fatalf("box run %q, want the pod's name", box.Run)
+	}
+	c.mu.Lock()
+	c.pods["not-graft"] = map[string]any{"metadata": map[string]any{"name": "not-graft", "labels": map[string]any{"app": "other"}}}
+	c.mu.Unlock()
+	got, err := k.Standing(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "graft-abc-investigate" || got[0].Asked.IsZero() {
+		t.Fatalf("standing %v, want Graft's one pod", got)
+	}
+	if err := k.EndStray(ctx, "graft-abc-investigate", "nobody held it"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := k.Standing(ctx); len(got) != 0 {
+		t.Fatalf("standing after the end %v", got)
 	}
 }

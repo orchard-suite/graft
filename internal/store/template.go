@@ -106,3 +106,22 @@ func (s *Store) SetActs(ctx context.Context, id string, acts []Act) error {
 	_, err = s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{work,acts}', $2::jsonb) WHERE id = $1 AND doc ? 'work'`, id, jsonText(raw))
 	return err
 }
+
+// SuspendedSandboxes names the sandbox runs that waiting runs keep
+// suspended (GRF-1002), so nothing ends one as a stray (GRF-1004).
+func (s *Store) SuspendedSandboxes(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.query(ctx, `SELECT doc->'work'->'suspended'->'held'->>'run' FROM requests WHERE doc->'work'->'suspended'->'held' ? 'run'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

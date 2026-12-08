@@ -178,6 +178,10 @@ func container(pod map[string]any, name string) (map[string]any, error) {
 }
 
 // podName is the pod for one session of one request.
+// requestLabel names the request a sandbox pod is for; every pod Graft
+// makes carries it.
+const requestLabel = "graft.request"
+
 func podName(f desk.BoxFor) string { return "graft-" + f.Request + "-" + f.Stage }
 
 // manifest is the pod for one session: the estate's manifest with its name,
@@ -201,7 +205,7 @@ func (k *Kubernetes) manifest(f desk.BoxFor, token string) (map[string]any, erro
 	if labels == nil {
 		labels = map[string]any{}
 	}
-	labels["graft.request"], labels["graft.stage"] = f.Request, f.Stage
+	labels[requestLabel], labels["graft.stage"] = f.Request, f.Stage
 	meta["labels"] = labels
 	pod["metadata"] = meta
 	spec, _ := pod["spec"].(map[string]any)
@@ -383,5 +387,37 @@ func (k *Kubernetes) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error)
 	ws := workspace.NewClient(address(st.Status.PodIP, k.Port))
 	ws.Token = token
 	k.Log.Info("sandbox open", "pod", name, "stage", f.Stage)
-	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: k.WorkDir}, Timed: true, Close: shut}, nil
+	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: k.WorkDir}, Timed: true, Run: name, Close: shut}, nil
+}
+
+var _ desk.Strays = (*Kubernetes)(nil)
+
+// Standing lists the sandbox pods Graft made that still stand, by name
+// (GRF-1004).
+func (k *Kubernetes) Standing(ctx context.Context) ([]desk.Standing, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name              string    `json:"name"`
+				CreationTimestamp time.Time `json:"creationTimestamp"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if _, err := k.call(ctx, http.MethodGet, k.pods()+"?labelSelector="+requestLabel, nil, &list); err != nil {
+		return nil, err
+	}
+	out := make([]desk.Standing, 0, len(list.Items))
+	for _, p := range list.Items {
+		out = append(out, desk.Standing{ID: p.Metadata.Name, Asked: p.Metadata.CreationTimestamp})
+	}
+	return out, nil
+}
+
+// EndStray deletes a sandbox pod no session holds.
+func (k *Kubernetes) EndStray(ctx context.Context, name, why string) error {
+	if err := k.remove(ctx, name); err != nil {
+		return err
+	}
+	k.Log.Info("sandbox shut", "pod", name, "why", why)
+	return nil
 }

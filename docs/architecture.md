@@ -187,6 +187,14 @@ runs none, or the shared kind.
   sweep does the same past the snapshot's end and stalls the run
   (`pollWork`). A run's ceiling, its template's `lives` and `waits` and an
   hour, ends it should Graft not.
+- **Strays** (GRF-1004). A service that can list the sandboxes Graft asked
+  it for implements `desk.Strays`: the starter lists the running runs of
+  Graft's sandbox actions, and the pod adapter its pods labelled
+  `graft.request`. When a Graft takes the lead, and every five minutes
+  after, `EndStrays` (`strays.go`) ends each one that no session of its
+  own holds (an open box, or a template's tests) and no waiting run keeps
+  suspended, once it has stood past `GRAFT_SANDBOX_IDLE`. A stopping Graft
+  waits for its workers, so their sessions shut their sandboxes first.
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's

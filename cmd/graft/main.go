@@ -246,35 +246,39 @@ func serve(log *slog.Logger) error {
 	// Every copy answers the ports. Only the copy that holds the lead runs
 	// the background work: the workers, the sweeps, and what Graft
 	// declares to the suite (ORC-3002).
-	go st.Lead(ctx, log, func(ctx context.Context) {
-		var wg sync.WaitGroup
-		run := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
-		// What Graft declares to the suite: its lanes to the hub, its
-		// notice kinds and its heartbeat to the incident desk. Each is
-		// tried again until it lands; requests are worked meanwhile.
-		run(func() { declare(ctx, log, "lane actions", h.DeclareLanes) })
-		run(func() { declare(ctx, log, "requests in the catalog", d.ShowAll) })
-		run(func() { declare(ctx, log, "agent templates in the catalog", d.DeclareTemplates) })
-		if starter != nil {
-			run(func() { declare(ctx, log, "sandbox actions", starter.Declare) })
-		}
-		run(func() { every(ctx, log, "catalog heartbeat", 30*time.Minute, h.Alive) })
-		if incidents != nil {
-			run(func() {
-				declare(ctx, log, "notice kinds", func(ctx context.Context) error { return incidents.DeclareKinds(ctx, desk.Kinds) })
-			})
-			// A Graft that stops is noticed at the incident desk.
-			run(func() {
-				every(ctx, log, "incident desk heartbeat", time.Minute, func(ctx context.Context) error { return incidents.Heartbeat(ctx, "graft", 5*time.Minute) })
-			})
-		}
-		run(func() { d.Serve(ctx) })
-		if cfg.OTLPEndpoint != "" {
-			p := &telemetry.Pusher{Endpoint: cfg.OTLPEndpoint, Every: cfg.MetricsEvery, Store: st, Log: log, HTTP: &http.Client{Timeout: 15 * time.Second}}
-			run(func() { p.Run(ctx) })
-		}
-		wg.Wait()
-	})
+	led := make(chan struct{})
+	go func() {
+		defer close(led)
+		st.Lead(ctx, log, func(ctx context.Context) {
+			var wg sync.WaitGroup
+			run := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
+			// What Graft declares to the suite: its lanes to the hub, its
+			// notice kinds and its heartbeat to the incident desk. Each is
+			// tried again until it lands; requests are worked meanwhile.
+			run(func() { declare(ctx, log, "lane actions", h.DeclareLanes) })
+			run(func() { declare(ctx, log, "requests in the catalog", d.ShowAll) })
+			run(func() { declare(ctx, log, "agent templates in the catalog", d.DeclareTemplates) })
+			if starter != nil {
+				run(func() { declare(ctx, log, "sandbox actions", starter.Declare) })
+			}
+			run(func() { every(ctx, log, "catalog heartbeat", 30*time.Minute, h.Alive) })
+			if incidents != nil {
+				run(func() {
+					declare(ctx, log, "notice kinds", func(ctx context.Context) error { return incidents.DeclareKinds(ctx, desk.Kinds) })
+				})
+				// A Graft that stops is noticed at the incident desk.
+				run(func() {
+					every(ctx, log, "incident desk heartbeat", time.Minute, func(ctx context.Context) error { return incidents.Heartbeat(ctx, "graft", 5*time.Minute) })
+				})
+			}
+			run(func() { d.Serve(ctx) })
+			if cfg.OTLPEndpoint != "" {
+				p := &telemetry.Pusher{Endpoint: cfg.OTLPEndpoint, Every: cfg.MetricsEvery, Store: st, Log: log, HTTP: &http.Client{Timeout: 15 * time.Second}}
+				run(func() { p.Run(ctx) })
+			}
+			wg.Wait()
+		})
+	}()
 
 	site := web.New(st, d, prog, log, version, cfg.PublicURL)
 	site.WithSandbox(cfg.Sandbox)
@@ -342,8 +346,20 @@ func serve(log *slog.Logger) error {
 	// is an error, not a half-served Graft.
 	err = <-errs
 	stop()
+	// The lead's work lets go before the process ends, so each open
+	// session shuts its sandbox and ends its run (GRF-1004).
+	select {
+	case <-led:
+	case <-time.After(letGoWithin):
+		log.Warn("the lead did not let go in time; its sandboxes end when the next Graft leads", "within", letGoWithin)
+	}
 	return err
 }
+
+// letGoWithin is how long a stopping Graft waits for its sessions to shut:
+// inside the pod's grace period, which is 30 seconds unless the estate
+// sets more.
+const letGoWithin = 20 * time.Second
 
 // gate builds the sign-in provider and the seal the gate trades a person's
 // consent with (GRF-2009), each nil where the estate set none.

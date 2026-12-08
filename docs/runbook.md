@@ -989,6 +989,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `kubernetes`: where the pods are made |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `kubernetes`: the workspace's port in the pod |
 | `GRAFT_SANDBOX_START_WAIT` | `5m` | With `kubernetes` or `starter`: how long a sandbox may take to be ready |
+| `GRAFT_SANDBOX_IDLE` | `15m` | With `kubernetes` or `starter`: how long a sandbox Graft asked for may stand with no session holding it and no waiting run keeping it, before the leading Graft ends it (GRF-1004). Longer than `GRAFT_SANDBOX_START_WAIT`. With `kubernetes`, every pod labelled `graft.request` in the namespace is this Graft's |
 | `GRAFT_WORKSPACE_URL` | `http://127.0.0.1:8090` | With `shared`: where the runner reaches the workspace |
 | `GRAFT_WORKSPACE_LISTEN` | `127.0.0.1:8090` | Where `graft workspace` listens. Graft sets it in a sandbox pod |
 | `GRAFT_WORKSPACE_TOKEN` | | The bearer token `graft workspace` asks for. Graft sets it in a sandbox pod; never set it yourself |

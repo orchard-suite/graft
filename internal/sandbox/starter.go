@@ -31,6 +31,7 @@ type Runs interface {
 	EndRun(ctx context.Context, id string, failed bool, summary string) error
 	SuspendRun(ctx context.Context, id string) error
 	ResumeRun(ctx context.Context, id string) error
+	StandingRuns(ctx context.Context, action string) ([]hub.StandingRun, error)
 }
 
 // Starter gets each session's sandbox from the hub's job starter
@@ -69,7 +70,10 @@ type Starter struct {
 	resolve func(ctx context.Context, host string) ([]string, error)
 }
 
-var _ desk.Suspends = (*Starter)(nil)
+var (
+	_ desk.Suspends = (*Starter)(nil)
+	_ desk.Strays   = (*Starter)(nil)
+)
 
 // action is the job action a session's sandbox is a run of.
 func (s *Starter) action(template string) string {
@@ -77,6 +81,38 @@ func (s *Starter) action(template string) string {
 		return s.Prog.SandboxAction("")
 	}
 	return s.Prog.SandboxAction(template)
+}
+
+// actions are every sandbox action Graft declares: its own sessions', and
+// each agent template's.
+func (s *Starter) actions() []string {
+	out := []string{s.action("")}
+	for _, t := range s.Prog.Agents {
+		out = append(out, s.action(t.Name))
+	}
+	return out
+}
+
+// Standing lists the runs of Graft's sandbox actions that have not ended
+// (GRF-1004).
+func (s *Starter) Standing(ctx context.Context) ([]desk.Standing, error) {
+	var out []desk.Standing
+	for _, action := range s.actions() {
+		runs, err := s.Runs.StandingRuns(ctx, action)
+		if err != nil {
+			return nil, fmt.Errorf("the runs of %s: %w", action, err)
+		}
+		for _, r := range runs {
+			out = append(out, desk.Standing{ID: r.ID, Asked: r.Asked})
+		}
+	}
+	return out, nil
+}
+
+// EndStray ends a sandbox's run that no session holds; its starter then
+// deletes the sandbox.
+func (s *Starter) EndStray(ctx context.Context, id, why string) error {
+	return s.Runs.EndRun(ctx, id, true, why)
 }
 
 // Declare puts each sandbox's job action on the hub: one for Graft's own

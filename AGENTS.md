@@ -54,7 +54,10 @@ never restate it.
   run that waits for its person suspends its own sandbox where the
   service can, and resumes the same one; the snapshot belongs to that run,
   ends with it or with the template's wait, and a run with none starts a
-  new sandbox from the files it kept (GRF-1002).
+  new sandbox from the files it kept (GRF-1002). A sandbox no session holds
+  and no waiting run keeps is ended by the leading Graft past
+  `GRAFT_SANDBOX_IDLE`, and a stopping Graft lets its sessions shut
+  first (GRF-1004).
 - The runner never runs a command in an agent's clone. The workspace runs
   those commands; it holds no credential. The runner reads only the files
   the investigator writes (the verdict, the plan, and a reply), as data:

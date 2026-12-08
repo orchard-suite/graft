@@ -37,6 +37,7 @@ type fakeStarter struct {
 }
 
 type fakeRun struct {
+	action         string
 	sandbox, state string
 	reads          int
 	srv            *httptest.Server
@@ -59,10 +60,22 @@ func (f *fakeStarter) AskSandbox(_ context.Context, action, entity, person strin
 	defer f.mu.Unlock()
 	id := fmt.Sprintf("run%d", len(f.asked)+1)
 	f.asked = append(f.asked, fmt.Sprintf("%s %s %s %v %v", action, entity, person, inputs["request"], inputs["stage"]))
-	run := &fakeRun{sandbox: "starting", state: "running"}
+	run := &fakeRun{action: action, sandbox: "starting", state: "running"}
 	f.sandboxAt(run)
 	f.runs[id] = run
 	return id, nil
+}
+
+func (f *fakeStarter) StandingRuns(_ context.Context, action string) ([]hub.StandingRun, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []hub.StandingRun
+	for id, run := range f.runs {
+		if run.action == action && run.state == "running" {
+			out = append(out, hub.StandingRun{ID: id, Asked: time.Unix(1, 0)})
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeStarter) SandboxRun(_ context.Context, id string) (hub.SandboxRun, error) {
@@ -166,7 +179,9 @@ tests: [{ task: Say hi., expect: [hi] }]
 	f := &fakeStarter{runs: map[string]*fakeRun{}, work: t.TempDir()}
 	t.Cleanup(func() {
 		for _, r := range f.runs {
-			r.srv.Close()
+			if r.srv != nil {
+				r.srv.Close()
+			}
 		}
 	})
 	s := &Starter{Runs: f, Prog: prog, Source: "job-starter", Template: "graft", Image: "registry.example.com/graft:10", StartWait: 5 * time.Second,
@@ -294,5 +309,38 @@ func TestEachSandboxsJobActionIsDeclaredForItsStarter(t *testing.T) {
 	if writer.ID != "graft_acme_sandbox_writer" || writer.Template != "graft-writer" || writer.Image != "registry.example.com/agents/writer:2" ||
 		writer.Blueprints[0] != "agent_template" || writer.Ceiling != 27*time.Hour {
 		t.Errorf("writer %+v", writer)
+	}
+}
+
+func TestTheStarterListsGraftsStandingSandboxesAndEndsAStray(t *testing.T) {
+	s, f := newStarter(t)
+	ctx := context.Background()
+	for _, tmpl := range []string{"", "writer"} {
+		if _, err := s.Open(ctx, desk.BoxFor{Request: "abc", Stage: "work", Template: tmpl, For: "lead@example.com", Entity: "agent_template:writer"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.mu.Lock()
+	f.runs["other"] = &fakeRun{action: "someone_elses", state: "running"}
+	f.mu.Unlock()
+	got, err := s.Standing(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, sb := range got {
+		ids[sb.ID] = true
+	}
+	if len(got) != 2 || !ids["run1"] || !ids["run2"] {
+		t.Fatalf("standing %v, want Graft's own two runs and no other action's", got)
+	}
+	if err := s.EndStray(ctx, "run1", "nobody held it"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.ended) != 1 || f.ended[0] != "run1 failed=true nobody held it" {
+		t.Fatalf("ended %q", f.ended)
+	}
+	if got, _ := s.Standing(ctx); len(got) != 1 || got[0].ID != "run2" {
+		t.Fatalf("standing after the end %v", got)
 	}
 }

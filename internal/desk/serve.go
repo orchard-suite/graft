@@ -232,7 +232,9 @@ func (d *Desk) Tick(ctx context.Context) {
 		d.active[r.ID] = true
 		d.jobs[r.ID] = r.Job
 		d.mu.Unlock()
+		d.workers.Add(1)
 		go func(id string) {
+			defer d.workers.Done()
 			defer func() {
 				d.mu.Lock()
 				delete(d.active, id)
@@ -284,16 +286,23 @@ func (d *Desk) PollAll(ctx context.Context) {
 
 // Serve runs the desk until the context ends: workers on ready requests,
 // waiting requests read again, each repository's tools kept in step with
-// its main branch, and captured context dropped when it is old.
+// its main branch, sandboxes nothing holds ended, and captured context
+// dropped when it is old.
 func (d *Desk) Serve(ctx context.Context) {
 	work, wait, tools, tidy := time.NewTicker(3*time.Second), time.NewTicker(30*time.Second), time.NewTicker(5*time.Minute), time.NewTicker(time.Hour)
 	defer work.Stop()
 	defer wait.Stop()
 	defer tools.Stop()
 	defer tidy.Stop()
+	// A Graft that stopped before its sessions did may have left their
+	// sandboxes standing: the one that leads now ends them (GRF-1004).
+	d.EndStrays(ctx)
 	d.SyncAllTools(ctx)
 	d.KeepTemplates(ctx)
 	d.expire(ctx)
+	// A worker's session shuts its sandbox as it ends: Serve returns only
+	// once each has (GRF-1004).
+	defer d.workers.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -307,6 +316,7 @@ func (d *Desk) Serve(ctx context.Context) {
 		case <-d.hints:
 			d.SweepItems(ctx)
 		case <-tools.C:
+			d.EndStrays(ctx)
 			d.SyncAllTools(ctx)
 			d.KeepTemplates(ctx)
 		case <-tidy.C:

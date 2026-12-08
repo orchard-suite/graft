@@ -295,6 +295,9 @@ func (d *Desk) runWork(ctx context.Context, r *store.Request, log io.Writer) err
 func (d *Desk) resumeOrEnter(ctx context.Context, r *store.Request, t *program.Template, log io.Writer) (bool, error) {
 	held := r.Work.Suspended
 	r.Work.Suspended = nil
+	if held != nil {
+		defer d.letGoLoose(held.Held["run"])
+	}
 	s, ok := d.boxes.(Suspends)
 	if held != nil && ok {
 		secret, err := d.openSession(ctx, r.ID)
@@ -346,10 +349,13 @@ func (d *Desk) suspend(ctx context.Context, r *store.Request, t *program.Templat
 	if box.Timed {
 		d.sandboxEvent(ctx, r, store.SandboxSuspend, d.now().UTC(), box.Run)
 	}
-	// The sandbox stays, suspended; its session ends with the stage.
+	// The sandbox stays, suspended; its session ends with the stage. It
+	// stays held until the run that keeps it is saved, and while this
+	// Graft runs (GRF-1004).
 	d.mu.Lock()
 	delete(d.open, r.ID)
 	d.mu.Unlock()
+	d.holdLoose(box.Run)
 	fmt.Fprintf(log, "suspended the sandbox until %s\n", r.Work.Suspended.Until.Format(time.RFC3339))
 	d.note(ctx, r, r.State, "suspended the run's sandbox while it waits")
 }
@@ -368,6 +374,7 @@ func (d *Desk) dropSnapshot(ctx context.Context, r *store.Request) {
 	}
 	// A suspended sandbox ran no time since its suspend; its end closes it.
 	d.sandboxEvent(ctx, r, store.SandboxEnd, d.now().UTC(), r.Work.Suspended.Held["run"])
+	d.letGoLoose(r.Work.Suspended.Held["run"])
 	r.Work.Suspended = nil
 }
 

@@ -136,3 +136,30 @@ func (h *Hub) SuspendRun(ctx context.Context, id string) error {
 func (h *Hub) ResumeRun(ctx context.Context, id string) error {
 	return h.machine.Call(ctx, http.MethodPost, "/v1/action-runs/"+url.PathEscape(id)+"/resume", map[string]any{}, nil)
 }
+
+// StandingRun is a run of a sandbox's action that has not ended, and when
+// it was asked.
+type StandingRun struct {
+	ID    string
+	Asked time.Time
+}
+
+// StandingRuns lists the runs of a sandbox's action that have not ended,
+// so Graft can end those no session holds (GRF-1004).
+func (h *Hub) StandingRuns(ctx context.Context, action string) ([]StandingRun, error) {
+	var page struct {
+		Runs []struct {
+			ID        string    `json:"id"`
+			CreatedAt time.Time `json:"createdAt"`
+		} `json:"runs"`
+	}
+	q := url.Values{"action": {action}, "state": {"running"}, "limit": {"500"}}
+	if err := h.machine.Call(ctx, http.MethodGet, "/v1/action-runs?"+q.Encode(), nil, &page); err != nil {
+		return nil, err
+	}
+	out := make([]StandingRun, 0, len(page.Runs))
+	for _, r := range page.Runs {
+		out = append(out, StandingRun{ID: r.ID, Asked: r.CreatedAt})
+	}
+	return out, nil
+}

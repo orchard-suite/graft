@@ -194,7 +194,9 @@ func (d *Desk) TestAsked(ctx context.Context) {
 	if next == nil || !d.testing.TryLock() {
 		return
 	}
+	d.workers.Add(1)
 	go func(a store.TestAsk) {
+		defer d.workers.Done()
 		defer d.testing.Unlock()
 		t := d.prog.Template(a.Name)
 		if t == nil || t.Version != a.Version || t.Live() {
@@ -282,7 +284,11 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 			return fail(err)
 		}
 	}
-	defer box.Close(context.WithoutCancel(ctx))
+	d.holdLoose(box.Run)
+	defer func() {
+		box.Close(context.WithoutCancel(ctx))
+		d.letGoLoose(box.Run)
+	}()
 	dir := filepath.Join(home, "work")
 	if _, err := box.WS.Run(ctx, io.Discard, cmdMkdir(d.cfg.WorkDir, filepath.Join(dir, outDir))); err != nil {
 		return fail(err)
