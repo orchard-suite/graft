@@ -273,6 +273,41 @@ func TestAWorkspaceJobRunsForWhoTurnedItOnAndLendsItsToolsToThem(t *testing.T) {
 	}
 }
 
+// A job's run has no item, so a file its agent leaves in out/ has nowhere
+// to go: the run ends as it would have, and its end says the file stayed.
+func TestAJobsOutFilesStayInItsSandboxAndItsEndSaysSo(t *testing.T) {
+	fx, _ := jobFixture(t)
+	ctx := context.Background()
+	src := strings.NewReplacer("name: goals", "name: tidy", "runs: personal", "runs: workspace", "identity: agent-goals\n", "").Replace(goals)
+	src = src[:strings.Index(src, "- { id: files")] + "- { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up. }\n" + strings.Replace(src[strings.Index(src, "risks:"):], "waits_for: [send-mail]\n", "", 1)
+	tmpl, err := program.ParseTemplate([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.d.prog.Agents = []*program.Template{tmpl}
+	_ = fx.st.PutTemplateTest(ctx, store.TemplateTest{Name: "tidy", Version: 1, Passed: true})
+	fx.vantage.PutInstall(vantage.Install{ID: "ins_2", Template: "tidy", Workspace: "sales", Mode: vantage.ModeWorkspace, On: true, By: "owner@example.com"}, nil)
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, filepath.Join(dir, "..", ReportDir), OutDir+"/page.html", "<p>Done.</p>")
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Tidied."})
+		return nil
+	}
+	r, _, err := fx.d.Fire(ctx, Fired{Event: "e1", Install: "ins_2", Template: "tidy", Workspace: "sales", Mode: vantage.ModeWorkspace, Run: "job-ins_2-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r = fx.work(r); r.State != store.StateDone {
+		t.Fatalf("ended %s", r.State)
+	}
+	runs, err := fx.st.Runs(ctx, r.ID)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("the job's runs: %v %v", runs, err)
+	}
+	if left := strings.Join(runs[len(runs)-1].Left, "\n"); !strings.Contains(left, "a job's run has no item") {
+		t.Errorf("the run's end does not say its file stayed: %q", left)
+	}
+}
+
 func TestJobsTakeSlotsOfTheirOwnSoADaysJobsHoldUpNoRequest(t *testing.T) {
 	fx, _ := jobFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())

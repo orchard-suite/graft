@@ -34,8 +34,9 @@ func (d *Desk) outDir(r *store.Request) string { return filepath.Join(d.reportDi
 
 // takeOut carries each file the run's agent left in out/ to the item, with
 // the checks a work run's files get, and names the one that is its summary
-// page. A file left off is named on the run with why. It runs once the
-// agent has stopped and before the sandbox shuts.
+// page. A file left off is named on the run with why, and a run with no
+// item carries none. It runs once the agent has stopped and before the
+// sandbox shuts.
 func (d *Desk) takeOut(ctx context.Context, r *store.Request, log io.Writer) {
 	lv := d.running(r.ID)
 	if lv == nil {
@@ -60,6 +61,13 @@ func (d *Desk) takeOut(ctx context.Context, r *store.Request, log io.Writer) {
 		fmt.Fprintf(log, "carried none of %d files from out/: a fenced job's files stay in its sandbox\n", len(names))
 		lv.change(func(run *store.Run) {
 			run.Left = append(run.Left, "out/: a fenced job's files stay in its sandbox; its report goes in its person's own space")
+		})
+		return
+	}
+	if r.Ticket == nil || r.Ticket.Item == "" {
+		fmt.Fprintf(log, "carried none of %d files from out/: a job's run has no item to put them on\n", len(names))
+		lv.change(func(run *store.Run) {
+			run.Left = append(run.Left, "out/: a job's run has no item, so its files stay in its sandbox; a job puts a file on an item through its hub tool")
 		})
 		return
 	}
