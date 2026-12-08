@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -44,7 +45,12 @@ type hubStub struct {
 	mu    sync.Mutex
 	wide  bool
 	calls []string
+	// files are the files the hub was sent: each one's type, name, and bytes.
+	files []string
 }
+
+// pngBytes stand for a picture: bytes that are not text.
+var pngBytes = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff}
 
 func (h *hubStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
@@ -62,6 +68,12 @@ func (h *hubStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ws = append(ws, map[string]string{"slug": "finance"})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"workspaces": ws})
+	case r.URL.Path == "/api/v1/items/REQ-1/files/f1":
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	case r.URL.Path == "/api/v1/items/REQ-1/files" && r.Method == http.MethodPost:
+		h.files = append(h.files, r.Header.Get("Content-Type")+" "+r.URL.Query().Get("name")+" "+string(body))
+		_, _ = io.WriteString(w, `{"id":"f2"}`)
 	case r.URL.Path == "/api/v1/items/REQ-1/move" && strings.Contains(string(body), "ready"):
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"error":"only a person accepts work into ready"}`)
@@ -194,5 +206,62 @@ func TestAJobSuggestsUnlessItsInstallLetsItActAndGuidanceLosesItsSecrets(t *test
 	brief := jobBrief(r, fx.d.prog.Agents[0])
 	if !strings.Contains(brief, "`acts: suggest`") || !strings.Contains(brief, "Change no item's labels") {
 		t.Errorf("the brief: %s", brief)
+	}
+}
+
+func TestAJobsHubToolCarriesAFileEachWayAndTheAgentNeverReadsItsBytes(t *testing.T) {
+	fx, h := triageFixture(t, "")
+	ctx := context.Background()
+	page := "<!doctype html><title>Prices</title><p>Prices answer from a cache.</p>"
+	file := func(data string) map[string]any {
+		return map[string]any{"name": "page.html", "type": "text/html", "data": base64.StdEncoding.EncodeToString([]byte(data))}
+	}
+	var saved, sent, both, secret, shaped *ToolResult
+	fx.rt.work = func(dir, prompt string) error {
+		saved = fx.agentCalls(dir, "hub", map[string]any{"path": "/items/REQ-1/files/f1", "save": true})
+		sent = fx.agentCalls(dir, "hub", map[string]any{"method": "POST", "path": "/items/REQ-1/files", "query": "name=page.html", "file": file(page)})
+		both = fx.agentCalls(dir, "hub", map[string]any{"method": "POST", "path": "/items/REQ-1/files", "query": "name=page.html", "file": file(page), "body": `{"a":1}`})
+		secret = fx.agentCalls(dir, "hub", map[string]any{"method": "POST", "path": "/items/REQ-1/files", "query": "name=key.html", "file": file("token: ghp_" + strings.Repeat("a", 36))})
+		shaped = fx.agentCalls(dir, "hub", map[string]any{"method": "POST", "path": "/items/REQ-1/files", "query": "name=page.html", "file": "/tmp/page.html"})
+		writeEvidence(t, dir, workOut{Finished: true, Summary: "Made the page."})
+		return nil
+	}
+	r, _, err := fx.d.Fire(ctx, firedTriage("job-ins_3-04"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.d.Run(ctx, r.ID)
+	if saved == nil || saved.State != "succeeded" || saved.File == nil || saved.File.Type != "image/png" || saved.File.Data != base64.StdEncoding.EncodeToString(pngBytes) {
+		t.Fatalf("the saved answer: %+v", saved)
+	}
+	if !strings.Contains(saved.Text, "10 bytes of image/png") || strings.Contains(saved.Text, "PNG") {
+		t.Errorf("the agent reads the answer's size and type, never its bytes: %q", saved.Text)
+	}
+	if sent.State != "succeeded" || sent.File != nil || !strings.Contains(sent.Text, `{"id":"f2"}`) {
+		t.Errorf("the sent file: %+v", sent)
+	}
+	if both.State != "refused" || !strings.Contains(both.Text, "never both") {
+		t.Errorf("a body and a file: %+v", both)
+	}
+	if secret.State != "refused" || !strings.Contains(secret.Text, "looked like it held a secret") {
+		t.Errorf("a file with a secret: %+v", secret)
+	}
+	if shaped.State != "refused" || !strings.Contains(shaped.Text, "graft tool call <id> file=<path>") {
+		t.Errorf("a file that is only a path: %+v", shaped)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.files) != 1 || h.files[0] != "text/html page.html "+page {
+		t.Errorf("the hub was sent %v", h.files)
+	}
+	// What the run keeps of the saved answer is its line, never the file.
+	kept, _ := fx.st.Evidence(ctx, r.ID)
+	if len(kept) == 0 {
+		t.Error("the run kept no evidence of its calls")
+	}
+	for _, e := range kept {
+		if strings.Contains(e.Body, base64.StdEncoding.EncodeToString(pngBytes)) || strings.Contains(e.Body, "PNG") {
+			t.Errorf("the run kept the file's bytes as evidence: %q", e.Body)
+		}
 	}
 }

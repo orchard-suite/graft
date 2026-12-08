@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -70,7 +72,8 @@ func callHandle(method, path string, in, out any) error {
 		return fmt.Errorf("Graft did not answer: %w", err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	// An answer may carry a file in base64, which runs a third longer than the file.
+	raw, err := io.ReadAll(io.LimitReader(res.Body, int64(desk.MaxToolFile)/3*4+(1<<20)))
 	if err != nil {
 		return err
 	}
@@ -88,7 +91,11 @@ func callHandle(method, path string, in, out any) error {
 
 const toolUsage = `usage:
   graft tool list
-  graft tool call <id> [--env production|nonproduction] [name=value ...]`
+  graft tool call <id> [--env production|nonproduction] [name=value ...]
+
+A tool that calls the hub also takes a file each way, at most 10 MB:
+  file=<path>   send this file as the call's body
+  save=<path>   write the answer to this file; only its size and type are printed`
 
 // asksHelp says whether an agent asked a command for its usage. The
 // usage is answered here: a help flag is never sent to Graft.
@@ -135,6 +142,10 @@ func toolCommand(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		save, err := packFiles(inputs)
+		if err != nil {
+			return err
+		}
 		var res desk.ToolResult
 		if err := callHandle(http.MethodPost, "/tools/"+url.PathEscape(id)+"/call", map[string]any{"env": env, "inputs": inputs}, &res); err != nil {
 			return err
@@ -144,6 +155,16 @@ func toolCommand(args []string, out io.Writer) error {
 			fmt.Fprintln(out, "The answer was cut; this is its head.")
 		}
 		fmt.Fprintln(out, strings.TrimRight(res.Text, "\n"))
+		if res.File != nil {
+			data, err := base64.StdEncoding.DecodeString(res.File.Data)
+			if err != nil {
+				return errors.New("the answer's file could not be read")
+			}
+			if err := os.WriteFile(save, data, 0o644); err != nil {
+				return fmt.Errorf("the answer could not be saved to %s: %w", save, err)
+			}
+			fmt.Fprintf(out, "saved to %s\n", save)
+		}
 		return nil
 	}
 	return errors.New(toolUsage)
@@ -200,4 +221,33 @@ func evidenceCommand(args []string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "evidence %d\n", res.Evidence)
 	return nil
+}
+
+// packFiles turns a call's file inputs into what the gate takes: `file`,
+// a path on this disk, becomes the file's bytes in base64 with its type,
+// and `save`, the path the answer is written to, becomes a yes. It
+// answers the path to save to, or none.
+func packFiles(inputs map[string]any) (save string, err error) {
+	if path, ok := inputs["file"].(string); ok && path != "" {
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", fmt.Errorf("file=%s: no such file", path)
+		}
+		if info.Size() > desk.MaxToolFile {
+			return "", fmt.Errorf("file=%s is larger than %d MB", path, desk.MaxToolFile>>20)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("file=%s could not be read", path)
+		}
+		kind := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+		if kind == "" {
+			kind = http.DetectContentType(data)
+		}
+		inputs["file"] = desk.ToolFile{Name: filepath.Base(path), Type: kind, Data: base64.StdEncoding.EncodeToString(data)}
+	}
+	if path, ok := inputs["save"].(string); ok && path != "" {
+		save, inputs["save"] = path, true
+	}
+	return save, nil
 }

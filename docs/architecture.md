@@ -616,7 +616,11 @@ that agent, and the hub names a person's note by their sign-in.
   (`door.go`) the gate alone calls: `confined` (`hubtools.go`) checks the
   hub narrows it to the run's install before the run, and `callAsHub`
   names the install on every call and keeps what the hub refused, so the
-  same act is never sent twice in a run (GRF-5012).
+  same act is never sent twice in a run (GRF-5012). A call's `file`
+  input is a file the sandbox's `graft tool call` read from its disk,
+  swept and sent as the body; `save` hands the answer back as a file the
+  command writes to the disk, and the evidence keeps its size and type
+  alone.
 - **One seam.** `Hear` (`hear.go`) takes what changed on Graft's items,
   as `vantage.Change`s: the sweep calls it with the feed after its mark,
   and a subscriber to the estate's broker calls it the same way, with each

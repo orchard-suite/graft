@@ -273,7 +273,7 @@ func jobBrief(r *store.Request, t *program.Template) string {
 		for _, tool := range t.Tools {
 			fmt.Fprintf(&b, "- `%s`: %s", tool.ID, tool.Brief())
 			if tool.Authority == program.AsHub {
-				fmt.Fprintf(&b, " It calls the hub's API as you, %s's own agent: inputs `method` (GET unless it changes something), `path` under /api/v1 (one of %s), `query` as name=value pairs joined by &, and `body` as JSON.", t.Name, strings.Join(tool.Paths, ", "))
+				fmt.Fprintf(&b, " It calls the hub's API as you, %s's own agent: inputs `method` (GET unless it changes something), `path` under /api/v1 (one of %s), `query` as name=value pairs joined by &, and `body` as JSON. A file crosses without you reading it: `file=<path>` sends a file on your disk as the body in place of `body`, and `save=<path>` writes the answer to your disk and prints only its size and type.", t.Name, strings.Join(tool.Paths, ", "))
 			}
 			if t.ActWaits(&tool) {
 				b.WriteString(" Its every act waits for a person, and a job has nobody to ask, so a call that acts is refused. Say so in what is left.")

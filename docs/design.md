@@ -779,7 +779,13 @@ for secrets. An act the hub refuses is kept as evidence and is final for
 the run: the gate refuses the same call again without sending it, and
 the agent writes it in what is left, so the run ends failed and says
 why. Who may do what on an item stays the hub's to judge on every call:
-a move only a person may make is refused there.
+a move only a person may make is refused there. A call may carry a file
+each way, at most 10 MB: the sandbox's command reads a file from its
+disk and the gate sends it as the body, after the same sweep for secrets
+a run's handed-in files get, or the gate hands the hub's answer back for
+the command to write to the disk. The agent reads the file's size and
+type and never its bytes, so a picture or a page costs it no context,
+and the sandbox still holds no token and reaches nothing but the gate.
 
 **A job's run** is a work run with no item. Its agent is told what fired
 it and whom it works for, and writes what it did, what is left, and what
