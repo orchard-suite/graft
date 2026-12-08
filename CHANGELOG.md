@@ -1,5 +1,12 @@
 # Changelog
 
+## [17.2.1](https://github.com/orchard-suite/graft/compare/v17.2.0...v17.2.1) (2026-12-08)
+
+### Bug Fixes
+
+* **graft:** keep a job's out files in its sandbox ([d21a3aa](https://github.com/orchard-suite/graft/commit/d21a3aae6e2effcee8036d1682f217b6674ca0d5))
+* **graft:** a test database ends with its tests ([843c673](https://github.com/orchard-suite/graft/commit/843c673dafb9c65bdb2a827d3a58eb8189cbe21c))
+
 ## [17.2.0](https://github.com/orchard-suite/graft/compare/v17.1.3...v17.2.0) (2026-12-08)
 
 ### Features
