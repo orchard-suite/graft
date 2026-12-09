@@ -16,6 +16,7 @@ import (
 
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
+	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -491,7 +492,8 @@ func TestEachPassWritesEveryTemplateAgainThoughNoneWasTested(t *testing.T) {
 	ctx := context.Background()
 	fx.d.KeepTemplates(ctx)
 	fx.d.KeepTemplates(ctx)
-	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false"}
+	// Each pass writes every entry before its tests and after them.
+	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false", "brief-writer@2 tested=passed vet=false", "brief-writer@2 tested=passed vet=false"}
 	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
 	}
@@ -505,7 +507,7 @@ func TestAFailedTestSaysWhyOnItsCatalogEntry(t *testing.T) {
 	}
 	fx.d.KeepTemplates(context.Background())
 	last := fx.hub.templates[len(fx.hub.templates)-1]
-	if last != "brief-writer@2 tested=failed: task 1 lacked hello vet=true" {
+	if last != "brief-writer@2 tested=failed: task 1 lacked hello vet=false" {
 		t.Fatalf("entry written: %s", last)
 	}
 }
@@ -588,8 +590,12 @@ func TestATestTheSandboxCouldNotRunIsNoResultAndRunsAgain(t *testing.T) {
 	}
 	ctx := context.Background()
 	fx.d.KeepTemplates(ctx)
-	if res, err := fx.st.TemplateTest(ctx, "brief-writer", 2); err != nil || res != nil {
+	// Why it could not start is kept for every copy, as no result.
+	if res, err := fx.st.TemplateTest(ctx, "brief-writer", 2); err != nil || res.Ran() || res.Passed || !strings.Contains(res.Unstarted, "404 Unknown action") {
 		t.Fatalf("a sandbox that would not open was kept as the version's test: %+v %v", res, err)
+	}
+	if last := fx.hub.templates[len(fx.hub.templates)-1]; !strings.Contains(last, "tested=not yet run: the last try could not start: ask the sandbox's run: orrery: 404") {
+		t.Fatalf("entry written: %s", last)
 	}
 	boxes.fail = false
 	fx.d.KeepTemplates(ctx)
@@ -785,4 +791,52 @@ func TestATemplateSetAsideSaysWhyOnItsEntryAndOneOfItsNameThatRunsKeepsItsOwn(t 
 	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
 	}
+}
+
+// A template whose tests cannot start for a piece of the estate's setup
+// lists it on its entry, the starter's template it starts from and every
+// other piece with it, and a refused hand-off says why on any copy
+// (GRF-6010).
+func TestATemplateThatLacksItsSetupSaysWhichPieceOnItsEntryAndInARefusal(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	fx.d.cfg.Sandbox, fx.d.cfg.SandboxJobTemplate, fx.d.cfg.SandboxStarterSource = config.SandboxStarter, "graft", "job-starter"
+	opens := fx.d.boxes
+	fx.d.boxes = unready{LacksAccess}
+	ctx := context.Background()
+	fx.d.KeepTemplates(ctx)
+	e := fx.hub.entries["brief-writer"]
+	if e.Sandbox != "graft-work" {
+		t.Fatalf("the entry's sandbox %q", e.Sandbox)
+	}
+	for _, want := range []string{
+		"**missing**: the action `graft_acme_sandbox_agents` lets this Graft's machine token ask it, with no approval",
+		"**not checked yet**: the job starter `job-starter` has the template `graft-work`",
+		"**found**: its agent signs in with the token in",
+		"The last try could not start: the hub holds the run for an approval",
+	} {
+		if !strings.Contains(e.Setup, want) {
+			t.Errorf("the setup lacks %q:\n%s", want, e.Setup)
+		}
+	}
+	key, r := fx.hand("lead@example.com")
+	if r != nil || !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "its tests: not yet run: the last try could not start: the hub holds the run for an approval") {
+		t.Fatalf("the refusal does not say why: %+v %v", r, fx.vantage.Item(key).Notes)
+	}
+	// Once its sandbox starts, every piece it checks is found.
+	fx.d.boxes = opens
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Hello there.")
+		return nil
+	}
+	fx.d.KeepTemplates(ctx)
+	if e := fx.hub.entries["brief-writer"]; strings.Contains(e.Setup, "missing") || strings.Contains(e.Setup, "could not start") {
+		t.Fatalf("after its tests ran:\n%s", e.Setup)
+	}
+}
+
+// unready is a sandbox service that lacks a piece of the estate's setup.
+type unready struct{ lacks string }
+
+func (u unready) Open(context.Context, BoxFor) (*Box, error) {
+	return nil, &Unready{Lacks: u.lacks, Err: errors.New("the hub holds the run for an approval")}
 }

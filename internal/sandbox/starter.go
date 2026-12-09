@@ -32,6 +32,7 @@ type Runs interface {
 	SuspendRun(ctx context.Context, id string) error
 	ResumeRun(ctx context.Context, id string) error
 	StandingRuns(ctx context.Context, action string) ([]hub.StandingRun, error)
+	Withdraw(ctx context.Context, id, reason string) error
 }
 
 // Starter gets each session's sandbox from the hub's job starter
@@ -45,14 +46,15 @@ type Runs interface {
 // and one record of runs.
 //
 // Graft's own sessions are runs of one action, on its repositories'
-// blueprints; each agent template's are runs of an action of its own, on
-// the template's entry, starting the engine from the template's image.
+// blueprints; every agent template's are runs of one other action, on the
+// template's entry, which names the starter's template and the image
+// (GRF-6010).
 type Starter struct {
 	Runs Runs
 	Prog *program.Program
 	// Source is the starter's source at the hub, and Template the starter's
-	// template Graft's own sessions start from; a template's start from
-	// Template-<template>.
+	// template Graft's own sessions start from; an agent template's start
+	// from Template-<discipline>, or the one it names (GRF-6010).
 	Source   string
 	Template string
 	// Image is the image Graft's own sessions' engine starts from.
@@ -75,22 +77,18 @@ var (
 	_ desk.Strays   = (*Starter)(nil)
 )
 
-// action is the job action a session's sandbox is a run of.
+// action is the job action a session's sandbox is a run of: Graft's own
+// sessions', or the one every agent template's sandbox is (GRF-6010).
 func (s *Starter) action(template string) string {
 	if template == "" {
-		return s.Prog.SandboxAction("")
+		return s.Prog.SandboxAction()
 	}
-	return s.Prog.SandboxAction(template)
+	return s.Prog.AgentSandboxAction()
 }
 
-// actions are every sandbox action Graft declares: its own sessions', and
-// each agent template's.
+// actions are every sandbox action Graft declares.
 func (s *Starter) actions() []string {
-	out := []string{s.action("")}
-	for _, t := range s.Prog.Agents {
-		out = append(out, s.action(t.Name))
-	}
-	return out
+	return []string{s.Prog.SandboxAction(), s.Prog.AgentSandboxAction()}
 }
 
 // Standing lists the runs of Graft's sandbox actions that have not ended
@@ -132,15 +130,22 @@ func (s *Starter) Declare(ctx context.Context) error {
 		Blueprints:  bps, Starter: s.Source, Template: s.Template, Image: s.Image, Ceiling: s.Lives}); err != nil {
 		return err
 	}
+	// Every agent template's sandbox is a run of one action, on the
+	// template's entry, which names the starter's template and the image in
+	// fields only Graft's source writes (GRF-6010). Its ceiling is the
+	// longest any template's run may live and wait; Graft and the stray
+	// sweep end a run sooner (GRF-1004).
+	var ceiling time.Duration
 	for _, t := range s.Prog.Agents {
-		if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.action(t.Name), Title: fmt.Sprintf("Graft %s: a sandbox for %s", s.Prog.Name, t.Name),
-			Description: fmt.Sprintf("One sandbox for one run of the agent template %s, which Graft asks for as itself, drives, suspends while the run waits for its person, and ends. It holds no credential.", t.Name),
-			Blueprints:  []string{program.TemplateBlueprint}, Starter: s.Source, Template: s.Template + "-" + t.Name, Image: t.Image,
-			Ceiling: t.RunLives() + t.RunWaits() + time.Hour}); err != nil {
-			return err
-		}
+		ceiling = max(ceiling, t.RunLives()+t.RunWaits()+time.Hour)
 	}
-	return nil
+	if ceiling == 0 {
+		ceiling = s.Lives
+	}
+	return s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.AgentSandboxAction(), Title: fmt.Sprintf("Graft %s: an agent template's sandbox", s.Prog.Name),
+		Description: "One sandbox for one run of an agent template, which Graft asks for as itself, drives, suspends while the run waits for its person, and ends. The template's entry names the starter's template and the image. It holds no credential.",
+		Blueprints:  []string{program.TemplateBlueprint}, Starter: s.Source, Template: "{{ entity.fields." + hub.SandboxField + " }}", Image: "{{ entity.fields." + hub.SandboxImageField + " }}",
+		Ceiling: ceiling})
 }
 
 // await reads a run until its sandbox is ready, and answers its address.
@@ -156,8 +161,14 @@ func (s *Starter) await(ctx context.Context, id string) (string, error) {
 		switch {
 		case err != nil && wait.Err() == nil:
 			s.Log.Warn("sandbox run not read; reading again", "run", id, "error", err)
+		case err == nil && run.Awaits():
+			// A run held for an approval never starts by itself: Graft's
+			// token must ask it with none (GRF-6010).
+			return "", &desk.Unready{Lacks: desk.LacksAccess, Err: errors.New("the hub holds the sandbox's run for an approval: give its action access that lets this Graft's machine token ask it, with no approval")}
 		case err == nil && run.Over():
-			return "", fmt.Errorf("the sandbox's run ended %s: %s", run.State, run.Summary)
+			// Ended before its sandbox was ready: the starter's word on
+			// its template or its image.
+			return "", &desk.Unready{Lacks: desk.LacksStarter, Err: fmt.Errorf("the sandbox's run ended %s: %s", run.State, run.Summary)}
 		case err == nil && run.Sandbox == "ready" && run.Address != "":
 			return run.Address, nil
 		}
@@ -248,6 +259,9 @@ func (s *Starter) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
 		return nil, errors.New("a sandbox's run is on an entity: the session names none")
 	}
 	id, err := s.Runs.AskSandbox(ctx, s.action(f.Template), f.Entity, f.For, map[string]any{"request": f.Request, "stage": f.Stage})
+	if errors.Is(err, hub.ErrMayNotAsk) {
+		return nil, &desk.Unready{Lacks: desk.LacksAccess, Err: err}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("ask the sandbox's run: %w", err)
 	}
@@ -257,6 +271,14 @@ func (s *Starter) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
 		}
 	}
 	address, err := s.await(ctx, id)
+	var unready *desk.Unready
+	if errors.As(err, &unready) && unready.Lacks == desk.LacksAccess {
+		// Nobody approves a sandbox: the run is withdrawn, not left to wait.
+		if werr := s.Runs.Withdraw(context.WithoutCancel(ctx), id, "Graft asks a sandbox only with no approval"); werr != nil {
+			s.Log.Error("sandbox run not withdrawn", "run", id, "error", werr)
+		}
+		return nil, err
+	}
 	if err != nil {
 		end(true, "the sandbox was not ready")
 		return nil, fmt.Errorf("sandbox run %s: %w", id, err)

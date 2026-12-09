@@ -124,6 +124,12 @@ never restate it.
   why, a version's tests that could not start say why there too, and a
   run's entry lists each call refused it. Graft never grants itself the
   access a template lacks (GRF-6009).
+- A template asks the estate only for grants: every template's sandbox
+  is a run of one action, from its discipline's starter template unless
+  it names its own, and its entry's `setup` lists each piece it needs,
+  found or missing. Why its tests could not start is kept in the store,
+  and a refusal says it. A test never waits on an approval and never
+  holds the lead's main loop (GRF-6010).
 - A template says how it runs: handed an item, a workspace job, a
   personal job, or live. Where a job runs is the hub's install, never the
   template's. An install's fired event is a hint: `Fire` reads the

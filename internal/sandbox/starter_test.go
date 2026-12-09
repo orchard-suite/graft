@@ -31,9 +31,19 @@ type fakeStarter struct {
 	runs     map[string]*fakeRun
 	ended    []string
 	// fail ends each run before it is ready; noSuspend refuses a suspend;
-	// snapshotFails fails each suspend on its way.
-	fail, noSuspend, snapshotFails bool
-	work                           string
+	// snapshotFails fails each suspend on its way; awaits holds each run
+	// for an approval; mayNot refuses Graft's token the action.
+	fail, noSuspend, snapshotFails, awaits, mayNot bool
+	work                                           string
+	withdrawn                                      []string
+}
+
+func (f *fakeStarter) Withdraw(_ context.Context, id, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.withdrawn = append(f.withdrawn, id+" "+reason)
+	f.runs[id].state = "cancelled"
+	return nil
 }
 
 type fakeRun struct {
@@ -58,9 +68,15 @@ func (f *fakeStarter) DeclareSandbox(_ context.Context, a hub.SandboxAction) err
 func (f *fakeStarter) AskSandbox(_ context.Context, action, entity, person string, inputs map[string]any) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.mayNot {
+		return "", fmt.Errorf("%w %s: give that action access: 403", hub.ErrMayNotAsk, action)
+	}
 	id := fmt.Sprintf("run%d", len(f.asked)+1)
 	f.asked = append(f.asked, fmt.Sprintf("%s %s %s %v %v", action, entity, person, inputs["request"], inputs["stage"]))
 	run := &fakeRun{action: action, sandbox: "starting", state: "running"}
+	if f.awaits {
+		run.state = "awaiting"
+	}
 	f.sandboxAt(run)
 	f.runs[id] = run
 	return id, nil
@@ -196,7 +212,7 @@ func TestEachSandboxIsARunTheStarterStartsAndGraftEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "graft_acme_sandbox_writer agent_template:writer lead@example.com abc work"; len(f.asked) != 1 || f.asked[0] != want {
+	if want := "graft_acme_sandbox_agents agent_template:writer lead@example.com abc work"; len(f.asked) != 1 || f.asked[0] != want {
 		t.Fatalf("asked %q", f.asked)
 	}
 	if box.Address != "127.0.0.1" || box.Held["run"] != "run1" || box.Held["token"] == "" {
@@ -306,7 +322,9 @@ func TestEachSandboxsJobActionIsDeclaredForItsStarter(t *testing.T) {
 	if own.ID != "graft_acme_sandbox" || own.Template != "graft" || own.Image != "registry.example.com/graft:10" || own.Starter != "job-starter" || own.Blueprints[0] != "repository" || own.Ceiling != 24*time.Hour {
 		t.Errorf("own %+v", own)
 	}
-	if writer.ID != "graft_acme_sandbox_writer" || writer.Template != "graft-writer" || writer.Image != "registry.example.com/agents/writer:2" ||
+	// One action serves every template: the template's entry names the
+	// starter's template and the image (GRF-6010).
+	if writer.ID != "graft_acme_sandbox_agents" || writer.Template != "{{ entity.fields.sandbox }}" || writer.Image != "{{ entity.fields.sandbox_image }}" ||
 		writer.Blueprints[0] != "agent_template" || writer.Ceiling != 27*time.Hour {
 		t.Errorf("writer %+v", writer)
 	}
@@ -342,5 +360,37 @@ func TestTheStarterListsGraftsStandingSandboxesAndEndsAStray(t *testing.T) {
 	}
 	if got, _ := s.Standing(ctx); len(got) != 1 || got[0].ID != "run2" {
 		t.Fatalf("standing after the end %v", got)
+	}
+}
+
+// A sandbox that cannot start for the estate's setup says which piece it
+// lacks, at once (GRF-6010): a run held for an approval is withdrawn, never
+// awaited.
+func TestASandboxThatLacksItsSetupFailsAtOnceAndSaysWhichPiece(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		set   func(f *fakeStarter)
+		lacks string
+	}{
+		{"held for approval", func(f *fakeStarter) { f.awaits = true }, desk.LacksAccess},
+		{"not let ask", func(f *fakeStarter) { f.mayNot = true }, desk.LacksAccess},
+		{"no starter template", func(f *fakeStarter) { f.fail = true }, desk.LacksStarter},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, f := newStarter(t)
+			c.set(f)
+			started := time.Now()
+			_, err := s.Open(context.Background(), desk.BoxFor{Request: "test-writer-2", Stage: "test", Template: "writer", For: "lead@example.com", Entity: "agent_template:writer"})
+			var unready *desk.Unready
+			if !errors.As(err, &unready) || unready.Lacks != c.lacks {
+				t.Fatalf("got %v, want it to lack %s", err, c.lacks)
+			}
+			if waited := time.Since(started); waited > s.StartWait/2 {
+				t.Fatalf("waited %s", waited)
+			}
+			if c.name == "held for approval" && (len(f.withdrawn) != 1 || !strings.HasPrefix(f.withdrawn[0], "run1 ")) {
+				t.Fatalf("the run held for approval was not withdrawn: %v", f.withdrawn)
+			}
+		})
 	}
 }

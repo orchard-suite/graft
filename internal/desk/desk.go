@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/dispatch"
@@ -49,7 +50,7 @@ type Hub interface {
 	PutRequest(ctx context.Context, r hub.Request) error
 	PutRequests(ctx context.Context, rs []hub.Request) (int, error)
 	SyncTools(ctx context.Context, repo *program.Repository, file *program.RepoFile, was []string) ([]string, error)
-	PutTemplate(ctx context.Context, t *program.Template, tested string, vet bool) error
+	PutTemplate(ctx context.Context, t *program.Template, e hub.Entry, vet bool) error
 	SetAside(ctx context.Context, b program.Broken) error
 	PutRun(ctx context.Context, r hub.Run) error
 	// ModelPrice is a model's price from its catalog entry (GRF-6007).
@@ -168,11 +169,10 @@ type Desk struct {
 	// each request's worker, and an admin's asked tests.
 	workers sync.WaitGroup
 	// testing is held while a template's tests run, so two passes never
-	// open the same test sandbox at once.
+	// open the same test sandbox at once; keeping while a pass over the
+	// templates runs beside the main loop.
 	testing sync.Mutex
-	// unstarted keeps, by template key, why its version's tests last could
-	// not start, so its catalog entry names the setup it lacks.
-	unstarted sync.Map
+	keeping atomic.Bool
 }
 
 func New(cfg config.Config, deps Deps) *Desk {

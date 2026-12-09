@@ -15,6 +15,7 @@ import (
 	kit "github.com/orchard-suite/platformkit/v3/annals"
 
 	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime"
@@ -45,7 +46,9 @@ func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (
 			return "", err
 		}
 	}
-	return fmt.Sprintf("version %d of %s serves only its first group until its test tasks pass", t.Version, t.Name), nil
+	// The refusal says why the tests have not passed, so whoever reads it
+	// needs no log (GRF-6010).
+	return fmt.Sprintf("version %d of %s serves only its first group until its test tasks pass; its tests: %s", t.Version, t.Name, testState(res)), nil
 }
 
 // catalogMark names the mark that keeps which version of a template Graft
@@ -84,14 +87,13 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		// A version written before Graft kept its reach is vetted again
 		// only when its version moved.
 		vet := was == 0 || (reach != 0 && reach != sum) || (reach == 0 && was != int64(t.Version))
-		tested := testState(res)
-		if why, ok := d.unstarted.Load(t.Key()); ok && res == nil {
-			tested = "not yet run: the last try could not start: " + why.(string)
-		}
+		e := hub.Entry{Tested: testState(res), Setup: d.setup(t, res)}
 		if t.Live() {
-			tested = "none: it has no agent of its own to test"
+			e.Tested = "none: it has no agent of its own to test"
+		} else if d.cfg.Sandbox == config.SandboxStarter {
+			e.Sandbox = t.SandboxTemplate(d.cfg.SandboxJobTemplate)
 		}
-		if err := d.hub.PutTemplate(ctx, t, tested, vet); err != nil {
+		if err := d.hub.PutTemplate(ctx, t, e, vet); err != nil {
 			return err
 		}
 		if was != int64(t.Version) || reach != sum {
@@ -121,10 +123,14 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 
 // KeepTemplates runs the test tasks of each template version that has
 // none kept yet, and keeps how each went: a version serves everyone only
-// once they pass. It then writes every template's catalog entry again, so
-// an entry says what its tests and the catalog's links say now, after a
-// restart, and once a link it lacked appears.
+// once they pass. It writes every template's catalog entry first, so a
+// new template's sandbox can be asked on it, and again after, so an entry
+// says what its tests and the catalog's links say now, after a restart,
+// and once a link it lacked appears.
 func (d *Desk) KeepTemplates(ctx context.Context) {
+	if err := d.DeclareTemplates(ctx); err != nil {
+		d.log.Warn("templates not written to the catalog", "error", err)
+	}
 	d.testTemplates(ctx)
 	if ctx.Err() != nil {
 		return
@@ -149,7 +155,7 @@ func (d *Desk) testTemplates(ctx context.Context) {
 			d.log.Error("template tests not read", "template", t.Key(), "error", err)
 			continue
 		}
-		if res != nil {
+		if res.Ran() {
 			continue
 		}
 		got, err := d.testTemplate(ctx, t)
@@ -158,13 +164,12 @@ func (d *Desk) testTemplates(ctx context.Context) {
 		}
 		if err != nil {
 			// The sandbox, its session, or its run failed, not the
-			// template: nothing is kept, so the next pass tests it again,
-			// and its entry says why meanwhile.
+			// template: no result is kept, so the next pass tests it
+			// again, and every copy says why meanwhile.
 			d.log.Warn("template not tested; trying again on the next pass", "template", t.Key(), "error", err)
-			d.unstarted.Store(t.Key(), clip(firstLine(err.Error()), 300))
+			d.keepUnstarted(ctx, t, err)
 			continue
 		}
-		d.unstarted.Delete(t.Key())
 		if err := d.store.PutTemplateTest(ctx, got); err != nil {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
 			continue
@@ -229,13 +234,12 @@ func (d *Desk) TestAsked(ctx context.Context) {
 		}
 		if err != nil {
 			d.log.Warn("asked template tests could not run", "template", t.Key(), "error", err)
-			d.unstarted.Store(t.Key(), clip(firstLine(err.Error()), 300))
+			d.keepUnstarted(ctx, t, err)
 			if err := d.store.FailTemplateTestAsk(context.WithoutCancel(ctx), a.Name, a.Version, clip(firstLine(err.Error()), 200)); err != nil {
 				d.log.Error("template test ask not kept", "template", t.Key(), "error", err)
 			}
 			return
 		}
-		d.unstarted.Delete(t.Key())
 		if err := d.store.PutTemplateTest(ctx, got); err != nil {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
 			return
@@ -250,12 +254,78 @@ func (d *Desk) TestAsked(ctx context.Context) {
 	}(*next)
 }
 
+// keepUnstarted keeps why a version's tests could not start, and the piece
+// of the estate's setup it lacked, where a sandbox said, so every copy's
+// entry and refusal say it (GRF-6010). A version whose tests ran keeps
+// their result.
+func (d *Desk) keepUnstarted(ctx context.Context, t *program.Template, err error) {
+	ctx = context.WithoutCancel(ctx)
+	if res, rerr := d.store.TemplateTest(ctx, t.Name, t.Version); rerr != nil || res.Ran() {
+		return
+	}
+	kept := store.TemplateTest{Name: t.Name, Version: t.Version, At: d.now().UTC(), Unstarted: clip(firstLine(err.Error()), 300)}
+	var unready *Unready
+	if errors.As(err, &unready) {
+		kept.Lacks = unready.Lacks
+	}
+	if err := d.store.PutTemplateTest(ctx, kept); err != nil {
+		d.log.Error("why template tests could not start not kept", "template", t.Key(), "error", err)
+	}
+}
+
+// setup is every piece the estate gives a template, as its entry lists it
+// (GRF-6010): each with whether Graft found it, and how to give it. Graft
+// grants none of them itself.
+func (d *Desk) setup(t *program.Template, res *store.TemplateTest) string {
+	if t.Live() {
+		return "Nothing: a live template's tools are called by the hub's own agent, through the tool door or as the person."
+	}
+	var lines []string
+	line := func(state, piece string) { lines = append(lines, "- **"+state+"**: "+piece) }
+	switch {
+	case t.Job() && t.HubTools():
+		line("found", fmt.Sprintf("its agent signs in with the token in `%s`, made in the hub with `workspace: installs`.", filepath.Join(d.cfg.AgentTokenDir, t.Name)))
+	case !t.Job():
+		line("found", fmt.Sprintf("its agent signs in with the token in `%s`, made in the hub for the template's own agent.", filepath.Join(d.cfg.AgentTokenDir, t.Name)))
+	}
+	if d.cfg.Sandbox == config.SandboxStarter {
+		// A try that started its sandbox found both; one that could not
+		// says which it lacked.
+		state := func(lacks string) string {
+			switch {
+			case res.Ran():
+				return "found"
+			case res != nil && res.Lacks == lacks:
+				return "missing"
+			}
+			return "not checked yet"
+		}
+		action := d.prog.AgentSandboxAction()
+		line(state(LacksAccess), fmt.Sprintf("the action `%s` lets this Graft's machine token ask it, with no approval. Given once, for every template.", action))
+		line(state(LacksStarter), fmt.Sprintf("the job starter `%s` has the template `%s`, and it allows the image `%s`.", d.cfg.SandboxStarterSource, t.SandboxTemplate(d.cfg.SandboxJobTemplate), t.Image))
+		if res != nil && res.Unstarted != "" {
+			lines = append(lines, "", "The last try could not start: "+res.Unstarted)
+		}
+	}
+	for _, tool := range t.Tools {
+		if tool.Authority == program.AsMachine {
+			line("the hub's to judge", fmt.Sprintf("the tool `%s` calls the action `%s` through the tool door. The access of `%s` lets in who its runs are for, and carries the tier of `%s`. The hub judges each call; a call it refuses is listed on the run's entry.", tool.ID, tool.Action, d.prog.TemplateAction(t.Name), tool.Action))
+		}
+	}
+	if len(lines) == 0 {
+		return "Nothing beyond the file."
+	}
+	return strings.Join(lines, "\n")
+}
+
 // testState is how a version's tests went, as its catalog entry says it:
 // passed, not yet run, or failed with each failed task's reason.
 func testState(res *store.TemplateTest) string {
 	switch {
 	case res == nil:
 		return "not yet run"
+	case res.Unstarted != "":
+		return "not yet run: the last try could not start: " + res.Unstarted
 	case res.Passed:
 		return "passed"
 	}

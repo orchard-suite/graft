@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestASandboxActionGraftMayNotAskSaysWhichAccessIsMissing(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	fk.codes["POST /v1/actions/graft_acme_sandbox_triage/run"] = http.StatusForbidden
 	_, err := h.AskSandbox(context.Background(), "graft_acme_sandbox_triage", "agent_template:triage", "lead@example.com", map[string]any{"request": "test-triage-1", "stage": "test"})
-	if err == nil || !strings.Contains(err.Error(), "may not ask graft_acme_sandbox_triage: give that action access") {
+	if !errors.Is(err, ErrMayNotAsk) || !strings.Contains(err.Error(), "may not ask the sandbox's action graft_acme_sandbox_triage: give that action access") {
 		t.Fatalf("got %v", err)
 	}
 }

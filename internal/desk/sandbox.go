@@ -73,6 +73,27 @@ type BoxFor struct {
 	Reach []string
 }
 
+// What a sandbox could not start for lacking, of the setup an estate gives
+// its agent templates (GRF-6010).
+const (
+	// LacksAccess is the sandbox's action not letting Graft's machine
+	// token ask it with no approval.
+	LacksAccess = "access"
+	// LacksStarter is the sandbox service ending a run before its sandbox
+	// was ready: it holds no template of that name, or refuses its image.
+	LacksStarter = "starter"
+)
+
+// Unready is a sandbox that could not start for a piece of the estate's
+// setup it lacks, which Lacks names.
+type Unready struct {
+	Lacks string
+	Err   error
+}
+
+func (u *Unready) Error() string { return u.Err.Error() }
+func (u *Unready) Unwrap() error { return u.Err }
+
 // Sandboxes opens boxes.
 type Sandboxes interface {
 	Open(ctx context.Context, f BoxFor) (*Box, error)

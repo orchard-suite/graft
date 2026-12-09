@@ -73,6 +73,20 @@ const (
 	FenceOwn = "own"
 )
 
+// starterName is a name the hub's job starter knows a template by
+// (ORY-4005).
+var starterName = regexp.MustCompile(`^[a-z0-9_-]+$`)
+
+// SandboxTemplate is the job starter's template a sandbox of this template
+// starts from: its own, or base and its discipline, as graft-work
+// (GRF-6010).
+func (t *Template) SandboxTemplate(base string) string {
+	if t.Sandbox != "" {
+		return t.Sandbox
+	}
+	return base + "-" + t.Discipline
+}
+
 // fitKind is a kind of space a job may be installed in, as the hub reads it.
 var fitKind = regexp.MustCompile(`^(personal|team|program|(program|scope|workspace):[A-Za-z0-9][A-Za-z0-9._-]*)$`)
 
@@ -166,6 +180,11 @@ type Template struct {
 	// Fence says where a job's runs may write: FenceOwn, or left out for
 	// wherever its person may.
 	Fence string `yaml:"fence"`
+	// Sandbox names the job starter's template its sandbox starts from,
+	// where the estate's sandboxes are runs of the hub's job starter. Left
+	// out, it is its discipline's (GRF-6010); a template names its own only
+	// when its sandbox needs a fence of its own.
+	Sandbox string `yaml:"sandbox"`
 
 	// File is where the template was read from.
 	File string `yaml:"-"`
@@ -423,6 +442,8 @@ func (t *Template) check() error {
 		return fmt.Errorf("offered.kinds: the work kinds whose items it may be handed")
 	case len(t.Tests) == 0:
 		return fmt.Errorf("tests: at least one test task with a known answer")
+	case t.Sandbox != "" && !starterName.MatchString(t.Sandbox):
+		return fmt.Errorf("sandbox %q: a job starter's template, by name: lowercase letters, digits, - and _", t.Sandbox)
 	}
 	if err := checkGrants("handed_by", t.HandedBy); err != nil {
 		return err
@@ -482,6 +503,8 @@ func (t *Template) checkLive() error {
 		return fmt.Errorf("runs %s: it has no agent to test, so it names no tests and no release group; the catalog's vetting holds a new version", t.Runs)
 	case len(t.Settings) > 0 || t.Work != "" || t.Fence != "":
 		return fmt.Errorf("runs %s: settings, work, and fence are a job's", t.Runs)
+	case t.Sandbox != "":
+		return fmt.Errorf("runs %s: it has no sandbox, so it names no sandbox", t.Runs)
 	case len(t.Tools) == 0:
 		return fmt.Errorf("runs %s: its tools are all it is, so it names at least one", t.Runs)
 	case t.HubTools():

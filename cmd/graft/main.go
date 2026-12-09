@@ -419,9 +419,15 @@ func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.
 			continue
 		}
 		fail := func(err error) { aside = append(aside, program.Broken{Name: t.Name, Why: err.Error()}) }
-		raw, err := os.ReadFile(filepath.Join(cfg.AgentTokenDir, t.Name))
+		file := filepath.Join(cfg.AgentTokenDir, t.Name)
+		raw, err := os.ReadFile(file)
 		if err != nil {
-			fail(fmt.Errorf("its agent's token: %w", err))
+			// The entry says how to give it, as its setup (GRF-6010).
+			kind := "a token for the template's own agent"
+			if t.Job() {
+				kind = "an automation token with workspace: installs"
+			}
+			fail(fmt.Errorf("its agent's token: make %s in the Vantage hub, and have the estate's secret store put it at %s, where Graft reads it when it starts: %w", kind, file, err))
 			continue
 		}
 		token := strings.TrimSpace(string(raw))

@@ -10,14 +10,21 @@ import (
 
 // TemplateTest is how one version of an agent template's test tasks last
 // ran (GRF-5009): whether every task's answer held what it must, and what
-// each came to.
+// each came to. A try that could not start keeps why in Unstarted, and the
+// piece of the estate's setup it lacked in Lacks, so every copy reads it
+// (GRF-6010); such a try is no result, and the next pass tries again.
 type TemplateTest struct {
-	Name    string     `json:"name"`
-	Version int        `json:"version"`
-	Passed  bool       `json:"passed"`
-	At      time.Time  `json:"at"`
-	Tasks   []TaskTest `json:"tasks"`
+	Name      string     `json:"name"`
+	Version   int        `json:"version"`
+	Passed    bool       `json:"passed"`
+	At        time.Time  `json:"at"`
+	Tasks     []TaskTest `json:"tasks"`
+	Unstarted string     `json:"unstarted,omitempty"`
+	Lacks     string     `json:"lacks,omitempty"`
 }
+
+// Ran says the tests ran, however they went.
+func (t *TemplateTest) Ran() bool { return t != nil && t.Unstarted == "" }
 
 // TaskTest is one test task's run: whether its answer held every word it
 // must, which it lacked, and why it failed when it could not run.

@@ -234,11 +234,14 @@ type ToolView struct {
 // TestsView is how a template version's test tasks last went, and an
 // admin's ask to run them again, while it waits or once it could not run.
 type TestsView struct {
-	Tasks  int            `json:"tasks"`
-	State  string         `json:"state"`
-	At     *time.Time     `json:"at,omitempty"`
-	Failed []string       `json:"failed,omitempty"`
-	Asked  *store.TestAsk `json:"asked,omitempty"`
+	Tasks  int        `json:"tasks"`
+	State  string     `json:"state"`
+	At     *time.Time `json:"at,omitempty"`
+	Failed []string   `json:"failed,omitempty"`
+	// Unstarted is why the last try could not start, while none ran
+	// (GRF-6010).
+	Unstarted string         `json:"unstarted,omitempty"`
+	Asked     *store.TestAsk `json:"asked,omitempty"`
 }
 
 // WithSandbox names the sandbox service the program's sessions run in, as
@@ -528,14 +531,17 @@ func (s *Server) templateView(ctx context.Context, t *program.Template, asks []s
 		return nil, err
 	}
 	switch {
-	case res == nil:
+	case !res.Ran():
 		v.Tests.State = "untested"
+		if res != nil {
+			v.Tests.Unstarted = res.Unstarted
+		}
 	case res.Passed:
 		v.Tests.State = "passed"
 	default:
 		v.Tests.State = "failed"
 	}
-	if res != nil {
+	if res.Ran() {
 		at := res.At.UTC()
 		v.Tests.At = &at
 		for i, task := range res.Tasks {

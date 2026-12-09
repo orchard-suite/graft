@@ -298,7 +298,7 @@ func (d *Desk) Serve(ctx context.Context) {
 	// sandboxes standing: the one that leads now ends them (GRF-1004).
 	d.EndStrays(ctx)
 	d.SyncAllTools(ctx)
-	d.KeepTemplates(ctx)
+	d.keepTemplatesAside(ctx)
 	d.expire(ctx)
 	// A worker's session shuts its sandbox as it ends: Serve returns only
 	// once each has (GRF-1004).
@@ -318,11 +318,26 @@ func (d *Desk) Serve(ctx context.Context) {
 		case <-tools.C:
 			d.EndStrays(ctx)
 			d.SyncAllTools(ctx)
-			d.KeepTemplates(ctx)
+			d.keepTemplatesAside(ctx)
 		case <-tidy.C:
 			d.expire(ctx)
 		}
 	}
+}
+
+// keepTemplatesAside keeps the templates beside the main loop: a test
+// whose sandbox is slow to start holds up no request (GRF-6010). A pass
+// still running when the next is due lets the next go.
+func (d *Desk) keepTemplatesAside(ctx context.Context) {
+	if !d.keeping.CompareAndSwap(false, true) {
+		return
+	}
+	d.workers.Add(1)
+	go func() {
+		defer d.workers.Done()
+		defer d.keeping.Store(false)
+		d.KeepTemplates(ctx)
+	}()
 }
 
 // expire drops the captured context and the files of requests older than

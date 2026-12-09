@@ -158,9 +158,15 @@ runs none, or the shared kind.
 - **`starter`: a run the hub's job starter starts** (`sandbox.Starter`,
   ORY-4005). Graft asks a run of a sandbox's job action as itself, for the
   person: `graft_<program>_sandbox` for its own sessions, on its
-  repositories' blueprint, and `graft_<program>_sandbox_<template>` for an
+  repositories' blueprint, and `graft_<program>_sandbox_agents` for every
   agent template's, on the template's entry, which Graft declares for the
-  estate's starter (`GRAFT_SANDBOX_STARTER`) and its template. The starter
+  estate's starter (`GRAFT_SANDBOX_STARTER`). The second reads the
+  starter's template and the image from the entry's locked fields
+  `sandbox` and `sandbox_image`, which `DeclareTemplates` writes: the
+  template's own, or `<job template>-<discipline>` (GRF-6010). A sandbox
+  that cannot start for the estate's setup answers `desk.Unready`,
+  naming the piece it lacks: a run the hub holds for an approval is
+  withdrawn at once. The starter
   starts the sandbox from the estate's own template, under its runtime
   class (such as a micro virtual machine's), hands it no credential
   (`credential: none`), and reports where it stands and its address as
@@ -562,8 +568,12 @@ second file of one name; `UseTemplates` one that does not fit the program;
 and `templateAgents` in `cmd/graft` one whose agent cannot sign in. Each is
 in `Program.Broken`, and `DeclareTemplates` writes why to its entry with
 `hub.SetAside`, a patch of its `problem` field. A version whose tests could
-not start keeps why in the desk's `unstarted`, which its `tested` field
-says until a try runs. A run's entry lists in `refused` the tool calls Graft
+not start keeps why, and the piece it lacked, in its `template_tests` row
+as no result (`keepUnstarted`), which its `tested` field and every copy's
+refusal say until a try runs. Its entry's `setup` lists each piece the
+estate gives it (`Desk.setup`, GRF-6010). The lead keeps the templates
+beside its main loop (`keepTemplatesAside`), so a slow test holds up no
+request. A run's entry lists in `refused` the tool calls Graft
 or the hub refused it (`desk.refusals`, from its evidence), so its reason is
 read where its log is not.
 

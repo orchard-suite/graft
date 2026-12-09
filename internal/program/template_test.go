@@ -58,6 +58,7 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 		"a held tool it does not have":       {"risks:", "waits_for: [nope]\nrisks:"},
 		"no test task":                       {"- { task: Say hello., expect: [hello] }", ""},
 		"a reach that is no host":            {"[registry.npmjs.org]", "[https://registry.npmjs.org/]"},
+		"a sandbox that is no starter name":  {"reach:", "sandbox: Graft Work\nreach:"},
 		"proof it does not know":             {"risks:", "proof: [vibes]\nrisks:"},
 		"the workspaces that offer it":       {"offered: { kinds: [cr] }", "offered: { kinds: [cr], workspaces: [customers] }"},
 		"a way to run it does not know":      {"discipline: work", "discipline: work\nruns: nightly"},
@@ -265,5 +266,24 @@ func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
 		if _, err := ParseTemplate([]byte(src)); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
+	}
+}
+
+// A template's sandbox starts from its discipline's starter template,
+// unless it names its own (GRF-6010).
+func TestATemplatesSandboxIsItsDisciplinesUnlessItNamesOne(t *testing.T) {
+	tm, err := ParseTemplate([]byte(writer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tm.SandboxTemplate("graft"); got != "graft-work" {
+		t.Fatalf("default sandbox %q", got)
+	}
+	tm, err = ParseTemplate([]byte(strings.Replace(writer, "reach:", "sandbox: graft-mail\nreach:", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tm.SandboxTemplate("graft"); got != "graft-mail" {
+		t.Fatalf("named sandbox %q", got)
 	}
 }

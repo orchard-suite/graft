@@ -651,6 +651,15 @@ its item says why. A queued run has not started: it takes no place under
 the cap, the oldest starts first when one ends, and its person may
 withdraw it.
 
+**What it needs from the estate** (GRF-6010). A template asks the estate
+only for grants Graft may not give itself: a token for its own agent
+where it signs in as one, and, for a `machine` tool, the tier on its
+action. Its sandbox needs nothing of its own: every template's sandbox
+is a run of one action, which an admin grants once, and starts from its
+discipline's template in the estate's sandbox service unless it names
+its own. Its catalog entry lists every piece, found or missing, and how
+to give it, before its first run.
+
 **In the catalog.** Each template is a catalog entry, with its version,
 its owner, and what it may reach, and so is each of its runs. A new
 template, and each version whose reach changed, is written marked to vet

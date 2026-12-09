@@ -41,7 +41,7 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := h.PutTemplate(ctx, tm, "not yet run", true); err != nil {
+	if err := h.PutTemplate(ctx, tm, Entry{Tested: "not yet run"}, true); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
@@ -53,7 +53,7 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
 		t.Fatalf("no action declared: %v", fk.calls)
 	}
-	if err := h.PutTemplate(ctx, tm, "passed", false); err != nil {
+	if err := h.PutTemplate(ctx, tm, Entry{Tested: "passed"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]; put["vet"] != nil {
@@ -82,7 +82,7 @@ tools:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, "none", true); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "none"}, true); err != nil {
 		t.Fatal(err)
 	}
 	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/mail"]["fields"].(map[string]any)
@@ -91,7 +91,7 @@ tools:
 	}
 	// A template with an agent of its own says nothing here.
 	other, _ := program.ParseTemplate([]byte(tmpl))
-	if err := h.PutTemplate(context.Background(), other, "passed", false); err != nil {
+	if err := h.PutTemplate(context.Background(), other, Entry{Tested: "passed"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any); fields["covers"] != "" {
@@ -226,7 +226,7 @@ func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, "passed", true); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, true); err != nil {
 		t.Fatal(err)
 	}
 	var offered map[string]any
@@ -265,7 +265,7 @@ func TestATemplateWhoseModelOrImageHasNoEntryStillRunsAndItsTestSaysSo(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, "passed", false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
 		t.Fatalf("a template whose links have no entry was not written: %v", err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
@@ -286,7 +286,7 @@ func TestAProgramThatNamesNoBlueprintsSaysTheModelAndImageAsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, "passed", false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
@@ -398,7 +398,7 @@ func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, "passed", false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
@@ -449,5 +449,39 @@ func TestARunsEntryListsTheCallsThatWereRefusedAndWhy(t *testing.T) {
 	}
 	if fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r2"]["fields"].(map[string]any); fields["refused"] != nil {
 		t.Fatalf("a run with nothing refused lists %v", fields["refused"])
+	}
+}
+
+// The one sandbox action of every template reads the starter's template
+// and the image from the template's entry, in fields only Graft's source
+// writes, and the entry lists the setup it needs (GRF-6010).
+func TestATemplatesEntryNamesItsSandboxInLockedFieldsAndItsSetup(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	tm, err := program.ParseTemplate([]byte(tmpl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "not yet run", Setup: "- **missing**: the action", Sandbox: "graft-change"}, true); err != nil {
+		t.Fatal(err)
+	}
+	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
+	if fields[SandboxField] != "graft-change" || fields[SandboxImageField] != "registry.example.com/agents/brief-writer:1" || fields["setup"] != "- **missing**: the action" {
+		t.Fatalf("the entry: %v", fields)
+	}
+	bps, _ := fk.bodies["PUT /v1/ingest/blueprints"]["blueprints"].([]any)
+	bp, _ := bps[0].(map[string]any)
+	bpFields, _ := bp["fields"].(map[string]any)
+	for _, name := range []string{SandboxField, SandboxImageField} {
+		if f, _ := bpFields[name].(map[string]any); f["overridable"] != false || f["type"] != "string" {
+			t.Errorf("%s is not a locked string: %v", name, f)
+		}
+	}
+	// Without the starter, the entry names no sandbox.
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+		t.Fatal(err)
+	}
+	fields, _ = fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
+	if _, ok := fields[SandboxField]; ok {
+		t.Fatalf("an entry with no starter names a sandbox: %v", fields)
 	}
 }

@@ -1362,6 +1362,7 @@ components:
             state: { type: string, enum: [none, untested, passed, failed] }
             at: { type: string, format: date-time }
             failed: { type: array, items: { type: string } }
+            unstarted: { type: string, description: Why the last try could not start, while none ran. }
             asked:
               type: object
               description: An ask to run them again, while it waits, or once it could not run.

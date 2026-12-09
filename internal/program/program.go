@@ -895,14 +895,17 @@ func (p *Program) TemplateAction(template string) string {
 	return "graft_" + under(p.Name) + "_agent_" + under(template)
 }
 
-// SandboxAction is the job action a sandbox is a run of, where the hub's job
-// starter starts Graft's sandboxes (ORY-4005): Graft's own sessions', or one
-// agent template's.
-func (p *Program) SandboxAction(template string) string {
-	if template == "" {
-		return "graft_" + under(p.Name) + "_sandbox"
-	}
-	return "graft_" + under(p.Name) + "_sandbox_" + under(template)
+// SandboxAction is the job action Graft's own sessions' sandboxes are runs
+// of, where the hub's job starter starts Graft's sandboxes (ORY-4005).
+func (p *Program) SandboxAction() string {
+	return "graft_" + under(p.Name) + "_sandbox"
+}
+
+// AgentSandboxAction is the one job action every agent template's sandbox
+// is a run of, on the template's entry, which says the starter's template
+// and the image (GRF-6010). An admin gives it access once.
+func (p *Program) AgentSandboxAction() string {
+	return "graft_" + under(p.Name) + "_sandbox_agents"
 }
 
 // TemplateEntity is an agent template's catalog record.

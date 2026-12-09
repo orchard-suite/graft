@@ -517,7 +517,8 @@
     const t = l.template;
     if (t && t.tests.state === "failed") out.push({ cls: "bad", why: "Its tests fail", what: (t.tests.failed || []).join("; ") || "A test task failed.", at: t.tests.at });
     if (t && t.tests.asked && t.tests.asked.error) out.push({ cls: "bad", why: "Its tests could not run", what: t.tests.asked.error, at: t.tests.asked.at });
-    if (t && t.tests.state === "untested" && t.runs !== "live") out.push({ cls: "wait", why: "Not tested yet", what: "It serves only its first group until its tests pass.", at: null });
+    if (t && t.tests.state === "untested" && t.tests.unstarted) out.push({ cls: "bad", why: "Its tests could not start", what: t.tests.unstarted, at: null });
+    else if (t && t.tests.state === "untested" && t.runs !== "live") out.push({ cls: "wait", why: "Not tested yet", what: "It serves only its first group until its tests pass.", at: null });
     if (gone(l) && l.count) out.push({ cls: "wait", why: "Not in the program file", what: `${plural(l.count, "run")} in the window, on a line the program file no longer names.`, at: null });
     return out;
   }
@@ -912,6 +913,7 @@
       const said = { untested: "Not tested yet: this version serves only its first group.", passed: "Its tests pass.", failed: "Its tests fail.", none: "" }[t.tests.state];
       parts.push(el("p", t.tests.state === "failed" ? "error" : "", `${plural(t.tests.tasks, "test task")}. ${said}${t.tests.at ? ` Last run ${when(t.tests.at)}.` : ""}`));
       if ((t.tests.failed || []).length) parts.push(bullets(t.tests.failed, (f) => f));
+      if (t.tests.unstarted) parts.push(el("p", "error", `The last try could not start: ${t.tests.unstarted}`));
       const a = t.tests.asked;
       if (a && a.error) parts.push(el("p", "error", `Asked ${when(a.at)}, and could not run: ${a.error}`));
       else if (a) parts.push(el("p", "muted", `Asked ${when(a.at)}. The lead runs them on its next turn.`));

@@ -404,11 +404,13 @@ func (f *fakeRuntime) used(s runtime.Session, err error) runtime.Usage {
 
 // fakeHub holds lanes and the plan runs asked of it.
 type fakeHub struct {
-	mu     sync.Mutex
-	lanes  []string
-	asks   []hub.PlanAsk
-	runs   map[string]*hub.PlanRun
-	answer string
+	mu sync.Mutex
+	// entries are what Graft last said on each template's entry, by name.
+	entries map[string]hub.Entry
+	lanes   []string
+	asks    []hub.PlanAsk
+	runs    map[string]*hub.PlanRun
+	answer  string
 	// members are who the approvers' grants let in, as the hub judges them.
 	members map[string]bool
 	// byValues also lets in an address a grant names by its values alone.
@@ -464,10 +466,14 @@ func (h *fakeHub) ModelPrice(_ context.Context, model string) (hub.ModelPrice, e
 	return p, nil
 }
 
-func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, tested string, vet bool) error {
+func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, e hub.Entry, vet bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.templates = append(h.templates, fmt.Sprintf("%s tested=%s vet=%v", t.Key(), tested, vet))
+	h.templates = append(h.templates, fmt.Sprintf("%s tested=%s vet=%v", t.Key(), e.Tested, vet))
+	if h.entries == nil {
+		h.entries = map[string]hub.Entry{}
+	}
+	h.entries[t.Name] = e
 	return nil
 }
 

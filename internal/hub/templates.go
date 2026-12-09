@@ -58,7 +58,12 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"work":     text("Work", "each: a job runs at every time its person picked. Empty: only when something changed."),
 			"fence":    text("Fence", "own: a job's runs write only in its person's own space, which the hub that holds the install enforces. Empty: wherever its person may."),
 			"tested":   text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says why when they could not start, and when its model has no entry or no price in the catalog."),
-			"problem":  text("Problem", "Why Graft set the template aside and runs none of it: its file did not load, it does not fit the program, or its agent could not sign in. Empty while it runs."),
+			"setup":    map[string]any{"type": "markdown", "title": "Setup", "description": "Every piece the estate gives this template, each with whether Graft found it and how to give it: its agent's token, its sandbox's action and starter template, and its tools' tiers."},
+			SandboxField: map[string]any{"type": "string", "title": "Sandbox", "overridable": false,
+				"description": "The job starter's template its sandbox starts from. Only Graft writes it: the sandbox's action reads it, so nobody who may run the action chooses what its sandbox runs as."},
+			SandboxImageField: map[string]any{"type": "string", "title": "Sandbox image", "overridable": false,
+				"description": "The image its sandbox's engine starts from. Only Graft writes it, for the sandbox's action to read."},
+			"problem": text("Problem", "Why Graft set the template aside and runs none of it: its file did not load, it does not fit the program, or its agent could not sign in. Empty while it runs."),
 		},
 	}
 	fields, relations := bp["fields"].(map[string]any), map[string]any{}
@@ -152,12 +157,30 @@ func (h *Hub) offerTemplates(ctx context.Context) error {
 	return nil
 }
 
+// The template entry's fields the one action of every agent template's
+// sandbox reads (GRF-6010). They are locked: only Graft's source writes
+// them, as the hub's job starter asks of a field that names a template
+// (ORY-4005).
+const (
+	SandboxField      = "sandbox"
+	SandboxImageField = "sandbox_image"
+)
+
+// Entry is what Graft says of a template on its entry besides the file:
+// how its tests went and why, every piece of the estate's setup it needs
+// (GRF-6010), and the starter's template its sandbox starts from, where the
+// estate's sandboxes are runs of the starter.
+type Entry struct {
+	Tested  string
+	Setup   string
+	Sandbox string
+}
+
 // PutTemplate writes a template as its catalog entry, and declares its
 // action, whose access says who may hand it work and on which a tool call
-// lent for its runs is judged. tested says how its tests went, and why
-// they failed. vet marks the write a change to vet again:
+// lent for its runs is judged. vet marks the write a change to vet again:
 // a new template, or a new version of one.
-func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested string, vet bool) error {
+func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet bool) error {
 	if err := h.offerTemplates(ctx); err != nil {
 		return err
 	}
@@ -183,13 +206,16 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested strin
 	}
 	reach := append([]string(nil), t.Reach...)
 	sort.Strings(reach)
-	state := tested
+	state := e.Tested
 	if !t.Live() {
 		state += h.missingLinks(ctx, t)
 	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "discipline": t.Discipline, "runs": t.Runs,
 		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "offered": strings.Join(t.Offered.Kinds, ", "), "tested": state,
-		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "covers": t.Covers}
+		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "covers": t.Covers, "setup": e.Setup}
+	if e.Sandbox != "" && !t.Live() {
+		fields[SandboxField], fields[SandboxImageField] = e.Sandbox, t.Image
+	}
 	relations := map[string]any{}
 	// A live template names no model and no image: it has no agent.
 	if model := h.prog.ModelEntity(t.Model); model != "" && !t.Live() {

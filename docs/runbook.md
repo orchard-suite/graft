@@ -180,6 +180,7 @@ runs_per_person: 2          # runs one person may have at work at once; one that
 lives: 2h                   # how long one run may work
 waits: 3d                   # how long a run may wait for a person before it ends
 reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets a credential
+sandbox: graft-mail         # with the job starter: the starter's template its sandbox starts from; left out, <job template>-<discipline> (GRF-6010)
 tools:
 - id: lookup                # graft tool call lookup
   description: Looks a customer up in the CRM.
@@ -372,9 +373,18 @@ tests:
 - **A `change` template** is offered only on kinds the program file's
   `items` maps to a repository and lanes.
 - **Its tests.** The copy that leads runs a version's test tasks once,
-  with no tools, and keeps how they went. Until they pass the version
-  serves its `release` group alone; an item another person hands it is
-  left, and told why.
+  with no tools, beside its main loop, and keeps how they went. Until
+  they pass the version serves its `release` group alone; an item
+  another person hands it, or a job's fire, is refused with how its tests
+  stand, and why they could not start where they could not.
+- **What it needs from the estate** (GRF-6010). Its entry's `setup`
+  lists every piece, each `found`, `missing`, `not checked yet`, or the
+  hub's to judge, and how to give it: its agent's token (a template run
+  on items, or a job with a hub tool), with the job starter the sandbox
+  action's access and the starter's template with the image, and for each
+  `machine` tool the tier its action carries. Graft grants none of them.
+  A new template needs none of the sandbox pieces once they are given for
+  its discipline.
 
 ### A work run on its item
 
@@ -992,7 +1002,7 @@ approvers let in (GRF-2008).
 | `GRAFT_WORK_DIR` | `work` | The agents' clones, as the engine and the workspace see them. The runner only needs the paths to exist |
 | `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft), `starter` (a run of the hub's job starter), or `kubernetes` (a pod per session, for an estate with no starter) |
 | `GRAFT_SANDBOX_STARTER` | | With `starter`: the job starter's source at the hub. Required |
-| `GRAFT_SANDBOX_JOB_TEMPLATE` | `graft` | With `starter`: the starter's template Graft's own sessions start from; an agent template's is `<this>-<template>` |
+| `GRAFT_SANDBOX_JOB_TEMPLATE` | `graft` | With `starter`: the starter's template Graft's own sessions start from; an agent template's is `<this>-<discipline>`, or the one it names in `sandbox` (GRF-6010) |
 | `GRAFT_SANDBOX_IMAGE` | | With `starter`: the image Graft's own sessions' engine starts from. Required |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `starter`: the longest one of Graft's own sessions' runs may live |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
@@ -1074,24 +1084,37 @@ action that the hub's job starter starts on its agent-sandbox platform
 (ORY-4005; Orrery 3.14.0 or later). Graft holds no right to make a pod or a
 sandbox.
 
-- **The actions.** Graft declares, from the copy that leads,
+- **The actions.** Graft declares, from the copy that leads, two:
   `graft_<program>_sandbox` for its own sessions (on its repositories'
   blueprint, image `GRAFT_SANDBOX_IMAGE`, starter template
-  `GRAFT_SANDBOX_JOB_TEMPLATE`) and `graft_<program>_sandbox_<template>`
-  for each agent template (on `agent_template`, the template's image,
-  starter template `<job template>-<template>`), each with the job
-  backend of `GRAFT_SANDBOX_STARTER`. Give each one access that lets
-  Graft's machine token ask it, with no approval.
-- **The starter's templates.** One for Graft's own sessions and one for
-  each agent template, `platform: agent-sandbox`, `credential: none`, a
+  `GRAFT_SANDBOX_JOB_TEMPLATE`), and `graft_<program>_sandbox_agents`
+  for every agent template (on `agent_template`), each with the job
+  backend of `GRAFT_SANDBOX_STARTER` (GRF-6010). The second reads the
+  starter's template and the image from the template's entry, in the
+  fields `sandbox` and `sandbox_image`, which only Graft's source writes
+  and nobody may change by hand (ORY-4005). Give each action access that
+  lets Graft's machine token ask it, with no approval, once. A run the
+  hub holds for an approval is withdrawn at once, and the template's
+  entry says the access is missing.
+- **The starter's templates.** One for Graft's own sessions, and one for
+  each discipline its agent templates use: `<job template>-work` and
+  `<job template>-change`, such as `graft-work`. A template that needs a
+  fence of its own names its own in `sandbox`, and the starter needs that
+  one too. Each is `platform: agent-sandbox`, `credential: none`, a
   `sandbox_template` or a `warm_pool`, the `runtime_class` (such as
   `kata-vm-isolation-v2`), `port: 8090` (the workspace's), and, to let a
-  waiting run suspend, a `snapshot_policy`. Its `images` allow the image
-  Graft names.
-- **What is missing.** Until a template's tests start, its catalog
-  entry's `tested` says why the last try could not: an action that does
-  not let Graft's machine token ask it, or a starter with no job template
-  for it (GRF-6009).
+  waiting run suspend, a `snapshot_policy`. Its `images` allow the images
+  of the templates that start from it.
+- **What is missing.** A template's entry lists in `setup` each piece it
+  needs, and whether its tests' first sandbox found it; `tested` says why
+  the last try could not start (GRF-6009, GRF-6010). Both are kept in
+  the database, so a refusal on any copy says the same.
+- **Upgrading from one action per template.** Before 18.0.0 each agent
+  template had an action `graft_<program>_sandbox_<template>` and a
+  starter template `<job template>-<template>`. Give the new
+  `graft_<program>_sandbox_agents` access, add `<job template>-work`
+  (and `-change` where a template is of that discipline) to the starter,
+  then delete the old actions and templates once their runs have ended.
 - **The SandboxTemplate** has a container named `engine`, from the image
   the run names, with `ANTHROPIC_BASE_URL` set to the handle port's
   `/model` and no key, and a container named `workspace` running `graft

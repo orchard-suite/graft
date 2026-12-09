@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -25,7 +26,9 @@ type SandboxAction struct {
 	// template's.
 	Blueprints []string
 	// Starter is the job starter's source, Template one of its templates,
-	// and Image the image the sandbox's engine starts from.
+	// and Image the image the sandbox's engine starts from. Either may read
+	// a locked field of the entity a run is on, as {{ entity.fields.x }}
+	// (ORY-4005), so one action serves every agent template (GRF-6010).
 	Starter  string
 	Template string
 	Image    string
@@ -55,6 +58,10 @@ func (h *Hub) DeclareSandbox(ctx context.Context, a SandboxAction) error {
 	return nil
 }
 
+// ErrMayNotAsk is a sandbox's action that does not let Graft's machine
+// token ask it.
+var ErrMayNotAsk = errors.New("the machine token of this Graft may not ask the sandbox's action")
+
 // AskSandbox asks a run of a sandbox's action, as Graft, for a person.
 func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inputs map[string]any) (string, error) {
 	ref, err := orrery.ParseRef(entity)
@@ -68,7 +75,7 @@ func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inp
 	if err := h.machine.Call(ctx, http.MethodPost, "/v1/actions/"+url.PathEscape(action)+"/run", req, &run); err != nil {
 		if status(err) == http.StatusForbidden {
 			// The access is an admin's to set; Graft says which (ORY-4005).
-			return "", fmt.Errorf("the machine token of this Graft may not ask %s: give that action access that lets the token ask it, with no approval: %w", action, err)
+			return "", fmt.Errorf("%w %s: give that action access that lets the token ask it, with no approval: %v", ErrMayNotAsk, action, err)
 		}
 		return "", err
 	}
@@ -91,6 +98,9 @@ type SandboxRun struct {
 	// as its starter measured it (ORY-4005); zero where it measured none.
 	PeakMemoryBytes, PeakCPUMillicores int64
 }
+
+// Awaits says the hub holds the run for someone's approval.
+func (r SandboxRun) Awaits() bool { return r.State == "awaiting" }
 
 // Over says the run ended, however it did.
 func (r SandboxRun) Over() bool {
