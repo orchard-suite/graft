@@ -85,7 +85,7 @@ func (s *Server) computer(w http.ResponseWriter, r *http.Request) {
 			s.log.ErrorContext(r.Context(), "computer call failed", "seat", owner, "tool", p.Name, "error", err)
 			res = desk.ComputerResult{Text: "The computer could not be reached: " + err.Error(), Error: true}
 		default:
-			s.log.InfoContext(r.Context(), "computer call", "seat", owner, "tool", p.Name, "failed", res.Error)
+			s.log.InfoContext(r.Context(), "computer call", "seat", owner, "tool", p.Name, "failed", res.Error, "reason", res.Reason)
 		}
 		answer(map[string]any{"content": []map[string]any{{"type": "text", "text": res.Text}}, "isError": res.Error})
 	default:
