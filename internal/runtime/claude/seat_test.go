@@ -84,6 +84,8 @@ func TestASeatLaunchThatReachesPastItsFolderOrHoldsAComputerIsRefused(t *testing
 		"env path":    func(l *Launch) { l.Env["CLAUDE_CONFIG_DIR"] = "/root/.claude" },
 		"file escape": func(l *Launch) { l.Files = append(l.Files, File{Path: "../../etc/x"}) },
 		"version":     func(l *Launch) { l.Version = "latest; rm -rf /" },
+		"root":        func(l *Launch) { l.Roots = []string{"/var/lib"} },
+		"abs file":    func(l *Launch) { l.Files = append(l.Files, File{Path: "/etc/passwd"}) },
 	} {
 		l := launch(t)
 		change(&l)
@@ -92,6 +94,23 @@ func TestASeatLaunchThatReachesPastItsFolderOrHoldsAComputerIsRefused(t *testing
 		if !errors.As(err, &refused) {
 			t.Errorf("%s: want a refusal, got %v", name, err)
 		}
+	}
+}
+
+func TestAResumedSeatsConfigFolderIsMadeAndRemovedWithIt(t *testing.T) {
+	e := seatEngine(t)
+	l := launch(t)
+	root := fmt.Sprintf("/tmp/claude-resume-%08x-0000-4000-8000-000000000000", time.Now().UnixNano()%0xffffffff)
+	t.Cleanup(func() { os.RemoveAll(root) })
+	l.Roots = []string{root}
+	l.Env["CLAUDE_CONFIG_DIR"] = root + "/.claude"
+	l.Files = []File{{Path: root + "/.claude/projects/p/s.jsonl", Data: []byte(`{"type":"resumed"}` + "\n")}}
+	var out strings.Builder
+	if code, err := e.Seat(context.Background(), l, strings.NewReader(""), &out); err != nil || code != 0 || !strings.Contains(out.String(), `{"type":"resumed"}`) {
+		t.Fatalf("seat: %d %v\n%s", code, err, out.String())
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the root outlived the seat: %v", err)
 	}
 }
 

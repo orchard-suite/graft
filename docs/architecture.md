@@ -448,8 +448,10 @@ sender `GRAFT_LIVE_SENDER` names may open it.
 
 - **The pipe.** The first message is the launch as JSON: the Claude Code
   version, the folder `/tmp/seat-<seat>`, the working folder in it, the
-  arguments, the environment, and the files the SDK wrote (the
-  transcript, the plugins). Each binary message is the process's input
+  folder the SDK resumes a transcript into (`/tmp/claude-resume-<uuid>`),
+  the arguments, the environment, and the files the SDK wrote (the
+  transcript, the plugins). Both folders have the same paths here as in
+  the hub, so the transcript's mirror holds. Each binary message is the process's input
   or output; `{"end":true}` ends the input; the last message is
   `{"exit":<code>}`, or `{"error","refused"}` for a turn Graft did not
   run. The hub closing the socket stops the turn.
