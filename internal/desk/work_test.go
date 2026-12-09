@@ -487,13 +487,14 @@ func TestATemplateTheCatalogHoldsFromAPersonIsNotOfferedToThem(t *testing.T) {
 	}
 }
 
-func TestEachPassWritesEveryTemplateAgainThoughNoneWasTested(t *testing.T) {
+func TestEachPassWritesEveryTemplateOnceWhenNoneWasTested(t *testing.T) {
 	fx, _ := workFixture(t, true)
 	ctx := context.Background()
 	fx.d.KeepTemplates(ctx)
 	fx.d.KeepTemplates(ctx)
-	// Each pass writes every entry before its tests and after them.
-	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false", "brief-writer@2 tested=passed vet=false", "brief-writer@2 tested=passed vet=false"}
+	// Each pass writes every entry before its tests, and again only after
+	// a test it tried.
+	want := []string{"brief-writer@2 tested=passed vet=true", "brief-writer@2 tested=passed vet=false"}
 	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
 	}

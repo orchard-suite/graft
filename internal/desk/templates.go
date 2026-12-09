@@ -128,15 +128,14 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 // KeepTemplates runs the test tasks of each template version that has
 // none kept yet, and keeps how each went: a version serves everyone only
 // once they pass. It writes every template's catalog entry first, so a
-// new template's sandbox can be asked on it, and again after, so an entry
-// says what its tests and the catalog's links say now, after a restart,
-// and once a link it lacked appears.
+// new template's sandbox can be asked on it and an entry says what the
+// catalog's links say now, and again after any test it tried, so the
+// entry says how that went.
 func (d *Desk) KeepTemplates(ctx context.Context) {
 	if err := d.DeclareTemplates(ctx); err != nil {
 		d.log.Warn("templates not written to the catalog", "error", err)
 	}
-	d.testTemplates(ctx)
-	if ctx.Err() != nil {
+	if !d.testTemplates(ctx) || ctx.Err() != nil {
 		return
 	}
 	if err := d.DeclareTemplates(ctx); err != nil {
@@ -144,10 +143,12 @@ func (d *Desk) KeepTemplates(ctx context.Context) {
 	}
 }
 
-func (d *Desk) testTemplates(ctx context.Context) {
+// testTemplates tests each version not yet tested, and says whether it
+// tried any.
+func (d *Desk) testTemplates(ctx context.Context) (tried bool) {
 	if !d.testing.TryLock() {
 		// An admin's ask runs now; this pass tests what is left next time.
-		return
+		return false
 	}
 	defer d.testing.Unlock()
 	for _, t := range d.prog.Agents {
@@ -162,6 +163,7 @@ func (d *Desk) testTemplates(ctx context.Context) {
 		if res.Ran() {
 			continue
 		}
+		tried = true
 		got, err := d.testTemplate(ctx, t)
 		if ctx.Err() != nil {
 			return
@@ -184,6 +186,7 @@ func (d *Desk) testTemplates(ctx context.Context) {
 			d.log.Warn("template tests failed", "template", t.Key(), "tasks", len(got.Tasks), "why", testState(&got))
 		}
 	}
+	return tried
 }
 
 // AskTest keeps an admin's ask to run a template version's tests again
