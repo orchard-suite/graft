@@ -161,3 +161,10 @@ func SandboxRunOf(events []SandboxEvent) string {
 	}
 	return ""
 }
+
+// ForgetUsage drops what the gate counted for a request whose run keeps
+// no record of its own, once the run is over.
+func (s *Store) ForgetUsage(ctx context.Context, request string) error {
+	_, err := s.exec(ctx, `DELETE FROM gate_usage WHERE request = $1`, request)
+	return err
+}

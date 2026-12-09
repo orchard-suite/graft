@@ -62,7 +62,14 @@ func (l *Local) Stop(_ context.Context, key string) error {
 // Serve answers the engine's socket: a prompt's run, streamed, ending
 // with its report; words for a running session; a stop; and its health.
 func Serve(ctx context.Context, l net.Listener, e *Engine) error {
+	return ServeWith(ctx, l, e, "")
+}
+
+// ServeWith is Serve, and a seat's turn; with a token, every call but the
+// health's carries it, as an engine reached over the network needs.
+func ServeWith(ctx context.Context, l net.Listener, e *Engine, token string) error {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /seat", func(w http.ResponseWriter, r *http.Request) { serveSeat(w, r, e) })
 	mux.HandleFunc("POST /run", func(w http.ResponseWriter, r *http.Request) {
 		var req Request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -91,7 +98,17 @@ func Serve(ctx context.Context, l net.Listener, e *Engine) error {
 		e.Stop(t.Key)
 	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	var h http.Handler = mux
+	if token != "" {
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/health" && !sameSecret(r.Header.Get("Authorization"), "Bearer "+token) {
+				http.Error(w, "this engine takes calls from its runner alone", http.StatusUnauthorized)
+				return
+			}
+			mux.ServeHTTP(w, r)
+		})
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
@@ -113,16 +130,32 @@ func (f flusher) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Client reaches the engine at its socket.
-type Client struct{ Socket string }
+// Client reaches the engine at its socket, or at an address with a token.
+type Client struct {
+	Socket string
+	// Address and Token reach an engine over the network, as a seat's
+	// engine is: its own pod, behind a network policy of its own.
+	Address string
+	Token   string
+}
 
 func (c *Client) Name() string { return Name }
 
 func (c *Client) http() *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
+		if c.Socket == "" {
+			return d.DialContext(ctx, "tcp", c.Address)
+		}
 		return d.DialContext(ctx, "unix", c.Socket)
 	}}}
+}
+
+// authorize names the runner to an engine reached with a token.
+func (c *Client) authorize(req *http.Request) {
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 }
 
 func (c *Client) post(ctx context.Context, route string, body any) (*http.Response, error) {
@@ -134,6 +167,7 @@ func (c *Client) post(ctx context.Context, route string, body any) (*http.Respon
 	if err != nil {
 		return nil, err
 	}
+	c.authorize(req)
 	resp, err := c.http().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("claude code: no engine at %s: %w", c.Socket, err)

@@ -1056,6 +1056,10 @@ approvers let in (GRF-2008).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the server's own telemetry, set up by the platform kit: a span and `http.server.request.duration` per route and port, build info, and the process's CPU and memory |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
 | `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
+| `GRAFT_SEAT_ENGINE` | | The seats' engine, `host:port`, where Sprout's turns run (ORC-0071). Unset, Graft runs no seat |
+| `GRAFT_SEAT_TOKEN_FILE` | | The token Graft calls the seats' engine with. Required with `GRAFT_SEAT_ENGINE` |
+| `GRAFT_SEAT_GATE` | | The handle port's `/model` as the seats' engine reaches it. Required with `GRAFT_SEAT_ENGINE` |
+| `GRAFT_SEAT_SLOTS` | `4` | How many seat turns run at once; one more waits |
 
 ## The agents' engine
 
@@ -1076,6 +1080,16 @@ engine starts Claude Code with a key that is no credential, through its
 `apiKeyHelper`, so it needs no login. No engine config file is an
 estate's to write. Only a Claude model runs: a template or a stage that
 names another provider's model refuses to start.
+
+## The seats' engine
+
+`graft engine seats` answers Sprout's turns on `GRAFT_SEAT_LISTEN` (TCP),
+to the token in `GRAFT_SEAT_TOKEN_FILE` alone (32 characters or more),
+from the same image as the agents' engine. It keeps the Claude Code
+versions it fetched under `GRAFT_SEAT_DIR` and runs each turn in
+`/tmp/seat-<seat>`, removed when the turn ends. It holds no credential:
+give its pod no secret but its token, and a network policy that lets in
+Graft alone and lets out only the gate, DNS, and the npm registry.
 
 ## A sandbox from the hub's job starter
 

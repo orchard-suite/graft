@@ -10,17 +10,20 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | run | tell | stop | health
+const engineUsage = `graft engine serve | seats | run | tell | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
 
   serve    answer the socket
+  seats    answer Sprout's seats on GRAFT_SEAT_LISTEN, to the token in
+           GRAFT_SEAT_TOKEN_FILE alone, with no sandbox (ORC-0071)
   run      run the prompt read from stdin (a request as JSON), print what
            the agent does, and end with the run's report
   tell     hand {"Key","Words"} from stdin to a running session
@@ -32,6 +35,9 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
 func engineCommand(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(engineUsage)
+	}
+	if args[0] == "seats" {
+		return seatsCommand(out)
 	}
 	socket := os.Getenv("GRAFT_ENGINE_SOCKET")
 	if socket == "" {
@@ -101,4 +107,31 @@ func (w *lastWriter) end() string {
 		return claude.EndFailed
 	}
 	return r.End
+}
+
+// seatsCommand answers Sprout's seats over the network: each turn runs in
+// a folder of its own under /tmp, and the engine keeps only the Claude
+// Code versions it fetched, under GRAFT_SEAT_DIR.
+func seatsCommand(out io.Writer) error {
+	listen, tokenFile := os.Getenv("GRAFT_SEAT_LISTEN"), os.Getenv("GRAFT_SEAT_TOKEN_FILE")
+	if listen == "" || tokenFile == "" {
+		return errors.New("GRAFT_SEAT_LISTEN and GRAFT_SEAT_TOKEN_FILE: where the seats' engine answers, and the token it takes")
+	}
+	token, err := os.ReadFile(tokenFile)
+	if err != nil || len(strings.TrimSpace(string(token))) < 32 {
+		return fmt.Errorf("the seats' engine token in %s must hold at least 32 characters: %v", tokenFile, err)
+	}
+	dir := os.Getenv("GRAFT_SEAT_DIR")
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "graft-seats")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	l, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	fmt.Fprintf(out, "engine: answering seats on %s\n", listen)
+	return claude.ServeWith(ctx, l, claude.NewEngine(dir), strings.TrimSpace(string(token)))
 }

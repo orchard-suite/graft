@@ -23,6 +23,7 @@ func (s *Server) liveRoutes() []route {
 		{"DELETE /v1/live/{session}", s.liveSender(s.liveEnd)},
 		{"POST /v1/live/{session}/acts/{act}/send", s.liveSender(s.liveActSend)},
 		{"DELETE /v1/live/{session}/acts/{act}", s.liveSender(s.liveActCancel)},
+		{"GET /v1/seats/{seat}/process", s.liveSender(s.seatProcess)},
 	}
 }
 

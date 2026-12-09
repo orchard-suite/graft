@@ -240,8 +240,19 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Sprout's seats run on an engine of their own, over the network (ORC-0071).
+	var seats desk.SeatEngine
+	if cfg.SeatEngine != "" {
+		token, err := os.ReadFile(cfg.SeatTokenFile)
+		if err != nil {
+			return fmt.Errorf("the seats' engine token: %w", err)
+		}
+		seats = &claude.Client{Address: cfg.SeatEngine, Token: strings.TrimSpace(string(token))}
+	} else {
+		log.Info("no seats' engine: Sprout runs no turn here", "reason", "GRAFT_SEAT_ENGINE unset")
+	}
 	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, Doors: doors, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h, Incidents: incidents,
-		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Log: log})
+		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Seats: seats, Log: log})
 
 	if cfg.OTLPEndpoint == "" {
 		log.Info("request metrics off", "reason", "GRAFT_OTLP_ENDPOINT unset")
