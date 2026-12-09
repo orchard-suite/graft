@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.1.1](https://github.com/orchard-suite/graft/compare/v18.1.0...v18.1.1) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** setup reads every sandbox start ([4d4fde6](https://github.com/orchard-suite/graft/commit/4d4fde6163fb621d46f5e5387be2d50b7e9f6bb0))
+
 ## [18.1.0](https://github.com/orchard-suite/graft/compare/v18.0.0...v18.1.0) (2026-12-09)
 
 ### Features
