@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.2.4](https://github.com/orchard-suite/graft/compare/v17.2.3...v17.2.4) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** a job's run starts working ([6c3bb86](https://github.com/orchard-suite/graft/commit/6c3bb86a7e466f5b21c64a85fb3a6e7b012ea1c2))
+
 ## [17.2.3](https://github.com/orchard-suite/graft/compare/v17.2.2...v17.2.3) (2026-12-09)
 
 ### Bug Fixes
