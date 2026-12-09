@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.3.0](https://github.com/orchard-suite/graft/compare/v18.2.3...v18.3.0) (2026-12-09)
+
+### Features
+
+* **graft:** give a sprout seat a scratch computer ([ab4af11](https://github.com/orchard-suite/graft/commit/ab4af1183a21e0d618a37c35420b65b74ce87175))
+
 ## [18.2.3](https://github.com/orchard-suite/graft/compare/v18.2.2...v18.2.3) (2026-12-09)
 
 ### Bug Fixes
