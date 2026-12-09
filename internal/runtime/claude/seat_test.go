@@ -74,18 +74,21 @@ func TestASeatRunsInItsOwnFolderWithTheGateAndNoCredentialOfItsOwn(t *testing.T)
 func TestASeatLaunchThatReachesPastItsFolderOrHoldsAComputerIsRefused(t *testing.T) {
 	e := seatEngine(t)
 	for name, change := range map[string]func(*Launch){
-		"home":        func(l *Launch) { l.Home = "/etc" },
-		"bash":        func(l *Launch) { l.Args = []string{"--tools", "Skill,Bash"} },
-		"no tools":    func(l *Launch) { l.Args = []string{"--input-format", "stream-json"} },
-		"bypass":      func(l *Launch) { l.Args = append(l.Args, "--permission-mode", "bypassPermissions") },
-		"path":        func(l *Launch) { l.Args = append(l.Args, "--add-dir", "/var/run") },
-		"credential":  func(l *Launch) { l.Env["CLAUDE_CODE_OAUTH_TOKEN"] = "x" },
-		"api key":     func(l *Launch) { l.Env["ANTHROPIC_API_KEY"] = "x" },
-		"env path":    func(l *Launch) { l.Env["CLAUDE_CONFIG_DIR"] = "/root/.claude" },
-		"file escape": func(l *Launch) { l.Files = append(l.Files, File{Path: "../../etc/x"}) },
-		"version":     func(l *Launch) { l.Version = "latest; rm -rf /" },
-		"root":        func(l *Launch) { l.Roots = []string{"/var/lib"} },
-		"abs file":    func(l *Launch) { l.Files = append(l.Files, File{Path: "/etc/passwd"}) },
+		"home":          func(l *Launch) { l.Home = "/etc" },
+		"bash":          func(l *Launch) { l.Args = []string{"--tools", "Skill,Bash"} },
+		"no tools":      func(l *Launch) { l.Args = []string{"--input-format", "stream-json"} },
+		"bypass":        func(l *Launch) { l.Args = append(l.Args, "--permission-mode", "bypassPermissions") },
+		"path":          func(l *Launch) { l.Args = append(l.Args, "--add-dir", "/var/run") },
+		"credential":    func(l *Launch) { l.Env["CLAUDE_CODE_OAUTH_TOKEN"] = "x" },
+		"api key":       func(l *Launch) { l.Env["ANTHROPIC_API_KEY"] = "x" },
+		"env path":      func(l *Launch) { l.Env["CLAUDE_CONFIG_DIR"] = "/root/.claude" },
+		"file escape":   func(l *Launch) { l.Files = append(l.Files, File{Path: "../../etc/x"}) },
+		"version":       func(l *Launch) { l.Version = "latest; rm -rf /" },
+		"root":          func(l *Launch) { l.Roots = []string{"/var/lib"} },
+		"abs file":      func(l *Launch) { l.Files = append(l.Files, File{Path: "/etc/passwd"}) },
+		"bash joined":   func(l *Launch) { l.Args = []string{"--tools=Skill,Bash"} },
+		"bypass joined": func(l *Launch) { l.Args = append(l.Args, "--permission-mode=bypassPermissions") },
+		"path joined":   func(l *Launch) { l.Args = append(l.Args, "--plugin-dir=/etc/x") },
 	} {
 		l := launch(t)
 		change(&l)
@@ -94,6 +97,14 @@ func TestASeatLaunchThatReachesPastItsFolderOrHoldsAComputerIsRefused(t *testing
 		if !errors.As(err, &refused) {
 			t.Errorf("%s: want a refusal, got %v", name, err)
 		}
+	}
+}
+
+func TestASeatTakesItsFlagsJoinedAsTheAgentSDKWritesThem(t *testing.T) {
+	l := launch(t)
+	l.Args = []string{"--input-format", "stream-json", "--tools=AskUserQuestion,Skill", "--plugin-dir=" + l.Home + "/plugins/a"}
+	if err := l.check(); err != nil {
+		t.Fatalf("a launch with joined flags: %v", err)
 	}
 }
 

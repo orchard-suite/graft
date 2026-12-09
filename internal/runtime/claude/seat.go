@@ -104,11 +104,22 @@ func (l Launch) check() error {
 	case l.Version != "" && !version.MatchString(l.Version):
 		return ErrLaunch("version is Claude Code's, as 2.1.300")
 	}
+	// A flag may carry its value after "=", as the Agent SDK writes
+	// --tools: each is read as the flag and its value, so a check of
+	// either holds in both forms.
+	var args []string
+	for _, a := range l.Args {
+		if flag, value, ok := strings.Cut(a, "="); ok && strings.HasPrefix(flag, "--") {
+			args = append(args, flag, value)
+			continue
+		}
+		args = append(args, a)
+	}
 	tools := ""
-	for i, a := range l.Args {
+	for i, a := range args {
 		next := ""
-		if i+1 < len(l.Args) {
-			next = l.Args[i+1]
+		if i+1 < len(args) {
+			next = args[i+1]
 		}
 		switch {
 		case a == "--dangerously-skip-permissions" || a == "--allow-dangerously-skip-permissions":
@@ -121,7 +132,7 @@ func (l Launch) check() error {
 			return ErrLaunch("every path a launch names is inside home: " + a)
 		}
 	}
-	if tools == "" && !slices.Contains(l.Args, "--tools") {
+	if tools == "" && !slices.Contains(args, "--tools") {
 		return ErrLaunch("a launch names its built-in tools with --tools")
 	}
 	for _, t := range strings.Split(tools, ",") {
