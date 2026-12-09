@@ -74,6 +74,11 @@ func (d *Desk) forgetRefused(r *store.Request) {
 	delete(d.refused, r.ID)
 }
 
+// refusedLeft says when a refused act goes in what a job's run left: only
+// when part of the job went undone for it. Anything left ends the run
+// failed, so a refused call the job got done without is not left.
+const refusedLeft = "When part of the job could not be done without it, say in what is left which act was refused, and the hub's reason. A refused call the job got done without is not left."
+
 // refusals are the statuses with which the hub refuses an act: asking the
 // same again gets the same answer.
 var refusals = []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusGone, http.StatusPreconditionFailed, http.StatusUnprocessableEntity}
@@ -119,7 +124,7 @@ func (d *Desk) callAsHub(ctx context.Context, r *store.Request, t *program.Templ
 	}
 	shape, _ := shapeOf(tool.ID, map[string]any{"method": method, "path": at, "query": query.Encode(), "body": shaped})
 	if before, ok := d.refusedBefore(r, shape); ok {
-		text := "The hub refused this exact act earlier in this run: " + before + " It is not sent again. Do not try it another way; say in what is left that it was refused, and why."
+		text := "The hub refused this exact act earlier in this run: " + before + " It is not sent again. Do not try it another way. " + refusedLeft
 		return &ToolResult{State: "refused", Text: text}, "the hub refused this act before", nil
 	}
 	ans, err := door.Call(ctx, r.Job.Install, call, max)
@@ -141,7 +146,7 @@ func (d *Desk) callAsHub(ctx context.Context, r *store.Request, t *program.Templ
 		why := fmt.Sprintf("%d %s: %s", ans.Status, http.StatusText(ans.Status), firstLine(string(ans.Body)))
 		d.keepRefused(r, shape, why)
 		res.State = "refused"
-		res.Text += "\n\nThe hub refused this act. It is final for this run: do not send it again, or try it another way; say in what is left that it was refused, and why."
+		res.Text += "\n\nThe hub refused this act. It is final for this run: do not send it again, or try it another way. " + refusedLeft
 		return res, "the hub refused the act", nil
 	case ans.Status >= 300:
 		res.State = "failed"
