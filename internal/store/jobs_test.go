@@ -23,7 +23,9 @@ func TestAFiredRunIsKeptOnceAndReadyIsReadWithoutItsDocument(t *testing.T) {
 	if err := s.CreateJob(ctx, job("run-1")); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("the same run kept twice: %v", err)
 	}
-	if got, err := s.ByJobRun(ctx, "run-1"); err != nil || got.ID != first.ID || got.Job.Install != "ins_1" {
+	// It is kept working from its first write: a worker that reads it
+	// then never takes it for a person's message to screen.
+	if got, err := s.ByJobRun(ctx, "run-1"); err != nil || got.ID != first.ID || got.Job.Install != "ins_1" || got.State != StateWorking || first.State != StateWorking {
 		t.Fatalf("by run: %+v %v", got, err)
 	}
 	held := job("run-2")
@@ -34,8 +36,6 @@ func TestAFiredRunIsKeptOnceAndReadyIsReadWithoutItsDocument(t *testing.T) {
 	if err := s.Save(ctx, held); err != nil {
 		t.Fatal(err)
 	}
-	first.State = StateWorking
-	_ = s.Save(ctx, first)
 	plain := &Request{Person: "a@example.com", Repo: "acme/api", App: "web"}
 	_ = s.Create(ctx, plain)
 	ready, err := s.ReadyNow(ctx, time.Now())
