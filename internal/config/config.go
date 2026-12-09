@@ -64,6 +64,15 @@ type Config struct {
 	// session's secret, so no other sender may ask for one. Empty opens no
 	// live session.
 	LiveSender string
+	// SeatEngine is the seats' engine, host:port, where Sprout's turns run
+	// with no sandbox (ORC-0071); SeatTokenFile holds the token Graft
+	// calls it with. SeatGate is the gate's model door as that engine
+	// reaches it, and SeatSlots how many turns run at once. An empty
+	// SeatEngine runs no seat.
+	SeatEngine    string
+	SeatTokenFile string
+	SeatGate      string
+	SeatSlots     int
 	// ConsentReturn are the origins Graft may send a person back to after
 	// their pass through the sign-in provider: the Vantage hub's, unless
 	// GRAFT_CONSENT_RETURN names others.
@@ -215,6 +224,9 @@ func FromEnv() (Config, error) {
 		EventsListen:         env("GRAFT_EVENTS_LISTEN", ":8083"),
 		EventsTokenDir:       os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
 		LiveSender:           os.Getenv("GRAFT_LIVE_SENDER"),
+		SeatEngine:           os.Getenv("GRAFT_SEAT_ENGINE"),
+		SeatTokenFile:        os.Getenv("GRAFT_SEAT_TOKEN_FILE"),
+		SeatGate:             os.Getenv("GRAFT_SEAT_GATE"),
 		DatabaseURL:          os.Getenv("GRAFT_DATABASE_URL"),
 		DatabaseAuth:         env("GRAFT_DATABASE_AUTH", DatabasePassword),
 		DataDir:              env("GRAFT_DATA_DIR", "data"),
@@ -288,6 +300,9 @@ func FromEnv() (Config, error) {
 		return c, err
 	}
 	if c.BuildRounds, err = intEnv("GRAFT_BUILD_ROUNDS", 3); err != nil {
+		return c, err
+	}
+	if c.SeatSlots, err = intEnv("GRAFT_SEAT_SLOTS", 4); err != nil {
 		return c, err
 	}
 	if c.SandboxPort, err = intEnv("GRAFT_SANDBOX_PORT", 8090); err != nil {
@@ -382,6 +397,14 @@ func (c Config) check() error {
 	if jobs {
 		// A job runs only when the broker's fired event reaches Graft.
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
+	}
+	if c.SeatEngine != "" {
+		// A seat's turn opens only on the hub's call, and reaches the
+		// model only through the gate.
+		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
+		need("GRAFT_LIVE_SENDER", c.LiveSender)
+		need("GRAFT_SEAT_TOKEN_FILE", c.SeatTokenFile)
+		need("GRAFT_SEAT_GATE", c.SeatGate)
 	}
 	if lives || c.LiveSender != "" {
 		// A live session opens only when the hub's call reaches Graft, and

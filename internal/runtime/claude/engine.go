@@ -37,14 +37,20 @@ import (
 type Engine struct {
 	Binary string
 	Dir    string
+	// NPM fetches a Claude Code version a seat's launch names.
+	NPM string
 
 	mu   sync.Mutex
 	live map[string]*session
+	// fetching is held while a version is fetched, so two turns never
+	// fetch one at once.
+	fetching sync.Mutex
 }
 
-// NewEngine runs the claude binary, keeping session ids under dir.
+// NewEngine runs the claude binary, keeping session ids, and the Claude
+// Code versions seats asked for, under dir.
 func NewEngine(dir string) *Engine {
-	return &Engine{Binary: "claude", Dir: dir, live: map[string]*session{}}
+	return &Engine{Binary: "claude", Dir: dir, NPM: "npm", live: map[string]*session{}}
 }
 
 // session is a keyed prompt's run while it runs: its input, and how many

@@ -671,6 +671,30 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/seats/{seat}/process:
+    get:
+      operationId: seatProcess
+      tags: [events]
+      security: [{ brokerToken: [] }]
+      summary: Run one turn of a Sprout seat over a WebSocket (ORC-0071)
+      description: |
+        The hub's Agent SDK starts Claude Code here in place of a process
+        of its own. The request upgrades to a WebSocket. The first message
+        is the launch as JSON (version, home `/tmp/seat-{seat}`, cwd,
+        args, env, files); each binary message after it is the process's
+        input, and `{"end":true}` ends the input. Graft sends the
+        process's output as binary messages and ends with `{"exit":n}`,
+        or `{"error":"...","refused":true}` for a turn it did not run.
+        Graft reads the seat back from the hub (`GET
+        /api/v1/sprout/seats/{id}`) before it runs anything: the seat must
+        be running a turn and have budget left. Only the sender
+        `GRAFT_LIVE_SENDER` names may call this.
+      parameters:
+        - { name: seat, in: path, required: true, schema: { type: string } }
+      responses:
+        "101": { description: The pipe is open. }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/live/{session}:
     delete:
       operationId: liveEnd

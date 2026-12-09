@@ -88,6 +88,9 @@ type Tracker interface {
 	// Switch reads the organization's switch for a personal live template
 	// back from the hub, and whether it covers the person (ORC-0067).
 	Switch(ctx context.Context, template, person string) (Switch, error)
+	// Seat reads a Sprout seat back from the hub: who it acts for, and
+	// whether a turn of it runs now (ORC-0071).
+	Seat(ctx context.Context, id string) (Seat, error)
 }
 
 // MaxOptions is the most answers a question offers.

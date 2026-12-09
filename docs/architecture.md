@@ -301,7 +301,7 @@ Each port trusts one thing and reads no other port's credential.
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin` |
 | Token | `:8081` | `/v1/...` | An intake app's bearer token, matched against the token directory. The app says who is signed in to it |
-| Events | `:8083` | `POST /v1/events`, `/v1/live...` | A sender's bearer token, matched against the events token directory. An event decides nothing: a fired job's install is read back from the hub (below, Jobs). Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session, and that too is read back (below, Live sessions) |
+| Events | `:8083` | `POST /v1/events`, `/v1/live...`, `/v1/seats/{seat}/process` | A sender's bearer token, matched against the events token directory. An event decides nothing: a fired job's install is read back from the hub (below, Jobs). Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session, and that too is read back (below, Live sessions) |
 | Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/evidence`, `/model/` | The secret of an agent session that runs now, or of a live session open now, which has its tools alone. With a pod per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it. In the shared kind, `/model/` also takes the pod's own loopback |
 
 The page is the admins' console (GRF-2011). Someone who holds a lane
@@ -436,6 +436,40 @@ holds, and nothing of what was said.
 - **End.** The hub deletes the session when its person left or the
   scheduled turn ended. A session the hub never ends stops after 12
   hours, or 1 hour for a scheduled turn (`liveLives`, `liveTurnLives`).
+
+## Sprout's seats
+
+A seat is one person's Sprout conversation (ORC-0071). The hub keeps all
+of it: the conversation, its tools, its instructions, and its
+transcript. For each turn the hub's Agent SDK starts Claude Code in
+Graft in place of a process of its own, across one WebSocket on the
+events port: `GET /v1/seats/{seat}/process` (`web/seat.go`). Only the
+sender `GRAFT_LIVE_SENDER` names may open it.
+
+- **The pipe.** The first message is the launch as JSON: the Claude Code
+  version, the folder `/tmp/seat-<seat>`, the working folder in it, the
+  arguments, the environment, and the files the SDK wrote (the
+  transcript, the plugins). Each binary message is the process's input
+  or output; `{"end":true}` ends the input; the last message is
+  `{"exit":<code>}`, or `{"error","refused"}` for a turn Graft did not
+  run. The hub closing the socket stops the turn.
+- **Read back.** `RunSeat` (`desk/seat.go`) reads the seat back
+  (`vantage.Client.Seat`, `GET /api/v1/sprout/seats/{id}`): it must be
+  running a turn now and have budget left. The launch's folder must be
+  the seat's own.
+- **The gate.** Graft makes the turn a secret of its own, owned by
+  `seat:<seat>`, and holds it to the budget the hub gave, the way a run
+  is held (GRF-4001). The engine reaches the model only through the
+  gate (`GRAFT_SEAT_GATE`), with that secret as its key. When the turn
+  ends, the secret, the budget, and the gate's count of it are gone.
+- **The engine.** `graft engine seats` runs on a pod of its own, with no
+  sandbox, reached over the network with a token
+  (`runtime/claude/seat.go`). It refuses a launch that reaches past its
+  folder, names a credential, skips permissions, or holds a tool that
+  runs commands or edits files: a seat holds only the hub's tools and
+  the few Claude Code tools in `SeatTools`. It fetches the version the
+  SDK names once, runs the turn in its folder, and removes the folder
+  when the turn ends. At most `GRAFT_SEAT_SLOTS` turns run at once.
 
 ## The handle
 

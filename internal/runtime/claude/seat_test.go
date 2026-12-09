@@ -1,0 +1,163 @@
+package claude
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeSeat stands in for Claude Code on a seat: it says where it runs and
+// what it holds, prints the transcript the launch brought, then answers
+// each line it reads until its stdin ends. SLEEP keeps it busy.
+const fakeSeat = `#!/bin/sh
+echo "cwd=$(pwd) home=$HOME gate=$ANTHROPIC_BASE_URL token=$ANTHROPIC_AUTH_TOKEN oauth=$CLAUDE_CODE_OAUTH_TOKEN config=$CLAUDE_CONFIG_DIR args=$*"
+cat "$CLAUDE_CONFIG_DIR/projects/p/s.jsonl"
+while read -r line; do
+  echo "got $line"
+  if [ "$line" = "SLEEP" ]; then sleep 30; fi
+done
+`
+
+func seatEngine(t *testing.T) *Engine {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte(fakeSeat), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(t.TempDir())
+	e.Binary = bin
+	return e
+}
+
+func launch(t *testing.T) Launch {
+	t.Helper()
+	home := fmt.Sprintf("/tmp/seat-test%d%d", os.Getpid(), time.Now().UnixNano()%1e6)
+	t.Cleanup(func() { os.RemoveAll(home) })
+	return Launch{
+		Home:  home,
+		Cwd:   home + "/work",
+		Args:  []string{"--input-format", "stream-json", "--tools", "AskUserQuestion,Skill", "--plugin-dir", home + "/plugins/a"},
+		Env:   map[string]string{"CLAUDE_CONFIG_DIR": home + "/config"},
+		Files: []File{{Path: "config/projects/p/s.jsonl", Data: []byte(`{"type":"user"}` + "\n")}, {Path: "plugins/a/skills/x/SKILL.md", Data: []byte("# x")}},
+		Gate:  "http://127.0.0.1:9/model",
+		Token: "seat-secret",
+	}
+}
+
+func TestASeatRunsInItsOwnFolderWithTheGateAndNoCredentialOfItsOwn(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "the-engines-own")
+	e := seatEngine(t)
+	l := launch(t)
+	var out strings.Builder
+	code, err := e.Seat(context.Background(), l, strings.NewReader("hello\nthere\n"), &out)
+	if err != nil || code != 0 {
+		t.Fatalf("seat: %d %v\n%s", code, err, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{strings.TrimPrefix(l.Home, "/tmp") + "/work home=", "home=" + l.Home, "gate=http://127.0.0.1:9/model", "token=seat-secret", "oauth= ", `{"type":"user"}`, "got hello", "got there"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if _, err := os.Stat(l.Home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the seat's folder outlived it: %v", err)
+	}
+}
+
+func TestASeatLaunchThatReachesPastItsFolderOrHoldsAComputerIsRefused(t *testing.T) {
+	e := seatEngine(t)
+	for name, change := range map[string]func(*Launch){
+		"home":        func(l *Launch) { l.Home = "/etc" },
+		"bash":        func(l *Launch) { l.Args = []string{"--tools", "Skill,Bash"} },
+		"no tools":    func(l *Launch) { l.Args = []string{"--input-format", "stream-json"} },
+		"bypass":      func(l *Launch) { l.Args = append(l.Args, "--permission-mode", "bypassPermissions") },
+		"path":        func(l *Launch) { l.Args = append(l.Args, "--add-dir", "/var/run") },
+		"credential":  func(l *Launch) { l.Env["CLAUDE_CODE_OAUTH_TOKEN"] = "x" },
+		"api key":     func(l *Launch) { l.Env["ANTHROPIC_API_KEY"] = "x" },
+		"env path":    func(l *Launch) { l.Env["CLAUDE_CONFIG_DIR"] = "/root/.claude" },
+		"file escape": func(l *Launch) { l.Files = append(l.Files, File{Path: "../../etc/x"}) },
+		"version":     func(l *Launch) { l.Version = "latest; rm -rf /" },
+	} {
+		l := launch(t)
+		change(&l)
+		_, err := e.Seat(context.Background(), l, strings.NewReader(""), io.Discard)
+		var refused ErrLaunch
+		if !errors.As(err, &refused) {
+			t.Errorf("%s: want a refusal, got %v", name, err)
+		}
+	}
+}
+
+func TestAStoppedSeatEndsAtOnce(t *testing.T) {
+	e := seatEngine(t)
+	l := launch(t)
+	in, feed := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		_, _ = feed.Write([]byte("SLEEP\n"))
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+	start := time.Now()
+	_, _ = e.Seat(ctx, l, in, io.Discard)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("a stop took %s", took)
+	}
+}
+
+func TestASeatCrossesTheNetworkOnlyWithTheEnginesToken(t *testing.T) {
+	e := seatEngine(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = ServeWith(ctx, l, e, "engine-token") }()
+	stranger := &Client{Address: l.Addr().String()}
+	if _, err := stranger.Seat(ctx, launch(t), strings.NewReader("x\n"), io.Discard); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("a call with no token: %v", err)
+	}
+	runner := &Client{Address: l.Addr().String(), Token: "engine-token"}
+	var out strings.Builder
+	code, err := runner.Seat(ctx, launch(t), strings.NewReader("over the wire\n"), &out)
+	if err != nil || code != 0 || !strings.Contains(out.String(), "got over the wire") {
+		t.Fatalf("seat over the network: %d %v\n%s", code, err, out.String())
+	}
+	bad := launch(t)
+	bad.Args = []string{"--tools", "Bash"}
+	var refused ErrLaunch
+	if _, err := runner.Seat(ctx, bad, strings.NewReader(""), io.Discard); !errors.As(err, &refused) {
+		t.Fatalf("a refused launch over the network: %v", err)
+	}
+}
+
+func TestAVersionASeatNamesIsFetchedOnceAndKept(t *testing.T) {
+	e := seatEngine(t)
+	npm := filepath.Join(t.TempDir(), "npm")
+	count := filepath.Join(t.TempDir(), "fetches")
+	script := fmt.Sprintf("#!/bin/sh\necho x >> %s\nprefix=$5\nmkdir -p $prefix/node_modules/.bin\ncp %s $prefix/node_modules/.bin/claude\n", count, e.Binary)
+	if err := os.WriteFile(npm, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.NPM = npm
+	for range 2 {
+		l := launch(t)
+		l.Version = "2.1.337"
+		var out strings.Builder
+		if code, err := e.Seat(context.Background(), l, strings.NewReader("hi\n"), &out); err != nil || code != 0 || !strings.Contains(out.String(), "got hi") {
+			t.Fatalf("seat on a fetched version: %d %v\n%s", code, err, out.String())
+		}
+	}
+	b, _ := os.ReadFile(count)
+	if n := strings.Count(string(b), "x"); n != 1 {
+		t.Fatalf("fetched %d times", n)
+	}
+}

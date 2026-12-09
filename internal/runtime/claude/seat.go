@@ -1,0 +1,344 @@
+package claude
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// A seat's turn is Claude Code started by the hub's Agent SDK and run here
+// (ORC-0071): the SDK keeps everything Sprout is, the tools, the cards,
+// the limits, and the transcript, and speaks to the process over its
+// stdin and stdout, which cross to the hub as they are. The engine runs
+// it in a folder of its own with no computer: the tools a launch may name
+// need none, no path it names leaves its folder, it holds no credential
+// but the seat's secret for the gate, and the folder goes when it ends.
+
+// Launch is what the hub asks the engine to start for one turn.
+type Launch struct {
+	// Version is the Claude Code version the hub's SDK speaks. The engine
+	// runs that version, kept once fetched; empty runs its own.
+	Version string `json:"version"`
+	// Home is the folder the SDK made the turn's files under, by its
+	// absolute path, which the engine makes again here so every path the
+	// arguments and the transcript name holds.
+	Home string `json:"home"`
+	// Cwd is Claude Code's working folder, inside Home.
+	Cwd  string            `json:"cwd"`
+	Args []string          `json:"args"`
+	Env  map[string]string `json:"env"`
+	// Files are what the SDK wrote under Home before the start: the
+	// resumed transcript, and the skills' plugin folders.
+	Files []File `json:"files"`
+	// Gate and Token are the model's door and the seat's secret for it.
+	// The runner sets them; a launch from the hub never carries them.
+	Gate  string `json:"gate,omitempty"`
+	Token string `json:"token,omitempty"`
+}
+
+// File is one file under a launch's Home.
+type File struct {
+	Path string `json:"path"`
+	Data []byte `json:"data"`
+}
+
+// SeatTools are the built-in tools a seat may hold: none needs a computer.
+// A computer comes as tools of its own (GRF-1004).
+var SeatTools = []string{"AskUserQuestion", "ExitPlanMode", "TodoWrite", "Agent", "Skill", "WebSearch", "WebFetch"}
+
+// ErrLaunch is a launch the engine refuses, with why.
+type ErrLaunch string
+
+func (e ErrLaunch) Error() string { return string(e) }
+
+var (
+	seatHome = regexp.MustCompile(`^/tmp/seat-[A-Za-z0-9_-]{6,64}$`)
+	version  = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
+	// unsafeEnv are names a launch never sets: a credential, or what
+	// changes how the process itself loads.
+	unsafeEnv = regexp.MustCompile(`(?i)(^ANTHROPIC_|^AWS_|^GOOGLE_|^AZURE_|TOKEN|SECRET|PASSWORD|_KEY$|^NODE_|^LD_|^DYLD_|^PATH$|^HOME$|^SHELL$|^BASH_ENV$|^ENV$)`)
+)
+
+// check says why the engine refuses a launch, or nothing.
+func (l Launch) check() error {
+	inHome := func(p string) bool {
+		return p == l.Home || strings.HasPrefix(filepath.Clean(p), l.Home+"/")
+	}
+	switch {
+	case !seatHome.MatchString(l.Home):
+		return ErrLaunch("home is a folder /tmp/seat-<id>")
+	case !inHome(l.Cwd) || !filepath.IsAbs(l.Cwd):
+		return ErrLaunch("cwd is inside home")
+	case l.Version != "" && !version.MatchString(l.Version):
+		return ErrLaunch("version is Claude Code's, as 2.1.300")
+	}
+	tools := ""
+	for i, a := range l.Args {
+		next := ""
+		if i+1 < len(l.Args) {
+			next = l.Args[i+1]
+		}
+		switch {
+		case a == "--dangerously-skip-permissions" || a == "--allow-dangerously-skip-permissions":
+			return ErrLaunch("a seat asks before every tool its hub has not given")
+		case a == "--permission-mode" && next == "bypassPermissions":
+			return ErrLaunch("a seat asks before every tool its hub has not given")
+		case a == "--tools":
+			tools = next
+		case strings.HasPrefix(a, "/") && !inHome(a):
+			return ErrLaunch("every path a launch names is inside home: " + a)
+		}
+	}
+	if tools == "" && !slices.Contains(l.Args, "--tools") {
+		return ErrLaunch("a launch names its built-in tools with --tools")
+	}
+	for _, t := range strings.Split(tools, ",") {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(SeatTools, t) {
+			return ErrLaunch("a seat holds no computer, so not " + t)
+		}
+	}
+	for name, value := range l.Env {
+		if unsafeEnv.MatchString(name) {
+			return ErrLaunch("a launch never sets " + name)
+		}
+		if strings.HasPrefix(value, "/") && !inHome(value) {
+			return ErrLaunch("every path a launch names is inside home: " + name)
+		}
+	}
+	for _, f := range l.Files {
+		if p := filepath.Join(l.Home, f.Path); filepath.IsAbs(f.Path) || !inHome(p) || p == l.Home {
+			return ErrLaunch("every file is inside home: " + f.Path)
+		}
+	}
+	return nil
+}
+
+// seatEnv is the process's environment: the engine's own with no
+// credential, the launch's, and the gate under the seat's secret.
+func (l Launch) seatEnv() []string {
+	out := []string{}
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "PATH" || name == "LANG" || name == "TZ" || name == "SSL_CERT_FILE" || name == "NODE_EXTRA_CA_CERTS" {
+			out = append(out, kv)
+		}
+	}
+	for name, value := range l.Env {
+		out = append(out, name+"="+value)
+	}
+	out = append(out, "HOME="+l.Home)
+	if l.Gate != "" {
+		out = append(out, "ANTHROPIC_BASE_URL="+l.Gate, "ANTHROPIC_AUTH_TOKEN="+l.Token)
+	}
+	return out
+}
+
+// Seat runs one turn: it makes the launch's folder and files, starts
+// Claude Code there, copies in to its stdin and its stdout to out as they
+// come, and answers its exit code. A cancelled ctx, or in running dry,
+// ends the process and all it started. The folder is gone when it
+// answers.
+func (e *Engine) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer) (int, error) {
+	if err := l.check(); err != nil {
+		return -1, err
+	}
+	bin, err := e.cli(ctx, l.Version)
+	if err != nil {
+		return -1, err
+	}
+	if err := os.Mkdir(l.Home, 0o700); err != nil {
+		return -1, fmt.Errorf("seat folder: %w", err)
+	}
+	defer os.RemoveAll(l.Home)
+	for _, f := range l.Files {
+		p := filepath.Join(l.Home, f.Path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return -1, err
+		}
+		if err := os.WriteFile(p, f.Data, 0o600); err != nil {
+			return -1, err
+		}
+	}
+	if err := os.MkdirAll(l.Cwd, 0o700); err != nil {
+		return -1, err
+	}
+	cmd := exec.Command(bin, l.Args...)
+	cmd.Dir, cmd.Env, cmd.Stdout = l.Cwd, l.seatEnv(), out
+	stderr := &tail{}
+	cmd.Stderr = stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// A child that left the group's stdout open never holds the turn past its end.
+	cmd.WaitDelay = 5 * time.Second
+	// The seat's input is copied here rather than by Wait, so a turn ends when
+	// its process does, even while the caller's stream is still open.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return -1, err
+	}
+	if err := cmd.Start(); err != nil {
+		return -1, err
+	}
+	go func() {
+		_, _ = io.Copy(stdin, in)
+		_ = stdin.Close()
+	}()
+	ended := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+		case <-ended:
+		}
+	}()
+	err = cmd.Wait()
+	close(ended)
+	// What it started in its group ends with it.
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case errors.As(err, &exit):
+		if t := strings.TrimSpace(stderr.String()); t != "" && exit.ExitCode() != 0 {
+			return exit.ExitCode(), fmt.Errorf("claude code: %s", lastLine(t))
+		}
+		return exit.ExitCode(), nil
+	}
+	return -1, err
+}
+
+// cli is the Claude Code binary for a version: the engine's own for
+// none, else one it fetched once and keeps under its folder.
+func (e *Engine) cli(ctx context.Context, v string) (string, error) {
+	if v == "" {
+		return e.Binary, nil
+	}
+	dir := filepath.Join(e.Dir, "cli", v)
+	bin := filepath.Join(dir, "node_modules", ".bin", "claude")
+	e.fetching.Lock()
+	defer e.fetching.Unlock()
+	if _, err := os.Stat(bin); err == nil {
+		return bin, nil
+	}
+	tmp, err := os.MkdirTemp(e.Dir, "cli-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	fetch := exec.CommandContext(ctx, e.NPM, "install", "--no-audit", "--no-fund", "--prefix", tmp, "@anthropic-ai/claude-code@"+v)
+	if b, err := fetch.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("claude code %s could not be fetched: %w: %s", v, err, lastLine(strings.TrimSpace(string(b))))
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		return "", err
+	}
+	return bin, nil
+}
+
+// seatExit is the trailer a seat's response ends with: the process's exit
+// code, or the engine's refusal.
+const (
+	seatExit  = "Seat-Exit"
+	seatError = "Seat-Error"
+)
+
+// serveSeat runs a seat's turn for the runner: the request's first line
+// is the launch, the rest of its body the process's stdin; the response
+// is its stdout as it comes, and the exit in a trailer.
+func serveSeat(w http.ResponseWriter, r *http.Request, e *Engine) {
+	rc := http.NewResponseController(w)
+	_ = rc.EnableFullDuplex()
+	body := bufio.NewReaderSize(r.Body, 64<<10)
+	head, err := body.ReadBytes('\n')
+	var l Launch
+	if err == nil {
+		err = json.Unmarshal(head, &l)
+	}
+	if err != nil {
+		http.Error(w, "the first line is the launch", http.StatusBadRequest)
+		return
+	}
+	if err := l.check(); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Trailer", seatExit+", "+seatError)
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	_ = rc.Flush()
+	code, err := e.Seat(r.Context(), l, body, flusher{w})
+	w.Header().Set(seatExit, strconv.Itoa(code))
+	if err != nil {
+		w.Header().Set(seatError, firstLine(err.Error()))
+	}
+}
+
+// Seat runs a seat's turn on the engine: in goes to the process's stdin
+// and its stdout to out as it comes. It answers the exit code.
+func (c *Client) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer) (int, error) {
+	head, err := json.Marshal(l)
+	if err != nil {
+		return -1, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://engine/seat", io.MultiReader(bytes.NewReader(append(head, '\n')), in))
+	if err != nil {
+		return -1, err
+	}
+	c.authorize(req)
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return -1, fmt.Errorf("claude code: no engine for the seat: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		if resp.StatusCode == http.StatusForbidden {
+			return -1, ErrLaunch(strings.TrimSpace(string(msg)))
+		}
+		return -1, fmt.Errorf("claude code engine /seat: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+	}
+	if _, err := io.Copy(out, resp.Body); err != nil {
+		return -1, err
+	}
+	code, err := strconv.Atoi(resp.Trailer.Get(seatExit))
+	if err != nil {
+		return -1, errors.New("claude code engine: the seat ended with no exit")
+	}
+	if why := resp.Trailer.Get(seatError); why != "" {
+		return code, errors.New(why)
+	}
+	return code, nil
+}
+
+// Seat runs a seat's turn in this process's engine.
+func (l *Local) Seat(ctx context.Context, launch Launch, in io.Reader, out io.Writer) (int, error) {
+	return l.Engine.Seat(ctx, launch, in, out)
+}
+
+// sameSecret compares two secrets in constant time.
+func sameSecret(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}

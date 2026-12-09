@@ -29,6 +29,8 @@ type Fake struct {
 	lives map[string]Live
 	// switches are the organization's switches it holds, by template.
 	switches map[string]fakeSwitch
+	// seats are the Sprout seats it holds.
+	seats map[string]Seat
 	// Down says the hub takes nothing.
 	Down bool
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/orchard-suite/graft/internal/auth"
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/store"
 )
 
@@ -62,6 +63,7 @@ type Desk interface {
 	Hint()
 	LiveSender(sender string) bool
 	OpenLive(ctx context.Context, session, person string) (*desk.LiveOpened, error)
+	RunSeat(ctx context.Context, seat string, l claude.Launch, in io.Reader, out io.Writer) (int, error)
 	EndLive(ctx context.Context, session string) (bool, error)
 	SendLiveAct(ctx context.Context, session, act string) error
 	CancelLiveAct(ctx context.Context, session, act string) error
@@ -208,6 +210,9 @@ type recorder struct {
 }
 
 func (r *recorder) WriteHeader(c int) { r.code = c; r.ResponseWriter.WriteHeader(c) }
+
+// Unwrap lets a seat's pipe take the connection over (http.ResponseController).
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // View is a request as the person who made it may see it: what they sent,
 // where it stands, and the answer. It leaves out what the agents read and
