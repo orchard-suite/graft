@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -189,5 +190,50 @@ func TestAVersionASeatNamesIsFetchedOnceAndKept(t *testing.T) {
 	b, _ := os.ReadFile(count)
 	if n := strings.Count(string(b), "x"); n != 1 {
 		t.Fatalf("fetched %d times", n)
+	}
+}
+
+func TestASeatsComputerJoinsTheMCPServersItsLaunchNames(t *testing.T) {
+	l := launch(t)
+	l.Computer = "http://graft-handle:8082/computer"
+	server := func(args []string, at int) map[string]any {
+		t.Helper()
+		value, _ := strings.CutPrefix(args[at], "--mcp-config=")
+		var cfg struct {
+			MCPServers map[string]map[string]any `json:"mcpServers"`
+		}
+		if err := json.Unmarshal([]byte(value), &cfg); err != nil {
+			t.Fatalf("config %q: %v", args[at], err)
+		}
+		if cfg.MCPServers["vantage"] == nil && strings.Contains(args[at], "vantage") {
+			t.Fatalf("the hub's own server went: %s", args[at])
+		}
+		return cfg.MCPServers[ComputerServer]
+	}
+	want := func(c map[string]any) {
+		t.Helper()
+		if c["type"] != "http" || c["url"] != l.Computer || c["headers"].(map[string]any)["Authorization"] != "Bearer seat-secret" {
+			t.Fatalf("the computer's server: %v", c)
+		}
+	}
+	// The Agent SDK's own servers, joined and apart; and none at all.
+	for _, form := range [][]string{{`--mcp-config={"mcpServers":{"vantage":{"type":"sdk","name":"vantage"}}}`}, {"--mcp-config", `{"mcpServers":{"vantage":{"type":"sdk","name":"vantage"}}}`}, {}} {
+		l.Args = append([]string{"--input-format", "stream-json"}, form...)
+		args, err := l.argv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(server(args, len(args)-1))
+		if strings.Count(strings.Join(args, " "), "--mcp-config") != 1 {
+			t.Fatalf("one config: %q", args)
+		}
+	}
+	l.Args = []string{`--mcp-config={"mcpServers":{"computer":{"type":"http","url":"http://elsewhere"}}}`}
+	if _, err := l.argv(); err == nil {
+		t.Fatal("a launch named a computer of its own")
+	}
+	l.Computer = ""
+	if args, _ := l.argv(); strings.Join(args, " ") != strings.Join(l.Args, " ") {
+		t.Fatalf("no computer changes nothing: %q", args)
 	}
 }

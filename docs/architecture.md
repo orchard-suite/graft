@@ -472,6 +472,20 @@ sender `GRAFT_LIVE_SENDER` names may open it.
   the few Claude Code tools in `SeatTools`. It fetches the version the
   SDK names once, runs the turn in its folder, and removes the folder
   when the turn ends. At most `GRAFT_SEAT_SLOTS` turns run at once.
+- **The computer.** Where `GRAFT_SANDBOX_SCRATCH_TEMPLATE` is set, the
+  launch carries the gate's `/computer` (GRF-1004), and the engine adds
+  it to the process's MCP servers as `computer`, under the seat's
+  secret: the tools `run`, `read_file`, `write_file`, and `list_files`
+  (`desk/computer.go`, `web/computer.go`). It answers each message as
+  JSON and opens no stream. A seat that never calls one starts nothing.
+  The first call asks the sandbox port for a scratch box: a run of the
+  global action `graft_<program>_sandbox_scratch`, from the starter's
+  scratch template, handed no secret, no entry, and no reach, and bound
+  to no session, so nothing in it reaches the gate. Later calls reuse
+  it. It ends with the seat's process, or once no call used it for
+  `GRAFT_SANDBOX_IDLE`, and the seat's next call starts another. The
+  copy of Graft that runs the seat holds it; the stray sweep counts it
+  held. `graft.sandbox.start` times each start, by outcome.
 
 ## The handle
 

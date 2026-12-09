@@ -232,7 +232,7 @@ func serve(log *slog.Logger) error {
 		boxes = k
 	case config.SandboxStarter:
 		// Each sandbox is a run the hub's job starter starts (ORY-4005).
-		starter = &sandbox.Starter{Runs: h, Prog: prog, Source: cfg.SandboxStarterSource, Template: cfg.SandboxJobTemplate, Image: cfg.SandboxImage,
+		starter = &sandbox.Starter{Runs: h, Prog: prog, Source: cfg.SandboxStarterSource, Template: cfg.SandboxJobTemplate, Image: cfg.SandboxImage, Scratch: cfg.SandboxScratchTemplate,
 			StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Log: log}
 		boxes = starter
 	}
