@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.2.0](https://github.com/orchard-suite/graft/compare/v18.1.1...v18.2.0) (2026-12-09)
+
+### Features
+
+* **graft:** a seat takes the sdk's resume folder ([95511de](https://github.com/orchard-suite/graft/commit/95511de7aa74c2a336b471fbca01cac56ddba06a))
+
 ## [18.1.1](https://github.com/orchard-suite/graft/compare/v18.1.0...v18.1.1) (2026-12-09)
 
 ### Bug Fixes
