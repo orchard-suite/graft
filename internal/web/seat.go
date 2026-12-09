@@ -92,6 +92,9 @@ func (s *Server) seatProcess(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &refused):
 		s.log.InfoContext(r.Context(), "seat turn refused", "seat", seat, "why", string(refused))
 		finish(seatResult{Error: string(refused), Refused: true})
+	case err != nil && ctx.Err() != nil:
+		// The hub closed the pipe: its person stopped the turn, or the hub went.
+		s.log.InfoContext(r.Context(), "seat turn stopped", "seat", seat)
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "seat turn failed", "seat", seat, "error", err)
 		finish(seatResult{Error: "Graft could not run the turn"})

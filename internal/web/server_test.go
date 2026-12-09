@@ -268,6 +268,8 @@ type site struct {
 	session http.Handler
 	intake  http.Handler
 	handle  http.Handler
+	// log is the events port's log, when a test reads it.
+	log *slog.Logger
 }
 
 func newSite(t *testing.T) *site {

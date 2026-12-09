@@ -115,7 +115,11 @@ func (s *site) liveEvents() http.Handler {
 			s.t.Fatal(err)
 		}
 	}
-	return New(s.st, s.desk, nil, discard, "test", "https://graft.example.com").Events(auth.Apps(dir, discard))
+	log := discard
+	if s.log != nil {
+		log = s.log
+	}
+	return New(s.st, s.desk, nil, log, "test", "https://graft.example.com").Events(auth.Apps(dir, discard))
 }
 
 func TestOnlyTheHubOpensALiveSessionOnTheEventsPortAndItsSecretOpensTheGate(t *testing.T) {

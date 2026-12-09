@@ -1,12 +1,15 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,7 +21,11 @@ import (
 
 // RunSeat is the desk's seat: the hub holds seat-turn-1, whose process
 // answers each line it reads.
-func (f *fakeDesk) RunSeat(_ context.Context, seat string, l claude.Launch, in io.Reader, out io.Writer) (int, error) {
+func (f *fakeDesk) RunSeat(ctx context.Context, seat string, l claude.Launch, in io.Reader, out io.Writer) (int, error) {
+	if seat == "seat-stop-1" {
+		<-ctx.Done()
+		return -1, ctx.Err()
+	}
 	if seat != "seat-turn-1" || l.Home != desk.SeatHome(seat) {
 		return -1, desk.ErrLiveRefused("the hub holds no seat " + seat)
 	}
@@ -85,4 +92,46 @@ func TestOnlyTheHubOpensASeatsPipeAndItCarriesTheTurn(t *testing.T) {
 	if _, res := turn(t, c, desk.SeatHome("seat-none-1"), ""); !res.Refused || !strings.Contains(res.Error, "holds no seat") {
 		t.Fatalf("a seat the hub does not hold: %+v", res)
 	}
+}
+
+func TestAStopTheHubMakesEndsTheSeatAsStoppedNotFailed(t *testing.T) {
+	s := newSite(t)
+	logs := &lockedLog{}
+	s.log = slog.New(slog.NewJSONHandler(logs, nil))
+	srv := httptest.NewServer(s.liveEvents())
+	t.Cleanup(srv.Close)
+	c, _, err := dialSeat(t, srv.URL, "hub-token", "seat-stop-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, _ := json.Marshal(claude.Launch{Home: desk.SeatHome("seat-stop-1")})
+	if err := c.Write(context.Background(), websocket.MessageText, launch); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close(websocket.StatusNormalClosure, "stopped")
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(logs.String(), "seat turn stopped") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := logs.String(); !strings.Contains(got, "seat turn stopped") || strings.Contains(got, "seat turn failed") {
+		t.Fatalf("a stop logged as:\n%s", got)
+	}
+}
+
+// lockedLog is a log the server writes while the test reads it.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
