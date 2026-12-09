@@ -92,6 +92,7 @@ func TestTheFirstComputerCallStartsAScratchSandboxThatLaterCallsReuseAndTheSeats
 			{"read_file", map[string]any{"path": "notes/a.txt"}},
 			{"list_files", map[string]any{"path": "notes"}},
 			{"run", map[string]any{"command": "echo no >&2; exit 3"}},
+			{"write_file", map[string]any{"path": "/etc/graft-test", "content": "x"}},
 		} {
 			res, err := fx.d.CallComputer(ctx, l.Token, c.tool, c.args)
 			if err != nil {
@@ -101,8 +102,12 @@ func TestTheFirstComputerCallStartsAScratchSandboxThatLaterCallsReuseAndTheSeats
 		}
 	}
 	runSeat(t, fx)
-	if len(said) != 5 || said[1].Text != "HELLO\n\n[exit 0]" || said[2].Text != "hello\n" || !strings.Contains(said[3].Text, "a.txt") || !said[4].Error || !strings.HasSuffix(said[4].Text, "[exit 3]") {
+	if len(said) != 6 || said[1].Text != "HELLO\n\n[exit 0]" || said[2].Text != "hello\n" || !strings.Contains(said[3].Text, "a.txt") || !said[4].Error || !strings.HasSuffix(said[4].Text, "[exit 3]") {
 		t.Fatalf("what the calls answered: %+v", said)
+	}
+	// A refusal says why in the log; a command that failed keeps what it printed out of it.
+	if !said[5].Error || !strings.Contains(said[5].Reason, "outside") || said[4].Reason != "" {
+		t.Fatalf("the reasons: %q and %q", said[5].Reason, said[4].Reason)
 	}
 	asked, closed := boxes.counts()
 	if asked != 1 || closed != 1 {

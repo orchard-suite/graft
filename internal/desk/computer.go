@@ -85,6 +85,9 @@ func (e ErrNoComputer) Error() string { return string(e) }
 type ComputerResult struct {
 	Text  string
 	Error bool
+	// Reason is why a call failed, for the log: a refusal or a fault, never
+	// what a command printed or a file holds.
+	Reason string
 }
 
 // computer is one seat's computer while its process runs.
@@ -243,7 +246,7 @@ func (d *Desk) CallComputer(ctx context.Context, secret, tool string, args map[s
 	case "read_file":
 		var b capped
 		if err := box.WS.Get(ctx, d.inWork(text("path")), &b); err != nil {
-			return ComputerResult{Text: err.Error(), Error: true}, nil
+			return ComputerResult{Text: err.Error(), Error: true, Reason: err.Error()}, nil
 		}
 		if !utf8.Valid(b.Bytes()) {
 			return ComputerResult{Text: fmt.Sprintf("%s is not text (%d bytes or more): read it with a command, such as base64 or xxd.", text("path"), b.Len())}, nil
@@ -252,7 +255,7 @@ func (d *Desk) CallComputer(ctx context.Context, secret, tool string, args map[s
 	case "write_file":
 		content := text("content")
 		if err := box.WS.Put(ctx, d.inWork(text("path")), strings.NewReader(content)); err != nil {
-			return ComputerResult{Text: err.Error(), Error: true}, nil
+			return ComputerResult{Text: err.Error(), Error: true, Reason: err.Error()}, nil
 		}
 		return ComputerResult{Text: fmt.Sprintf("Wrote %d bytes to %s.", len(content), text("path"))}, nil
 	default:
@@ -267,7 +270,7 @@ func (d *Desk) CallComputer(ctx context.Context, secret, tool string, args map[s
 // runOn runs a command in the box's work folder.
 func (d *Desk) runOn(ctx context.Context, box *Box, command string, timeout any) (ComputerResult, error) {
 	if strings.TrimSpace(command) == "" {
-		return ComputerResult{Text: "the command is empty", Error: true}, nil
+		return ComputerResult{Text: "the command is empty", Error: true, Reason: "the command is empty"}, nil
 	}
 	limit := 120 * time.Second
 	if n, ok := timeout.(float64); ok && n >= 1 {
@@ -280,9 +283,9 @@ func (d *Desk) runOn(ctx context.Context, box *Box, command string, timeout any)
 	switch {
 	case err == nil || errors.As(err, &exit):
 	case run.Err() != nil && ctx.Err() == nil:
-		return ComputerResult{Text: shell.Tail(res.Output, computerOut) + fmt.Sprintf("\n[stopped after %s]", limit), Error: true}, nil
+		return ComputerResult{Text: shell.Tail(res.Output, computerOut) + fmt.Sprintf("\n[stopped after %s]", limit), Error: true, Reason: fmt.Sprintf("stopped after %s", limit)}, nil
 	default:
-		return ComputerResult{Text: err.Error(), Error: true}, nil
+		return ComputerResult{Text: err.Error(), Error: true, Reason: err.Error()}, nil
 	}
 	printed := res.Output
 	if len(printed) > computerOut {
