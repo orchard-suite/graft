@@ -1,5 +1,15 @@
 # Changelog
 
+## [18.1.0](https://github.com/orchard-suite/graft/compare/v18.0.0...v18.1.0) (2026-12-09)
+
+### Features
+
+* **graft:** run sprout seats on their own engine ([6b86ca4](https://github.com/orchard-suite/graft/commit/6b86ca4119250d1389e4dcb69ed1a38d1b608500))
+
+### Bug Fixes
+
+* **graft:** the test db holder waits, not deadlocks ([134f76c](https://github.com/orchard-suite/graft/commit/134f76c40df334248cf5a215b6c120ac54b3b9b4))
+
 ## [18.0.0](https://github.com/orchard-suite/graft/compare/v17.2.5...v18.0.0) (2026-12-09)
 
 ### ⚠ BREAKING CHANGES
