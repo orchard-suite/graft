@@ -18,6 +18,8 @@ type fakeSeats struct {
 	launched []claude.Launch
 	owner    string
 	budget   float64
+	// during runs while the turn does, as its process would.
+	during func(ctx context.Context, l claude.Launch)
 }
 
 func (f *fakeSeats) Seat(ctx context.Context, l claude.Launch, in io.Reader, out io.Writer) (int, error) {
@@ -25,6 +27,9 @@ func (f *fakeSeats) Seat(ctx context.Context, l claude.Launch, in io.Reader, out
 	f.owner, _ = f.d.Session(ctx, l.Token)
 	if b, _ := f.d.store.Budget(ctx, f.owner); b != nil {
 		f.budget = b.USD
+	}
+	if f.during != nil {
+		f.during(ctx, l)
 	}
 	words, _ := io.ReadAll(in)
 	_, _ = io.WriteString(out, "got "+string(words))

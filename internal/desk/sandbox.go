@@ -71,7 +71,14 @@ type BoxFor struct {
 	// Reach are the hosts the session's template lets its sandbox reach
 	// besides Graft, for the estate's network policy to read.
 	Reach []string
+	// Scratch is a seat's computer (GRF-1004): a sandbox from the estate's
+	// scratch template, with no network, no engine, and no secret, on no
+	// catalog entry. A service that cannot start one refuses it.
+	Scratch bool
 }
+
+// ErrNoScratch is a scratch sandbox asked of a service that starts none.
+var ErrNoScratch = errors.New("this Graft's sandboxes cannot start a scratch computer: it needs the starter kind and GRAFT_SANDBOX_SCRATCH_TEMPLATE")
 
 // What a sandbox could not start for lacking, of the setup an estate gives
 // its agent templates (GRF-6010).
@@ -326,6 +333,9 @@ type Shared struct {
 var ErrOneImage = errors.New("this Graft runs every agent in the one engine beside it, and a template names an image of its own: give it a sandbox service that starts one")
 
 func (s *Shared) Open(_ context.Context, f BoxFor) (*Box, error) {
+	if f.Scratch {
+		return nil, ErrNoScratch
+	}
 	if f.Image != "" {
 		return nil, ErrOneImage
 	}

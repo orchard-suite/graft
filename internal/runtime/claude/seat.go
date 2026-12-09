@@ -25,9 +25,12 @@ import (
 // (ORC-0071): the SDK keeps everything Sprout is, the tools, the cards,
 // the limits, and the transcript, and speaks to the process over its
 // stdin and stdout, which cross to the hub as they are. The engine runs
-// it in a folder of its own with no computer: the tools a launch may name
-// need none, no path it names leaves its folder, it holds no credential
-// but the seat's secret for the gate, and the folder goes when it ends.
+// it in a folder of its own with no computer: the built-in tools a launch
+// may name need none, no path it names leaves its folder, it holds no
+// credential but the seat's secret for the gate, and the folder goes when
+// it ends. Where the runner gives the seat a computer, it is Graft's own
+// tools, served at the gate under the same secret (GRF-1004): the engine
+// adds them to the process's MCP servers as the server named computer.
 
 // Launch is what the hub asks the engine to start for one turn.
 type Launch struct {
@@ -54,7 +57,15 @@ type Launch struct {
 	// The runner sets them; a launch from the hub never carries them.
 	Gate  string `json:"gate,omitempty"`
 	Token string `json:"token,omitempty"`
+	// Computer is the address of the seat's computer tools at the gate,
+	// which take the same secret; empty gives the seat none. The runner
+	// sets it too.
+	Computer string `json:"computer,omitempty"`
 }
+
+// ComputerServer is the MCP server a seat's computer tools come from, so
+// Claude Code names them mcp__computer__<tool>.
+const ComputerServer = "computer"
 
 // File is one file under a launch's Home.
 type File struct {
@@ -63,7 +74,7 @@ type File struct {
 }
 
 // SeatTools are the built-in tools a seat may hold: none needs a computer.
-// A computer comes as tools of its own (GRF-1004).
+// A computer comes as Graft's own tools, behind the gate (GRF-1004).
 var SeatTools = []string{"AskUserQuestion", "ExitPlanMode", "TodoWrite", "Agent", "Skill", "WebSearch", "WebFetch"}
 
 // ErrLaunch is a launch the engine refuses, with why.
@@ -137,7 +148,7 @@ func (l Launch) check() error {
 	}
 	for _, t := range strings.Split(tools, ",") {
 		if t = strings.TrimSpace(t); t != "" && !slices.Contains(SeatTools, t) {
-			return ErrLaunch("a seat holds no computer, so not " + t)
+			return ErrLaunch("a seat's computer is Graft's tools, never a built-in one, so not " + t)
 		}
 	}
 	for name, value := range l.Env {
@@ -154,6 +165,56 @@ func (l Launch) check() error {
 		}
 	}
 	return nil
+}
+
+// argv is the process's arguments: the launch's, with the seat's computer
+// added to the MCP servers its --mcp-config names, or in one of its own
+// where it names none.
+func (l Launch) argv() ([]string, error) {
+	if l.Computer == "" {
+		return l.Args, nil
+	}
+	server := map[string]any{"type": "http", "url": l.Computer, "headers": map[string]string{"Authorization": "Bearer " + l.Token}}
+	out := slices.Clone(l.Args)
+	for i, a := range out {
+		value, joined := strings.CutPrefix(a, "--mcp-config=")
+		at := i
+		if !joined {
+			if a != "--mcp-config" || i+1 >= len(out) {
+				continue
+			}
+			value, at = out[i+1], i+1
+		}
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(value), &cfg); err != nil {
+			// A file's path: the server goes in a config of its own.
+			continue
+		}
+		servers, _ := cfg["mcpServers"].(map[string]any)
+		if servers == nil {
+			servers = map[string]any{}
+		}
+		if _, taken := servers[ComputerServer]; taken {
+			return nil, ErrLaunch("a launch names no MCP server " + ComputerServer + ": the seat's computer is Graft's")
+		}
+		servers[ComputerServer] = server
+		cfg["mcpServers"] = servers
+		b, err := json.Marshal(cfg)
+		if err != nil {
+			return nil, err
+		}
+		if joined {
+			out[at] = "--mcp-config=" + string(b)
+		} else {
+			out[at] = string(b)
+		}
+		return out, nil
+	}
+	b, err := json.Marshal(map[string]any{"mcpServers": map[string]any{ComputerServer: server}})
+	if err != nil {
+		return nil, err
+	}
+	return append(out, "--mcp-config", string(b)), nil
 }
 
 // filePath is where a file goes: its own absolute path, or under Home.
@@ -219,7 +280,11 @@ func (e *Engine) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer
 	if err := os.MkdirAll(l.Cwd, 0o700); err != nil {
 		return -1, err
 	}
-	cmd := exec.Command(bin, l.Args...)
+	argv, err := l.argv()
+	if err != nil {
+		return -1, err
+	}
+	cmd := exec.Command(bin, argv...)
 	cmd.Dir, cmd.Env, cmd.Stdout = l.Cwd, l.seatEnv(), out
 	stderr := &tail{}
 	cmd.Stderr = stderr

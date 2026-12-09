@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -76,7 +77,14 @@ func (d *Desk) RunSeat(ctx context.Context, seat string, l claude.Launch, in io.
 	if err := d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens); err != nil {
 		return -1, err
 	}
-	l.Gate, l.Token = d.cfg.SeatGate, secret
+	l.Gate, l.Token, l.Computer = d.cfg.SeatGate, secret, ""
+	// Where the estate gives seats a scratch sandbox, the seat's computer
+	// is Graft's tools at the gate, under the same secret, until its
+	// process ends (GRF-1004).
+	if d.cfg.SandboxScratchTemplate != "" {
+		l.Computer = strings.TrimSuffix(d.cfg.SeatGate, "/model") + "/computer"
+		defer d.holdComputer(seat, got.Person)()
+	}
 	d.log.Info("seat turn started", "seat", seat, "budget_usd", got.BudgetUSD)
 	code, err := d.seats.Seat(ctx, l, in, out)
 	var refused claude.ErrLaunch

@@ -323,6 +323,10 @@ func (k *Kubernetes) remove(ctx context.Context, name string) error {
 // Open makes the session's pod, waits until it is ready, and returns its
 // box. A pod left from a run that was cut short is replaced.
 func (k *Kubernetes) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
+	if f.Scratch {
+		// Its pods reach the gate and their template's hosts: none has no network.
+		return nil, desk.ErrNoScratch
+	}
 	name := podName(f)
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

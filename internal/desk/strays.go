@@ -30,7 +30,8 @@ type Strays interface {
 const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
 
 // held are the sandboxes this Graft's sessions hold now, by their id at the
-// sandbox service: each request's open box, and a template test's.
+// sandbox service: each request's open box, a template test's, and each
+// seat's computer.
 func (d *Desk) held() map[string]bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -43,6 +44,7 @@ func (d *Desk) held() map[string]bool {
 	for id := range d.loose {
 		out[id] = true
 	}
+	d.heldComputers(out)
 	return out
 }
 

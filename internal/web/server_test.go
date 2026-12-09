@@ -201,8 +201,11 @@ type countedCall struct {
 }
 
 func (f *fakeDesk) Session(_ context.Context, secret string) (string, error) {
-	if secret == "live-secret" {
+	switch secret {
+	case "live-secret":
 		return "r1", nil
+	case "seat-secret":
+		return "seat:seat-turn-1", nil
 	}
 	return "", desk.ErrNoHandle
 }

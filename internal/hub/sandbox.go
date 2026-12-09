@@ -43,7 +43,6 @@ func (h *Hub) DeclareSandbox(ctx context.Context, a SandboxAction) error {
 		"title":       a.Title,
 		"description": a.Description,
 		"group":       "Graft",
-		"blueprint":   a.Blueprints,
 		"form":        false,
 		"inputs": orderedInputs{
 			{"request", map[string]any{"type": "string", "title": "Request", "required": true}},
@@ -51,6 +50,10 @@ func (h *Hub) DeclareSandbox(ctx context.Context, a SandboxAction) error {
 		},
 		"backend": map[string]any{"type": "job", "starter": a.Starter, "template": a.Template, "image": a.Image},
 		"ceiling": fmt.Sprintf("%dm", int(a.Ceiling.Minutes())),
+	}
+	// An action on no blueprint is global: its runs are on no entry.
+	if len(a.Blueprints) > 0 {
+		action["blueprint"] = a.Blueprints
 	}
 	if err := h.source.PutAction(ctx, a.ID, action); err != nil {
 		return fmt.Errorf("sandbox action %s: %w", a.ID, err)
@@ -62,16 +65,20 @@ func (h *Hub) DeclareSandbox(ctx context.Context, a SandboxAction) error {
 // token ask it.
 var ErrMayNotAsk = errors.New("the machine token of this Graft may not ask the sandbox's action")
 
-// AskSandbox asks a run of a sandbox's action, as Graft, for a person.
+// AskSandbox asks a run of a sandbox's action, as Graft, for a person: on
+// an entity, or on none for a global action.
 func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inputs map[string]any) (string, error) {
-	ref, err := orrery.ParseRef(entity)
-	if err != nil {
-		return "", err
+	req := planAsk{RunRequest: orrery.RunRequest{Inputs: inputs}, RequestedFor: person}
+	if entity != "" {
+		ref, err := orrery.ParseRef(entity)
+		if err != nil {
+			return "", err
+		}
+		req.Entity = &ref
 	}
 	var run struct {
 		ID string `json:"id"`
 	}
-	req := planAsk{RunRequest: orrery.RunRequest{Entity: &ref, Inputs: inputs}, RequestedFor: person}
 	if err := h.machine.Call(ctx, http.MethodPost, "/v1/actions/"+url.PathEscape(action)+"/run", req, &run); err != nil {
 		if status(err) == http.StatusForbidden {
 			// The access is an admin's to set; Graft says which (ORY-4005).

@@ -64,6 +64,7 @@ type Desk interface {
 	LiveSender(sender string) bool
 	OpenLive(ctx context.Context, session, person string) (*desk.LiveOpened, error)
 	RunSeat(ctx context.Context, seat string, l claude.Launch, in io.Reader, out io.Writer) (int, error)
+	CallComputer(ctx context.Context, secret, tool string, args map[string]any) (desk.ComputerResult, error)
 	EndLive(ctx context.Context, session string) (bool, error)
 	SendLiveAct(ctx context.Context, session, act string) error
 	CancelLiveAct(ctx context.Context, session, act string) error

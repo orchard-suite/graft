@@ -59,6 +59,9 @@ type Starter struct {
 	Template string
 	// Image is the image Graft's own sessions' engine starts from.
 	Image string
+	// Scratch is the starter's template a Sprout seat's computer starts
+	// from (GRF-1004); empty starts none.
+	Scratch string
 	// StartWait is how long a sandbox may take to be ready.
 	StartWait time.Duration
 	// Lives is the longest one of Graft's own sessions may live.
@@ -78,9 +81,13 @@ var (
 )
 
 // action is the job action a session's sandbox is a run of: Graft's own
-// sessions', or the one every agent template's sandbox is (GRF-6010).
-func (s *Starter) action(template string) string {
-	if template == "" {
+// sessions', the one every agent template's sandbox is (GRF-6010), or a
+// seat's computer's (GRF-1004).
+func (s *Starter) action(f desk.BoxFor) string {
+	if f.Scratch {
+		return s.Prog.ScratchSandboxAction()
+	}
+	if f.Template == "" {
 		return s.Prog.SandboxAction()
 	}
 	return s.Prog.AgentSandboxAction()
@@ -88,7 +95,11 @@ func (s *Starter) action(template string) string {
 
 // actions are every sandbox action Graft declares.
 func (s *Starter) actions() []string {
-	return []string{s.Prog.SandboxAction(), s.Prog.AgentSandboxAction()}
+	out := []string{s.Prog.SandboxAction(), s.Prog.AgentSandboxAction()}
+	if s.Scratch != "" {
+		out = append(out, s.Prog.ScratchSandboxAction())
+	}
+	return out
 }
 
 // Standing lists the runs of Graft's sandbox actions that have not ended
@@ -125,7 +136,7 @@ func (s *Starter) Declare(ctx context.Context) error {
 			bps = append(bps, bp)
 		}
 	}
-	if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.action(""), Title: fmt.Sprintf("Graft %s: an agent's sandbox", s.Prog.Name),
+	if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.SandboxAction(), Title: fmt.Sprintf("Graft %s: an agent's sandbox", s.Prog.Name),
 		Description: "One sandbox for one of Graft's agent sessions on a repository, which Graft asks for as itself, drives, and ends. It holds no credential.",
 		Blueprints:  bps, Starter: s.Source, Template: s.Template, Image: s.Image, Ceiling: s.Lives}); err != nil {
 		return err
@@ -142,10 +153,19 @@ func (s *Starter) Declare(ctx context.Context) error {
 	if ceiling == 0 {
 		ceiling = s.Lives
 	}
-	return s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.AgentSandboxAction(), Title: fmt.Sprintf("Graft %s: an agent template's sandbox", s.Prog.Name),
+	if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.AgentSandboxAction(), Title: fmt.Sprintf("Graft %s: an agent template's sandbox", s.Prog.Name),
 		Description: "One sandbox for one run of an agent template, which Graft asks for as itself, drives, suspends while the run waits for its person, and ends. The template's entry names the starter's template and the image. It holds no credential.",
 		Blueprints:  []string{program.TemplateBlueprint}, Starter: s.Source, Template: "{{ entity.fields." + hub.SandboxField + " }}", Image: "{{ entity.fields." + hub.SandboxImageField + " }}",
-		Ceiling: ceiling})
+		Ceiling: ceiling}); err != nil || s.Scratch == "" {
+		return err
+	}
+	// A Sprout seat's computer is a run of one global action: the seat is on
+	// no catalog entry, and the run's person is the seat's (GRF-1004). It
+	// lives no longer than the seat's process, which the hub ends within a
+	// day.
+	return s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.ScratchSandboxAction(), Title: fmt.Sprintf("Graft %s: a Sprout seat's computer", s.Prog.Name),
+		Description: "One scratch sandbox for one Sprout seat, which Graft asks for as itself on the seat's first computer call and ends with the seat. It has no network and holds no credential.",
+		Starter:     s.Source, Template: s.Scratch, Image: s.Image, Ceiling: s.Lives})
 }
 
 // await reads a run until its sandbox is ready, and answers its address.
@@ -255,10 +275,16 @@ func (w *watchedWorkspace) note(err error) {
 
 // Open asks a run for the session's sandbox and waits until it is ready.
 func (s *Starter) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
-	if f.Entity == "" {
+	switch {
+	case f.Scratch && s.Scratch == "":
+		return nil, desk.ErrNoScratch
+	case f.Scratch && (f.Entity != "" || f.Secret != "" || len(f.Reach) > 0):
+		// A seat's computer is on no entry and holds nothing of the seat's.
+		return nil, errors.New("a scratch sandbox is on no entity, and is handed no secret and no reach")
+	case !f.Scratch && f.Entity == "":
 		return nil, errors.New("a sandbox's run is on an entity: the session names none")
 	}
-	id, err := s.Runs.AskSandbox(ctx, s.action(f.Template), f.Entity, f.For, map[string]any{"request": f.Request, "stage": f.Stage})
+	id, err := s.Runs.AskSandbox(ctx, s.action(f), f.Entity, f.For, map[string]any{"request": f.Request, "stage": f.Stage})
 	if errors.Is(err, hub.ErrMayNotAsk) {
 		return nil, &desk.Unready{Lacks: desk.LacksAccess, Err: err}
 	}

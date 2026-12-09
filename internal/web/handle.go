@@ -19,7 +19,8 @@ import (
 // session open now, which names its person's tools and nothing else
 // (ORC-0063). It is the gate: every tool call and model call leaves a
 // sandbox through it, and it adds each one's authority after (GRF-2009).
-// A live session has its tools here, and no evidence and no model.
+// A live session has its tools here, and no evidence and no model; a
+// Sprout seat has its model and its computer (GRF-1004).
 func (s *Server) Handle() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /tools", s.gated(s.handleTools, s.liveTools))
@@ -28,6 +29,10 @@ func (s *Server) Handle() http.Handler {
 	// The model's door: an agent session's engine calls the model here,
 	// and the gate adds the credential (GRF-2009).
 	mux.Handle("/model/", s.modelDoor())
+	// A Sprout seat's computer, under the seat's secret (GRF-1004). It
+	// answers each message and opens no stream.
+	mux.HandleFunc("POST /computer", s.computer)
+	mux.HandleFunc("GET /computer", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusMethodNotAllowed) })
 	mux.HandleFunc("GET /healthz", healthz)
 	return s.logged(mux)
 }

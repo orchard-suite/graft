@@ -1005,6 +1005,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SANDBOX_JOB_TEMPLATE` | `graft` | With `starter`: the starter's template Graft's own sessions start from; an agent template's is `<this>-<discipline>`, or the one it names in `sandbox` (GRF-6010) |
 | `GRAFT_SANDBOX_IMAGE` | | With `starter`: the image Graft's own sessions' engine starts from. Required |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `starter`: the longest one of Graft's own sessions' runs may live |
+| `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `starter` and `GRAFT_SEAT_ENGINE`: the starter's template a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `kubernetes`: where the pods are made |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `kubernetes`: the workspace's port in the pod |
@@ -1103,14 +1104,18 @@ sandbox.
   blueprint, image `GRAFT_SANDBOX_IMAGE`, starter template
   `GRAFT_SANDBOX_JOB_TEMPLATE`), and `graft_<program>_sandbox_agents`
   for every agent template (on `agent_template`), each with the job
-  backend of `GRAFT_SANDBOX_STARTER` (GRF-6010). The second reads the
+  backend of `GRAFT_SANDBOX_STARTER` (GRF-6010). With
+  `GRAFT_SANDBOX_SCRATCH_TEMPLATE`, a third, global one,
+  `graft_<program>_sandbox_scratch`, for Sprout seats' computers
+  (GRF-1004). The second reads the
   starter's template and the image from the template's entry, in the
   fields `sandbox` and `sandbox_image`, which only Graft's source writes
   and nobody may change by hand (ORY-4005). Give each action access that
   lets Graft's machine token ask it, with no approval, once. A run the
   hub holds for an approval is withdrawn at once, and the template's
   entry says the access is missing.
-- **The starter's templates.** One for Graft's own sessions, and one for
+- **The starter's templates.** One for Graft's own sessions, one for the
+  seats' computers where they have one, and one for
   each discipline its agent templates use: `<job template>-work` and
   `<job template>-change`, such as `graft-work`. A template that needs a
   fence of its own names its own in `sandbox`, and the starter needs that
@@ -1118,7 +1123,9 @@ sandbox.
   `sandbox_template` or a `warm_pool`, the `runtime_class` (such as
   `kata-vm-isolation-v2`), `port: 8090` (the workspace's), and, to let a
   waiting run suspend, a `snapshot_policy`. Its `images` allow the images
-  of the templates that start from it.
+  of the templates that start from it. The seats' computers' template
+  names the workspace's container as its `container`, runs no engine,
+  and its pods reach nothing: no DNS, no gate, no internet.
 - **What is missing.** A template's entry lists in `setup` each piece it
   needs, and whether its tests' first sandbox found it; `tested` says why
   the last try could not start (GRF-6009, GRF-6010). Both are kept in
