@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.2.3](https://github.com/orchard-suite/graft/compare/v18.2.2...v18.2.3) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** log a stopped seat as stopped ([24a2cc8](https://github.com/orchard-suite/graft/commit/24a2cc82185b37ebb11d0083ef790f9631e338a8))
+
 ## [18.2.2](https://github.com/orchard-suite/graft/compare/v18.2.1...v18.2.2) (2026-12-09)
 
 ### Bug Fixes
