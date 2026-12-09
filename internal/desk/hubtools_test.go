@@ -117,7 +117,7 @@ func TestAWorkspaceJobWorksTheHubAsItsAgentInItsInstallsWorkspaceAndARefusedActI
 	ctx := context.Background()
 	var read, note, ready, again, outside *ToolResult
 	fx.rt.work = func(dir, prompt string) error {
-		for _, want := range []string{"Triage each new request.", "Workspace: intake", "`acts: do`", "Label each request by its team.", "you reach the workspace intake alone", "do not send it again"} {
+		for _, want := range []string{"Triage each new request.", "Workspace: intake", "`acts: do`", "Label each request by its team.", "you reach the workspace intake alone", "do not send it again", "A refused call the job got done without is not left."} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("the brief lacks %q", want)
 			}
@@ -143,6 +143,11 @@ func TestAWorkspaceJobWorksTheHubAsItsAgentInItsInstallsWorkspaceAndARefusedActI
 	}
 	if again.State != "refused" || !strings.Contains(again.Text, "refused this exact act earlier") {
 		t.Errorf("the move asked again: %+v", again)
+	}
+	for _, refused := range []*ToolResult{ready, again} {
+		if !strings.Contains(refused.Text, "When part of the job could not be done without it") || !strings.Contains(refused.Text, "A refused call the job got done without is not left.") {
+			t.Errorf("a refused act says when it is left: %s", refused.Text)
+		}
 	}
 	if outside.State != "refused" || !strings.Contains(outside.Text, "reaches only /items") {
 		t.Errorf("a path the tool does not reach: %+v", outside)
