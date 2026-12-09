@@ -50,6 +50,7 @@ type Hub interface {
 	PutRequests(ctx context.Context, rs []hub.Request) (int, error)
 	SyncTools(ctx context.Context, repo *program.Repository, file *program.RepoFile, was []string) ([]string, error)
 	PutTemplate(ctx context.Context, t *program.Template, tested string, vet bool) error
+	SetAside(ctx context.Context, b program.Broken) error
 	PutRun(ctx context.Context, r hub.Run) error
 	// ModelPrice is a model's price from its catalog entry (GRF-6007).
 	ModelPrice(ctx context.Context, model string) (hub.ModelPrice, error)
@@ -169,6 +170,9 @@ type Desk struct {
 	// testing is held while a template's tests run, so two passes never
 	// open the same test sandbox at once.
 	testing sync.Mutex
+	// unstarted keeps, by template key, why its version's tests last could
+	// not start, so its catalog entry names the setup it lacks.
+	unstarted sync.Map
 }
 
 func New(cfg config.Config, deps Deps) *Desk {

@@ -183,7 +183,7 @@ func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend)
 	}
 	run := hub.Run{ID: r.ID, Template: r.Template.Name, Version: r.Template.Version, State: r.State, Person: r.Person, URL: d.requestURL(r),
 		RequestedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Spend: hub.Spend{TotalUSD: spend.TotalUSD, AgentRuns: spend.Runs},
-		LogURL: d.logURL(r), SandboxRun: sandboxRun, Meter: meter}
+		LogURL: d.logURL(r), SandboxRun: sandboxRun, Meter: meter, Refused: d.refusals(ctx, r)}
 	if r.Ticket != nil {
 		run.Item = r.Ticket.URL
 		run.Workspace = d.tracker(r).Workspace()
@@ -222,6 +222,26 @@ func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend)
 
 // logURL is where a reader of the request opens its log, or empty when
 // Graft was not told where people open it.
+// refusals are the run's tool calls that Graft or the hub refused, each as
+// its tool and the first line of why, so whoever reads the run's entry
+// sees why without its log.
+func (d *Desk) refusals(ctx context.Context, r *store.Request) []string {
+	evidence, err := d.store.Evidence(ctx, r.ID)
+	if err != nil {
+		d.log.Warn("run's refusals not read", "request", r.ID, "error", err)
+		return nil
+	}
+	var out []string
+	for _, e := range evidence {
+		tool, ok := strings.CutSuffix(e.Title, ": refused")
+		if e.Kind != evidenceToolFailed || !ok {
+			continue
+		}
+		out = append(out, tool+": "+clip(firstLine(e.Body), 300))
+	}
+	return out
+}
+
 func (d *Desk) logURL(r *store.Request) string {
 	if d.cfg.PublicURL == "" {
 		return ""

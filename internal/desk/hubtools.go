@@ -145,8 +145,9 @@ func (d *Desk) callAsHub(ctx context.Context, r *store.Request, t *program.Templ
 	case slices.Contains(refusals, ans.Status):
 		why := fmt.Sprintf("%d %s: %s", ans.Status, http.StatusText(ans.Status), firstLine(string(ans.Body)))
 		d.keepRefused(r, shape, why)
+		// Its first line is why, as the run's catalog entry lists it.
 		res.State = "refused"
-		res.Text += "\n\nThe hub refused this act. It is final for this run: do not send it again, or try it another way. " + refusedLeft
+		res.Text = why + "\n" + string(ans.Body) + "\n\nThe hub refused this act. It is final for this run: do not send it again, or try it another way. " + refusedLeft
 		return res, "the hub refused the act", nil
 	case ans.Status >= 300:
 		res.State = "failed"

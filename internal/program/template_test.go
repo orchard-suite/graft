@@ -124,8 +124,46 @@ func TestTheProgramReadsItsTemplatesFromTheFolderItNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "agents", "again.yml"), []byte(writer), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(file); err == nil || !strings.Contains(err.Error(), "is in both") {
-		t.Fatalf("two of one name: %v", err)
+	p, err = Load(file)
+	if err != nil {
+		t.Fatalf("two of one name stop the program: %v", err)
+	}
+	if p.Template("brief-writer") == nil || len(p.Broken) != 1 || !strings.Contains(p.Broken[0].Why, "is in both") {
+		t.Fatalf("two of one name: the second is not set aside: %+v", p.Broken)
+	}
+}
+
+func TestATemplateFileThatDoesNotParseStopsOnlyItself(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"writer.yaml": writer,
+		"snake.yaml":  strings.Replace(writer, "name: brief-writer", "name: snake-agent", 1) + "bogus_key: 1\n",
+		"garbled.yml": "name: [\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "agents", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "program.yaml")
+	if err := os.WriteFile(file, []byte(sample+"templates: agents\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(file)
+	if err != nil {
+		t.Fatalf("one bad file stopped the program: %v", err)
+	}
+	if len(p.Agents) != 1 || p.Template("brief-writer") == nil {
+		t.Fatalf("the good template does not run: %+v", p.Agents)
+	}
+	got := map[string]string{}
+	for _, b := range p.Broken {
+		got[b.Name] = b.Why
+	}
+	if len(got) != 2 || got["snake-agent"] == "" || got["garbled"] == "" {
+		t.Fatalf("set aside, by name: %v", got)
 	}
 }
 
@@ -135,8 +173,8 @@ func TestAChangeTemplateIsOfferedOnlyOnKindsTheProgramMaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := Parse([]byte(sample))
-	if err := p.UseTemplates([]*Template{tm}); err == nil {
-		t.Fatal("a change template on a kind no repository is mapped to")
+	if err := p.UseTemplates([]*Template{tm}); err != nil || len(p.Agents) != 0 || len(p.Broken) != 1 || !strings.Contains(p.Broken[0].Why, "do not map") {
+		t.Fatalf("a change template on a kind no repository is mapped to is not set aside: %v %+v", err, p.Broken)
 	}
 	p, _ = Parse([]byte(sample + "items:\n- { kind: CR, repository: acme/api, lanes: { doing: developer } }\n"))
 	if err := p.UseTemplates([]*Template{tm}); err != nil {

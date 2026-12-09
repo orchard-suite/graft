@@ -66,6 +66,10 @@ func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inp
 	}
 	req := planAsk{RunRequest: orrery.RunRequest{Entity: &ref, Inputs: inputs}, RequestedFor: person}
 	if err := h.machine.Call(ctx, http.MethodPost, "/v1/actions/"+url.PathEscape(action)+"/run", req, &run); err != nil {
+		if status(err) == http.StatusForbidden {
+			// The access is an admin's to set; Graft says which (ORY-4005).
+			return "", fmt.Errorf("the machine token of this Graft may not ask %s: give that action access that lets the token ask it, with no approval: %w", action, err)
+		}
 		return "", err
 	}
 	if run.ID == "" {

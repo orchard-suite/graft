@@ -40,6 +40,7 @@ import (
 	"github.com/orchard-suite/graft/internal/forge/gitlab"
 	"github.com/orchard-suite/graft/internal/ghapp"
 	"github.com/orchard-suite/graft/internal/hub"
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/sandbox"
 	"github.com/orchard-suite/graft/internal/seal"
@@ -204,9 +205,11 @@ func serve(log *slog.Logger) error {
 	if err := vt.Open(ctx); err != nil {
 		return fmt.Errorf("vantage: %w", err)
 	}
-	agents, doors, err := templateAgents(ctx, cfg)
-	if err != nil {
-		return err
+	agents, doors := templateAgents(ctx, cfg)
+	// A template set aside stops only itself: the rest run, and its
+	// catalog entry says why (GRF-6009).
+	for _, b := range prog.Broken {
+		log.Error("agent template set aside", "template", b.Name, "file", b.File, "why", b.Why)
 	}
 	if cfg.SigningKeyFile == "" {
 		log.Warn("no landing key: a repository whose release config names a check does not land", "reason", "GRAFT_SIGNING_KEY_FILE unset")
@@ -334,7 +337,7 @@ func serve(log *slog.Logger) error {
 	}
 	log.Info("listening", "session", cfg.Listen, "intake", cfg.IntakeTokenDir != "", "intakeAddr", cfg.APIListen, "handle", cfg.HandleListen,
 		"events", cfg.EventsTokenDir != "", "eventsAddr", cfg.EventsListen, "version", version,
-		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "lanes", len(prog.Lanes), "templates", len(prog.Agents), "sandbox", cfg.Sandbox,
+		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "lanes", len(prog.Lanes), "templates", len(prog.Agents), "templatesSetAside", len(prog.Broken), "sandbox", cfg.Sandbox,
 		"notices", prog.Notices)
 	if prog.Holding() {
 		log.Warn("notices held: nothing is sent to the incident desk; each notice is kept on its request as an event", "notices", prog.Notices)
@@ -406,33 +409,42 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 // job with a hub tool signs in with a token made with `workspace:
 // installs`, which the gate alone holds and confines to each run's
 // install (GRF-5012). Any other job needs no token: its install says
-// where it runs (GRF-5010).
-func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, map[string]vantage.Door, error) {
+// where it runs (GRF-5010). A template whose agent cannot sign in is set
+// aside, and the rest run.
+func templateAgents(ctx context.Context, cfg config.Config) (map[string]vantage.Tracker, map[string]vantage.Door) {
 	agents, doors := map[string]vantage.Tracker{}, map[string]vantage.Door{}
+	var aside []program.Broken
 	for _, t := range cfg.Program.Agents {
 		if t.Live() || (t.Job() && !t.HubTools()) {
 			continue
 		}
+		fail := func(err error) { aside = append(aside, program.Broken{Name: t.Name, Why: err.Error()}) }
 		raw, err := os.ReadFile(filepath.Join(cfg.AgentTokenDir, t.Name))
 		if err != nil {
-			return nil, nil, fmt.Errorf("template %s: its agent's token: %w", t.Name, err)
+			fail(fmt.Errorf("its agent's token: %w", err))
+			continue
 		}
 		token := strings.TrimSpace(string(raw))
 		if t.Job() {
 			a := vantage.NewAgent(cfg.VantageURL, token)
 			if err := a.Open(ctx); err != nil {
-				return nil, nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
+				fail(fmt.Errorf("its agent's sign-in at vantage: %w", err))
+				continue
 			}
 			doors[t.Name] = a
 			continue
 		}
 		c := vantage.New(cfg.VantageURL, token)
 		if err := c.Open(ctx); err != nil {
-			return nil, nil, fmt.Errorf("template %s: vantage: %w", t.Name, err)
+			fail(fmt.Errorf("its agent's sign-in at vantage: %w", err))
+			continue
 		}
 		agents[t.Name] = c
 	}
-	return agents, doors, nil
+	for _, b := range aside {
+		cfg.Program.SetAside(b.Name, b.Why)
+	}
+	return agents, doors
 }
 
 // openStore opens the database the environment names, signed in with the

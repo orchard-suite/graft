@@ -118,6 +118,12 @@ never restate it.
   job whose install has a budget is held to the install's window in its
   place, and never past the template's run budget (GRF-5015). A
   version serves its first group until its test tasks pass (GRF-5009).
+- A template that cannot run stops only itself: a file that does not
+  parse, one that does not fit the program, and one whose agent cannot
+  sign in are set aside, and Graft runs the rest. Its catalog entry says
+  why, a version's tests that could not start say why there too, and a
+  run's entry lists each call refused it. Graft never grants itself the
+  access a template lacks (GRF-6009).
 - A template says how it runs: handed an item, a workspace job, a
   personal job, or live. Where a job runs is the hub's install, never the
   template's. An install's fired event is a hint: `Fire` reads the

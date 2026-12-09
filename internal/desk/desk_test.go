@@ -471,6 +471,13 @@ func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, tested str
 	return nil
 }
 
+func (h *fakeHub) SetAside(_ context.Context, b program.Broken) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.templates = append(h.templates, fmt.Sprintf("%s set aside: %s", b.Name, b.Why))
+	return nil
+}
+
 func (h *fakeHub) PutRun(_ context.Context, r hub.Run) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -406,3 +406,48 @@ func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 		t.Fatalf("the job's entry says %v", f)
 	}
 }
+
+func TestATemplateSetAsideSaysWhyOnItsEntryAndANewOneIsVetted(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	ctx := context.Background()
+	b := program.Broken{Name: "brief-writer", File: "agents/brief-writer.yaml", Why: "its agent's token: no such file"}
+	if err := h.SetAside(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	patch := fk.bodies["PATCH /v1/ingest/entities/agent_template/brief-writer"]
+	if fields, _ := patch["fields"].(map[string]any); fields["problem"] != b.Why || fields["tested"] != "not run: set aside" || len(fields) != 2 {
+		t.Fatalf("the entry it had keeps all but why: %v", patch)
+	}
+	if _, put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]; put {
+		t.Fatal("an entry that existed was written over")
+	}
+	// A template with no entry yet gets one that says only why, to be vetted.
+	fk.codes["PATCH /v1/ingest/entities/agent_template/fresh"] = http.StatusNotFound
+	if err := h.SetAside(ctx, program.Broken{Name: "fresh", Why: "tool snake_case: an id is lowercase letters, digits, and -"}); err != nil {
+		t.Fatal(err)
+	}
+	put := fk.bodies["PUT /v1/ingest/entities/agent_template/fresh"]
+	if fields, _ := put["fields"].(map[string]any); put["vet"] != true || put["title"] != "fresh" || !strings.Contains(fields["problem"].(string), "snake_case") {
+		t.Fatalf("the new entry: %v", put)
+	}
+}
+
+func TestARunsEntryListsTheCallsThatWereRefusedAndWhy(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	r := Run{ID: "r1", Template: "brief-writer", Person: "lead@example.com",
+		Refused: []string{"hub: POST /v1/items/PEW-1/notes is not among the calls this tool names", "send-mail: this request does not hold the tier this tool needs"}}
+	if err := h.PutRun(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r1"]["fields"].(map[string]any)
+	want := "- hub: POST /v1/items/PEW-1/notes is not among the calls this tool names\n- send-mail: this request does not hold the tier this tool needs\n"
+	if fields["refused"] != want {
+		t.Fatalf("refused: %q", fields["refused"])
+	}
+	if err := h.PutRun(context.Background(), Run{ID: "r2", Template: "brief-writer", Person: "lead@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r2"]["fields"].(map[string]any); fields["refused"] != nil {
+		t.Fatalf("a run with nothing refused lists %v", fields["refused"])
+	}
+}

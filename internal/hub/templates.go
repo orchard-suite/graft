@@ -57,7 +57,8 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"settings": text("Settings", "What each person picks for a job, and the choices of each."),
 			"work":     text("Work", "each: a job runs at every time its person picked. Empty: only when something changed."),
 			"fence":    text("Fence", "own: a job's runs write only in its person's own space, which the hub that holds the install enforces. Empty: wherever its person may."),
-			"tested":   text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says so when its model has no entry or no price in the catalog."),
+			"tested":   text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says why when they could not start, and when its model has no entry or no price in the catalog."),
+			"problem":  text("Problem", "Why Graft set the template aside and runs none of it: its file did not load, it does not fit the program, or its agent could not sign in. Empty while it runs."),
 		},
 	}
 	fields, relations := bp["fields"].(map[string]any), map[string]any{}
@@ -111,6 +112,7 @@ func runBlueprint() orrery.Blueprint {
 			"tasks":               map[string]any{"type": "markdown", "title": "Tasks", "description": "Each line of the item the run was asked to do, and whether it was proven."},
 			"summary":             map[string]any{"type": "markdown", "title": "Summary", "description": "How the run ended, in its agent's own words."},
 			"log_url":             link("Log", "The run's log in Graft."),
+			"refused":             map[string]any{"type": "markdown", "title": "Refused", "description": "Each tool call Graft or the hub refused the run, by its tool, with why."},
 			"output_url":          link("Output", "The newest file the run made, on its item."),
 			"sandbox_run":         link("Orrery run", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
 			"peak_memory_mib":     num("Peak memory (MiB)", "The most memory any of the run's sandboxes used at once, in MiB, as the job starter measured it. Empty where it measured none."),
@@ -214,6 +216,26 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, tested strin
 	return nil
 }
 
+// SetAside says on a template's entry why Graft set it aside: its file did
+// not load, it does not fit the program, or its agent could not sign in.
+// The entry keeps what it said of the version that last loaded; a
+// template with no entry yet gets one that says only why, to be vetted.
+func (h *Hub) SetAside(ctx context.Context, b program.Broken) error {
+	if err := h.offerTemplates(ctx); err != nil {
+		return err
+	}
+	fields := map[string]any{"problem": b.Why, "tested": "not run: set aside"}
+	path := "/v1/ingest/entities/" + url.PathEscape(program.TemplateBlueprint) + "/" + url.PathEscape(b.Name)
+	err := h.source.Call(ctx, http.MethodPatch, path, map[string]any{"fields": fields}, nil)
+	if status(err) == http.StatusNotFound {
+		err = h.source.Call(ctx, http.MethodPut, path, map[string]any{"title": b.Name, "fields": fields, "vet": true}, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("template %s set aside: %w", b.Name, err)
+	}
+	return nil
+}
+
 // Run is a run of an agent template as the catalog shows it.
 type Run struct {
 	ID, Template, State, Person, Item, URL string
@@ -232,6 +254,9 @@ type Run struct {
 	// LogURL, OutputURL, and SandboxRun are where to look: its log, the
 	// newest file it made, and the sandbox service's record of its sandbox.
 	LogURL, OutputURL, SandboxRun string
+	// Refused are its tool calls Graft or the hub refused, each its tool
+	// and why.
+	Refused []string
 	// Meter is what Graft counted of it itself (GRF-6007).
 	Meter Meter
 }
@@ -287,6 +312,13 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 			fmt.Fprintf(&b, "- %s: %s\n", mark, strings.Join(strings.Fields(t.Text), " "))
 		}
 		fields["tasks"] = b.String()
+	}
+	if len(r.Refused) > 0 {
+		var b strings.Builder
+		for _, line := range r.Refused {
+			fmt.Fprintf(&b, "- %s\n", line)
+		}
+		fields["refused"] = b.String()
 	}
 	if r.Spend.AgentRuns > 0 {
 		fields["cost_runtime_usd"], fields["agent_runs"] = cents(r.Spend.TotalUSD), r.Spend.AgentRuns

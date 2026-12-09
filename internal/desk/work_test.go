@@ -742,3 +742,47 @@ func TestAnAdminsAskRunsATemplatesTestsAgainAndKeepsWhatTheyFound(t *testing.T) 
 		t.Fatalf("the ask stands once its tests ran: %+v", asks)
 	}
 }
+
+// unstartable is a sandbox service whose every run ends before it starts,
+// as a job starter with no template for it ends one.
+type unstartable struct{}
+
+func (unstartable) Open(context.Context, BoxFor) (*Box, error) {
+	return nil, errors.New(`the sandbox's run ended failed: the starter has no job template "graft-brief-writer"`)
+}
+
+func TestATestThatCannotStartSaysWhyOnItsCatalogEntryUntilItRuns(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	ctx := context.Background()
+	boxes := fx.d.boxes
+	fx.d.boxes = unstartable{}
+	fx.d.KeepTemplates(ctx)
+	last := fx.hub.templates[len(fx.hub.templates)-1]
+	if !strings.Contains(last, `tested=not yet run: the last try could not start: the sandbox's run ended failed: the starter has no job template "graft-brief-writer"`) {
+		t.Fatalf("entry written: %s", last)
+	}
+	fx.d.boxes = boxes
+	fx.rt.work = func(dir, prompt string) error {
+		write(t, dir, outDir+"/answer.md", "Hello there.")
+		return nil
+	}
+	fx.d.KeepTemplates(ctx)
+	if last := fx.hub.templates[len(fx.hub.templates)-1]; !strings.Contains(last, "tested=passed") {
+		t.Fatalf("once it ran, the entry still says: %s", last)
+	}
+}
+
+func TestATemplateSetAsideSaysWhyOnItsEntryAndOneOfItsNameThatRunsKeepsItsOwn(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	fx.d.prog.Broken = []program.Broken{
+		{Name: "triage", File: "agents/triage.yaml", Why: "its agent's token: no such file"},
+		{Name: "brief-writer", File: "agents/again.yaml", Why: "template brief-writer is in both agents/a.yaml and agents/again.yaml"},
+	}
+	if err := fx.d.DeclareTemplates(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"brief-writer@2 tested=passed vet=true", "triage set aside: its agent's token: no such file"}
+	if strings.Join(fx.hub.templates, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("entries written:\n%s", strings.Join(fx.hub.templates, "\n"))
+	}
+}

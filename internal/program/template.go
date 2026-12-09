@@ -599,13 +599,16 @@ func (t *Template) checkJobFields() error {
 }
 
 // LoadTemplates reads every template in dir: each .yaml or .yml file is
-// one. Two of one name is an error.
-func LoadTemplates(dir string) ([]*Template, error) {
+// one. A file that does not parse, and the second of two of one name, is
+// set aside with why, so one bad file stops only itself; only a folder
+// that cannot be read is an error.
+func LoadTemplates(dir string) ([]*Template, []Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("templates: %w", err)
+		return nil, nil, fmt.Errorf("templates: %w", err)
 	}
 	var out []*Template
+	var broken []Broken
 	names := map[string]string{}
 	for _, e := range entries {
 		ext := filepath.Ext(e.Name())
@@ -613,20 +616,36 @@ func LoadTemplates(dir string) ([]*Template, error) {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
+		stem := strings.TrimSuffix(e.Name(), ext)
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			broken = append(broken, Broken{Name: stem, File: path, Why: err.Error()})
+			continue
 		}
 		t, err := ParseTemplate(raw)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			broken = append(broken, Broken{Name: nameIn(raw, stem), File: path, Why: err.Error()})
+			continue
 		}
 		if other, ok := names[t.Name]; ok {
-			return nil, fmt.Errorf("template %s is in both %s and %s", t.Name, other, path)
+			broken = append(broken, Broken{Name: t.Name, File: path, Why: fmt.Sprintf("template %s is in both %s and %s", t.Name, other, path)})
+			continue
 		}
 		names[t.Name] = path
 		t.File = path
 		out = append(out, t)
 	}
-	return out, nil
+	return out, broken, nil
+}
+
+// nameIn is the name a template file gives itself, where its top level
+// reads as YAML with a name that is a slug, else its file's.
+func nameIn(raw []byte, file string) string {
+	var top struct {
+		Name string `yaml:"name"`
+	}
+	if yaml.Unmarshal(raw, &top) == nil && slug.MatchString(top.Name) {
+		return top.Name
+	}
+	return file
 }

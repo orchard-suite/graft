@@ -556,6 +556,17 @@ blueprint for one, the template says it as a text field instead. Each
 write of a template reads both entries (`missingLinks`), and a missing one
 is said in its `tested` field and logged; the template runs all the same.
 
+A template that cannot run stops only itself (GRF-6009).
+`program.LoadTemplates` sets aside a file that does not parse, and the
+second file of one name; `UseTemplates` one that does not fit the program;
+and `templateAgents` in `cmd/graft` one whose agent cannot sign in. Each is
+in `Program.Broken`, and `DeclareTemplates` writes why to its entry with
+`hub.SetAside`, a patch of its `problem` field. A version whose tests could
+not start keeps why in the desk's `unstarted`, which its `tested` field
+says until a try runs. A run's entry lists in `refused` the tool calls Graft
+or the hub refused it (`desk.refusals`, from its evidence), so its reason is
+read where its log is not.
+
 Both blueprints are offered in the hub's own shape, an `id` and `fields`
 of the hub's types, and relations as the hub reads them: a `target`
 blueprint, with a title. The hub creates one it lacks, and adds to one it

@@ -85,6 +85,9 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		// only when its version moved.
 		vet := was == 0 || (reach != 0 && reach != sum) || (reach == 0 && was != int64(t.Version))
 		tested := testState(res)
+		if why, ok := d.unstarted.Load(t.Key()); ok && res == nil {
+			tested = "not yet run: the last try could not start: " + why.(string)
+		}
 		if t.Live() {
 			tested = "none: it has no agent of its own to test"
 		}
@@ -101,6 +104,16 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		}
 		if vet {
 			d.log.Info("template written to the catalog to be vetted", "template", t.Key())
+		}
+	}
+	// A template set aside says why on its entry, unless one of its name
+	// runs: then the second file is only in the log (GRF-6009).
+	for _, b := range d.prog.Broken {
+		if d.prog.Template(b.Name) != nil {
+			continue
+		}
+		if err := d.hub.SetAside(ctx, b); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -145,10 +158,13 @@ func (d *Desk) testTemplates(ctx context.Context) {
 		}
 		if err != nil {
 			// The sandbox, its session, or its run failed, not the
-			// template: nothing is kept, so the next pass tests it again.
+			// template: nothing is kept, so the next pass tests it again,
+			// and its entry says why meanwhile.
 			d.log.Warn("template not tested; trying again on the next pass", "template", t.Key(), "error", err)
+			d.unstarted.Store(t.Key(), clip(firstLine(err.Error()), 300))
 			continue
 		}
+		d.unstarted.Delete(t.Key())
 		if err := d.store.PutTemplateTest(ctx, got); err != nil {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
 			continue
@@ -213,11 +229,13 @@ func (d *Desk) TestAsked(ctx context.Context) {
 		}
 		if err != nil {
 			d.log.Warn("asked template tests could not run", "template", t.Key(), "error", err)
+			d.unstarted.Store(t.Key(), clip(firstLine(err.Error()), 300))
 			if err := d.store.FailTemplateTestAsk(context.WithoutCancel(ctx), a.Name, a.Version, clip(firstLine(err.Error()), 200)); err != nil {
 				d.log.Error("template test ask not kept", "template", t.Key(), "error", err)
 			}
 			return
 		}
+		d.unstarted.Delete(t.Key())
 		if err := d.store.PutTemplateTest(ctx, got); err != nil {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
 			return

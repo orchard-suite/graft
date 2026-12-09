@@ -175,6 +175,13 @@ func TestAWorkspaceJobWorksTheHubAsItsAgentInItsInstallsWorkspaceAndARefusedActI
 	if got.State != store.StateFailed || !strings.Contains(got.Error, "refused moving REQ-1") {
 		t.Errorf("a run that left a refused act ends failed with it: %s %q", got.State, got.Error)
 	}
+	// The run's catalog entry lists each refusal and why, so whoever reads
+	// it needs no log.
+	entry := fx.hub.runEntries[len(fx.hub.runEntries)-1]
+	if len(entry.Refused) != 3 || !strings.HasPrefix(entry.Refused[0], "hub: 403 Forbidden: ") || !strings.Contains(entry.Refused[0], "only a person accepts work into ready") ||
+		!strings.Contains(entry.Refused[1], "refused this exact act earlier") || !strings.Contains(entry.Refused[2], "reaches only /items") {
+		t.Errorf("the run's entry lists as refused: %q", entry.Refused)
+	}
 }
 
 func TestAJobRunsNothingWhereTheHubDoesNotConfineItsAgentToTheInstallsWorkspace(t *testing.T) {

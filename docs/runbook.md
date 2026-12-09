@@ -157,8 +157,12 @@ protected paths are held to a lane.
 ### Agent templates
 
 Each file in the program file's `templates` folder is one agent template
-(GRF-5009). Graft reads them at start and refuses to start on a key it
-does not know.
+(GRF-5009). Graft reads them at start. A file it cannot parse (a key it
+does not know, a tool id that is not lowercase letters, digits, and `-`),
+the second file of one name, a template that does not fit the program,
+and one whose agent cannot sign in are set aside: Graft starts and runs
+the rest, logs each at start as `agent template set aside`, and says why
+on its catalog entry, in `problem` (GRF-6009).
 
 ```yaml
 name: brief-writer          # the template's slug, and its agent's name in the hub
@@ -210,8 +214,9 @@ tests:
   live in (`POST /api/v1/tokens` with `kind: automation`, `workspace`,
   `role: author`, and `agent: <template name>`). Mount the tokens in
   `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file each, named for the template.
-  Graft refuses to start without one for a template run on items. A job
-  needs none unless it has a hub tool (below).
+  A template run on items whose token is missing, or does not sign in,
+  is set aside (above). A job needs none unless it has a hub tool
+  (below).
 - **What a job says to the hub.** A job may name `fits` (the kinds of
   space it may be installed in: `personal`, `team`, `program`,
   `program:<key>`, `scope:<key>`, `workspace:<slug>`), `settings` (what
@@ -1083,6 +1088,10 @@ sandbox.
   `kata-vm-isolation-v2`), `port: 8090` (the workspace's), and, to let a
   waiting run suspend, a `snapshot_policy`. Its `images` allow the image
   Graft names.
+- **What is missing.** Until a template's tests start, its catalog
+  entry's `tested` says why the last try could not: an action that does
+  not let Graft's machine token ask it, or a starter with no job template
+  for it (GRF-6009).
 - **The SandboxTemplate** has a container named `engine`, from the image
   the run names, with `ANTHROPIC_BASE_URL` set to the handle port's
   `/model` and no key, and a container named `workspace` running `graft

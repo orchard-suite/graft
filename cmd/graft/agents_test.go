@@ -65,10 +65,7 @@ func TestEachTemplateThatWorksTheHubLoadsItsAgentsTokenAndAJobsTokenOpensAsItsDo
 		}
 	}
 	cfg := config.Config{VantageURL: hub.URL, AgentTokenDir: dir, Program: &program.Program{Agents: ts}}
-	agents, doors, err := templateAgents(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	agents, doors := templateAgents(context.Background(), cfg)
 	if agents["writer"] == nil || agents["writer"].Agent() != "agt_writer-token" || len(agents) != 1 {
 		t.Errorf("the item template's agent: %v", agents)
 	}
@@ -78,9 +75,20 @@ func TestEachTemplateThatWorksTheHubLoadsItsAgentsTokenAndAJobsTokenOpensAsItsDo
 	if got, err := doors["triage"].Reaches(context.Background(), "ins_1"); err != nil || len(got) != 1 || got[0] != "intake" {
 		t.Errorf("the door reaches %v %v", got, err)
 	}
-	// A job with a hub tool and no token kept for it does not start.
+	if len(cfg.Program.Broken) != 0 {
+		t.Errorf("set aside with every token kept: %+v", cfg.Program.Broken)
+	}
+	// A job with a hub tool and no token kept for it is set aside, with
+	// why; the others still sign in.
 	_ = os.Remove(filepath.Join(dir, "triage"))
-	if _, _, err := templateAgents(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "template triage: its agent's token") {
-		t.Errorf("a hub job with no token: %v", err)
+	agents, doors = templateAgents(context.Background(), cfg)
+	if len(doors) != 0 || agents["writer"] == nil {
+		t.Errorf("after the token went: agents %v, doors %v", agents, doors)
+	}
+	if cfg.Program.Template("triage") != nil || cfg.Program.Template("writer") == nil || cfg.Program.Template("tidy") == nil {
+		t.Errorf("templates run: %+v", cfg.Program.Agents)
+	}
+	if b := cfg.Program.Broken; len(b) != 1 || b[0].Name != "triage" || !strings.Contains(b[0].Why, "its agent's token") {
+		t.Errorf("set aside: %+v", b)
 	}
 }

@@ -101,8 +101,10 @@ type Program struct {
 	// Templates is the folder the estate keeps its agent templates in,
 	// one file each, beside the program file when relative (GRF-5009).
 	Templates string `yaml:"templates"`
-	// Agents are the templates read from it.
+	// Agents are the templates read from it that Graft runs; Broken are
+	// those it set aside, each with why, so one bad file stops only itself.
 	Agents []*Template `yaml:"-"`
+	Broken []Broken    `yaml:"-"`
 	// Models and Images name the catalog blueprints of the models and the
 	// images its templates use (GRF-5009, GRF-6007).
 	Models Link `yaml:"models"`
@@ -124,25 +126,57 @@ func (p *Program) Template(name string) *Template {
 
 // UseTemplates takes the templates read from the program's folder, and
 // checks each against the program: a change template is handed only items
-// of kinds the program maps to a repository and lanes.
+// of a kind the program maps to a repository and lanes. A template that
+// fails its check is set aside, and the rest run.
 func (p *Program) UseTemplates(ts []*Template) error {
+	var use []*Template
 	for _, t := range ts {
-		if t.Discipline != DisciplineChange {
+		if why := p.misfit(t); why != "" {
+			p.Broken = append(p.Broken, Broken{Name: t.Name, File: t.File, Why: why})
 			continue
 		}
-		for _, k := range t.Offered.Kinds {
-			if p.ItemsOf(k) == nil {
-				return fmt.Errorf("template %s: a change template is offered on %s, which the program file's items do not map to a repository and lanes", t.Name, k)
-			}
-		}
+		use = append(use, t)
 	}
 	for name := range p.Prices.Sandbox.Templates {
-		if !slices.ContainsFunc(ts, func(t *Template) bool { return t.Name == name }) {
+		known := func(n string) bool { return n == name }
+		if !slices.ContainsFunc(ts, func(t *Template) bool { return known(t.Name) }) && !slices.ContainsFunc(p.Broken, func(b Broken) bool { return known(b.Name) }) {
 			return fmt.Errorf("prices.sandbox.templates names %s, which is not a template in the program's folder", name)
 		}
 	}
-	p.Agents = ts
+	p.Agents = use
 	return nil
+}
+
+// misfit says why a template does not fit the program, or nothing.
+func (p *Program) misfit(t *Template) string {
+	if t.Discipline != DisciplineChange {
+		return ""
+	}
+	for _, k := range t.Offered.Kinds {
+		if p.ItemsOf(k) == nil {
+			return fmt.Sprintf("a change template is offered on %s, which the program file's items do not map to a repository and lanes", k)
+		}
+	}
+	return ""
+}
+
+// Broken is a template Graft set aside: its file did not load, it does
+// not fit the program, or its agent could not sign in. Name is the
+// template's name, or its file's where the file named none Graft could
+// read.
+type Broken struct {
+	Name, File, Why string
+}
+
+// SetAside takes a loaded template out of what Graft runs, and keeps why.
+func (p *Program) SetAside(name, why string) {
+	for i, t := range p.Agents {
+		if t.Name == name {
+			p.Agents = slices.Delete(p.Agents, i, i+1)
+			p.Broken = append(p.Broken, Broken{Name: t.Name, File: t.File, Why: why})
+			return
+		}
+	}
 }
 
 // Items says how Graft takes the items of one work kind handed to its
@@ -484,10 +518,11 @@ func Load(file string) (*Program, error) {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(filepath.Dir(file), dir)
 		}
-		ts, err := LoadTemplates(dir)
+		ts, broken, err := LoadTemplates(dir)
 		if err != nil {
 			return nil, err
 		}
+		p.Broken = broken
 		if err := p.UseTemplates(ts); err != nil {
 			return nil, err
 		}

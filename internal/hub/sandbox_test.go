@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,5 +51,14 @@ func TestASandboxIsARunOfAJobActionGraftAsksReadsAndEnds(t *testing.T) {
 		if fk.auth[path] != "Bearer machine" {
 			t.Errorf("%s as %q", path, fk.auth[path])
 		}
+	}
+}
+
+func TestASandboxActionGraftMayNotAskSaysWhichAccessIsMissing(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	fk.codes["POST /v1/actions/graft_acme_sandbox_triage/run"] = http.StatusForbidden
+	_, err := h.AskSandbox(context.Background(), "graft_acme_sandbox_triage", "agent_template:triage", "lead@example.com", map[string]any{"request": "test-triage-1", "stage": "test"})
+	if err == nil || !strings.Contains(err.Error(), "may not ask graft_acme_sandbox_triage: give that action access") {
+		t.Fatalf("got %v", err)
 	}
 }
