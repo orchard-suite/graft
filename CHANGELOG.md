@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.2.2](https://github.com/orchard-suite/graft/compare/v18.2.1...v18.2.2) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** read a seat's joined flags ([2eaa73a](https://github.com/orchard-suite/graft/commit/2eaa73a0dc582d4e8a5b2e3c5006fd5c15215b17))
+
 ## [18.2.1](https://github.com/orchard-suite/graft/compare/v18.2.0...v18.2.1) (2026-12-09)
 
 ### Bug Fixes
