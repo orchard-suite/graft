@@ -25,7 +25,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Stdout.WriteString(u + "\n")
-	select {}
+	// It sleeps rather than blocks: a process with every goroutine blocked
+	// is ended by the runtime as a deadlock, before the test can kill it.
+	time.Sleep(time.Hour)
 }
 
 // serving says whether a postgres still serves the socket folder.
