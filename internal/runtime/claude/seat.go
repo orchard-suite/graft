@@ -38,12 +38,17 @@ type Launch struct {
 	// absolute path, which the engine makes again here so every path the
 	// arguments and the transcript name holds.
 	Home string `json:"home"`
+	// Roots are the other folders the SDK made for the turn, which the
+	// engine makes too and removes with Home: the one it resumes a
+	// transcript into is /tmp/claude-resume-<uuid>.
+	Roots []string `json:"roots,omitempty"`
 	// Cwd is Claude Code's working folder, inside Home.
 	Cwd  string            `json:"cwd"`
 	Args []string          `json:"args"`
 	Env  map[string]string `json:"env"`
-	// Files are what the SDK wrote under Home before the start: the
-	// resumed transcript, and the skills' plugin folders.
+	// Files are what the SDK wrote before the start: the resumed
+	// transcript, and the skills' plugin folders. A path is absolute,
+	// inside Home or a root, or relative to Home.
 	Files []File `json:"files"`
 	// Gate and Token are the model's door and the seat's secret for it.
 	// The runner sets them; a launch from the hub never carries them.
@@ -68,6 +73,7 @@ func (e ErrLaunch) Error() string { return string(e) }
 
 var (
 	seatHome = regexp.MustCompile(`^/tmp/seat-[A-Za-z0-9_-]{6,64}$`)
+	seatRoot = regexp.MustCompile(`^/tmp/claude-resume-[0-9a-f-]{36}$`)
 	version  = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
 	// unsafeEnv are names a launch never sets: a credential, or what
 	// changes how the process itself loads.
@@ -77,7 +83,18 @@ var (
 // check says why the engine refuses a launch, or nothing.
 func (l Launch) check() error {
 	inHome := func(p string) bool {
-		return p == l.Home || strings.HasPrefix(filepath.Clean(p), l.Home+"/")
+		p = filepath.Clean(p)
+		for _, root := range append([]string{l.Home}, l.Roots...) {
+			if p == root || strings.HasPrefix(p, root+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, root := range l.Roots {
+		if !seatRoot.MatchString(root) {
+			return ErrLaunch("a root is a folder /tmp/claude-resume-<uuid>")
+		}
 	}
 	switch {
 	case !seatHome.MatchString(l.Home):
@@ -121,11 +138,19 @@ func (l Launch) check() error {
 		}
 	}
 	for _, f := range l.Files {
-		if p := filepath.Join(l.Home, f.Path); filepath.IsAbs(f.Path) || !inHome(p) || p == l.Home {
+		if p := l.filePath(f); !inHome(p) || p == l.Home || slices.Contains(l.Roots, p) {
 			return ErrLaunch("every file is inside home: " + f.Path)
 		}
 	}
 	return nil
+}
+
+// filePath is where a file goes: its own absolute path, or under Home.
+func (l Launch) filePath(f File) string {
+	if filepath.IsAbs(f.Path) {
+		return filepath.Clean(f.Path)
+	}
+	return filepath.Join(l.Home, f.Path)
 }
 
 // seatEnv is the process's environment: the engine's own with no
@@ -165,8 +190,14 @@ func (e *Engine) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer
 		return -1, fmt.Errorf("seat folder: %w", err)
 	}
 	defer os.RemoveAll(l.Home)
+	for _, root := range l.Roots {
+		if err := os.Mkdir(root, 0o700); err != nil {
+			return -1, fmt.Errorf("seat folder: %w", err)
+		}
+		defer os.RemoveAll(root)
+	}
 	for _, f := range l.Files {
-		p := filepath.Join(l.Home, f.Path)
+		p := l.filePath(f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			return -1, err
 		}
