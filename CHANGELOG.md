@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.3.1](https://github.com/orchard-suite/graft/compare/v18.3.0...v18.3.1) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** log why a computer call failed ([0b82c90](https://github.com/orchard-suite/graft/commit/0b82c908393341d976f16caf5b9388896ea035b3))
+
 ## [18.3.0](https://github.com/orchard-suite/graft/compare/v18.2.3...v18.3.0) (2026-12-09)
 
 ### Features
