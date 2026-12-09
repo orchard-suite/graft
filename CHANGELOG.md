@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.2.3](https://github.com/orchard-suite/graft/compare/v17.2.2...v17.2.3) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** a broken template stops only itself ([f58fec1](https://github.com/orchard-suite/graft/commit/f58fec1f42ef7f5865363918b24c54124c0aeefa))
+
 ## [17.2.2](https://github.com/orchard-suite/graft/compare/v17.2.1...v17.2.2) (2026-12-09)
 
 ### Bug Fixes
