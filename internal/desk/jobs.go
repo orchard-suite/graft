@@ -159,10 +159,6 @@ func (d *Desk) Fire(ctx context.Context, f Fired) (*store.Request, bool, error) 
 	} else if err != nil {
 		return nil, false, err
 	}
-	r.State = store.StateWorking
-	if err := d.store.Save(ctx, r); err != nil {
-		return nil, false, err
-	}
 	d.log.Info("job fired", "request", r.ID, "install", in.ID, "template", t.Name, "workspace", in.Workspace, "mode", f.Mode, "run", f.Run, "model", d.modelOf(r, t))
 	d.record(ctx, r, "fired by install "+in.ID+" in "+in.Workspace, annals.Step{Verb: "request.received",
 		Labels: map[string]string{"from": "install", "install": in.ID, "workspace": in.Workspace, "mode": f.Mode, "template": t.Name}})

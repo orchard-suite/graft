@@ -390,10 +390,16 @@ func (r *Request) doc() (string, error) {
 // Create keeps a new request, in the received state. A request with no id
 // gets a new one.
 func (s *Store) Create(ctx context.Context, r *Request) error {
+	return s.create(ctx, r, StateReceived)
+}
+
+// create keeps a new request in the state it starts in, in one write, so
+// no reader finds it in any other.
+func (s *Store) create(ctx context.Context, r *Request, state string) error {
 	if r.ID == "" {
 		r.ID = newID()
 	}
-	r.State = StateReceived
+	r.State = state
 	r.CreatedAt = stamp()
 	r.UpdatedAt = r.CreatedAt
 	doc, err := r.doc()
@@ -707,10 +713,11 @@ func (s *Store) SetMark(ctx context.Context, name string, position int64) error 
 // was heard before.
 var ErrDuplicate = errors.New("already kept")
 
-// CreateJob keeps a new request for a run an install fired, or answers
-// ErrDuplicate when its run is kept already.
+// CreateJob keeps a new request for a run an install fired, already
+// working: a job's run is never a received message, which a worker screens
+// as a person's. It answers ErrDuplicate when its run is kept already.
 func (s *Store) CreateJob(ctx context.Context, r *Request) error {
-	err := s.Create(ctx, r)
+	err := s.create(ctx, r, StateWorking)
 	if unique(err) {
 		return ErrDuplicate
 	}
