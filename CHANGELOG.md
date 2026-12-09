@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.2.5](https://github.com/orchard-suite/graft/compare/v17.2.4...v17.2.5) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** the hub sets a job's reach ([860da78](https://github.com/orchard-suite/graft/commit/860da78dfcb8e82234eb82dcca98453940cbf83c))
+
 ## [17.2.4](https://github.com/orchard-suite/graft/compare/v17.2.3...v17.2.4) (2026-12-09)
 
 ### Bug Fixes
