@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.2.1](https://github.com/orchard-suite/graft/compare/v18.2.0...v18.2.1) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** write a tested template's entry once ([da0a367](https://github.com/orchard-suite/graft/commit/da0a3673811b04b0ef150feac53a6e06209a7aed))
+
 ## [18.2.0](https://github.com/orchard-suite/graft/compare/v18.1.1...v18.2.0) (2026-12-09)
 
 ### Features
