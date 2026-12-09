@@ -117,7 +117,7 @@ func TestAWorkspaceJobWorksTheHubAsItsAgentInItsInstallsWorkspaceAndARefusedActI
 	ctx := context.Background()
 	var read, note, ready, again, outside *ToolResult
 	fx.rt.work = func(dir, prompt string) error {
-		for _, want := range []string{"Triage each new request.", "Workspace: intake", "`acts: do`", "Label each request by its team.", "you reach the workspace intake alone", "do not send it again", "A refused call the job got done without is not left."} {
+		for _, want := range []string{"Triage each new request.", "Workspace: intake", "`acts: do`", "Label each request by its team.", "you work in the workspace intake; the hub decides what else you may read", "do not send it again", "A refused call the job got done without is not left."} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("the brief lacks %q", want)
 			}
