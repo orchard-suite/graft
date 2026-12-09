@@ -1,5 +1,11 @@
 # Changelog
 
+## [17.2.2](https://github.com/orchard-suite/graft/compare/v17.2.1...v17.2.2) (2026-12-09)
+
+### Bug Fixes
+
+* **graft:** a refused call it did not need is not left ([dd28722](https://github.com/orchard-suite/graft/commit/dd28722e106ef7edf33e7adf765df6a9f550739b))
+
 ## [17.2.1](https://github.com/orchard-suite/graft/compare/v17.2.0...v17.2.1) (2026-12-08)
 
 ### Bug Fixes
