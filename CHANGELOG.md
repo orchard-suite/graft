@@ -1,5 +1,15 @@
 # Changelog
 
+## [18.0.0](https://github.com/orchard-suite/graft/compare/v17.2.5...v18.0.0) (2026-12-09)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** a new template needs only its grants ([a104e0e](https://github.com/orchard-suite/graft/commit/a104e0ee7594d9afe20583e5797342549db05cc2))
+
+### Features
+
+* **graft:** a new template needs only its grants ([a104e0e](https://github.com/orchard-suite/graft/commit/a104e0ee7594d9afe20583e5797342549db05cc2))
+
 ## [17.2.5](https://github.com/orchard-suite/graft/compare/v17.2.4...v17.2.5) (2026-12-09)
 
 ### Bug Fixes
