@@ -832,6 +832,18 @@ func TestATemplateThatLacksItsSetupSaysWhichPieceOnItsEntryAndInARefusal(t *test
 	if e := fx.hub.entries["brief-writer"]; strings.Contains(e.Setup, "missing") || strings.Contains(e.Setup, "could not start") {
 		t.Fatalf("after its tests ran:\n%s", e.Setup)
 	}
+	// The estate takes the access away after its tests passed: the next
+	// run's start that lacks it shows it missing again.
+	fx.d.boxes = unready{LacksAccess}
+	if _, err := fx.d.openBox(ctx, BoxFor{}, fx.d.prog.Template("brief-writer")); err == nil {
+		t.Fatal("the sandbox opened")
+	}
+	if err := fx.d.DeclareTemplates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e := fx.hub.entries["brief-writer"]; !strings.Contains(e.Setup, "**missing**: the action `graft_acme_sandbox_agents`") {
+		t.Fatalf("after a run lacked its access:\n%s", e.Setup)
+	}
 }
 
 // unready is a sandbox service that lacks a piece of the estate's setup.

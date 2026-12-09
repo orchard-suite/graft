@@ -136,7 +136,7 @@ func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *
 	}
 	// The sandbox runs from when it is asked for, not from when it is ready.
 	asked := d.now().UTC()
-	box, err := d.boxes.Open(ctx, d.boxFor(r, stage, t, secret))
+	box, err := d.openBox(ctx, d.boxFor(r, stage, t, secret), t)
 	if err != nil {
 		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return err
@@ -165,6 +165,41 @@ func (d *Desk) install(ctx context.Context, r *store.Request, box *Box, secret s
 	d.secrets[r.ID] = secret
 	d.mu.Unlock()
 	return nil
+}
+
+// How a template's newest sandbox start went, as its mark keeps it: the
+// setup its entry lists reads it, so a piece the estate took away after
+// its tests passed shows missing (GRF-6010).
+const (
+	startedFine int64 = iota + 1
+	startLackedAccess
+	startLackedStarter
+)
+
+// startMark names the mark of how a template's newest sandbox start went.
+func startMark(template string) string { return "sandbox-start:" + template }
+
+// openBox opens a session's box, and keeps how a template's start went.
+func (d *Desk) openBox(ctx context.Context, f BoxFor, t *program.Template) (*Box, error) {
+	box, err := d.boxes.Open(ctx, f)
+	if t == nil {
+		return box, err
+	}
+	went := startedFine
+	var unready *Unready
+	switch {
+	case errors.As(err, &unready) && unready.Lacks == LacksAccess:
+		went = startLackedAccess
+	case errors.As(err, &unready) && unready.Lacks == LacksStarter:
+		went = startLackedStarter
+	case err != nil:
+		// A start that failed for anything else says nothing of the setup.
+		return box, err
+	}
+	if merr := d.store.SetMark(context.WithoutCancel(ctx), startMark(t.Name), went); merr != nil {
+		d.log.Warn("how a template's sandbox started not kept", "template", t.Key(), "error", merr)
+	}
+	return box, err
 }
 
 // boxFor names one session's box: from a template's image where one is

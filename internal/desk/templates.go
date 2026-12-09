@@ -87,7 +87,11 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		// A version written before Graft kept its reach is vetted again
 		// only when its version moved.
 		vet := was == 0 || (reach != 0 && reach != sum) || (reach == 0 && was != int64(t.Version))
-		e := hub.Entry{Tested: testState(res), Setup: d.setup(t, res)}
+		started, err := d.store.Mark(ctx, startMark(t.Name))
+		if err != nil {
+			return err
+		}
+		e := hub.Entry{Tested: testState(res), Setup: d.setup(t, res, started)}
 		if t.Live() {
 			e.Tested = "none: it has no agent of its own to test"
 		} else if d.cfg.Sandbox == config.SandboxStarter {
@@ -254,9 +258,8 @@ func (d *Desk) TestAsked(ctx context.Context) {
 	}(*next)
 }
 
-// keepUnstarted keeps why a version's tests could not start, and the piece
-// of the estate's setup it lacked, where a sandbox said, so every copy's
-// entry and refusal say it (GRF-6010). A version whose tests ran keeps
+// keepUnstarted keeps why a version's tests could not start, so every
+// copy's entry and refusal say it (GRF-6010). A version whose tests ran keeps
 // their result.
 func (d *Desk) keepUnstarted(ctx context.Context, t *program.Template, err error) {
 	ctx = context.WithoutCancel(ctx)
@@ -264,10 +267,6 @@ func (d *Desk) keepUnstarted(ctx context.Context, t *program.Template, err error
 		return
 	}
 	kept := store.TemplateTest{Name: t.Name, Version: t.Version, At: d.now().UTC(), Unstarted: clip(firstLine(err.Error()), 300)}
-	var unready *Unready
-	if errors.As(err, &unready) {
-		kept.Lacks = unready.Lacks
-	}
 	if err := d.store.PutTemplateTest(ctx, kept); err != nil {
 		d.log.Error("why template tests could not start not kept", "template", t.Key(), "error", err)
 	}
@@ -276,7 +275,7 @@ func (d *Desk) keepUnstarted(ctx context.Context, t *program.Template, err error
 // setup is every piece the estate gives a template, as its entry lists it
 // (GRF-6010): each with whether Graft found it, and how to give it. Graft
 // grants none of them itself.
-func (d *Desk) setup(t *program.Template, res *store.TemplateTest) string {
+func (d *Desk) setup(t *program.Template, res *store.TemplateTest, started int64) string {
 	if t.Live() {
 		return "Nothing: a live template's tools are called by the hub's own agent, through the tool door or as the person."
 	}
@@ -289,20 +288,21 @@ func (d *Desk) setup(t *program.Template, res *store.TemplateTest) string {
 		line("found", fmt.Sprintf("its agent signs in with the token in `%s`, made in the hub for the template's own agent.", filepath.Join(d.cfg.AgentTokenDir, t.Name)))
 	}
 	if d.cfg.Sandbox == config.SandboxStarter {
-		// A try that started its sandbox found both; one that could not
-		// says which it lacked.
-		state := func(lacks string) string {
-			switch {
-			case res.Ran():
-				return "found"
-			case res != nil && res.Lacks == lacks:
-				return "missing"
-			}
-			return "not checked yet"
+		// The newest start of its sandbox, a test's, a job's, or a run's,
+		// says what it found: one that started found both, and one the
+		// starter ended was let ask.
+		access, starter := "not checked yet", "not checked yet"
+		switch started {
+		case startedFine:
+			access, starter = "found", "found"
+		case startLackedAccess:
+			access = "missing"
+		case startLackedStarter:
+			access, starter = "found", "missing"
 		}
 		action := d.prog.AgentSandboxAction()
-		line(state(LacksAccess), fmt.Sprintf("the action `%s` lets this Graft's machine token ask it, with no approval. Given once, for every template.", action))
-		line(state(LacksStarter), fmt.Sprintf("the job starter `%s` has the template `%s`, and it allows the image `%s`.", d.cfg.SandboxStarterSource, t.SandboxTemplate(d.cfg.SandboxJobTemplate), t.Image))
+		line(access, fmt.Sprintf("the action `%s` lets this Graft's machine token ask it, with no approval. Given once, for every template.", action))
+		line(starter, fmt.Sprintf("the job starter `%s` has the template `%s`, and it allows the image `%s`.", d.cfg.SandboxStarterSource, t.SandboxTemplate(d.cfg.SandboxJobTemplate), t.Image))
 		if res != nil && res.Unstarted != "" {
 			lines = append(lines, "", "The last try could not start: "+res.Unstarted)
 		}
@@ -362,7 +362,7 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 		return fail(err)
 	}
 	defer d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
-	box, err := d.boxes.Open(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Template: t.Name, Secret: secret, Reach: t.Reach, For: t.Owner, Entity: program.TemplateEntity(t.Name)})
+	box, err := d.openBox(ctx, BoxFor{Request: id, Stage: "test", Key: "graft-" + id, Home: home, Image: t.Image, Template: t.Name, Secret: secret, Reach: t.Reach, For: t.Owner, Entity: program.TemplateEntity(t.Name)}, t)
 	if err != nil {
 		return fail(err)
 	}
