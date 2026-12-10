@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.5.0](https://github.com/orchard-suite/graft/compare/v18.4.0...v18.5.0) (2026-12-10)
+
+### Features
+
+* **graft:** a person's files cross the gate ([59feac0](https://github.com/orchard-suite/graft/commit/59feac05bd258ea88011d8ad3ec83bc32e20a80e))
+
 ## [18.4.0](https://github.com/orchard-suite/graft/compare/v18.3.1...v18.4.0) (2026-12-10)
 
 ### Features
