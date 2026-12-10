@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.4.0](https://github.com/orchard-suite/graft/compare/v18.3.1...v18.4.0) (2026-12-10)
+
+### Features
+
+* **graft:** hold a background seat to its steps ([1caaa82](https://github.com/orchard-suite/graft/commit/1caaa829ee886463252ac5ac4f22cd04fa8809ad))
+
 ## [18.3.1](https://github.com/orchard-suite/graft/compare/v18.3.0...v18.3.1) (2026-12-09)
 
 ### Bug Fixes
