@@ -61,6 +61,10 @@ type Launch struct {
 	// which take the same secret; empty gives the seat none. The runner
 	// sets it too.
 	Computer string `json:"computer,omitempty"`
+	// MaxTurns is the most steps the process may take, when the hub sent
+	// its turn to the background on a budget (ORC-0071 point 6); 0 holds it
+	// to none. The runner sets it, in place of any the launch names.
+	MaxTurns int `json:"max_turns,omitempty"`
 }
 
 // ComputerServer is the MCP server a seat's computer tools come from, so
@@ -167,15 +171,18 @@ func (l Launch) check() error {
 	return nil
 }
 
-// argv is the process's arguments: the launch's, with the seat's computer
-// added to the MCP servers its --mcp-config names, or in one of its own
-// where it names none.
+// argv is the process's arguments: the launch's, held to the runner's
+// steps where it sets them, with the seat's computer added to the MCP
+// servers its --mcp-config names, or in one of its own where it names none.
 func (l Launch) argv() ([]string, error) {
+	out := slices.Clone(l.Args)
+	if l.MaxTurns > 0 {
+		out = append(withoutFlag(out, "--max-turns"), "--max-turns", strconv.Itoa(l.MaxTurns))
+	}
 	if l.Computer == "" {
-		return l.Args, nil
+		return out, nil
 	}
 	server := map[string]any{"type": "http", "url": l.Computer, "headers": map[string]string{"Authorization": "Bearer " + l.Token}}
-	out := slices.Clone(l.Args)
 	for i, a := range out {
 		value, joined := strings.CutPrefix(a, "--mcp-config=")
 		at := i
@@ -215,6 +222,21 @@ func (l Launch) argv() ([]string, error) {
 		return nil, err
 	}
 	return append(out, "--mcp-config", string(b)), nil
+}
+
+// withoutFlag drops flag and its value from args, in either form.
+func withoutFlag(args []string, flag string) []string {
+	out := args[:0:0]
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == flag:
+			i++
+		case strings.HasPrefix(args[i], flag+"="):
+		default:
+			out = append(out, args[i])
+		}
+	}
+	return out
 }
 
 // filePath is where a file goes: its own absolute path, or under Home.

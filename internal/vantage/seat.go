@@ -25,6 +25,9 @@ type Seat struct {
 	// BudgetUSD is the most the turn may spend on the model, in US
 	// dollars, as the hub's own limits leave it; 0 is none left.
 	BudgetUSD float64 `json:"budget_usd"`
+	// Steps is the most steps the turn may take, when the person sent it
+	// to the background on a budget (ORC-0071 point 6); 0 when they did not.
+	Steps int `json:"steps,omitempty"`
 }
 
 // ErrNoSeat is a seat the hub does not hold, or does not show Graft.

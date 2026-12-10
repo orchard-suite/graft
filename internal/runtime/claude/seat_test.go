@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,5 +236,21 @@ func TestASeatsComputerJoinsTheMCPServersItsLaunchNames(t *testing.T) {
 	l.Computer = ""
 	if args, _ := l.argv(); strings.Join(args, " ") != strings.Join(l.Args, " ") {
 		t.Fatalf("no computer changes nothing: %q", args)
+	}
+}
+
+func TestASeatIsHeldToTheStepsItsRunnerSetsWhateverItsLaunchNames(t *testing.T) {
+	l := launch(t)
+	for _, form := range [][]string{{"--max-turns", "999"}, {"--max-turns=999"}, {}} {
+		l.Args = append([]string{"--input-format", "stream-json"}, form...)
+		l.MaxTurns = 0
+		args, err := l.argv()
+		if err != nil || !slices.Equal(args, l.Args) {
+			t.Fatalf("with no steps set, the launch's own: %v %v", args, err)
+		}
+		l.MaxTurns = 53
+		if args, err = l.argv(); err != nil || !slices.Equal(args, []string{"--input-format", "stream-json", "--max-turns", "53"}) {
+			t.Fatalf("held to the runner's steps: %v %v", args, err)
+		}
 	}
 }

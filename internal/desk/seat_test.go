@@ -72,6 +72,21 @@ func TestASeatsTurnRunsUnderASecretOfItsOwnHeldToTheBudgetTheHubGives(t *testing
 	}
 }
 
+func TestABackgroundSeatIsHeldToItsStepsByGraftNotByItsLaunch(t *testing.T) {
+	fx, seats := seatFixture(t)
+	fx.vantage.PutSeat(vantage.Seat{ID: "seat-away-1", Person: "user@example.com", Running: true, BudgetUSD: 3, Steps: 53})
+	ctx := context.Background()
+	for seat, want := range map[string]int{"seat-away-1": 53, "seat-turn-1": 0} {
+		l := claude.Launch{Home: SeatHome(seat), Cwd: SeatHome(seat), MaxTurns: 999}
+		if code, err := fx.d.RunSeat(ctx, seat, l, strings.NewReader(""), &strings.Builder{}); err != nil || code != 0 {
+			t.Fatalf("%s: %d %v", seat, code, err)
+		}
+		if got := seats.launched[len(seats.launched)-1].MaxTurns; got != want {
+			t.Fatalf("%s ran held to %d steps, not %d", seat, got, want)
+		}
+	}
+}
+
 func TestASeatTheHubDoesNotStandBehindRunsNothing(t *testing.T) {
 	fx, seats := seatFixture(t)
 	for name, c := range map[string]struct{ seat, home string }{

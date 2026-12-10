@@ -77,7 +77,9 @@ func (d *Desk) RunSeat(ctx context.Context, seat string, l claude.Launch, in io.
 	if err := d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens); err != nil {
 		return -1, err
 	}
-	l.Gate, l.Token, l.Computer = d.cfg.SeatGate, secret, ""
+	// Graft holds the process to the seat's budget: its money at the gate,
+	// and its steps, when the hub sent its turn to the background.
+	l.Gate, l.Token, l.Computer, l.MaxTurns = d.cfg.SeatGate, secret, "", got.Steps
 	// Where the estate gives seats a scratch sandbox, the seat's computer
 	// is Graft's tools at the gate, under the same secret, until its
 	// process ends (GRF-1004).
@@ -85,7 +87,7 @@ func (d *Desk) RunSeat(ctx context.Context, seat string, l claude.Launch, in io.
 		l.Computer = strings.TrimSuffix(d.cfg.SeatGate, "/model") + "/computer"
 		defer d.holdComputer(seat, got.Person)()
 	}
-	d.log.Info("seat turn started", "seat", seat, "budget_usd", got.BudgetUSD)
+	d.log.Info("seat turn started", "seat", seat, "budget_usd", got.BudgetUSD, "steps", got.Steps)
 	code, err := d.seats.Seat(ctx, l, in, out)
 	var refused claude.ErrLaunch
 	if errors.As(err, &refused) {

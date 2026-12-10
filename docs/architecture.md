@@ -463,7 +463,11 @@ sender `GRAFT_LIVE_SENDER` names may open it.
   `seat:<seat>`, and holds it to the budget the hub gave, the way a run
   is held (GRF-4001). The engine reaches the model only through the
   gate (`GRAFT_SEAT_GATE`), with that secret as its key. When the turn
-  ends, the secret, the budget, and the gate's count of it are gone.
+  ends, the secret, the budget, and the gate's count of it are gone. A
+  seat the hub opened for a turn sent to the background reads back its
+  `steps` too (ORC-0071 point 6): Graft sets Claude Code's `--max-turns`
+  to them, in place of any the launch names, so the money and the steps
+  that bound it are both Graft's.
 - **The engine.** `graft engine seats` runs on a pod of its own, with no
   sandbox, reached over the network with a token
   (`runtime/claude/seat.go`). It refuses a launch that reaches past its
