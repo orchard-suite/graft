@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.5.1](https://github.com/orchard-suite/graft/compare/v18.5.0...v18.5.1) (2026-12-10)
+
+### Bug Fixes
+
+* **graft:** a template test says it lends no tool ([99adac3](https://github.com/orchard-suite/graft/commit/99adac3d862efc216c10cdf55a78b06b14377b66))
+
 ## [18.5.0](https://github.com/orchard-suite/graft/compare/v18.4.0...v18.5.0) (2026-12-10)
 
 ### Features
