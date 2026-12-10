@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -20,17 +22,53 @@ type TemplateTest struct {
 	At        time.Time  `json:"at"`
 	Tasks     []TaskTest `json:"tasks"`
 	Unstarted string     `json:"unstarted,omitempty"`
+	// Unlent are the template's tools its tests had none of: a test acts
+	// for nobody, so it lends no tool.
+	Unlent []string `json:"unlent,omitempty"`
 }
 
 // Ran says the tests ran, however they went.
 func (t *TemplateTest) Ran() bool { return t != nil && t.Unstarted == "" }
 
+// Why is each reason the tests failed, as the floor and the catalog entry
+// say them: each failed task with what it lacked and how its answer began,
+// then the tools the tests had none of. A run that passed has none.
+func (t *TemplateTest) Why() []string {
+	if !t.Ran() || t.Passed {
+		return nil
+	}
+	var why []string
+	for i, task := range t.Tasks {
+		var line string
+		switch {
+		case task.Error != "":
+			line = fmt.Sprintf("Task %d: %s", i+1, task.Error)
+		case !task.Passed:
+			line = fmt.Sprintf("Task %d lacked %s", i+1, strings.Join(task.Missing, ", "))
+		default:
+			continue
+		}
+		if task.Answer != "" {
+			line += fmt.Sprintf("; it answered: %q", task.Answer)
+		}
+		why = append(why, line)
+	}
+	if len(why) > 0 && len(t.Unlent) > 0 {
+		why = append(why, "A test lends no tool, so it had none of "+strings.Join(t.Unlent, ", ")+": its tasks must ask what the agent would do, never what a tool answers")
+	}
+	return why
+}
+
 // TaskTest is one test task's run: whether its answer held every word it
-// must, which it lacked, and why it failed when it could not run.
+// must, which it lacked, how its answer began, and why it failed when it
+// could not run.
 type TaskTest struct {
 	Passed  bool     `json:"passed"`
 	Missing []string `json:"missing,omitempty"`
 	Error   string   `json:"error,omitempty"`
+	// Answer is how a failed task's answer began, on one line, so whoever
+	// reads the failure sees why.
+	Answer string `json:"answer,omitempty"`
 }
 
 // TemplateTest is the last run of a template version's tests, or nil.

@@ -544,14 +544,7 @@ func (s *Server) templateView(ctx context.Context, t *program.Template, asks []s
 	if res.Ran() {
 		at := res.At.UTC()
 		v.Tests.At = &at
-		for i, task := range res.Tasks {
-			switch {
-			case task.Error != "":
-				v.Tests.Failed = append(v.Tests.Failed, "Task "+strconv.Itoa(i+1)+": "+task.Error)
-			case !task.Passed:
-				v.Tests.Failed = append(v.Tests.Failed, "Task "+strconv.Itoa(i+1)+" lacked "+strings.Join(task.Missing, ", "))
-			}
-		}
+		v.Tests.Failed = res.Why()
 	}
 	if i := slices.IndexFunc(asks, func(a store.TestAsk) bool { return a.Name == t.Name && a.Version == t.Version }); i >= 0 {
 		a := asks[i]

@@ -183,7 +183,8 @@ func (d *Desk) testTemplates(ctx context.Context) (tried bool) {
 		if got.Passed {
 			d.log.Info("template tested", "template", t.Key(), "passed", true, "tasks", len(got.Tasks))
 		} else {
-			d.log.Warn("template tests failed", "template", t.Key(), "tasks", len(got.Tasks), "why", testState(&got))
+			// The log names what each task lacked, never what the agent wrote.
+			d.log.Warn("template tests failed", "template", t.Key(), "tasks", len(got.Tasks), "lacked", testLacked(&got))
 		}
 	}
 	return tried
@@ -332,29 +333,63 @@ func testState(res *store.TemplateTest) string {
 	case res.Passed:
 		return "passed"
 	}
-	var why []string
-	for i, task := range res.Tasks {
-		switch {
-		case task.Error != "":
-			why = append(why, fmt.Sprintf("task %d: %s", i+1, task.Error))
-		case !task.Passed:
-			why = append(why, fmt.Sprintf("task %d lacked %s", i+1, strings.Join(task.Missing, ", ")))
-		}
-	}
+	why := res.Why()
 	if len(why) == 0 {
 		return "failed"
 	}
 	return "failed: " + strings.Join(why, "; ")
 }
 
+// testLacked is what each failed task lacked, for the log.
+func testLacked(res *store.TemplateTest) string {
+	var out []string
+	for i, task := range res.Tasks {
+		switch {
+		case task.Error != "":
+			out = append(out, fmt.Sprintf("task %d: %s", i+1, task.Error))
+		case !task.Passed:
+			out = append(out, fmt.Sprintf("task %d: %s", i+1, strings.Join(task.Missing, ", ")))
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// testAnswerMax is how much of a failed task's answer is kept.
+const testAnswerMax = 400
+
+// testPrompt is what a test task's agent is told: its template's
+// instructions, the task, and that a test lends no tool. A test acts for
+// nobody, so no tool may act as a person or reach a workspace; the agent
+// is told which tools its runs have, and says what it would do with each.
+func testPrompt(t *program.Template, task string) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(t.Instructions))
+	b.WriteString("\n\n## Test task\n\nThis is a test of your template. It acts for nobody, so it lends you no tool")
+	if tools := templateTools(t).Tools; len(tools) > 0 {
+		b.WriteString(": do not call `graft tool`, and do not try to reach any of them another way. Your runs have these tools:\n\n")
+		for _, tool := range tools {
+			fmt.Fprintf(&b, "- `%s`: %s\n", tool.ID, tool.Description)
+		}
+		b.WriteString("\nWhere your instructions say to call one, or to read something only a tool reads, say which tool you would call, with what, and what you would do with its answer.")
+	} else {
+		b.WriteString(".")
+	}
+	b.WriteString("\n\n" + task + "\n\nWrite your whole answer in " + outDir + "/answer.md, in plain words.")
+	return b.String()
+}
+
 // testTemplate runs each test task of a template's version in a sandbox
 // of its image, with its instructions and model and no tools, and checks
-// each answer holds every word it must. Each prompt is kept with what it
+// each answer holds every word it must. A failed task keeps how its answer
+// began, and the result names the tools the test lent none of. Each prompt is kept with what it
 // spent, under the template. An error is a fault of what runs the tests
 // (the session, the sandbox, the runtime), never of the template, so it
 // is no result.
 func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.TemplateTest, error) {
 	res := store.TemplateTest{Name: t.Name, Version: t.Version, At: d.now().UTC(), Passed: true}
+	for _, tool := range templateTools(t).Tools {
+		res.Unlent = append(res.Unlent, tool.ID)
+	}
 	id := fmt.Sprintf("test-%s-%d", t.Name, t.Version)
 	home := filepath.Join(d.cfg.WorkDir, "tests", id)
 	fail := func(err error) (store.TemplateTest, error) {
@@ -388,7 +423,7 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 	for i, task := range t.Tests {
 		_, _ = box.WS.Run(ctx, io.Discard, shell.Cmd{Dir: dir, Args: []string{"rm", "-f", answer}})
 		s := runtime.Session{Dir: dir, Key: fmt.Sprintf("graft-%s-%d", id, i+1), Model: t.Model, MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
-			Prompt: strings.TrimSpace(t.Instructions) + "\n\n## Test task\n\n" + task.Task + "\n\nWrite your whole answer in " + outDir + "/answer.md, in plain words." + sessionEnds}
+			Prompt: testPrompt(t, task.Task) + sessionEnds}
 		s.Token = secret
 		if err := d.holdBudget(ctx, store.TemplateRequest(t.Name), s.Budget); err != nil {
 			return fail(err)
@@ -419,6 +454,9 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 					tt.Passed = false
 					tt.Missing = append(tt.Missing, want)
 				}
+			}
+			if !tt.Passed {
+				tt.Answer = clip(strings.Join(strings.Fields(w.buf.String()), " "), testAnswerMax)
 			}
 		}
 		res.Passed = res.Passed && tt.Passed

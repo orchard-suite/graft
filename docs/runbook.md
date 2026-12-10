@@ -471,7 +471,16 @@ tests:
 - **A `change` template** is offered only on kinds the program file's
   `items` maps to a repository and lanes.
 - **Its tests.** The copy that leads runs a version's test tasks once,
-  with no tools, beside its main loop, and keeps how they went. Until
+  with no tools, beside its main loop, and keeps how they went. A test
+  acts for nobody, so it lends no tool of any authority: its agent is
+  told so, with the tools its runs have. A task checks what the agent
+  would do, never what a tool answers. For a template that reads its
+  instructions through a tool, such as a hub guide topic, put what the
+  test needs in `instructions` and ask which tool it would call and how:
+  `task: Say which tools you call to measure a goal and note it.`,
+  `expect: [measure, note]`. A failed task keeps how its answer began,
+  and the floor and the entry's `tested` say it, with the tools the test
+  lent none of. Until
   they pass the version serves its `release` group alone; an item
   another person hands it, or a job's fire, is refused with how its tests
   stand, and why they could not start where they could not.

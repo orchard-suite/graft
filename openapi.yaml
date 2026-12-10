@@ -1385,7 +1385,7 @@ components:
             tasks: { type: integer }
             state: { type: string, enum: [none, untested, passed, failed] }
             at: { type: string, format: date-time }
-            failed: { type: array, items: { type: string } }
+            failed: { type: array, items: { type: string }, description: "Each failed task, with what it lacked and how its answer began, then the tools the tests lent none of." }
             unstarted: { type: string, description: Why the last try could not start, while none ran. }
             asked:
               type: object

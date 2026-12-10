@@ -965,7 +965,10 @@ stops working at once. A session the hub never ends stops after 12 hours.
 
 **Versions and test tasks.** A template carries a version and test tasks,
 each with words its answer must hold. Graft runs a version's tests once, in
-a sandbox of its image, and keeps how they went. A test the sandbox,
+a sandbox of its image, and keeps how they went. A test acts for nobody,
+so it lends no tool: no person to act as, and no install to reach a
+workspace through. Its agent is told which tools its runs have and says
+what it would do with them, and a failed task keeps how its answer began. A test the sandbox,
 its session, or its runtime could not run is no result: Graft keeps
 nothing and tests the version again on its next pass. A version serves its
 first group (`release`) alone until its tests pass, then everyone the

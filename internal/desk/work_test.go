@@ -508,8 +508,29 @@ func TestAFailedTestSaysWhyOnItsCatalogEntry(t *testing.T) {
 	}
 	fx.d.KeepTemplates(context.Background())
 	last := fx.hub.templates[len(fx.hub.templates)-1]
-	if last != "brief-writer@2 tested=failed: task 1 lacked hello vet=false" {
+	want := `brief-writer@2 tested=failed: Task 1 lacked hello; it answered: "Good day."; A test lends no tool, so it had none of lookup, send-mail: its tasks must ask what the agent would do, never what a tool answers vet=false`
+	if last != want {
 		t.Fatalf("entry written: %s", last)
+	}
+}
+
+func TestATestLendsNoToolAndTellsItsAgentWhichItWouldHave(t *testing.T) {
+	fx, _ := workFixture(t, false)
+	var told string
+	fx.rt.work = func(dir, prompt string) error {
+		told = prompt
+		write(t, dir, outDir+"/answer.md", "I would call lookup.\n\nThen   I would stop.")
+		return nil
+	}
+	fx.d.KeepTemplates(context.Background())
+	for _, want := range []string{"it lends you no tool", "do not call `graft tool`", "- `lookup`: Looks a customer up.", "- `send-mail`: ", "say which tool you would call"} {
+		if !strings.Contains(told, want) {
+			t.Fatalf("the test's agent is not told %q:\n%s", want, told)
+		}
+	}
+	res, _ := fx.st.TemplateTest(context.Background(), "brief-writer", 2)
+	if res == nil || res.Passed || res.Tasks[0].Answer != "I would call lookup. Then I would stop." || strings.Join(res.Unlent, ",") != "lookup,send-mail" {
+		t.Fatalf("tests %+v", res)
 	}
 }
 
