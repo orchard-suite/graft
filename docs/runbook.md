@@ -327,6 +327,104 @@ tests:
   risks: { strangers: true, private: true, acts: true }
   waits_for: [invite]
   ```
+
+  Files on Microsoft Graph, as one personal template: a file is found,
+  read, copied as a PDF, saved, changed cell by cell, and put back to a
+  version from before. `save` on a read takes the file itself, never
+  its words, and `file` sends one; the hub turns a Word or Excel file
+  into text and back. A save names the `stamp` it read (the item's
+  `eTag`), or makes a new file, and keeps the file's label. A 412 is a
+  file that changed since it was read, and a 423 one open somewhere.
+  The preview is `hub_only`: its link opens the file in the person's
+  browser and is a key, so the hub calls it, and no agent is offered it.
+
+  ```yaml
+  name: files
+  version: 1
+  owner: lead@example.com
+  runs: live
+  covers: personal
+  identity: 00000000-0000-0000-0000-000000000002
+  tools:
+  - id: read
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Files.Read.All]
+    paths: [/v1.0/me/drive, /v1.0/drives]
+    description: Finds and reads your files. Search with /v1.0/me/drive/root/search(q='words'). A file's content is /v1.0/me/drive/items/{id}/content, with save to take the file and format=pdf in query for a PDF copy. Its versions are /v1.0/me/drive/items/{id}/versions.
+  - id: save
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Files.ReadWrite]
+    paths: [/v1.0/me/drive/items]
+    changes: true
+    undo: true
+    calls:
+    - PUT /v1.0/me/drive/items/*/content
+    - PUT /v1.0/me/drive/items/*/*/content
+    description: Saves a file to your store with file. Over a file, send the eTag you read as stamp, at /v1.0/me/drive/items/{id}/content; a new file goes to /v1.0/me/drive/items/{folder-id}:/{name}:/content. A save keeps the file's label, and the version before it stays in its history.
+  - id: cells
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Files.ReadWrite]
+    paths: [/v1.0/me/drive/items]
+    changes: true
+    undo: true
+    calls: [PATCH /v1.0/me/drive/items/*/workbook/worksheets/*/*]
+    description: Changes cells and formulas in a workbook, also while it is open, at /v1.0/me/drive/items/{id}/workbook/worksheets/{name}/range(address='A1:B2') with values or formulas in body.
+  - id: restore
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Files.ReadWrite]
+    paths: [/v1.0/me/drive/items]
+    changes: true
+    undo: true
+    calls: [POST /v1.0/me/drive/items/*/versions/*/restoreVersion]
+    description: Puts a file back to one of its versions, which undoes a change. The version it had stays in its history.
+  - id: preview
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Files.Read.All]
+    paths: [/v1.0/me/drive/items]
+    calls: [POST /v1.0/me/drive/items/*/preview]
+    hub_only: true
+    description: A link that shows a file in the person's browser, fresh each time.
+  risks: { strangers: true, private: true, acts: true }
+  ```
+
+  Chat on Microsoft Graph, as one personal template: the person's chats
+  and their teams' channels are read, and a message waits for their
+  Send.
+
+  ```yaml
+  name: chat
+  version: 1
+  owner: lead@example.com
+  runs: live
+  covers: personal
+  identity: 00000000-0000-0000-0000-000000000002
+  tools:
+  - id: read
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Chat.Read, ChannelMessage.Read.All, Team.ReadBasic.All, Channel.ReadBasic.All]
+    paths: [/v1.0/me/chats, /v1.0/chats, /v1.0/me/joinedTeams, /v1.0/teams]
+    description: Reads your chats and your teams' channels. Your chats are /v1.0/me/chats, a chat's messages /v1.0/chats/{id}/messages, your teams /v1.0/me/joinedTeams, and a channel's messages /v1.0/teams/{team}/channels/{channel}/messages.
+  - id: post
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [ChatMessage.Send, ChannelMessage.Send]
+    paths: [/v1.0/chats, /v1.0/teams]
+    changes: true
+    sends_out: true
+    calls:
+    - POST /v1.0/chats/*/messages
+    - POST /v1.0/teams/*/channels/*/messages
+    - POST /v1.0/teams/*/channels/*/messages/*/replies
+    description: Posts a message in a chat or a channel, or replies in a thread. It waits for your Send.
+  risks: { strangers: true, private: true, acts: true }
+  waits_for: [post]
+  ```
 - **A workspace job that works the hub's items** (GRF-5012) names a tool
   with `authority: hub` and the `paths` under the hub's `/api/v1` it may
   call; `changes: true` lets it write. Its agent signs in with a token an

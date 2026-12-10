@@ -163,6 +163,12 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	if why != "" {
 		return &ToolResult{State: "refused", Text: why}, why, nil
 	}
+	// A file the call sends is the person's own, going to their own store,
+	// so it is not swept for secrets as a job's file to the hub is.
+	file, why := filesOf(inputs, sent)
+	if why != "" {
+		return &ToolResult{State: "refused", Text: why}, why, nil
+	}
 	target := strings.TrimRight(tool.Product, "/") + at
 	if len(query) > 0 {
 		target += "?" + query.Encode()
@@ -180,9 +186,16 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 		stamp(req)
 		return d.products.Do(req)
 	}
+	if change, err := file.labelChange(ctx, target, send); err != nil {
+		return nil, "", err
+	} else if change != "" {
+		return &ToolResult{State: "refused", Text: change}, change, nil
+	}
 	var body io.Reader
 	var mcp http.Header
-	if sent != nil {
+	if file.sent != nil {
+		body = bytes.NewReader(file.sent.data)
+	} else if sent != nil {
 		sent, mcp = mcpRequest(sent, func() string {
 			if mcpMethod(sent) == "initialize" {
 				return mcpVersion
@@ -197,9 +210,16 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 		return nil, "", err
 	}
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
+	switch {
+	case file.sent != nil:
+		req.Header.Set("Content-Type", file.sent.kind)
+	case body != nil:
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if file.save {
+		req.Header.Set("Accept", "*/*")
+	}
+	file.stampSave(req)
 	if mcp != nil {
 		// An MCP server answers in JSON or as an event stream; the headers
 		// say what the body says, whatever the agent sent.
@@ -218,10 +238,27 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 		// it named: the next call asks it again.
 		d.forgetMCPVersion(target)
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
-	res := &ToolResult{State: "succeeded", Text: fmt.Sprintf("%d %s\n%s", resp.StatusCode, http.StatusText(resp.StatusCode), raw)}
-	if len(raw) > maxAnswer {
-		res.Text, res.Truncated = fmt.Sprintf("%d %s\n%s", resp.StatusCode, http.StatusText(resp.StatusCode), raw[:maxAnswer]), true
+	limit := int64(maxAnswer)
+	if file.save {
+		limit = maxWorkFile
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	cut := int64(len(raw)) > limit
+	if cut {
+		raw = raw[:limit]
+	}
+	status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+	res := &ToolResult{State: "succeeded", Text: status + "\n" + string(raw), Truncated: cut}
+	if file.save && resp.StatusCode < 300 {
+		answerFile(res, resp.StatusCode, resp.Header.Get("Content-Type"), raw, cut)
+	}
+	if tag := resp.Header.Get("ETag"); tag != "" && res.State == "succeeded" {
+		// The version stamp a save over this file sends back.
+		res.Text = strings.Replace(res.Text, "\n", "\nstamp: "+tag+"\n", 1)
+	}
+	if why, ok := refusedFile(resp.StatusCode); ok && file.sent != nil {
+		res.State, res.Text = "refused", status+": "+why
+		return res, why, nil
 	}
 	if resp.StatusCode >= 300 {
 		res.State = "failed"

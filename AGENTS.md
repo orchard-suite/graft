@@ -162,6 +162,15 @@ never restate it.
   path, such as a draft and its send, the tool names its calls: scopes
   alone do not hold it, because one pass may carry every scope the
   person's set was given.
+- A call to a person's product carries a file each way: `file` sends one
+  as the body, and `save` takes the answer as one, whose bytes the
+  agent never reads. A save over a file names the `stamp` it read, sent
+  as If-Match; one with none makes a new file (If-None-Match: *). A save
+  that would change an Office file's label is refused before it is
+  sent. The product's 412 and 423 are read by their status: a file that
+  changed since it was read, and one open somewhere (VAN-5028). A tool
+  marked `hub_only` answers the hub alone, such as a link that opens a
+  file in the person's browser: no agent is offered it.
 - A workspace job works its install's workspace in the hub as its
   template's own agent, through a tool with `authority: hub`. Its token
   (`workspace: installs`) stays in the gate, every call names the

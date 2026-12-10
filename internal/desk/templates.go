@@ -449,6 +449,10 @@ func (d *Desk) instructionsFor(r *store.Request) string {
 func templateTools(t *program.Template) ToolList {
 	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
 	for _, tool := range t.Tools {
+		if tool.HubOnly {
+			// Its answer is the hub's alone: no agent is offered it.
+			continue
+		}
 		inputs := map[string]map[string]any{}
 		for name, what := range tool.Inputs {
 			inputs[name] = map[string]any{"description": what}
@@ -475,7 +479,8 @@ func shapeOf(tool string, inputs map[string]any) (string, string) {
 // template's action; the hub checks the tier on every call.
 func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *program.Template, id string, inputs map[string]any) (*ToolResult, error) {
 	tool := t.Tool(id)
-	if tool == nil {
+	if tool == nil || tool.HubOnly {
+		// A tool whose answer is the hub's alone is no run's to call.
 		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
 	}
 	// Annals gets the call's shape: the tool, how it got its authority, the
