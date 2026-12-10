@@ -204,24 +204,31 @@ func TestAToolThatNamesItsCallsMakesNoOtherPastARead(t *testing.T) {
 
 // The runbook's mail and calendar template is what an estate copies, so it
 // loads as it is written there, and holds what the runbook says it holds.
-func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
+// runbookTemplate is the runbook's template of this name, as it is written there.
+func runbookTemplate(t *testing.T, name string) *Template {
+	t.Helper()
 	doc, err := os.ReadFile("../../docs/runbook.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rest, found := strings.Cut(string(doc), "  ```yaml\n  name: mail\n")
+	_, rest, found := strings.Cut(string(doc), "  ```yaml\n  name: "+name+"\n")
 	block, _, closed := strings.Cut(rest, "  ```\n")
 	if !found || !closed {
-		t.Fatal("the runbook has no mail template")
+		t.Fatalf("the runbook has no %s template", name)
 	}
 	var src strings.Builder
-	for _, line := range strings.Split("  name: mail\n"+block, "\n") {
+	for _, line := range strings.Split("  name: "+name+"\n"+block, "\n") {
 		src.WriteString(strings.TrimPrefix(line, "  ") + "\n")
 	}
 	tmpl, err := ParseTemplate([]byte(src.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tmpl
+}
+
+func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
+	tmpl := runbookTemplate(t, "mail")
 	if !tmpl.LivePersonal() || len(tmpl.Tools) != 5 {
 		t.Fatalf("parsed: %+v", tmpl)
 	}
@@ -234,5 +241,55 @@ func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
 	}
 	if !tmpl.ActWaits(invite) || tmpl.ActWaits(draft) || invite.NamesCall("PATCH", "/v1.0/me/events/AAA") {
 		t.Error("only the invite waits, and it makes one call")
+	}
+}
+
+// The runbook's files template saves, changes cells, and restores a
+// version, each by the calls it names, and its preview is the hub's alone.
+func TestTheRunbooksFilesTemplateLoads(t *testing.T) {
+	tmpl := runbookTemplate(t, "files")
+	if !tmpl.LivePersonal() || len(tmpl.Tools) != 5 || len(tmpl.WaitsFor) != 0 {
+		t.Fatalf("parsed: %+v", tmpl)
+	}
+	read, save, cells, restore, preview := tmpl.Tool("read"), tmpl.Tool("save"), tmpl.Tool("cells"), tmpl.Tool("restore"), tmpl.Tool("preview")
+	if read.Changes || len(read.Calls) != 0 {
+		t.Error("read reads only")
+	}
+	if !save.NamesCall("PUT", "/v1.0/me/drive/items/F1/content") || !save.NamesCall("PUT", "/v1.0/me/drive/items/D1:/plan.docx:/content") || save.NamesCall("DELETE", "/v1.0/me/drive/items/F1") || save.NamesCall("POST", "/v1.0/me/drive/items/F1/invite") {
+		t.Error("save writes a file's content, and nothing else")
+	}
+	if !cells.NamesCall("PATCH", "/v1.0/me/drive/items/F1/workbook/worksheets/Sheet1/range(address='A1:B2')") || cells.NamesCall("PUT", "/v1.0/me/drive/items/F1/content") {
+		t.Error("cells changes a range, and saves no file")
+	}
+	if !restore.NamesCall("POST", "/v1.0/me/drive/items/F1/versions/3.0/restoreVersion") || !restore.Undo {
+		t.Error("restore puts a version back")
+	}
+	if !preview.HubOnly || preview.Changes || !preview.NamesCall("POST", "/v1.0/me/drive/items/F1/preview") {
+		t.Error("the preview is the hub's alone, and changes nothing")
+	}
+}
+
+// The runbook's chat template reads chats and channels, and a post waits
+// for the person's Send.
+func TestTheRunbooksChatTemplateLoads(t *testing.T) {
+	tmpl := runbookTemplate(t, "chat")
+	read, post := tmpl.Tool("read"), tmpl.Tool("post")
+	if !tmpl.LivePersonal() || read.Changes || !tmpl.ActWaits(post) || tmpl.ActWaits(read) || !post.SendsOut {
+		t.Fatalf("parsed: %+v", tmpl)
+	}
+	if !post.NamesCall("POST", "/v1.0/teams/T1/channels/C1/messages/M1/replies") || post.NamesCall("DELETE", "/v1.0/chats/C1/messages/M1") || post.NamesCall("POST", "/v1.0/chats/C1/members") {
+		t.Error("post sends a message or a reply, and nothing else")
+	}
+}
+
+func TestOnlyAToolThatActsAsThePersonAndSendsNothingOutIsTheHubsAlone(t *testing.T) {
+	for _, tool := range []string{
+		"- { id: look, authority: machine, action: acme_lookup, hub_only: true, description: x }",
+		"- { id: look, authority: person, product: https://p.example.com, scopes: [A], paths: [/a], changes: true, sends_out: true, hub_only: true, description: x }",
+	} {
+		src := "name: t\nversion: 1\nowner: lead@example.com\nruns: live\ncovers: personal\nidentity: agent\ntools:\n" + tool + "\nrisks: { acts: true }\nwaits_for: [look]\n"
+		if _, err := ParseTemplate([]byte(src)); err == nil || !strings.Contains(err.Error(), "hub_only") {
+			t.Errorf("%s: %v", tool, err)
+		}
 	}
 }

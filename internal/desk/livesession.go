@@ -262,7 +262,8 @@ func liveWaits(ls *store.LiveSession, t *program.Template, tool *program.Templat
 }
 
 // LiveTools lists a live session's tools: every tool of each template it
-// holds, named `<template>.<tool>`.
+// holds, named `<template>.<tool>`, but one whose answer is the hub's
+// alone, which the hub calls by name and no agent is offered.
 func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
 	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
 	for _, g := range ls.Grants {

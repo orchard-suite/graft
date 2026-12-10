@@ -226,6 +226,11 @@ type TemplateTool struct {
 	Changes  bool `yaml:"changes"`
 	Undo     bool `yaml:"undo"`
 	SendsOut bool `yaml:"sends_out"`
+	// HubOnly says the tool's answer is the hub's alone, such as a link
+	// that opens a file in the person's browser, which is a key (VAN-5028
+	// point 10): no agent's list names the tool, and the hub calls it for
+	// its person.
+	HubOnly bool `yaml:"hub_only"`
 	// Inputs names the tool's inputs, for the agent.
 	Inputs map[string]string `yaml:"inputs"`
 }
@@ -257,10 +262,10 @@ func (t *Template) SettingsLine() string {
 // nothing new keeps the reach it had.
 func (t *Template) Reaches() string {
 	type tool struct {
-		ID, Authority, Product, Action string
-		Scopes, Paths                  []string
-		Calls                          []string `json:",omitempty"`
-		Changes, Undo, SendsOut        bool
+		ID, Authority, Product, Action   string
+		Scopes, Paths                    []string
+		Calls                            []string `json:",omitempty"`
+		Changes, Undo, SendsOut, HubOnly bool
 	}
 	r := struct {
 		Identity, Runs, Fence string
@@ -272,7 +277,7 @@ func (t *Template) Reaches() string {
 		Risks                 Risks
 	}{Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
 	for _, x := range t.Tools {
-		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut})
+		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly})
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
@@ -561,6 +566,9 @@ func (t *Template) checkTools() error {
 			}
 		default:
 			return fmt.Errorf("tool %s: authority %q: want %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub)
+		}
+		if tool.HubOnly && (tool.Authority != AsPerson || tool.SendsOut) {
+			return fmt.Errorf("tool %s: hub_only is a tool that acts as the person and sends nothing out, whose answer only the hub reads", tool.ID)
 		}
 		if tool.Authority != AsPerson && len(tool.Calls) > 0 {
 			return fmt.Errorf("tool %s: calls names what a tool that acts as the person may call at its product", tool.ID)

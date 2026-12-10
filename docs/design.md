@@ -920,7 +920,14 @@ grant, held to the tool's paths and methods. A machine tool goes through
 the hub's tool door, lent to the person. Past a read, a tool that names
 its `calls` makes only those: the mail template's draft tool may
 `POST /v1.0/me/messages` and may not `POST /v1.0/me/messages/{id}/send`,
-whatever scopes the person's pass carries. Nothing of a call is kept:
+whatever scopes the person's pass carries. A file crosses as bytes:
+`file` sends one and `save` takes one, so the hub turns a Word or Excel
+file into text and back and the model never reads its bytes. A save
+carries the version stamp it read and keeps the file's label, as rules
+of the save itself, and the product's 412 and 423 come back as a file
+that changed and one open somewhere. A `hub_only` tool, such as the
+files template's preview, is in no agent's list: its answer is a key
+for the person's browser, and the hub calls it. Nothing of a call is kept:
 there is no request and no evidence, and Annals gets the call's shape. A
 live session's secret opens no model door and keeps no evidence.
 
