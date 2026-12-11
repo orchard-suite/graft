@@ -613,7 +613,7 @@ func TestANewerClockFireReplacesTheJobsRunThatStillWaits(t *testing.T) {
 	for _, c := range []struct {
 		trigger  string
 		replaced bool
-	}{{`{"on":"times","minute":"2026-12-07T08:00"}`, true}, {`{"on":"nightly"}`, true}, {`{"on":"journal"}`, false}} {
+	}{{`{"on":"times","minute":"2026-12-07T08:00"}`, true}, {`{"on":"nightly"}`, true}, {`{"on":"journal"}`, false}, {`{"on":"item","events":["created"],"kinds":["REQ"]}`, false}} {
 		t.Run(c.trigger, func(t *testing.T) {
 			fx, _ := jobFixture(t)
 			ctx := context.Background()
