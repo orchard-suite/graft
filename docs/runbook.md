@@ -434,6 +434,34 @@ tests:
   risks: { strangers: true, private: true, acts: true }
   waits_for: [post]
   ```
+
+  Orrery's catalog, as one personal template: what exists, where it
+  runs, who owns it, and its health, read as the person through
+  Orrery's agent door, `/mcp` on its machine port. Orrery takes the
+  issuer's access token with the scope its `AUTH_API_SCOPE` names,
+  decides what the person sees, and records the caller as the
+  person's agent. The template's identity needs that scope, consented
+  by the tenant's admin. Being part of the suite earns Orrery this
+  sample and nothing else: an estate copies it into its own templates
+  folder with its own product address and identity.
+
+  ```yaml
+  name: orrery
+  version: 1
+  owner: lead@example.com
+  runs: live
+  covers: personal
+  identity: 00000000-0000-0000-0000-000000000002
+  tools:
+  - id: catalog
+    authority: person
+    product: https://orrery-machine.example.com
+    scopes: [api://00000000-0000-0000-0000-000000000003/access_as_user]
+    paths: [/mcp]
+    calls: [POST /mcp]
+    description: Reads the estate's catalog in Orrery, as you. POST /mcp a JSON-RPC body; tools/list names Orrery's tools, and tools/call runs one, such as search_entities or get_entity.
+  risks: { strangers: true, private: true, acts: false }
+  ```
 - **A workspace job that works the hub's items** (GRF-5012) names a tool
   with `authority: hub` and the `paths` under the hub's `/api/v1` it may
   call; `changes: true` lets it write. Its agent signs in with a token an
