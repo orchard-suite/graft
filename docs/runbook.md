@@ -270,9 +270,12 @@ tests:
 
   Mail and calendar on Microsoft Graph, as one personal template: mail
   is read and searched, a draft is written and never sent, the calendar
-  is read, a free time is found, and an invite waits for the person's
-  Send. The template's agent identity needs these delegated scopes,
-  consented by the tenant's admin.
+  is read, a meeting and its transcripts are read, a free time is found,
+  and an invite waits for the person's Send. The template's agent
+  identity needs these delegated scopes, consented by the tenant's
+  admin; a transcript is read only once the tenant's admin allows Graph
+  to reach transcripts. A live session lists each tool's product host
+  and whether it changes anything, so the hub finds its reads by them.
 
   ```yaml
   name: mail
@@ -308,6 +311,12 @@ tests:
     scopes: [Calendars.Read]
     paths: [/v1.0/me/calendarView, /v1.0/me/events, /v1.0/me/calendars]
     description: Reads your calendar. Send startDateTime and endDateTime in query to /v1.0/me/calendarView.
+  - id: meetings
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [OnlineMeetings.Read, OnlineMeetingTranscript.Read.All]
+    paths: [/v1.0/me/onlineMeetings]
+    description: Reads your online meetings and their transcripts. Find a meeting by its join link with $filter JoinWebUrl eq '<link>' in query to /v1.0/me/onlineMeetings, then list /v1.0/me/onlineMeetings/{id}/transcripts and read one's content.
   - id: free-time
     authority: person
     product: https://graph.microsoft.com

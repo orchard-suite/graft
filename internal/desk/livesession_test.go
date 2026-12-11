@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -149,6 +150,17 @@ func TestTheHubOpensALiveSessionAndGraftReadsItBackBeforeItAnswersASecret(t *tes
 	}
 	if got := strings.Join(ids, " "); got != "desk.files desk.send desk.lookup" {
 		t.Fatalf("its tools: %s", got)
+	}
+	// A tool that acts as the person names its product's host and whether
+	// it changes anything, so a caller finds it by them; never a scope or
+	// a path. A machine tool names no product.
+	host := strings.TrimPrefix(strings.TrimPrefix(fx.d.prog.Agents[0].Tool("files").Product, "http://"), "https://")
+	files, send, lookup := out.Tools[0], out.Tools[1], out.Tools[2]
+	if files.Product != host || files.Changes || send.Product != host || !send.Changes || lookup.Product != "" {
+		t.Fatalf("products: files %q %v, send %q %v, lookup %q", files.Product, files.Changes, send.Product, send.Changes, lookup.Product)
+	}
+	if raw, _ := json.Marshal(out.Tools); strings.Contains(string(raw), "Files.Read.All") || strings.Contains(string(raw), "/v1.0/me/drive/") {
+		t.Fatalf("the list names a scope or a path: %s", raw)
 	}
 	ls, err := fx.d.LiveBySecret(ctx, out.Secret)
 	if err != nil || ls.ID != "live-3" || ls.Person != "user@example.com" || !ls.Holds("desk") || ls.Grants[0].Version != 2 || ls.Grants[0].Install != "ins_live" {

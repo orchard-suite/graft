@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -495,9 +496,22 @@ func templateTools(t *program.Template) ToolList {
 		for name, what := range tool.Inputs {
 			inputs[name] = map[string]any{"description": what}
 		}
-		list.Tools = append(list.Tools, ToolInfo{ID: tool.ID, Title: tool.ID, Description: tool.Brief(), Tier: tool.Authority, Inputs: inputs, Environments: []string{program.NonProduction}})
+		list.Tools = append(list.Tools, ToolInfo{ID: tool.ID, Title: tool.ID, Description: tool.Brief(), Tier: tool.Authority, Inputs: inputs, Environments: []string{program.NonProduction}, Product: productHost(&tool), Changes: tool.Changes})
 	}
 	return list
+}
+
+// productHost is the host of the product a tool that acts as the person
+// calls, and nothing for any other tool.
+func productHost(tool *program.TemplateTool) string {
+	if tool.Authority != program.AsPerson || tool.Product == "" {
+		return ""
+	}
+	u, err := url.Parse(tool.Product)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Host
 }
 
 // shapeOf names one call by its tool and its inputs, so an act a person

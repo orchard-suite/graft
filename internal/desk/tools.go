@@ -177,6 +177,13 @@ type ToolInfo struct {
 	// Waits says each act of the tool waits for the person's Send, in a
 	// live session (ORC-0068).
 	Waits bool `json:"waits,omitempty"`
+	// Product is the host of the product a tool that acts as the person
+	// calls, such as graph.microsoft.com: never its scopes, paths, or
+	// credential (ORC-1023 point 10). A caller finds its tools by it.
+	Product string `json:"product,omitempty"`
+	// Changes says the tool changes something outside the hub; a tool
+	// without it only reads.
+	Changes bool `json:"changes,omitempty"`
 }
 
 // ToolList is what `graft tool list` shows.

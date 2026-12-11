@@ -229,8 +229,11 @@ func runbookTemplate(t *testing.T, name string) *Template {
 
 func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
 	tmpl := runbookTemplate(t, "mail")
-	if !tmpl.LivePersonal() || len(tmpl.Tools) != 5 {
+	if !tmpl.LivePersonal() || len(tmpl.Tools) != 6 {
 		t.Fatalf("parsed: %+v", tmpl)
+	}
+	if m := tmpl.Tool("meetings"); m == nil || m.Changes || m.SendsOut || len(m.Calls) != 0 {
+		t.Error("the meetings tool reads meetings and transcripts and changes nothing")
 	}
 	draft, free, invite := tmpl.Tool("draft"), tmpl.Tool("free-time"), tmpl.Tool("invite")
 	if !draft.NamesCall("POST", "/v1.0/me/messages/AAA/createForward") || draft.NamesCall("POST", "/v1.0/me/messages/AAA/send") || draft.SendsOut {
