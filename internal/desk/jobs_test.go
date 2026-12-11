@@ -606,3 +606,44 @@ func TestRunsHeldBehindEachOtherAtWorkRecoverOnTheirOwn(t *testing.T) {
 		t.Fatalf("the next ended %s", got.State)
 	}
 }
+
+// A clock job's newer fire takes the place of its run that still waits;
+// a fire for an item or an event never does.
+func TestANewerClockFireReplacesTheJobsRunThatStillWaits(t *testing.T) {
+	for _, c := range []struct {
+		trigger  string
+		replaced bool
+	}{{`{"on":"times","minute":"2026-12-07T08:00"}`, true}, {`{"on":"nightly"}`, true}, {`{"on":"journal"}`, false}} {
+		t.Run(c.trigger, func(t *testing.T) {
+			fx, _ := jobFixture(t)
+			ctx := context.Background()
+			f := fired("user@example.com", "job-ins_1-first")
+			f.Trigger = c.trigger
+			first, _, err := fx.d.Fire(ctx, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first.State, first.Held = store.StateQueued, "goals spent its budget for this window"
+			if err := fx.st.Save(ctx, first); err != nil {
+				t.Fatal(err)
+			}
+			f = fired("user@example.com", "job-ins_1-second")
+			f.Trigger = c.trigger
+			second, _, err := fx.d.Fire(ctx, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first = fx.reread(first)
+			if c.replaced {
+				if first.State != store.StateDeclined || !strings.Contains(first.Answer, "newer run of the same job") {
+					t.Fatalf("first: %s %q", first.State, first.Answer)
+				}
+			} else if first.State != store.StateQueued {
+				t.Fatalf("an event's run was replaced: %s", first.State)
+			}
+			if fx.reread(second).State == store.StateDeclined {
+				t.Fatal("the newer run ended")
+			}
+		})
+	}
+}

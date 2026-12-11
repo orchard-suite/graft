@@ -175,6 +175,9 @@ func (d *Desk) peaks(ctx context.Context, r *store.Request, events []store.Sandb
 // GRF-6007). The entry is a view: a hub that refuses it is logged.
 func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend) {
 	ctx = context.WithoutCancel(ctx)
+	// What this entry shows is the run as it stands now; a write of an
+	// older reading that lands later loses to it.
+	seen := d.now()
 	meter, sandboxRun, err := d.meterOf(ctx, r, spend)
 	if err != nil {
 		// A record without its counts would show less than it did.
@@ -183,7 +186,10 @@ func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend)
 	}
 	run := hub.Run{ID: r.ID, Template: r.Template.Name, Version: r.Template.Version, State: r.State, Person: r.Person, URL: d.requestURL(r),
 		RequestedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Spend: hub.Spend{TotalUSD: spend.TotalUSD, AgentRuns: spend.Runs},
-		LogURL: d.logURL(r), SandboxRun: sandboxRun, Meter: meter, Refused: d.refusals(ctx, r)}
+		LogURL: d.logURL(r), SandboxRun: sandboxRun, Meter: meter, Refused: d.refusals(ctx, r), ObservedAt: seen}
+	if r.State == store.StateQueued {
+		run.Held = r.Held
+	}
 	if r.Ticket != nil {
 		run.Item = r.Ticket.URL
 		run.Workspace = d.tracker(r).Workspace()

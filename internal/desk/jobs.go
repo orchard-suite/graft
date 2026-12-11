@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -163,7 +164,54 @@ func (d *Desk) Fire(ctx context.Context, f Fired) (*store.Request, bool, error) 
 	d.record(ctx, r, "fired by install "+in.ID+" in "+in.Workspace, annals.Step{Verb: "request.received",
 		Labels: map[string]string{"from": "install", "install": in.ID, "workspace": in.Workspace, "mode": f.Mode, "template": t.Name}})
 	d.show(ctx, r)
+	if clockFire(f.Trigger) {
+		d.replaceQueued(ctx, r)
+	}
 	return r, false, nil
+}
+
+// clockFire says a fire came from the install's clock (times, nightly, or
+// schedule): each such fire does the same job again, so a newer one stands
+// for every one before it.
+func clockFire(trigger string) bool {
+	var t struct {
+		On string `json:"on"`
+	}
+	if json.Unmarshal([]byte(trigger), &t) != nil {
+		return false
+	}
+	return t.On == "times" || t.On == "nightly" || t.On == "schedule"
+}
+
+// replacedAnswer is what a clock job's run that never started says, once a
+// newer fire of the same job takes its place.
+const replacedAnswer = "A newer run of the same job took this run's place before it started, so this one never ran."
+
+// replaceQueued ends the runs the same install fired for the same person
+// that still wait their turn, now that r stands for them: a job its clock
+// fires while its runs wait would otherwise run each missed fire back to
+// back once its turn came.
+func (d *Desk) replaceQueued(ctx context.Context, r *store.Request) {
+	older, err := d.store.QueuedJobRuns(ctx, r.Job.Install, r.Job.Person, r.ID)
+	if err != nil {
+		d.log.Warn("older queued runs of the job not read", "request", r.ID, "install", r.Job.Install, "error", err)
+		return
+	}
+	for _, o := range older {
+		release, err := d.lockRequest(ctx, o.ID)
+		if err != nil {
+			d.log.Warn("older queued run not locked", "request", o.ID, "error", err)
+			continue
+		}
+		cur, err := d.store.Get(ctx, o.ID)
+		if err == nil && cur.State == store.StateQueued {
+			d.note(ctx, cur, cur.State, "replaced by "+r.ID+", a newer run of the same job")
+			d.end(ctx, cur, store.StateDeclined, replacedAnswer, annals.Step{Verb: "request.replaced", Outcome: annals.Refused,
+				Reason: "a newer run of the same job took its place", Labels: map[string]string{"by": r.ID, "install": r.Job.Install}})
+			d.log.Info("queued job run replaced by a newer fire", "request", cur.ID, "by", r.ID, "install", r.Job.Install)
+		}
+		release()
+	}
 }
 
 // budgetOf is the install's window, which holds its run in place of the

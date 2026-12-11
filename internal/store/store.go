@@ -734,6 +734,26 @@ func (s *Store) ByJobRun(ctx context.Context, run string) (*Request, error) {
 	return r, err
 }
 
+// QueuedJobRuns are the runs install fired for person that still wait their
+// turn, oldest first, leaving out the request except.
+func (s *Store) QueuedJobRuns(ctx context.Context, install, person, except string) ([]*Request, error) {
+	rows, err := s.query(ctx, `SELECT `+cols+` FROM requests WHERE doc ? 'job' AND doc->'job'->>'install' = $1
+		AND lower(coalesce(doc->'job'->>'person', '')) = lower($2) AND state = $3 AND id <> $4 ORDER BY created_at, id`, install, person, StateQueued, except)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Request
+	for rows.Next() {
+		r, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // Ready is a request a worker may take now: its id, and whether an
 // install fired it.
 type Ready struct {

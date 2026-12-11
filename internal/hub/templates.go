@@ -118,6 +118,7 @@ func runBlueprint() orrery.Blueprint {
 			"summary":             map[string]any{"type": "markdown", "title": "Summary", "description": "How the run ended, in its agent's own words."},
 			"log_url":             link("Log", "The run's log in Graft."),
 			"refused":             map[string]any{"type": "markdown", "title": "Refused", "description": "Each tool call Graft or the hub refused the run, by its tool, with why."},
+			"held":                map[string]any{"type": "string", "title": "Held", "description": "Why Graft holds the run back from starting, while it waits its turn: a cap of its template or a spent budget. Empty once it starts."},
 			"output_url":          link("Output", "The newest file the run made, on its item."),
 			"sandbox_run":         link("Orrery run", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
 			"peak_memory_mib":     num("Peak memory (MiB)", "The most memory any of the run's sandboxes used at once, in MiB, as the job starter measured it. Empty where it measured none."),
@@ -285,6 +286,13 @@ type Run struct {
 	Refused []string
 	// Meter is what Graft counted of it itself (GRF-6007).
 	Meter Meter
+	// Held is why Graft holds it back from starting, while it waits its
+	// turn; empty once it starts.
+	Held string
+	// ObservedAt is when Graft read the run this entry shows. The hub keeps
+	// a field a later reading wrote, so a write that retries late never
+	// takes the entry back to an older state.
+	ObservedAt time.Time
 }
 
 // Task is one line of the item a run was asked to do.
@@ -323,7 +331,7 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 	for k, v := range map[string]string{"requested_by": r.Person, "item": r.Item, "url": r.URL,
 		"workspace": r.Workspace, "install": r.Install, "person": r.JobPerson, "run_id": r.RunID, "trigger": r.Trigger, "model": r.Model,
 		"requested_at": stamp(r.RequestedAt), "updated_at": stamp(r.UpdatedAt), "ended_at": stamp(r.EndedAt), "started_at": stamp(r.Meter.StartedAt),
-		"summary": r.Summary, "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun} {
+		"summary": r.Summary, "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun, "held": r.Held} {
 		if v != "" {
 			fields[k] = v
 		}
@@ -384,8 +392,12 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 	if r.Install != "" && r.JobPerson == "" {
 		title = r.Template + " in " + r.Workspace
 	}
+	var opts []orrery.WriteOption
+	if !r.ObservedAt.IsZero() {
+		opts = append(opts, orrery.ObservedAt(r.ObservedAt))
+	}
 	return h.source.Put(ctx, orrery.Entity{Blueprint: RunBlueprint, Key: h.prog.Name + "-" + r.ID, Title: title, Fields: fields,
-		Relations: map[string]any{"template": program.TemplateEntity(r.Template)}})
+		Relations: map[string]any{"template": program.TemplateEntity(r.Template)}}, opts...)
 }
 
 // Sees asks the hub whether a person sees an entity as it would show it to

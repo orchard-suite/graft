@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/orchard-suite/graft/internal/hub"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -873,4 +874,27 @@ type unready struct{ lacks string }
 
 func (u unready) Open(context.Context, BoxFor) (*Box, error) {
 	return nil, &Unready{Lacks: u.lacks, Err: errors.New("the hub holds the run for an approval")}
+}
+
+// The run's catalog entry says why it waits, and carries when Graft read it.
+func TestAHeldRunsEntrySaysWhyItWaits(t *testing.T) {
+	fx, _ := workFixture(t, true)
+	a := store.AgentRun{Request: store.TemplateRequest("brief-writer"), Stage: store.SpendWork, Cost: store.CostReported, CostUSD: 11}
+	if err := fx.st.AddAgentRun(context.Background(), &a); err != nil {
+		t.Fatal(err)
+	}
+	_, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if r.State != store.StateQueued {
+		t.Fatalf("run: %s", r.State)
+	}
+	var last hub.Run
+	for _, e := range fx.hub.runEntries {
+		if e.ID == r.ID {
+			last = e
+		}
+	}
+	if !strings.Contains(last.Held, "spent its budget for this window") || last.ObservedAt.IsZero() {
+		t.Fatalf("entry held %q, read at %v", last.Held, last.ObservedAt)
+	}
 }
