@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.6.1](https://github.com/orchard-suite/graft/compare/v18.6.0...v18.6.1) (2026-12-11)
+
+### Bug Fixes
+
+* **graft:** keep a person's grant on agent scopes ([0c126d8](https://github.com/orchard-suite/graft/commit/0c126d8d139d2098c2a595fdcbf1d589a2f2112e))
+
 ## [18.6.0](https://github.com/orchard-suite/graft/compare/v18.5.2...v18.6.0) (2026-12-11)
 
 ### Features
