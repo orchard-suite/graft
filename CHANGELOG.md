@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.5.2](https://github.com/orchard-suite/graft/compare/v18.5.1...v18.5.2) (2026-12-11)
+
+### Bug Fixes
+
+* **graft:** say why a job run waits, replace stale ones ([528b366](https://github.com/orchard-suite/graft/commit/528b3661eab43a3eb9a1e4b9a8062f8f2a980c6d))
+
 ## [18.5.1](https://github.com/orchard-suite/graft/compare/v18.5.0...v18.5.1) (2026-12-10)
 
 ### Bug Fixes
