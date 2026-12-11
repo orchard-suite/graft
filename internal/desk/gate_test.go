@@ -253,6 +253,34 @@ func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	}
 }
 
+func TestAnAgentTheOrganizationHasNotGrantedKeepsThePersonsGrant(t *testing.T) {
+	fx, provider, p := gateFixture(t)
+	ctx := context.Background()
+	u, _ := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
+	q, _ := url.Parse(u)
+	if _, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	provider.Withheld = map[string]bool{"agent-writer": true}
+	var got *ToolResult
+	fx.rt.work = func(dir, prompt string) error {
+		got = fx.agentCalls(dir, "files", map[string]any{"path": "/v1.0/me/drive/"})
+		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"refused"}})
+		return nil
+	}
+	_, r := fx.hand("lead@example.com")
+	r = fx.work(r)
+	if got.State != "refused" || !strings.Contains(got.Text, "An admin grants them") || r.Work.Consent {
+		t.Fatalf("%+v consent %v", got, r.Work.Consent)
+	}
+	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g == nil {
+		t.Fatal("the person's grant was dropped for the agent's missing scopes")
+	}
+	if len(p.calls) != 0 {
+		t.Error("a call with no pass reached the product")
+	}
+}
+
 // personCall calls the gate's files tool as the person, once they have
 // consented, with the tool allowed to change things.
 func personCall(t *testing.T, inputs map[string]any) (*ToolResult, *product) {

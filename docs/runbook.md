@@ -1498,7 +1498,9 @@ Graft cannot do these itself.
   `<GRAFT_PUBLIC_URL>/api/consent/callback`, since Entra lets neither a
   blueprint nor an agent identity sign a person in (AADSTS82018); and one agent identity under
   the blueprint for each such template, named in the template's
-  `identity`, granted the product scopes its tools name. Grant the
+  `identity`, granted the product scopes its tools name. A tool whose
+  agent identity lacks a scope it names is refused with what is missing,
+  and the person's grant stands: grant the scope and call again. Grant the
   sign-in client admin consent for the blueprint's scope, so a person's
   pass shows no prompt. The provider sends the admin back to the same
   redirect URI, and Graft answers that the organization's consent is

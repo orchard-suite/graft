@@ -95,8 +95,16 @@ func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant")
 			return
 		}
-		if f.Get("scope") != "https://graph.example.com/Files.Read.All" {
-			fail("consent_required")
+		switch f.Get("scope") {
+		case "https://graph.example.com/Files.Read.All":
+		case "https://graph.example.com/Sites.Read.All":
+			// Conditional access asks the person to sign in again.
+			fail("interaction_required")
+			return
+		default:
+			// A scope no admin granted the agent, as Entra says it (AADSTS65001).
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":"invalid_grant","suberror":"consent_required","error_codes":[65001]}`)
 			return
 		}
 		fmt.Fprint(w, `{"access_token":"pass-for-lead","expires_in":"600"}`)
@@ -160,15 +168,27 @@ func TestAPersonSignsInToTheClientAndEachPassIsTheAgentOnBehalfOfThem(t *testing
 	}
 }
 
-func TestAGrantTakenBackOrAScopeNotConsentedAsksForConsentAgain(t *testing.T) {
+func TestAGrantTakenBackOrAChallengeAsksForConsentAgain(t *testing.T) {
 	p, te := provider(t)
 	ctx := context.Background()
 	g := signin.Grant{Refresh: "refresh-1", Person: "lead@example.com"}
-	if _, _, err := p.Pass(ctx, g, "agent-writer", "https://graph.example.com", []string{"Mail.Send"}); !errors.Is(err, signin.ErrConsent) {
-		t.Fatalf("a scope not consented: %v", err)
+	if _, _, err := p.Pass(ctx, g, "agent-writer", "https://graph.example.com", []string{"Sites.Read.All"}); !errors.Is(err, signin.ErrConsent) {
+		t.Fatalf("a challenge the person meets: %v", err)
 	}
 	te.revoked = true
 	if _, _, err := p.Pass(ctx, g, "agent-writer", "https://graph.example.com", []string{"Files.Read.All"}); !errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a grant taken back: %v", err)
+	}
+}
+
+func TestAScopeNoAdminGrantedTheAgentKeepsThePersonsGrant(t *testing.T) {
+	p, _ := provider(t)
+	g := signin.Grant{Refresh: "refresh-1", Person: "lead@example.com"}
+	_, _, err := p.Pass(context.Background(), g, "agent-writer", "https://graph.example.com", []string{"Mail.Send"})
+	if !errors.Is(err, signin.ErrNotGranted) || errors.Is(err, signin.ErrConsent) {
+		t.Fatalf("a scope the agent was not granted: %v", err)
+	}
+	if !strings.Contains(err.Error(), "agent-writer for Mail.Send") {
+		t.Fatalf("the refusal names neither the agent nor its scopes: %v", err)
 	}
 }

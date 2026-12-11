@@ -64,6 +64,11 @@ type Provider interface {
 // their account ended, or the provider ended it. They consent again.
 var ErrConsent = errors.New("the person's consent no longer stands")
 
+// ErrNotGranted is a pass the organization has not granted: the agent may
+// not hold these scopes on the person's behalf. The person's grant still
+// stands, and only an admin can grant the agent the scopes.
+var ErrNotGranted = errors.New("the organization has not granted the agent these scopes")
+
 // Scopes are a product's scopes as a provider names them: each scope
 // under the product's address.
 func Scopes(product string, scopes []string) []string {
@@ -84,6 +89,8 @@ type Fake struct {
 	mu      sync.Mutex
 	n       int
 	revoked map[string]bool
+	// Withheld are the agents the organization has not granted their scopes.
+	Withheld map[string]bool
 	// Passes are each pass given, as agent, person, product, and scopes.
 	Passes []string
 }
@@ -115,6 +122,9 @@ func (f *Fake) Pass(_ context.Context, g Grant, agent, product string, scopes []
 	defer f.mu.Unlock()
 	if f.revoked[g.Person] {
 		return Pass{}, g, ErrConsent
+	}
+	if f.Withheld[agent] {
+		return Pass{}, g, ErrNotGranted
 	}
 	f.n++
 	f.Passes = append(f.Passes, strings.Join([]string{agent, g.Person, product, strings.Join(scopes, " ")}, "|"))

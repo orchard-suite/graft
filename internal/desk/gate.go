@@ -177,6 +177,11 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	if errors.Is(err, ErrNoSignIn) {
 		return &ToolResult{State: "refused", Text: err.Error()}, err.Error(), nil
 	}
+	if errors.Is(err, signin.ErrNotGranted) {
+		d.log.Warn("the agent identity is not granted its tool's scopes", "template", t.Name, "tool", tool.ID, "error", err)
+		why := fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s. An admin grants them; the person need do nothing.", t.Name, tool.ID, tool.Product)
+		return &ToolResult{State: "refused", Text: why}, "the agent identity is not granted its scopes", nil
+	}
 	if err != nil {
 		return nil, "", err
 	}
