@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.6.0](https://github.com/orchard-suite/graft/compare/v18.5.2...v18.6.0) (2026-12-11)
+
+### Features
+
+* **graft:** name each live tool's product ([274a0b1](https://github.com/orchard-suite/graft/commit/274a0b1b4415ceac55116777015f5b9155fefca9))
+
 ## [18.5.2](https://github.com/orchard-suite/graft/compare/v18.5.1...v18.5.2) (2026-12-11)
 
 ### Bug Fixes
