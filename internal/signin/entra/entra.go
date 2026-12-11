@@ -185,8 +185,15 @@ func (p *Provider) Pass(ctx context.Context, g signin.Grant, agent, product stri
 		"scope":                 {strings.Join(signin.Scopes(product, scopes), " ")},
 	}
 	pass, err := p.post(ctx, obo)
-	if azure.Refused(err, "invalid_grant") || azure.Refused(err, "interaction_required") || azure.Refused(err, "consent_required") {
+	// The person's grant was just renewed, so it stands. Only a challenge
+	// they must meet themselves sends them back through the provider; any
+	// other refusal here is the agent's, which an admin grants.
+	if azure.Refused(err, "interaction_required") {
 		return signin.Pass{}, g, signin.ErrConsent
+	}
+	var refused *azure.Refusal
+	if errors.As(err, &refused) {
+		return signin.Pass{}, g, fmt.Errorf("%w: %s for %s (%w)", signin.ErrNotGranted, agent, strings.Join(scopes, " "), err)
 	}
 	if err != nil {
 		return signin.Pass{}, g, err
