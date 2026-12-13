@@ -200,9 +200,7 @@ func (d *Desk) openRun(ctx context.Context, r *store.Request, kind string, round
 		run.Session = d.key(r, "work")
 	case store.RunBuild:
 		run.Budget, run.Session = d.prog.Limits.Budget.Build, d.key(r, "build")
-		if r.Plan != nil {
-			run.Criteria = append([]string(nil), r.Plan.Build.Acceptance...)
-		}
+		run.Criteria = append([]string(nil), heldCriteria(r)...)
 		for _, w := range r.Waived {
 			if w.Round == r.PlanRound {
 				run.Waived = append(run.Waived, w)

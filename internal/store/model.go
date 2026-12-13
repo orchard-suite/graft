@@ -265,6 +265,9 @@ type Handed struct {
 	State    string `json:"state"`
 	By       string `json:"by"`
 	Position int64  `json:"position"`
+	// Criteria are the item's "done when" lines: a change built from the
+	// item carries no plan, and its prover proves these (GRF-5011).
+	Criteria []string `json:"criteria,omitempty"`
 }
 
 // Job is a run an install fired (GRF-5010): the install, as the hub that

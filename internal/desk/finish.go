@@ -223,7 +223,7 @@ func gaps(r *store.Request, ev evidence, seen []string) []string {
 			proved[p.Criterion] = true
 		}
 	}
-	for i, c := range r.Plan.Build.Acceptance {
+	for i, c := range heldCriteria(r) {
 		if !proved[i+1] && waived(r, i+1) == nil {
 			out = append(out, fmt.Sprintf("Criterion %d (%s) has no proof: the test that proves it, or a screenshot that shows it.", i+1, clip(line(c), 120)))
 		}
@@ -261,8 +261,8 @@ func (d *Desk) seenChange(ctx context.Context, r *store.Request, dir, head strin
 	if !d.prog.Ticket.ShotsOn() {
 		return nil
 	}
-	if ui := r.Plan.Build.UI; ui != nil && len(ui.Screens) > 0 {
-		return ui.Screens
+	if r.Plan != nil && r.Plan.Build.UI != nil && len(r.Plan.Build.UI.Screens) > 0 {
+		return r.Plan.Build.UI.Screens
 	}
 	base, err := d.gateBase(ctx, r, dir, log)
 	if err != nil {
@@ -310,7 +310,7 @@ func (d *Desk) prove(ctx context.Context, r *store.Request, dir, head string, op
 // proveBrief tells the prover what to prove, and how.
 func (d *Desk) proveBrief(r *store.Request, open []string, seen []string) string {
 	var b strings.Builder
-	b.WriteString(`The build of the plan below is finished: its builder's commits are in this clone, and they passed Graft's gate. You prove it. Read AGENTS.md at the root (or CLAUDE.md where there is none) for how to run the application and its tests.
+	b.WriteString(`The build of the work below is finished: its builder's commits are in this clone, and they passed Graft's gate. You prove it. Read AGENTS.md at the root (or CLAUDE.md where there is none) for how to run the application and its tests.
 
 Change no tracked file and commit nothing: nothing you write lands. Never push, deploy, or reach a live system. If a criterion does not hold, do not fix it: say so, and stop.
 
@@ -323,13 +323,16 @@ What is not proven yet:
 		fmt.Fprintf(&b, "- %s\n", o)
 	}
 	b.WriteString(">>>\n\n## Done when\n\n")
-	for i, c := range r.Plan.Build.Acceptance {
+	for i, c := range heldCriteria(r) {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, c)
 	}
-	fmt.Fprintf(&b, "\nThe tests the plan names: %s\n\nFor each criterion not proven yet, run the test that proves it, or take a screenshot that shows it, and record which:\n\n    graft report proof 1 --test \"<the test's name>\"\n    graft report proof 2 --shot form-after.png\n", r.Plan.Build.Tests)
+	if r.Plan != nil {
+		fmt.Fprintf(&b, "\nThe tests the plan names: %s\n", r.Plan.Build.Tests)
+	}
+	fmt.Fprintf(&b, "\nFor each criterion not proven yet, run the test that proves it, or take a screenshot that shows it, and record which:\n\n    graft report proof 1 --test \"<the test's name>\"\n    graft report proof 2 --shot form-after.png\n")
 	if len(seen) > 0 {
 		fmt.Fprintf(&b, "\n## Screenshots\n\nPeople see this change: %s.", strings.Join(seen, "; "))
-		if ui := r.Plan.Build.UI; ui != nil && strings.TrimSpace(ui.Shots) != "" {
+		if ui := planUI(r); ui != nil && strings.TrimSpace(ui.Shots) != "" {
 			fmt.Fprintf(&b, " How: %s", strings.TrimSpace(ui.Shots))
 		}
 		fmt.Fprintf(&b, `
@@ -568,11 +571,11 @@ func readWaiver(body string) (criterion int, why string, ok bool) {
 // and says on the ticket what it changed. It answers what was wrong with
 // the waiver, for the ticket, or empty when it stands.
 func (d *Desk) waive(r *store.Request, by, at string, criterion int, why string) string {
-	if r.Plan == nil || r.Unfinished == nil {
+	if len(heldCriteria(r)) == 0 || r.Unfinished == nil {
 		return "nothing on this request waits for a proof"
 	}
-	if criterion != store.WaiveShots && criterion > len(r.Plan.Build.Acceptance) {
-		return fmt.Sprintf("the plan has %d criteria; there is no criterion %d", len(r.Plan.Build.Acceptance), criterion)
+	if n := len(heldCriteria(r)); criterion != store.WaiveShots && criterion > n {
+		return fmt.Sprintf("the build has %d criteria; there is no criterion %d", n, criterion)
 	}
 	if strings.TrimSpace(why) == "" {
 		return "a waiver says why: `" + WaiveCommand + " <number or screenshots> <why>`"

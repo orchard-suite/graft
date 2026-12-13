@@ -1856,7 +1856,7 @@ and its note has a **What is left** list.
 | The builder hit its time limit | The same, for `GRAFT_BUILD_TIMEOUT` | Raise it, or retry |
 | The builder said what is left | It said `graft report left` | Read the list; retry, or change the plan |
 | The build did not pass the gate after N rounds | The repository's check or commit rules still fail | Read the gate's lines; retry |
-| The prover found the work does not meet its plan | A criterion does not hold | Retry: the builder is given what fails |
+| The prover found the work does not meet its criteria | A criterion does not hold | Retry: the builder is given what fails |
 | Not every criterion is proven | No test or screenshot shows one | Retry, raise `limits.budget.prove`, or waive it |
 | No screenshot after the change | A change people see has none that passed | Make the screen reachable in the sandbox, or waive the screenshots |
 
