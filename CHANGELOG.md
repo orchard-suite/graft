@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.8.0](https://github.com/orchard-suite/graft/compare/v18.7.0...v18.8.0) (2026-12-13)
+
+### Features
+
+* **graft:** move the released branch per release ([538302d](https://github.com/orchard-suite/graft/commit/538302df13c3de7cc982b8dfb30c71a7ded52ddd))
+
 ## [18.7.0](https://github.com/orchard-suite/graft/compare/v18.6.1...v18.7.0) (2026-12-13)
 
 ### Features
