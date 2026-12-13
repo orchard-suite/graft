@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.7.0](https://github.com/orchard-suite/graft/compare/v18.6.1...v18.7.0) (2026-12-13)
+
+### Features
+
+* **graft:** build a handed item as its own plan ([8fbf08f](https://github.com/orchard-suite/graft/commit/8fbf08f72001a3c7684cab8668f049d7e13ce8fb))
+
 ## [18.6.1](https://github.com/orchard-suite/graft/compare/v18.6.0...v18.6.1) (2026-12-11)
 
 ### Bug Fixes
