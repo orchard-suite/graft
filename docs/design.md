@@ -46,7 +46,7 @@ no repository. It changes a repository only when asked.
 | Verdict | One of seven, below. Each fact cites numbered evidence. | Agent, checked by code |
 | Plan | A brief and a build plan, below. The runner writes them on the ticket, never the agent. | Agent, checked by code |
 | Decide | Plain code reads the plan, the lane, and the change. No model. Approvers answer the plan in the hub or on the ticket; each answer is its next round. | Code, then people |
-| Build | An agent that builds the approved plan, given the request, its files, and what the approvers said, holds no credential, runs the repository's own checks, and says when it is finished. A prover proves each criterion it left unproven. | Agent, checked by code |
+| Build | An agent that builds the approved plan, given the request, its files, and what the approvers said, or an item handed over, given the item, holds no credential, runs the repository's own checks, and says when it is finished. A prover proves each criterion it left unproven. | Agent, checked by code |
 | Land and watch | Fences on the diff, the repository's own gate, the pipeline and the release pipeline after it, the rollout. Only a green pipeline is a release. | Code |
 | Answer | One message per request, built from the verdict's fields. | Code |
 
@@ -65,9 +65,25 @@ tells the item which kind, never the secret. The lane comes from the
 state the item stands in, mapped for its kind in the program file, never
 from who moved it: a tester who sends an item back to in progress starts
 a developer lane run. Who handed it over is who the request is for. An
-item whose last request on it holds an approved plan that never shipped
-enters at build; any other at investigate. An item in a state no lane is
-mapped to is left, and told why. Graft hears of a handoff by the items'
+item in a state no lane is mapped to is left, and told why.
+
+**A handed item is its plan** (GRF-5011). The person who handed it over
+planned it and said go, so the request enters at build: no investigate,
+no plan, no approval, whatever the lane's `approval` says. The builder
+reads the item's title, body, notes, and links as its contract, and the
+item's "done when" lines (the list under a "Done when" line in its body)
+are the criteria its prover proves before the build lands, as it proves
+a plan's. An item with no "done when" line is not taken: a title proves
+nothing a prover can check, so Graft leaves it and the item says why.
+Nothing after the hand waits for a person. No plan asks for a tool tier:
+the build's tools are what its lane, or its template, already grants,
+and a system that wants a person's yes for an act (a forge's review, the
+catalog's approval of an apply) asks it there. The fences no lane can
+switch off still hold: a protected path needs a lane marked for it, and
+the repository's own check, its delivery limit, the budgets, and the
+stop switch stand. A request from outside, such as a report from inside
+an app, is not a plan: it keeps the screen, investigate, plan, and the
+lane's approval. Graft hears of a handoff by the items'
 sweep of the hub's change feed, through `Hear`; once the estate's broker
 carries the hub's events, `vantage.item.delegated` reaches the same seam,
 which hands it to `Take`.
@@ -538,6 +554,10 @@ There are two stops, and a lane's settings say which apply:
   the hub or on its ticket, and each answer is its next round.
 - **Pull request review.** Enforced by the forge's branch protection.
 
+An item handed over meets no plan approval: it is already decided
+(GRF-5011). A lane marked `review` still lands it through the forge's
+review.
+
 ### Who reads a request
 
 Graft's page is its admins' console (GRF-2011): apps and hubs send Graft
@@ -597,7 +617,8 @@ with the template, the item as its ticket.
 
 A template names its discipline.
 
-- **`change`** is the desk as it stands: every stage, gate, fence, and
+- **`change`** is the desk as it stands for a handed item: the item is
+  its plan and enters at build (GRF-5011), then every gate, fence, and
   landing rule above, on the repository the program file maps the item's
   kind to, under the template's model and with its instructions first.
 - **`work`** is shorter: do the work, prove it, and a person accepts it.

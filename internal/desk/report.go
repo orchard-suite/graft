@@ -236,12 +236,9 @@ func (d *Desk) gather(ctx context.Context, r *store.Request, log io.Writer) evid
 			names[s.Name] = true
 		}
 		ev.shots = append(ev.shots, taken...)
-		criteria := 0
-		if r.Plan != nil {
-			criteria = len(r.Plan.Build.Acceptance)
-		}
+		held := len(heldCriteria(r))
 		for _, p := range m.Proofs {
-			if p.Criterion < 1 || p.Criterion > criteria {
+			if p.Criterion < 1 || p.Criterion > held {
 				continue
 			}
 			kept := store.Proof{Criterion: p.Criterion, Test: clip(line(redacted(p.Test)), 200)}
@@ -402,12 +399,12 @@ When something stops you, say with next what you would do differently if this at
 // show each screen before it changes anything, and that a prover proves the
 // finished work after it. A builder may record a proof as it goes.
 func (d *Desk) shotsBrief(r *store.Request) string {
-	if r.Plan == nil {
+	if len(heldCriteria(r)) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("\n## Proof\n\nA prover follows you, with a budget of its own, and proves each criterion under **Done when** that you have not: by its test, or by a screenshot. Where you already ran the test that proves one, say so as you go, and it is not proved again:\n\n    graft report proof 1 --test \"<the test's name>\"\n")
-	ui := r.Plan.Build.UI
+	ui := planUI(r)
 	if ui == nil || !d.prog.Ticket.ShotsOn() {
 		return b.String()
 	}

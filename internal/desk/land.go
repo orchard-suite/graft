@@ -146,8 +146,12 @@ func (d *Desk) openReview(ctx context.Context, r *store.Request, log io.Writer) 
 		if r.Ticket != nil {
 			body += fmt.Sprintf(" Ticket [%s](%s).", r.Ticket.Name(), r.Ticket.URL)
 		}
-		if r.Plan != nil && !r.Reverting {
+		switch {
+		case r.Reverting:
+		case r.Plan != nil:
 			body += "\n\n" + roundText(r.Plan, d.evidenceTitles(ctx, r), r.PlanRound, nil)
+		case r.Handed != nil:
+			body += "\n\n" + heldTo(r)
 		}
 		pr, err := d.forge.OpenPR(ctx, r.Repo, branch, "main", clip(strings.TrimSpace(subject.Output), 200), body)
 		if err != nil {
@@ -524,9 +528,9 @@ func (d *Desk) green(ctx context.Context, r *store.Request, log io.Writer) error
 			fmt.Fprintf(log, "the ticket was not closed: %v\n", err)
 		}
 	}
-	answer := d.say(r) + "\n\nIt is fixed and released."
-	if r.Plan != nil && r.Plan.Build.Kind == store.KindFeature {
-		answer = d.say(r) + "\n\nIt is built and released."
+	answer := strings.TrimSpace(d.say(r) + "\n\nIt is fixed and released.")
+	if r.Plan == nil || r.Plan.Build.Kind == store.KindFeature {
+		answer = strings.TrimSpace(d.say(r) + "\n\nIt is built and released.")
 	}
 	approval := &kit.Approval{Required: r.DecidedBy != "", By: r.DecidedBy}
 	d.end(ctx, r, store.StateReleased, answer, annals.Step{Verb: "request.released", Approval: approval, Change: &kit.Change{BeforeHash: r.First, AfterHash: r.Commit},

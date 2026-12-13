@@ -415,26 +415,27 @@ func TestAChangeTemplateRunsTheDeskAsItStandsUnderItsOwnModelAndInstructions(t *
 	if err := fx.st.PutTemplateTest(context.Background(), store.TemplateTest{Name: "fixer", Version: 2, Passed: true}); err != nil {
 		t.Fatal(err)
 	}
-	fx.findings(feature(), featurePlan("a.txt"))
-	key := fx.vantage.Put("owner@example.com", "Orders page is blank", "Nothing shows.", "doing")
+	fx.commits(map[string]string{"a.txt": "one\ntwo\n", "tests/two.sh": "grep -q two a.txt\n"})
+	key := fx.vantage.Put("owner@example.com", "Orders page is blank", "Nothing shows.\n\n## Done when\n\n- The file holds two lines.", "doing")
 	fx.vantage.Delegate(key, "lead@example.com", "agt_fixer")
 	fx.d.SweepItems(context.Background())
 	got := fx.requestsOn(key)
 	if len(got) != 1 || got[0].Template == nil || got[0].Template.Discipline != "change" || got[0].Lane != "developer" || got[0].Repo != "acme/api" || got[0].Work != nil {
 		t.Fatalf("taken: %+v", got)
 	}
+	// The item is its plan: it is built and lands, with nothing asked.
 	r := fx.work(got[0])
-	if r.State != store.StateAwaitingPlan {
-		t.Fatalf("state %s", r.State)
+	if r.State != store.StateReleased || len(fx.hub.asks) != 0 {
+		t.Fatalf("state %s, %d plans asked", r.State, len(fx.hub.asks))
 	}
 	var prompt string
 	for _, p := range fx.rt.prompts {
-		if strings.Contains(p, "-investigate\n") {
+		if strings.Contains(p, "-build\n") {
 			prompt = p
 		}
 	}
 	if !strings.Contains(prompt, "## From your template, fixer@2\n\nFix the smallest thing that works.") {
-		t.Fatalf("the investigator is not told its template's instructions:\n%.400s", prompt)
+		t.Fatalf("the builder is not told its template's instructions:\n%.400s", prompt)
 	}
 	runs, _ := fx.st.AgentRuns(context.Background(), r.ID)
 	if len(runs) == 0 || runs[0].Model != "claude-opus-5-5" {

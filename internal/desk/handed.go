@@ -41,8 +41,10 @@ type Handoff struct {
 // Handed to Graft's own agent, or to a template of the change discipline,
 // the request changes the repository the program file maps the kind to:
 // its lane comes from the state the item stands in, never from who moved
-// it, and it enters at build where the item's last request holds an
-// approved plan that never shipped, else at investigate (GRF-5008).
+// it (GRF-5008). The item is its plan: it enters at build, with the item's
+// words as its brief and its "done when" lines as the criteria its prover
+// proves, and nothing after the hand waits for a person. An item with no
+// "done when" line is not taken, and the item says why (GRF-5011).
 // Handed to a template of the work discipline, it is a work run whose
 // contract is the item's "done when" lines (GRF-5009). A template takes an
 // item only of a kind it is offered on, only from someone it lets hand it
@@ -110,12 +112,23 @@ func (d *Desk) Take(ctx context.Context, h Handoff) error {
 				h.Kind, strings.Join(took, ", "), text.State))
 		}
 	}
+	var lines []string
+	if items != nil {
+		_, body := sweep.Scan(text.Body)
+		for _, l := range doneWhenLines(body) {
+			lines = append(lines, l.Text)
+		}
+		if len(lines) == 0 {
+			d.log.Info("item handed over with no done when line; not taken", "item", h.Item)
+			return tr.Note(ctx, h.Item, "Graft builds an item handed to it from its **Done when** lines, and a prover proves each one before anything lands. This item has none, so Graft left it. Add a `## Done when` list of what must be true when it is done, then hand it over again.")
+		}
+	}
 	kinds, clean := sweep.Scan(handedWords(text.Title, text.Body, text.Notes, text.Links))
 	r := &store.Request{ID: store.NewID(), Person: by, App: program.ItemApp, Doc: store.Doc{
 		Environment: program.NonProduction, Lane: lane, Text: clip(clean, 16000), Title: clip(text.Title, 200), Secrets: kinds,
 		Ticket: &store.Ticket{Item: h.Item, URL: tr.URL(h.Item)}, Seen: text.Version,
-		Handed: &store.Handed{Kind: h.Kind, State: text.State, By: by, Position: h.Position}}}
-	state := store.StateInvestigating
+		Handed: &store.Handed{Kind: h.Kind, State: text.State, By: by, Position: h.Position, Criteria: lines}}}
+	state := store.StateBuilding
 	if t != nil {
 		r.Template = &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline}
 	}
@@ -127,15 +140,8 @@ func (d *Desk) Take(ctx context.Context, h Handoff) error {
 		r.Work = &store.Work{Lines: doneWhen(title, body)}
 		state = store.StateWorking
 	default:
+		// A change: the item is its plan, and it goes straight to build.
 		r.Repo = items.Repository
-		if prev != nil && prev.Decision == store.DecisionApproved && prev.Plan != nil && prev.State != store.StateReleased {
-			// The plan approved on this item under Graft's rules still
-			// stands: what is left is to build it.
-			r.Verdict, r.Plan, r.PlanRound, r.Thread, r.Earlier = prev.Verdict, prev.Plan, prev.PlanRound, prev.Thread, prev.Earlier
-			r.Decision, r.DecidedBy, r.DecidedAt, r.DecisionNote = prev.Decision, prev.DecidedBy, prev.DecidedAt, prev.DecisionNote
-			r.Sort = prev.Sort
-			state = store.StateBuilding
-		}
 	}
 	if err := d.store.Create(ctx, r); err != nil {
 		return err
@@ -211,9 +217,17 @@ var doneWhenHead = regexp.MustCompile(`(?i)^\s*(#+\s*|\*\*)?\s*done (when|looks 
 // listLine is one line of a Markdown list, and its text.
 var listLine = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$`)
 
-// doneWhen are an item's "done when" lines: the list under its "done
-// when" heading, or its title alone where it has none.
+// doneWhen are a work run's contract: the item's "done when" lines, or
+// its title alone where it has none.
 func doneWhen(title, body string) []store.Line {
+	if out := doneWhenLines(body); len(out) > 0 {
+		return out
+	}
+	return []store.Line{{Text: clip("What the item asks: "+strings.TrimSpace(title), 500)}}
+}
+
+// doneWhenLines are the list under an item's "done when" heading, or none.
+func doneWhenLines(body string) []store.Line {
 	var out []store.Line
 	in := false
 	for _, line := range strings.Split(body, "\n") {
@@ -237,9 +251,6 @@ func doneWhen(title, body string) []store.Line {
 		if len(out) == 20 {
 			break
 		}
-	}
-	if len(out) == 0 {
-		out = []store.Line{{Text: clip("What the item asks: "+strings.TrimSpace(title), 500)}}
 	}
 	return out
 }

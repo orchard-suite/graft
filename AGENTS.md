@@ -106,14 +106,20 @@ never restate it.
   state it stands in through the program file's `items`, never from who
   moved it, and sweeps its words for secrets before any model reads them.
   `Take` is the one seam a handoff reaches, from the sweep or a broker
-  (GRF-5008).
+  (GRF-5008). Handed to Graft's agent or a `change` template, the item is
+  its plan: it enters at build, its words are the builder's brief, and
+  its "done when" lines are what the prover proves before it lands. No
+  plan is asked, no approver decides, and no tool tier waits: its tools
+  are the lane's or the template's grant. An item with no "done when"
+  line is not taken, and the item says why (GRF-5011).
 - An agent template is one file in the folder the program file names,
   parsed strictly; Graft ships none. Its agent writes on its items as
   itself. A `work` run brings evidence for each "done when" line, and only
-  the person it is for accepts it; an agent never accepts its own. An act
-  that cannot be undone, that sends something out, that the template
-  holds, or of a template with all three risks waits for that person, held
-  by the gate and let through once for the inputs they read. Runs per
+  the person it is for accepts it; an agent never accepts its own. The
+  template's grant is the boundary: only an act of a tool it names in
+  `waits_for` waits for that person, held by the gate and let through
+  once for the inputs they read, and a template with all three risks
+  that does not hold its tool that sends out never loads (GRF-2010). Runs per
   person, a run's budget, and the template's window hold every run; a
   job whose install has a budget is held to the install's window in its
   place, and never past the template's run budget (GRF-5015). A
@@ -190,6 +196,8 @@ never restate it.
   claims and fits the change to the system (GRF-5003).
 - Only a clear defect ships without a decision, in a lane marked
   `small_fix`; a feature or any change in behaviour waits (GRF-2004).
+  An item handed over is already decided, and waits for nobody
+  (GRF-5011).
 - A plan's approvers answer it in the hub or with a note on its ticket,
   and each answer is its next round, revising the round before. Only an
   approver's word counts (GRF-2005).
