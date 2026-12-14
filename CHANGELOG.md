@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.11.2](https://github.com/orchard-suite/graft/compare/v18.11.1...v18.11.2) (2026-12-14)
+
+### Bug Fixes
+
+* **graft:** keep rust debug info beside objects ([68946e5](https://github.com/orchard-suite/graft/commit/68946e5056096ac33dc7c097ed560f50cb08d629))
+
 ## [18.11.1](https://github.com/orchard-suite/graft/compare/v18.11.0...v18.11.1) (2026-12-14)
 
 ### Bug Fixes
