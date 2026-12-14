@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.9.1](https://github.com/orchard-suite/graft/compare/v18.9.0...v18.9.1) (2026-12-14)
+
+### Bug Fixes
+
+* **graft:** say what a shot on an item shows ([3be2d15](https://github.com/orchard-suite/graft/commit/3be2d15904f5d385ba2cf7a020ef82d85b166adb))
+
 ## [18.9.0](https://github.com/orchard-suite/graft/compare/v18.8.0...v18.9.0) (2026-12-14)
 
 ### Features
