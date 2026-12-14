@@ -287,3 +287,35 @@ func TestATemplatesSandboxIsItsDisciplinesUnlessItNamesOne(t *testing.T) {
 		t.Fatalf("named sandbox %q", got)
 	}
 }
+
+func TestAServedToolNamesItsVariablesAndNeverWaits(t *testing.T) {
+	served := strings.Replace(writer, "paths: [/v1.0/me/drive/] }", "paths: [/v1.0/me/drive/], serve: { url: DRIVE_URL, token: DRIVE_TOKEN } }", 1)
+	tm, err := ParseTemplate([]byte(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tm.Served(); len(got) != 1 || got[0].ID != "files" || got[0].Serve.URL != "DRIVE_URL" {
+		t.Fatalf("served %+v", got)
+	}
+	if !strings.Contains(tm.Reaches(), `"Served":true`) {
+		t.Errorf("serving a tool is reach: %s", tm.Reaches())
+	}
+	plain, _ := ParseTemplate([]byte(writer))
+	if strings.Contains(plain.Reaches(), "Served") {
+		t.Errorf("a template that serves nothing keeps the reach it had: %s", plain.Reaches())
+	}
+	for name, change := range map[string][2]string{
+		"a machine tool":            {"action: acme_lookup }", "action: acme_lookup, serve: { url: LOOKUP_URL } }"},
+		"no url":                    {"url: DRIVE_URL, ", ""},
+		"a lower-case name":         {"url: DRIVE_URL", "url: drive_url"},
+		"a credential's name":       {"url: DRIVE_URL", "url: ANTHROPIC_BASE_URL"},
+		"what the engine runs by":   {"token: DRIVE_TOKEN", "token: HOME"},
+		"one name twice":            {"token: DRIVE_TOKEN", "token: DRIVE_URL"},
+		"a tool whose act waits":    {"waits_for: [send-mail]", "waits_for: [send-mail, files]"},
+		"a tool only the hub reads": {"serve: {", "hub_only: true, serve: {"},
+	} {
+		if _, err := ParseTemplate([]byte(strings.Replace(served, change[0], change[1], 1))); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}

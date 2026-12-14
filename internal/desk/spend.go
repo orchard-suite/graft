@@ -52,6 +52,7 @@ type agentPart struct {
 func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runtime.Session, log io.Writer) error {
 	s.Prompt += d.toldNow(r) + sessionEnds
 	s.Token = d.secret(r)
+	s.Env = d.forgeEnv(r, d.servedEnv(r))
 	rt := d.box(r).RT
 	if err := d.holdBudget(ctx, r.ID, s.Budget); err != nil {
 		return fmt.Errorf("the run's budget could not be held at the gate: %w", err)

@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -141,7 +142,8 @@ func (e *Engine) args(r Request, id string, resume bool, keyless bool) []string 
 const quiet = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
 
 // env is the run's environment: the engine's own, kept quiet, with the
-// session's secret as its key to the gate where the request carries one.
+// session's secret as its key to the gate where the request carries one,
+// and the variables the request gives the agent.
 // It says whether Claude Code holds no key at all.
 func env(r Request) ([]string, bool) {
 	out := make([]string, 0, len(os.Environ())+2)
@@ -159,6 +161,14 @@ func env(r Request) ([]string, bool) {
 	if r.Token != "" {
 		out = append(out, "ANTHROPIC_AUTH_TOKEN="+r.Token)
 		keyless = false
+	}
+	names := make([]string, 0, len(r.Env))
+	for name := range r.Env {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		out = append(out, name+"="+r.Env[name])
 	}
 	return append(out, quiet), keyless
 }

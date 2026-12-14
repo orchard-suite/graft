@@ -37,6 +37,9 @@ type Session struct {
 	// Token is the session's secret: the engine's key to the gate, which
 	// knows the session by it.
 	Token string
+	// Env are variables the run's agent is given besides the engine's
+	// own: where each tool its template serves is on the gate.
+	Env map[string]string
 	// Private keeps the run's words out of its log: the log names each tool
 	// the agent called, never what the agent wrote or sent it (GRF-5014).
 	Private bool

@@ -29,6 +29,11 @@ func (s *Server) Handle() http.Handler {
 	// The model's door: an agent session's engine calls the model here,
 	// and the gate adds the credential (GRF-2009).
 	mux.Handle("/model/", s.modelDoor())
+	// A template's served tools, for a plain client in the sandbox
+	// (GRF-2012).
+	mux.Handle("/serve/", s.served())
+	// The forge's read of the program's repositories (GRF-2013).
+	mux.Handle("/forge/", s.forgeDoor())
 	// A Sprout seat's computer, under the seat's secret (GRF-1004). It
 	// answers each message and opens no stream.
 	mux.HandleFunc("POST /computer", s.computer)

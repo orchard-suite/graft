@@ -43,6 +43,9 @@ func fakeClaude(file string) {
 	}
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
+	if v := os.Getenv("DRIVE_URL"); v != "" {
+		fmt.Fprintf(f, "served: %s %s\n", v, os.Getenv("DRIVE_TOKEN"))
+	}
 	emit := func(v any) {
 		b, _ := json.Marshal(v)
 		os.Stdout.Write(append(b, '\n'))
@@ -320,5 +323,17 @@ func TestTheEnginesSocketServesARunTellAndStop(t *testing.T) {
 	}
 	if err := c.Stop(ctx, "nobody"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTheAgentIsToldWhereEachServedToolIs(t *testing.T) {
+	e, file := engine(t)
+	s := runtime.Session{Dir: t.TempDir(), Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "hi",
+		Env: map[string]string{"DRIVE_URL": "http://gate/serve/files", "DRIVE_TOKEN": "s3cret"}}
+	if _, err := (&Local{Engine: e}).Run(context.Background(), s, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, file); !strings.Contains(got, "served: http://gate/serve/files s3cret\n") {
+		t.Fatalf("the agent was not told: %s", got)
 	}
 }

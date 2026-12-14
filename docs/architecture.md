@@ -351,6 +351,27 @@ every copy of Graft knows it. A pod per session gets it as the engine's
   them back to `return` (an origin `GRAFT_CONSENT_RETURN` names) with
   `graft=granted`, `declined`, or `refused`. Their runs that waited go
   on. A job's run with no grant is refused the call, never held.
+- **A served tool** (GRF-2012, `desk/served.go`, `web/served.go`). A
+  template tool with `serve` is reached by a plain client in the
+  sandbox, such as a plugin's MCP server, at `/serve/<tool>/<path>`, as
+  it would reach the product at `<path>`. Each prompt's agent is told the
+  address in the variable `serve.url` names, and the session's secret in
+  `serve.token` where named (`servedEnv`). The gate takes the call under
+  that secret or from the session's bound address, while the run works;
+  `Lend` holds it to the tool's paths and calls and gives it the person's
+  pass, or for a workspace job's hub tool the agent's token and its
+  install (`vantage.Agent.Lend`). The gate takes out the client's
+  `Authorization`, `X-Api-Key`, `Cookie`, and `Proxy-Authorization`, sets
+  its own, streams the answer back, and drops the product's
+  `Set-Cookie`. Annals gets each call's shape; it keeps no evidence.
+- **The forge door** (GRF-2013, `desk/forgedoor.go`). Git in the
+  sandbox fetches any repository of the program at
+  `/forge/<repository>.git/`: each prompt's agent gets
+  `GIT_CONFIG_COUNT` pairs that rewrite the forge's address to the door
+  and send the session's secret as the gate's key (`forgeEnv`). The gate
+  takes a fetch alone, `info/refs` for `git-upload-pack` and
+  `git-upload-pack`, of a repository the program file names, and adds the
+  forge's token for it (`forge.Basic`). A push is refused.
 - **The sign-in provider** is an adapter (`internal/signin`): the Entra
   agent identity adapter (`signin/entra`) trades consent with the
   blueprint and the sign-in client, each proving itself with the pod's

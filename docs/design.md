@@ -652,6 +652,19 @@ as an act and answers `waiting`, and the item asks the person, offering
 "Allow act n". That pick, or `/graft allow <n>`, lets exactly that call,
 with exactly those inputs, through once.
 
+**A tool may be served** (GRF-2012). A plugin's MCP server or a command
+line in the sandbox works as it does on a laptop, with no key there. A
+tool that names `serve` is reached at an address on the gate, which the
+agent is told in a variable the template names, and the gate gives each
+call the tool's own authority and holds it to the tool's own reach. A
+plain client cannot wait for a person, so a tool held in `waits_for` is
+never served.
+
+**A run reads its program's repositories** (GRF-2013). Git in the
+sandbox fetches any repository the program file names through the gate,
+which adds the forge's token for it. A fetch passes and a push is
+refused: only the runner pushes, from its own clone.
+
 **A run that waits keeps its place** (GRF-1002). Where the estate's
 sandbox service can suspend a sandbox, a work run that waits for its
 person suspends its own: it keeps its disk and memory in a snapshot and

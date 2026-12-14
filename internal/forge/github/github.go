@@ -62,6 +62,11 @@ func (f *Forge) CommitURL(repo, sha string) string {
 	return f.web + "/" + repo + "/commit/" + sha
 }
 
+func (f *Forge) Basic(ctx context.Context, repo string) (string, string, error) {
+	tok, err := f.tokens(ctx, repo)
+	return "x-access-token", tok, err
+}
+
 func (f *Forge) Credential(ctx context.Context, in io.Reader, out io.Writer) error {
 	return forge.Credential(ctx, f.web, "x-access-token", f.tokens, in, out)
 }

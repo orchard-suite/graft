@@ -1,0 +1,130 @@
+package web
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"strings"
+
+	"github.com/orchard-suite/graft/internal/desk"
+)
+
+// served is a template's served tool on the handle port (GRF-2012): a
+// plain client in the sandbox calls `/serve/<tool>/<path>` as it would
+// call the product at `<path>`, under the session's secret or from its
+// sandbox's own address, and the gate lends the call the tool's authority
+// after it has left the sandbox. Every header that could carry a
+// credential is taken out before the gate sets its own; the answer
+// streams back as it comes.
+func (s *Server) served() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/serve/")
+		id, at, _ := strings.Cut(rest, "/")
+		at = "/" + at
+		session, ok := s.servedSession(r)
+		if !ok {
+			s.log.WarnContext(r.Context(), "served call refused: no session", "tool", id)
+			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+			return
+		}
+		lent, err := s.desk.Lend(r.Context(), session, id, r.Method, at, r.URL.RawQuery)
+		if !s.lent(w, r, err) {
+			return
+		}
+		s.pass(w, r, lent, id)
+	})
+}
+
+// lent answers a call the gate would not lend its authority, and says
+// whether it was lent.
+func (s *Server) lent(w http.ResponseWriter, r *http.Request, err error) bool {
+	var refused *desk.Refusal
+	switch {
+	case errors.Is(err, desk.ErrNoHandle):
+		writeError(w, http.StatusUnauthorized, "no request is being worked under this session")
+	case errors.Is(err, desk.ErrNotServed):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &refused):
+		s.log.WarnContext(r.Context(), "gate call refused", "route", r.URL.Path, "reason", refused.Why)
+		writeError(w, refused.Status, refused.Why)
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		return true
+	}
+	return false
+}
+
+// pass sends a lent call on with its authority in place of every header
+// the client sent that could carry a credential, and streams the answer
+// back as it comes. what names it in the log.
+func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, what string) {
+	proxy := &httputil.ReverseProxy{
+		FlushInterval: -1,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL = lent.Target
+			pr.Out.Host = lent.Target.Host
+			for _, h := range []string{"Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization"} {
+				pr.Out.Header.Del(h)
+			}
+			for k, v := range lent.Header {
+				pr.Out.Header[k] = v
+			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			// A product's cookie is the person's, and stays at the gate.
+			resp.Header.Del("Set-Cookie")
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			s.log.WarnContext(r.Context(), "gate call failed", "to", what, "error", err)
+			writeError(w, http.StatusBadGateway, "the product did not answer")
+		},
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// servedSession is the agent session a served call comes from: the one
+// its secret names, or the one bound to its sandbox's address.
+func (s *Server) servedSession(r *http.Request) (string, bool) {
+	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if secret == "" {
+		secret = r.Header.Get("X-Api-Key")
+	}
+	owner, err := s.desk.Session(r.Context(), secret)
+	if errors.Is(err, desk.ErrNoHandle) {
+		if host, _, splitErr := net.SplitHostPort(r.RemoteAddr); splitErr == nil {
+			owner, err = s.desk.SessionAt(r.Context(), host)
+		}
+	}
+	if err != nil && !errors.Is(err, desk.ErrNoHandle) {
+		s.log.ErrorContext(r.Context(), "session not read", "error", err)
+	}
+	return owner, err == nil
+}
+
+// forgeDoor is the forge's read on the handle port (GRF-2013): git in the
+// sandbox fetches `/forge/<repository>.git/...` as it would fetch the
+// forge, under the session's secret or from its bound address, and the
+// gate adds the forge's token for that repository. A push is refused.
+func (s *Server) forgeDoor() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		repo, at, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/forge/"), ".git/")
+		if !ok || repo == "" {
+			writeError(w, http.StatusNotFound, "the forge door reads /forge/<repository>.git/")
+			return
+		}
+		session, ok := s.servedSession(r)
+		if !ok {
+			s.log.WarnContext(r.Context(), "forge read refused: no session", "repository", repo)
+			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+			return
+		}
+		lent, err := s.desk.ForgeRead(r.Context(), session, repo, r.Method, "/"+at, r.URL.RawQuery)
+		if !s.lent(w, r, err) {
+			return
+		}
+		s.pass(w, r, lent, "forge")
+	})
+}

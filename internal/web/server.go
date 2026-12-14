@@ -53,6 +53,10 @@ type Desk interface {
 	MayWithdraw(r *store.Request, person string) bool
 	Session(ctx context.Context, secret string) (string, error)
 	SessionAt(ctx context.Context, address string) (string, error)
+	// Lend gives a served call its tool's authority (GRF-2012).
+	Lend(ctx context.Context, session, tool, method, at, query string) (*desk.Lent, error)
+	// ForgeRead lends a fetch the forge's read (GRF-2013).
+	ForgeRead(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error
 	Admit(ctx context.Context, request string) error
 	ConsentURL(ctx context.Context, a desk.Ask) (string, error)

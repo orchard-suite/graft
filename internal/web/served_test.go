@@ -1,0 +1,173 @@
+package web
+
+import (
+	"bufio"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/orchard-suite/graft/internal/program"
+)
+
+// servedSite is a handle port whose served tool leads to product.
+func servedSite(t *testing.T, product http.HandlerFunc) (*httptest.Server, *[]*http.Request) {
+	t.Helper()
+	var got []*http.Request
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Clone(r.Context()))
+		product(w, r)
+	}))
+	t.Cleanup(up.Close)
+	prog, err := program.Parse([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd := &fakeDesk{product: up.URL}
+	gate := httptest.NewServer(New(nil, fd, prog, discard, "test", "https://graft.example.com").Handle())
+	t.Cleanup(gate.Close)
+	return gate, &got
+}
+
+func TestAPlainClientReachesAServedToolWithItsAuthorityAndNoneOfItsOwn(t *testing.T) {
+	gate, got := servedSite(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "session=the-persons")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	req, _ := http.NewRequest("POST", gate.URL+"/serve/files/v1/mcp?x=1", strings.NewReader(`{"jsonrpc":"2.0"}`))
+	req.Header.Set("Authorization", "Bearer live-secret")
+	req.Header.Set("Cookie", "a=b")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Set-Cookie") != "" {
+		t.Fatalf("answer %d, cookie %q", resp.StatusCode, resp.Header.Get("Set-Cookie"))
+	}
+	if len(*got) != 1 {
+		t.Fatalf("calls that reached the product: %d", len(*got))
+	}
+	r := (*got)[0]
+	if r.URL.Path != "/v1/mcp" || r.URL.RawQuery != "x=1" || r.Header.Get("Authorization") != "Bearer the-persons-pass" || r.Header.Get("Cookie") != "" {
+		t.Fatalf("the product got %s %s?%s, authorization %q, cookie %q", r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), r.Header.Get("Cookie"))
+	}
+}
+
+func TestAServedCallOutsideItsSessionOrGrantNeverLeaves(t *testing.T) {
+	gate, got := servedSite(t, func(w http.ResponseWriter, r *http.Request) {})
+	for name, c := range map[string]struct {
+		path, secret string
+		want         int
+	}{
+		"no secret from an unbound address":  {"/serve/files/v1/mcp", "", http.StatusUnauthorized},
+		"a secret no session holds":          {"/serve/files/v1/mcp", "nope", http.StatusUnauthorized},
+		"a tool the template does not serve": {"/serve/lookup/v1/mcp", "live-secret", http.StatusNotFound},
+		"a path outside the tool's paths":    {"/serve/files/admin", "live-secret", http.StatusForbidden},
+	} {
+		req, _ := http.NewRequest("GET", gate.URL+c.path, nil)
+		if c.secret != "" {
+			req.Header.Set("Authorization", "Bearer "+c.secret)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: %d, want %d", name, resp.StatusCode, c.want)
+		}
+	}
+	if len(*got) != 0 {
+		t.Fatalf("calls that reached the product: %d", len(*got))
+	}
+}
+
+func TestAServedAnswerStreamsBackAsItIsWritten(t *testing.T) {
+	next := make(chan struct{})
+	gate, _ := servedSite(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: one\n\n"))
+		w.(http.Flusher).Flush()
+		<-next
+		_, _ = w.Write([]byte("data: two\n\n"))
+	})
+	req, _ := http.NewRequest("GET", gate.URL+"/serve/files/v1/events", nil)
+	req.Header.Set("Authorization", "Bearer live-secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := bufio.NewReader(resp.Body)
+	// The first event arrives while the product still holds the second.
+	if first, err := lines.ReadString('\n'); err != nil || first != "data: one\n" {
+		t.Fatalf("first event %q, %v", first, err)
+	}
+	close(next)
+	_, _ = lines.ReadString('\n')
+	if second, err := lines.ReadString('\n'); err != nil || second != "data: two\n" {
+		t.Fatalf("second event %q, %v", second, err)
+	}
+}
+
+func TestTheForgeDoorLendsTheForgesAuthorityToAProgramRepository(t *testing.T) {
+	gate, got := servedSite(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("refs")) })
+	for path, want := range map[string]int{
+		"/forge/acme/api.git/info/refs?service=git-upload-pack": http.StatusOK,
+		"/forge/acme/other.git/info/refs":                       http.StatusForbidden,
+		"/forge/acme/api":                                       http.StatusNotFound,
+	} {
+		req, _ := http.NewRequest("GET", gate.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer live-secret")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+	if len(*got) == 0 || (*got)[0].Header.Get("Authorization") != "Basic Zm9yZ2U=" || (*got)[0].URL.Path != "/acme/api.git/info/refs" {
+		t.Fatalf("the forge got %d calls", len(*got))
+	}
+}
+
+func TestGitClonesAProgramRepositoryThroughTheGate(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	bare := filepath.Join(root, "acme", "api.git")
+	seed := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q", "--bare", "-b", "main", bare},
+		{"-C", seed, "init", "-q", "-b", "main"},
+		{"-C", seed, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "seed"},
+		{"-C", seed, "push", "-q", bare, "main"},
+	} {
+		if out, err := exec.Command(git, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	gate, got := servedSite(t, backend.ServeHTTP)
+	clone := filepath.Join(t.TempDir(), "api")
+	cmd := exec.Command(git, "-c", "http.extraHeader=Authorization: Bearer live-secret", "clone", "-q", gate.URL+"/forge/acme/api.git", clone)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clone through the gate: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(git, "-C", clone, "log", "--format=%s").Output(); err != nil || strings.TrimSpace(string(out)) != "seed" {
+		t.Fatalf("the clone holds %q, %v", out, err)
+	}
+	for _, r := range *got {
+		if r.Header.Get("Authorization") != "Basic Zm9yZ2U=" {
+			t.Fatalf("the forge got %s %s with %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+		}
+	}
+}

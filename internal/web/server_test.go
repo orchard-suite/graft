@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +77,8 @@ type fakeDesk struct {
 	live fakeLive
 	// tests are the templates whose tests an admin asked to run again.
 	tests []string
+	// product is where a served tool's calls go.
+	product string
 }
 
 // AskTest keeps the ask; the fake knows every template but "nope".
@@ -182,6 +185,36 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 	}
 	return "", desk.ErrNoHandle
 }
+
+// Lend serves one tool, files, to session r1, which reaches /v1/ alone.
+func (f *fakeDesk) Lend(_ context.Context, session, tool, method, at, query string) (*desk.Lent, error) {
+	if session != "r1" {
+		return nil, desk.ErrNoHandle
+	}
+	if tool != "files" {
+		return nil, desk.ErrNotServed
+	}
+	if !strings.HasPrefix(at, "/v1/") {
+		return nil, &desk.Refusal{Status: http.StatusForbidden, Why: "files reaches only /v1/"}
+	}
+	target, _ := url.Parse(f.product + at)
+	target.RawQuery = query
+	return &desk.Lent{Target: target, Header: http.Header{"Authorization": {"Bearer the-persons-pass"}}}, nil
+}
+
+// ForgeRead lends session r1 a fetch of acme/api alone.
+func (f *fakeDesk) ForgeRead(_ context.Context, session, repo, method, at, query string) (*desk.Lent, error) {
+	if session != "r1" {
+		return nil, desk.ErrNoHandle
+	}
+	if repo != "acme/api" || at == "/git-receive-pack" {
+		return nil, &desk.Refusal{Status: http.StatusForbidden, Why: "refused"}
+	}
+	target, _ := url.Parse(f.product + "/" + repo + ".git" + at)
+	target.RawQuery = query
+	return &desk.Lent{Target: target, Header: http.Header{"Authorization": {"Basic Zm9yZ2U="}}}, nil
+}
+
 func (f *fakeDesk) CountCall(_ context.Context, request string, c desk.ModelCall) error {
 	f.counted = append(f.counted, countedCall{request, c})
 	return nil

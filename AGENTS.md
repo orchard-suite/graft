@@ -58,6 +58,9 @@ never restate it.
   and no waiting run keeps is ended by the leading Graft past
   `GRAFT_SANDBOX_IDLE`, and a stopping Graft lets its sessions shut
   first (GRF-1004).
+- Git in a sandbox fetches any repository of the program through the
+  gate's forge door, which adds the forge's token for it; a push is
+  refused there (GRF-2013).
 - The runner never runs a command in an agent's clone. The workspace runs
   those commands; it holds no credential. The runner reads only the files
   the investigator writes (the verdict, the plan, and a reply), as data:
@@ -161,6 +164,11 @@ never restate it.
   that sends out waits (ORC-0068). An act that waits is held by its
   shape until the hub says its person clicked Send, goes through once,
   and nothing remembers the yes; a scheduled turn's session sends none.
+- A tool that names `serve` is reached by a plain client in the sandbox
+  at its address on the gate, which the agent is told in the variable
+  it names: the same grant, the same authority, under the session's
+  secret or bound address, streamed, and Annals gets its shape. A tool
+  held in `waits_for` is never served (GRF-2012).
 - A tool that acts as the person reads under its `paths`. Past a read
   it makes any call there when it says it `changes` something, or only
   the calls it names in `calls`, each a method and a path. Where a

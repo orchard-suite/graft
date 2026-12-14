@@ -46,6 +46,16 @@ type Door interface {
 	// the hub's answer, cut to max bytes. Only a failure to reach the hub
 	// is an error; a refusal is an answer.
 	Call(ctx context.Context, install string, c HubCall, max int64) (HubAnswer, error)
+	// Lend is the hub's address and the headers a served call to it
+	// carries for the install's run: the agent's token and the install.
+	Lend(install, run string) Lent
+}
+
+// Lent is the hub's address, and the headers that give a served call the
+// template agent's authority for one install's run.
+type Lent struct {
+	Base   string
+	Header http.Header
 }
 
 // HubCall is one call to the hub's API: a method, a path under /api/v1,
@@ -108,6 +118,17 @@ func (a *Agent) Open(ctx context.Context) error {
 	}
 	a.id = me.Agent.ID
 	return nil
+}
+
+func (a *Agent) Lend(install, run string) Lent {
+	h := http.Header{}
+	h.Set("Authorization", "Bearer "+a.token)
+	h.Set(InstallHeader, install)
+	if run != "" {
+		h.Set(RunHeader, run)
+		h.Set(RunKindHeader, "routine:"+install)
+	}
+	return Lent{Base: a.base, Header: h}
 }
 
 func (a *Agent) Reaches(ctx context.Context, install string) ([]string, error) {

@@ -206,6 +206,15 @@ tests:
   expect: [Example Ltd, widgets]
 ```
 
+- **A served tool** (GRF-2012). Add `serve: { url: ORRERY_MCP_URL }` to
+  a tool that acts as the person, or to a workspace job's hub tool, and
+  a plain client in the sandbox reaches it at the address that variable
+  holds, as it would reach the product. Name `token:` too when the
+  client needs a key to send: it gets the session's secret, which
+  reaches nothing but Graft. The names are upper case, once across the
+  template, and never `ANTHROPIC_`, `CLAUDE_`, `GIT_`, `GRAFT_`, `HOME`, `PATH`,
+  `SHELL`, or `USER`. A tool in `waits_for` is never served. For an MCP
+  server, set `paths` to its endpoint and `changes: true`.
 - **A person tool on an MCP server.** Name the server's endpoint in
   `paths` and set `changes: true`, since every MCP request is a POST. The
   agent sends the JSON-RPC request as `body`; Graft sets the MCP headers

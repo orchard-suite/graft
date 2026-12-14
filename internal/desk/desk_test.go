@@ -112,9 +112,12 @@ func (f *fakeForge) CommitURL(repo, sha string) string {
 	return "https://gitlab.example.com/" + repo + "/-/commit/" + sha
 }
 func (f *fakeForge) Credential(context.Context, io.Reader, io.Writer) error { return nil }
-func (f *fakeForge) DeleteBranch(context.Context, string, string) error     { return nil }
-func (f *fakeForge) ClosePR(context.Context, string, int, string) error     { return nil }
-func (f *fakeForge) ReviewEnforced(context.Context, string) (bool, error)   { return f.enforced, nil }
+func (f *fakeForge) Basic(context.Context, string) (string, string, error) {
+	return "x-access-token", "forge-token", nil
+}
+func (f *fakeForge) DeleteBranch(context.Context, string, string) error   { return nil }
+func (f *fakeForge) ClosePR(context.Context, string, int, string) error   { return nil }
+func (f *fakeForge) ReviewEnforced(context.Context, string) (bool, error) { return f.enforced, nil }
 func (f *fakeForge) FailedJobs(_ context.Context, _ string, run forge.Run) ([]forge.Job, error) {
 	if run.Conclusion != "failure" {
 		return nil, nil
@@ -308,6 +311,9 @@ type fakeRuntime struct {
 	// told are the words handed to a session's live run, each led by its
 	// key.
 	told []string
+	// env is what the last prompt's agent was given besides the engine's
+	// own.
+	env map[string]string
 }
 
 func (f *fakeRuntime) Tell(_ context.Context, key, words string) error {
@@ -331,6 +337,7 @@ func (f *fakeRuntime) Ask(_ context.Context, s runtime.Session) (string, runtime
 func (f *fakeRuntime) Run(_ context.Context, s runtime.Session, _ io.Writer) (runtime.Usage, error) {
 	f.mu.Lock()
 	f.prompts = append(f.prompts, s.Key+"\n"+s.Prompt)
+	f.env = s.Env
 	if f.budgets == nil {
 		f.budgets = map[string]float64{}
 	}

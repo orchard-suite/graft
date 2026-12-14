@@ -21,12 +21,14 @@ type Request struct {
 	// the engine's own environment's stands, or none where the gate knows
 	// the sandbox by its address.
 	Token string `json:"token,omitempty"`
+	// Env are variables the agent is given besides the engine's own.
+	Env map[string]string `json:"env,omitempty"`
 	// Private writes only the tools the agent called to the log (GRF-5014).
 	Private bool `json:"private,omitempty"`
 }
 
 func requestOf(s runtime.Session) Request {
-	return Request{Dir: s.Dir, Key: s.Key, Model: s.Model, MaxTurns: s.MaxTurns, Timeout: s.Timeout, Prompt: s.Prompt, Token: s.Token, Private: s.Private}
+	return Request{Dir: s.Dir, Key: s.Key, Model: s.Model, MaxTurns: s.MaxTurns, Timeout: s.Timeout, Prompt: s.Prompt, Token: s.Token, Env: s.Env, Private: s.Private}
 }
 
 // How a run ended.

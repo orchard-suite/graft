@@ -31,6 +31,10 @@ type Forge interface {
 	// the repository git asks about. A request for another host gets no
 	// answer.
 	Credential(ctx context.Context, in io.Reader, out io.Writer) error
+	// Basic is the user and token git sends for the repository over
+	// HTTPS: what Credential answers, for the gate's forge door to read
+	// with (GRF-2013).
+	Basic(ctx context.Context, repo string) (user, token string, err error)
 
 	CreateIssue(ctx context.Context, repo, title, body string) (Issue, error)
 	// UpdateIssue writes an issue's description again.

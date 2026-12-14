@@ -233,6 +233,45 @@ type TemplateTool struct {
 	HubOnly bool `yaml:"hub_only"`
 	// Inputs names the tool's inputs, for the agent.
 	Inputs map[string]string `yaml:"inputs"`
+	// Serve opens the tool to a plain client in the sandbox, such as a
+	// plugin's MCP server or a command line, at an address on the gate:
+	// the same grant, reached without `graft tool call` (GRF-2012).
+	Serve *Serve `yaml:"serve"`
+}
+
+// Serve names the variables that tell a sandbox where a served tool is.
+// URL gets the tool's address on the gate, and Token, where named, the
+// session's own secret, the one thing the sandbox holds (GRF-2009).
+type Serve struct {
+	URL   string `yaml:"url"`
+	Token string `yaml:"token"`
+}
+
+// serveEnv is a variable a served tool may set: upper case, and none that
+// names a credential or what the engine runs by.
+var serveEnv = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+// reservedEnv are prefixes and names a served tool may never set.
+var reservedEnv = []string{"ANTHROPIC_", "GRAFT_", "CLAUDE_", "GIT_", "HOME", "PATH", "SHELL", "USER"}
+
+func reserved(name string) bool {
+	for _, r := range reservedEnv {
+		if name == r || (strings.HasSuffix(r, "_") && strings.HasPrefix(name, r)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Served are the template's tools a plain client in the sandbox reaches.
+func (t *Template) Served() []TemplateTool {
+	var out []TemplateTool
+	for _, tool := range t.Tools {
+		if tool.Serve != nil {
+			out = append(out, tool)
+		}
+	}
+	return out
 }
 
 // Setting is one thing each person picks for a job, and its choices. A
@@ -266,6 +305,8 @@ func (t *Template) Reaches() string {
 		Scopes, Paths                    []string
 		Calls                            []string `json:",omitempty"`
 		Changes, Undo, SendsOut, HubOnly bool
+		// Served is a tool a plain client in the sandbox reaches too.
+		Served bool `json:",omitempty"`
 	}
 	r := struct {
 		Identity, Runs, Fence string
@@ -277,7 +318,7 @@ func (t *Template) Reaches() string {
 		Risks                 Risks
 	}{Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
 	for _, x := range t.Tools {
-		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly})
+		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
@@ -529,6 +570,7 @@ func (t *Template) checkLive() error {
 // checkTools checks each tool, which acts wait, and the three risks.
 func (t *Template) checkTools() error {
 	seen := map[string]bool{}
+	envs := map[string]bool{}
 	acts := false
 	for _, tool := range t.Tools {
 		if !slug.MatchString(tool.ID) || seen[tool.ID] {
@@ -576,6 +618,9 @@ func (t *Template) checkTools() error {
 		if tool.Undo && !tool.Changes {
 			return fmt.Errorf("tool %s: undo says what it changes can be undone, and it changes nothing", tool.ID)
 		}
+		if err := t.checkServe(tool, envs); err != nil {
+			return err
+		}
 		acts = acts || tool.Changes || tool.SendsOut
 	}
 	if acts && !t.Risks.Acts {
@@ -593,6 +638,37 @@ func (t *Template) checkTools() error {
 				return fmt.Errorf("tool %s: it sends something out of the estate, and this template reads text from strangers and reaches private data; name it in waits_for, or take it off", tool.ID)
 			}
 		}
+	}
+	return nil
+}
+
+// checkServe checks a tool a plain client reaches: one that acts as the
+// person or as the template's agent at the hub, in a sandbox of the
+// template's own, that no act of waits for a person, since a plain client
+// has no way to wait; each variable it sets is its own.
+func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
+	if tool.Serve == nil {
+		return nil
+	}
+	switch {
+	case t.Runs == RunsLive:
+		return fmt.Errorf("tool %s: serve opens a tool to a client in a sandbox, and a live template has none", tool.ID)
+	case tool.Authority != AsPerson && tool.Authority != AsHub:
+		return fmt.Errorf("tool %s: serve opens a tool that acts as the person or as the template's agent at the hub; a machine tool is a hub action, called with graft tool call", tool.ID)
+	case tool.HubOnly:
+		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
+	case slices.Contains(t.WaitsFor, tool.ID):
+		return fmt.Errorf("tool %s: every act of it waits for a person, and a plain client cannot wait; take it out of waits_for, or leave serve off", tool.ID)
+	}
+	names := []string{tool.Serve.URL}
+	if tool.Serve.Token != "" {
+		names = append(names, tool.Serve.Token)
+	}
+	for _, name := range names {
+		if !serveEnv.MatchString(name) || reserved(name) || envs[name] {
+			return fmt.Errorf("tool %s: serve variable %q: an upper-case name, once across the template, and none the engine runs by (ANTHROPIC_, CLAUDE_, GIT_, GRAFT_, HOME, PATH, SHELL, USER)", tool.ID, name)
+		}
+		envs[name] = true
 	}
 	return nil
 }
