@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.10.0](https://github.com/orchard-suite/graft/compare/v18.9.1...v18.10.0) (2026-12-14)
+
+### Features
+
+* **graft:** build a template on a base ([25d9ba2](https://github.com/orchard-suite/graft/commit/25d9ba2a75fd0d5192bf268367fb354a5a90bb2e))
+
 ## [18.9.1](https://github.com/orchard-suite/graft/compare/v18.9.0...v18.9.1) (2026-12-14)
 
 ### Bug Fixes
