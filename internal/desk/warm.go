@@ -44,8 +44,8 @@ const toolchainScript = `{ uname -m; rustc -V; cargo -V; go version; node -v; bu
 // touches the files that changed since the warm build's commit.
 const datesScript = `set -e
 cd "$1"
-git ls-files -z | xargs -0 touch -c -h -t ` + warmTime + `
-git diff --name-only -z "$2" HEAD -- | xargs -0 touch -c -h
+git ls-files -z | xargs -0 -r touch -c -h -t ` + warmTime + `
+git diff --name-only -z "$2" HEAD -- | xargs -0 -r touch -c -h
 git update-index -q --refresh >/dev/null 2>&1 || true`
 
 // unpackScript unpacks an archive into the clone.
@@ -146,10 +146,12 @@ func (d *Desk) startWarm(ctx context.Context, r *store.Request, log io.Writer) {
 		// A sandbox with no warm volume, or an archive gone, builds cold;
 		// only the warm sandbox, which sees the volume, deletes a record.
 		d.log.Warn("warm build not unpacked", "request", r.ID, "archive", w.Archive, "error", err)
+		fmt.Fprintf(log, "The warm build of main at %s could not be unpacked: this run builds from nothing.\n", shortSHA(w.Commit))
 		return
 	}
 	if _, err := d.box(r).WS.Run(ctx, io.Discard, shell.Cmd{Dir: d.cfg.WorkDir, Args: []string{"sh", "-c", datesScript, "dates", dir, w.Commit}}); err != nil {
 		d.log.Warn("warm build's files not dated", "request", r.ID, "error", err)
+		fmt.Fprintf(log, "The warm build of main at %s was unpacked, but its files could not be dated: make may rebuild more than it needs.\n", shortSHA(w.Commit))
 		return
 	}
 	outcome = "warm"
