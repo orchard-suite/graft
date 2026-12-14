@@ -1,5 +1,13 @@
 # Changelog
 
+## [18.13.0](https://github.com/orchard-suite/graft/compare/v18.12.0...v18.13.0) (2026-12-14)
+
+### Features
+
+* **graft:** move items by the hub's open moves ([735bcff](https://github.com/orchard-suite/graft/commit/735bcff6672cfdfd74af7066fb931767b6ee9f0b))
+* **graft:** items carry the plan's done when ([e3e9a7d](https://github.com/orchard-suite/graft/commit/e3e9a7daf7e47723de2531f05b628c5a5d5b81fc))
+* **graft:** keep builds through a release ([d40de0f](https://github.com/orchard-suite/graft/commit/d40de0f600bf3552a0de3d93b8a98a9942cfd3ed))
+
 ## [18.12.0](https://github.com/orchard-suite/graft/compare/v18.11.2...v18.12.0) (2026-12-14)
 
 ### Features
