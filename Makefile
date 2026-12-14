@@ -29,8 +29,10 @@ run: build
 run-workspace: build
 	GRAFT_WORK_DIR=$(CURDIR)/work ./graft workspace
 
+# The desk's tests run one after another and take about ten minutes, which
+# is Go's own limit for one package.
 test:
-	go test ./...
+	go test -timeout 20m ./...
 
 lint:
 	go vet ./...
