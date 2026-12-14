@@ -101,7 +101,7 @@ func TestEachCallIsTheHubsVerbWithAKeySoAWriteSentTwiceLandsOnce(t *testing.T) {
 	if err := c.Open(ctx); err != nil {
 		t.Fatal(err)
 	}
-	it, err := c.File(ctx, "WORK", "r1", "Orders", "What was asked")
+	it, err := c.File(ctx, "WORK", "r1", Filing{Title: "Orders", Body: "What was asked"})
 	if err != nil || it.Key != "WORK-7" || it.URL != srv.URL+"/w/acme/work/WORK-7" {
 		t.Fatalf("filed %+v %v", it, err)
 	}
@@ -110,7 +110,7 @@ func TestEachCallIsTheHubsVerbWithAKeySoAWriteSentTwiceLandsOnce(t *testing.T) {
 		func() error { return c.Claim(ctx, "WORK-7", 60) },
 		func() error { return c.Move(ctx, "WORK-7", "doing", "Graft is investigating.") },
 		func() error { return c.Ask(ctx, "WORK-7", "Decide round 1.", nil) },
-		func() error { return c.Describe(ctx, "WORK-7", "Round 2") },
+		func() error { return c.Describe(ctx, "WORK-7", Filing{Body: "Round 2"}) },
 		func() error { return c.Release(ctx, "WORK-7") },
 	} {
 		if err := call(); err != nil {
@@ -215,11 +215,14 @@ func TestTowardSaysWhatHoldsAnItemShort(t *testing.T) {
 	if _, held := k.Toward("shaping", working, nil, false); held != HeldByApproval {
 		t.Errorf("shaping before the plan is approved: held %q", held)
 	}
-	if _, held := k.Toward("shipping", func(s State) bool { return s.Class == Done }, nil, true); held != HeldByProof {
+	if _, held := k.Toward("shipping", func(s State) bool { return s.Class == Done }, nil, true); held != "proof" {
 		t.Errorf("shipping: held %q", held)
 	}
-	if tries, held := k.Toward("triage", working, nil, true); tries != nil || held != "" {
+	if tries, held := k.Toward("triage", working, nil, true); tries != nil || held != "owner" {
 		t.Errorf("triage with nothing open: %+v, held %q", tries, held)
+	}
+	if tries, held := k.Toward("done", working, nil, true); tries != nil || held != "" {
+		t.Errorf("a state the kind draws no way out of: %+v, held %q", tries, held)
 	}
 }
 

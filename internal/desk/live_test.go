@@ -247,7 +247,7 @@ func TestARunsEndCarriesItsCostOnlyWhereTheProgramShowsIt(t *testing.T) {
 
 func TestARunsLongAccountGoesOnItsItemAsAFileAndItsEndFitsTheHub(t *testing.T) {
 	fake := vantage.NewFake(vantage.WorkKind("WORK"))
-	item, err := fake.File(context.Background(), "WORK", "ref", "title", "body")
+	item, err := fake.File(context.Background(), "WORK", "ref", vantage.Filing{Title: "title", Body: "body"})
 	if err != nil {
 		t.Fatal(err)
 	}

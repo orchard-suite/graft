@@ -41,9 +41,12 @@ const RunTextMax = 400
 type Tracker interface {
 	// File makes the item for a request in kind, by Graft's own key ref,
 	// so filing twice makes one item.
-	File(ctx context.Context, kind, ref, title, body string) (Item, error)
-	// Describe writes the item's body again.
-	Describe(ctx context.Context, key, body string) error
+	File(ctx context.Context, kind, ref string, f Filing) (Item, error)
+	// Describe writes the item's body again, and the labels it names.
+	Describe(ctx context.Context, key string, f Filing) error
+	// Tick marks a line of the item's Done when met, by its place from 1,
+	// with one piece of evidence.
+	Tick(ctx context.Context, key string, criterion int, ev Proof) error
 	// Note writes a note on the item.
 	Note(ctx context.Context, key, text string) error
 	// Attach keeps a file on the item and answers where a person opens it.
@@ -206,17 +209,49 @@ type Text struct {
 	Links []string
 }
 
+// Filing is what Graft writes on an item: its title (on filing alone),
+// its body, its owner (on filing alone, a person's sign-in), and labels.
+type Filing struct {
+	Title, Body, Owner string
+	Labels             map[string]string
+}
+
+// Proof is one piece of proof that a Done when line is met: the commit
+// that met it as repository@sha, the check that showed it, or a note.
+type Proof struct {
+	Commit, Check, Note string
+}
+
 // Item is an item Graft filed.
 type Item struct {
 	Key string
 	URL string
 }
 
-// Kind is a kind's lifecycle: its states and the moves drawn between them.
+// Kind is a kind's lifecycle: its states and the moves drawn between
+// them, and the labels its items take.
 type Kind struct {
 	Prefix string  `json:"prefix"`
 	States []State `json:"states"`
 	Moves  []Move  `json:"moves"`
+	Labels []Label `json:"labels,omitempty"`
+}
+
+// Label is a label a kind's items take, and the values it allows when it
+// is a choice.
+type Label struct {
+	Name    string   `json:"name"`
+	Choices []string `json:"choices,omitempty"`
+}
+
+// Choices are the values label name allows, smallest first, or none.
+func (k Kind) Choices(name string) []string {
+	for _, l := range k.Labels {
+		if l.Name == name {
+			return l.Choices
+		}
+	}
+	return nil
 }
 
 // State is one state of a kind. Class is not-started, in-progress, done,
@@ -266,24 +301,17 @@ type Open struct {
 	People   bool     `json:"people,omitempty"`
 }
 
-// What holds an item short of the state Graft wants, when no move the hub
-// opens to Graft brings it nearer.
-const (
-	// HeldByProof: the way on is the hub's own, which moves the item on
-	// its proof.
-	HeldByProof = "proof"
-	// HeldByApproval: the way on is the plan's approval, which Graft
-	// carries to the item only once the plan is approved.
-	HeldByApproval = "approval"
-)
+// HeldByApproval says the way on is the plan's approval, which Graft
+// carries to the item only once the plan may go ahead.
+const HeldByApproval = "approval"
 
 // Toward are the moves Graft may try from state at toward a state that
 // fits want, of the moves the hub opens to it now, the one that leaves the
 // least way to go first. The hub judges what each still needs when Graft
 // makes it, so a refused one gives way to the next. It offers an approval
-// only when approved. With none, held says why the way on is not Graft's:
-// HeldByProof, HeldByApproval, or empty when the kind or the hub leaves
-// Graft no way at all.
+// only when approved. With none, held says who the way on waits for:
+// HeldByApproval, or the roles of the kind's next move, such as proof or
+// owner; it is empty when the kind draws no way at all.
 func (k Kind) Toward(at string, want func(State) bool, open []Open, approved bool) (tries []Open, held string) {
 	left := k.toGo(want)
 	here, reach := left[at]
@@ -306,9 +334,10 @@ func (k Kind) Toward(at string, want func(State) bool, open []Open, approved boo
 		if m.Approval && !approved {
 			return nil, HeldByApproval
 		}
-		if len(m.Who) == 1 && m.Who[0] == HeldByProof {
-			return nil, HeldByProof
+		if held = strings.Join(m.Who, ", "); held == "" {
+			held = "author"
 		}
+		return nil, held
 	}
 	return nil, ""
 }
@@ -634,11 +663,17 @@ func (c *Client) URL(key string) string {
 	return c.base + "/w/" + url.PathEscape(ws) + "/work/" + url.PathEscape(key)
 }
 
-func (c *Client) File(ctx context.Context, kind, ref, title, body string) (Item, error) {
+func (c *Client) File(ctx context.Context, kind, ref string, f Filing) (Item, error) {
 	var out struct {
 		Key string `json:"key"`
 	}
-	in := map[string]any{"kind": kind, "ref": ref, "title": title, "body": body}
+	in := map[string]any{"kind": kind, "ref": ref, "title": f.Title, "body": f.Body}
+	if f.Owner != "" {
+		in["owner"] = f.Owner
+	}
+	if len(f.Labels) > 0 {
+		in["labels"] = f.Labels
+	}
 	if err := c.do(ctx, http.MethodPut, "/items", in, "graft:file:"+ref, &out); err != nil {
 		return Item{}, err
 	}
@@ -648,8 +683,25 @@ func (c *Client) File(ctx context.Context, kind, ref, title, body string) (Item,
 	return Item{Key: out.Key, URL: c.URL(out.Key)}, nil
 }
 
-func (c *Client) Describe(ctx context.Context, key, body string) error {
-	return c.do(ctx, http.MethodPut, "/items", map[string]any{"item": key, "body": body}, once(), nil)
+func (c *Client) Describe(ctx context.Context, key string, f Filing) error {
+	in := map[string]any{"item": key, "body": f.Body}
+	if len(f.Labels) > 0 {
+		in["labels"] = f.Labels
+	}
+	return c.do(ctx, http.MethodPut, "/items", in, once(), nil)
+}
+
+func (c *Client) Tick(ctx context.Context, key string, criterion int, ev Proof) error {
+	in := map[string]any{"criterion": criterion}
+	switch {
+	case ev.Commit != "":
+		in["commit"] = ev.Commit
+	case ev.Check != "":
+		in["check"] = ev.Check
+	default:
+		in["note"] = ev.Note
+	}
+	return c.do(ctx, http.MethodPost, itemPath(key, "ticks"), in, once(), nil)
 }
 
 func (c *Client) Note(ctx context.Context, key, text string) error {

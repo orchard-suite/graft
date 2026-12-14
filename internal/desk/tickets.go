@@ -95,8 +95,40 @@ func (t *itemTicket) describe(ctx context.Context, r *store.Request, body string
 		_, err := t.write(ctx, r, body)
 		return err
 	}
-	return t.d.tracker(r).Describe(ctx, r.Ticket.Item, body)
+	return t.d.tracker(r).Describe(ctx, r.Ticket.Item, vantage.Filing{Body: body, Labels: t.d.planLabels(ctx, r, prefixOf(r.Ticket.Item))})
 }
+
+// planLabels are the labels a plan gives its item: its size, on the scale
+// its kind draws, from the lines the build plan says it will change.
+func (d *Desk) planLabels(ctx context.Context, r *store.Request, kind string) map[string]string {
+	if r.Plan == nil {
+		return nil
+	}
+	k, err := d.kindOf(ctx, r, kind)
+	if err != nil {
+		return nil
+	}
+	scale := k.Choices("size")
+	if len(scale) == 0 {
+		return nil
+	}
+	lines := r.Plan.Build.Size.Lines
+	at := len(scale) / 2
+	switch {
+	case lines <= smallChange:
+		at = 0
+	case lines > largeChange:
+		at = len(scale) - 1
+	}
+	return map[string]string{"size": scale[at]}
+}
+
+// A plan of at most smallChange lines is the smallest size its kind draws,
+// one of more than largeChange the largest, and one between the middle.
+const (
+	smallChange = 80
+	largeChange = 400
+)
 
 func (t *itemTicket) write(ctx context.Context, r *store.Request, body string) (store.RunNote, error) {
 	text := body

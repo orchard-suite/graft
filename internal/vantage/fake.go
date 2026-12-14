@@ -44,6 +44,10 @@ const FakeAgent = "agt_graft"
 // FakeItem is one item as the fake keeps it.
 type FakeItem struct {
 	Key, Ref, Title, Body, State, Owner string
+	// Labels are its labels, and Ticks the evidence each Done when line
+	// was ticked with, by its place from 1.
+	Labels map[string]string
+	Ticks  map[int]Proof
 	// Said are the notes people wrote on it before it was handed over.
 	Said []string
 	// Notes are Graft's notes, and Asked its questions, in order, with the
@@ -310,7 +314,7 @@ func (f *Fake) Read(_ context.Context, key string) (Text, error) {
 	return t, nil
 }
 
-func (f *Fake) File(_ context.Context, kind, ref, title, body string) (Item, error) {
+func (f *Fake) File(_ context.Context, kind, ref string, fl Filing) (Item, error) {
 	f.mu.Lock()
 	if f.Down {
 		f.mu.Unlock()
@@ -327,7 +331,7 @@ func (f *Fake) File(_ context.Context, kind, ref, title, body string) (Item, err
 		}
 	}
 	key := fmt.Sprintf("%s-%d", kind, len(f.items)+1)
-	f.items[key] = &FakeItem{Key: key, Ref: ref, Title: title, Body: body, State: f.kind.States[0].ID, Files: map[string][]byte{}}
+	f.items[key] = &FakeItem{Key: key, Ref: ref, Title: fl.Title, Body: fl.Body, Owner: fl.Owner, Labels: fl.Labels, State: f.kind.States[0].ID, Files: map[string][]byte{}}
 	f.order = append(f.order, key)
 	f.mu.Unlock()
 	f.graft(key, "created", Data{})
@@ -345,11 +349,17 @@ func (f *Fake) find(key string) (*FakeItem, error) {
 	return it, nil
 }
 
-func (f *Fake) Describe(_ context.Context, key, body string) error {
+func (f *Fake) Describe(_ context.Context, key string, fl Filing) error {
 	f.mu.Lock()
 	it, err := f.find(key)
 	if err == nil {
-		it.Body = body
+		it.Body = fl.Body
+		for k, v := range fl.Labels {
+			if it.Labels == nil {
+				it.Labels = map[string]string{}
+			}
+			it.Labels[k] = v
+		}
 	}
 	f.mu.Unlock()
 	if err == nil {
@@ -612,6 +622,20 @@ func (f *Fake) State(_ context.Context, key string) (string, int64, error) {
 		}
 	}
 	return it.State, version, nil
+}
+
+func (f *Fake) Tick(_ context.Context, key string, criterion int, ev Proof) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	it, err := f.find(key)
+	if err != nil {
+		return err
+	}
+	if it.Ticks == nil {
+		it.Ticks = map[int]Proof{}
+	}
+	it.Ticks[criterion] = ev
+	return nil
 }
 
 // Moves opens the moves from the item's state that name a role Graft

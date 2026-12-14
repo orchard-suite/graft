@@ -181,6 +181,13 @@ func (d *Desk) ticketBody(ctx context.Context, r *store.Request, round int) stri
 		}
 		b.WriteString(" An approver may answer the plan here: a note of theirs is planned into the next round.\n\n")
 		b.WriteString(d.planBrief(ctx, r, round))
+		if done := p.Build.Acceptance; len(done) > 0 {
+			// The build plan's acceptance is the item's Done when (GRF-5018).
+			b.WriteString("\n## Done when\n\n")
+			for _, line := range done {
+				fmt.Fprintf(&b, "- %s\n", strings.Join(strings.Fields(line), " "))
+			}
+		}
 		if links := d.fileLinks(r); links != "" {
 			fmt.Fprintf(&b, "\n## %s\n\n%s", filesTitle(r), links)
 		}

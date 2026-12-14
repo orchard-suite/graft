@@ -35,7 +35,7 @@ func TestTheItemPathAgainstARealHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := "graft-it-" + time.Now().UTC().Format("20060102T150405")
-	it, err := c.File(ctx, kind, ref, "Graft's integration test: the item path", "Graft files, claims, notes, asks on, and drops this item to prove its crossing. Nothing is built.")
+	it, err := c.File(ctx, kind, ref, Filing{Title: "Graft's integration test: the item path", Body: "Graft files, claims, notes, asks on, and drops this item to prove its crossing. Nothing is built."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestTheItemPathAgainstARealHub(t *testing.T) {
 	if text, err := c.Read(ctx, it.Key); err != nil || text.Title != "Graft's integration test: the item path" {
 		t.Errorf("read %+v: %v", text, err)
 	}
-	again, err := c.File(ctx, kind, ref, "Graft's integration test: the item path", "again")
+	again, err := c.File(ctx, kind, ref, Filing{Title: "Graft's integration test: the item path", Body: "again"})
 	if err != nil || again.Key != it.Key {
 		t.Errorf("filing twice by the same key made %q: %v", again.Key, err)
 	}

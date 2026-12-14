@@ -180,9 +180,12 @@ func TestARequestFilesItsItemInTheRepositorysWorkKindBeforeAnyChange(t *testing.
 	run(t, fx.seed, "git", "add", "-A")
 	run(t, fx.seed, "git", "commit", "-q", "-m", "chore: name the work kind\n\nWork: SHIP-0")
 	run(t, fx.seed, "git", "push", "-q", "origin", "HEAD:main")
-	fx.vantage = vantage.NewFake(vantage.WorkKind("SHIP"))
+	kind := vantage.WorkKind("SHIP")
+	kind.Labels = []vantage.Label{{Name: "size", Choices: []string{"small", "medium", "large"}}}
+	fx.vantage = vantage.NewFake(kind)
 	fx.d.vantage = fx.vantage
-	fx.findings(defect(), fixPlan("a.txt", "tests/two.sh"))
+	plan := fixPlan("a.txt", "tests/two.sh")
+	fx.findings(defect(), plan)
 	var filed []*vantage.FakeItem
 	fx.rt.build = func(dir, prompt string) error {
 		// The item is there before the builder changes anything, and the
@@ -206,6 +209,16 @@ func TestARequestFilesItsItemInTheRepositorysWorkKindBeforeAnyChange(t *testing.
 	}
 	if it := fx.vantage.Item("SHIP-1"); it.State != "done" || it.Claimed || it.Claims == 0 || !strings.Contains(it.Body, "https://graft.example.com/#"+r.ID) {
 		t.Errorf("the item: state %s claimed %v claims %d body:\n%s", it.State, it.Claimed, it.Claims, it.Body)
+	}
+	// The item carries the plan (GRF-5018): its person owns it, the build
+	// plan's acceptance is its Done when, its size is on the kind's scale,
+	// and each line is ticked with what proved it once it is released.
+	it := fx.vantage.Item("SHIP-1")
+	if it.Owner != r.Person || it.Labels["size"] != "small" || !strings.Contains(it.Body, "## Done when\n\n- "+plan.Build.Acceptance[0]) {
+		t.Errorf("the item's owner %q, labels %v, body:\n%s", it.Owner, it.Labels, it.Body)
+	}
+	if len(it.Ticks) != len(plan.Build.Acceptance) || it.Ticks[1] == (vantage.Proof{}) {
+		t.Errorf("ticked %+v of %d lines", it.Ticks, len(plan.Build.Acceptance))
 	}
 	if len(fx.forge.issues) != 0 || len(fx.forge.comments) != 0 || len(fx.forge.closed) != 0 {
 		t.Errorf("Graft wrote on the forge's tracker: %d issues, %d comments, %d closed", len(fx.forge.issues), len(fx.forge.comments), len(fx.forge.closed))

@@ -114,6 +114,9 @@ func (d *Desk) settleItem(ctx context.Context, r *store.Request) {
 	case store.StateReleased, store.StateAnswered, store.StateAccepted:
 		// Only the holder finishes an item; a claim that lapsed is taken again.
 		d.claimItem(ctx, r, key)
+		if r.State == store.StateReleased {
+			d.tickItem(ctx, r, key)
+		}
 		err = d.moveItem(ctx, r, class(vantage.Done), d.endNote(r))
 	case store.StateDeclined:
 		if Retryable(r) != nil {
@@ -268,8 +271,9 @@ func class(c string) func(vantage.State) bool {
 // moveItem moves the item toward a state that fits want, each move with
 // note, by the moves the hub opens to Graft at each step: it judges who
 // may make each and what each needs. Graft carries a plan's approval to
-// the item only once the plan is approved. Where the way on is the hub's
-// proof or the plan's approval, the item stays where it got to.
+// the item only once the plan may go ahead. Where the next move is not
+// Graft's, such as the hub's proof or the plan's approval, the item stays
+// where it got to and the log says who it waits on.
 func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage.State) bool, note string) error {
 	key := r.Ticket.Item
 	k, err := d.kindOf(ctx, r, prefixOf(key))
@@ -291,6 +295,7 @@ func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage
 		tries, held := k.Toward(at, want, open, planCleared(r))
 		if len(tries) == 0 {
 			if held != "" {
+				d.log.Info("item waits on its next move", "request", r.ID, "item", key, "state", at, "on", held)
 				return nil
 			}
 			return fmt.Errorf("%s opens Graft no move from %s toward the state it wants (open: %s)", key, at, openTo(open))
@@ -352,7 +357,16 @@ func (d *Desk) fileItem(ctx context.Context, r *store.Request, log io.Writer) er
 	if err != nil {
 		return err
 	}
-	it, err := d.vantage.File(ctx, kind, r.ID, clip(d.title(r), 200), d.ticketBody(ctx, r, r.PlanRound+1))
+	// The person who asked answers for the item (GRF-5018); one the hub
+	// cannot name as its owner leaves it to the hub's own default.
+	f := vantage.Filing{Title: clip(d.title(r), 200), Body: d.ticketBody(ctx, r, r.PlanRound+1), Owner: r.Person, Labels: d.planLabels(ctx, r, kind)}
+	it, err := d.vantage.File(ctx, kind, r.ID, f)
+	var refused *vantage.Error
+	if errors.As(err, &refused) && refused.Status/100 == 4 && f.Owner != "" {
+		d.log.Warn("item filed with no owner: the hub refused the request's person", "request", r.ID, "person", r.Person, "error", err)
+		f.Owner = ""
+		it, err = d.vantage.File(ctx, kind, r.ID, f)
+	}
 	if err != nil {
 		return fmt.Errorf("file the request's item in %s: %w", kind, err)
 	}
@@ -446,4 +460,56 @@ func (d *Desk) workKinds(ctx context.Context) []string {
 		}
 	}
 	return out
+}
+
+// tickItem ticks each line of a released request's Done when with what its
+// last build proved it by: the test, the screenshots, or an approver's
+// waiver, else the commit that landed it (GRF-5018).
+func (d *Desk) tickItem(ctx context.Context, r *store.Request, key string) {
+	lines := heldCriteria(r)
+	if len(lines) == 0 {
+		return
+	}
+	runs, err := d.store.Runs(ctx, r.ID)
+	if err != nil {
+		d.log.Warn("item not ticked: its runs were not read", "request", r.ID, "item", key, "error", err)
+		return
+	}
+	var build *store.Run
+	for i := range runs {
+		if runs[i].Kind == store.RunBuild {
+			build = &runs[i]
+		}
+	}
+	for n := 1; n <= len(lines); n++ {
+		p := proofOf(build, r, n)
+		if p == (vantage.Proof{}) {
+			continue
+		}
+		if err := d.tracker(r).Tick(ctx, key, n, p); err != nil {
+			d.log.Warn("item line not ticked", "request", r.ID, "item", key, "line", n, "error", err)
+		}
+	}
+}
+
+// proofOf is what proved line n of the request's Done when, or nothing.
+func proofOf(build *store.Run, r *store.Request, n int) vantage.Proof {
+	if build != nil {
+		for _, p := range build.Proofs {
+			switch {
+			case p.Criterion != n:
+			case p.Test != "":
+				return vantage.Proof{Check: clip("test: "+p.Test, 500)}
+			case len(p.Shots) > 0:
+				return vantage.Proof{Check: clip("screenshots on the item: "+strings.Join(p.Shots, ", "), 500)}
+			}
+		}
+		if w := waiverOf(build, n); w != nil {
+			return vantage.Proof{Note: clip(fmt.Sprintf("waived by %s: %s", w.By, w.Why), 500)}
+		}
+	}
+	if r.Commit != "" && r.Repo != "" {
+		return vantage.Proof{Commit: r.Repo + "@" + r.Commit}
+	}
+	return vantage.Proof{}
 }
