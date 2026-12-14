@@ -21,7 +21,8 @@ import (
 // hand it work. Where a job runs is never the template's: an estate's
 // Vantage hub holds each install (GRF-5010). The program file names the
 // folder an estate keeps its templates in; each is one file, changed by
-// review. Graft ships none.
+// review, and may build on a base in the same folder (ORC-0075). Graft
+// ships none.
 
 // Disciplines a template works under.
 const (
@@ -119,6 +120,11 @@ var proofKinds = []string{ProofFile, ProofLink, ProofAnswer, ProofYes}
 type Template struct {
 	// Name is its slug, and the name of its agent in the hub.
 	Name string `yaml:"name"`
+	// Base says the template is only built on: never offered, handed,
+	// tested, or run (ORC-0075).
+	Base bool `yaml:"base"`
+	// Extends names the base the template builds on, in the same folder.
+	Extends string `yaml:"extends"`
 	// Version is raised by each change to the file.
 	Version int `yaml:"version"`
 	// Owner is who answers for it, by sign-in address.
@@ -188,6 +194,8 @@ type Template struct {
 
 	// File is where the template was read from.
 	File string `yaml:"-"`
+	// Stack are the bases it was built on, as name@version, lowest first.
+	Stack []string `yaml:"-"`
 }
 
 // TemplateBudget caps what its runs spend, in US dollars: one run, and
@@ -316,7 +324,10 @@ func (t *Template) Reaches() string {
 		HandedBy              []Grant
 		Offered               Offered
 		Risks                 Risks
-	}{Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
+		// Stack is each base it stands on, so a change to one vets
+		// again every template built on it (ORC-0075).
+		Stack []string `json:",omitempty"`
+	}{Stack: t.Stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, HandedBy: t.HandedBy, Offered: t.Offered, Risks: t.Risks}
 	for _, x := range t.Tools {
 		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
@@ -425,14 +436,32 @@ func (t *Template) RunWaits() time.Duration { return time.Duration(t.Waits) }
 // ParseTemplate reads and checks one template. A key it does not know is
 // an error.
 func ParseTemplate(raw []byte) (*Template, error) {
+	t, err := decodeTemplate(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case t.Base:
+		err = t.baseOnly()
+	case t.Extends != "":
+		err = fmt.Errorf("extends %s: a template on a base loads with its folder", t.Extends)
+	default:
+		err = t.check()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("template %s: %w", t.Name, err)
+	}
+	return t, nil
+}
+
+// decodeTemplate reads one template file strictly, and checks nothing
+// else: a template on a base is whole only once its chain is stacked.
+func decodeTemplate(raw []byte) (*Template, error) {
 	var t Template
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&t); err != nil {
 		return nil, err
-	}
-	if err := t.check(); err != nil {
-		return nil, fmt.Errorf("template %s: %w", t.Name, err)
 	}
 	return &t, nil
 }
@@ -706,9 +735,12 @@ func (t *Template) checkJobFields() error {
 }
 
 // LoadTemplates reads every template in dir: each .yaml or .yml file is
-// one. A file that does not parse, and the second of two of one name, is
-// set aside with why, so one bad file stops only itself; only a folder
-// that cannot be read is an error.
+// one, and each that extends a base is stacked on its chain (ORC-0075).
+// A file that does not parse, the second of two of one name, a broken
+// base, every template on it, and a template that loosens its base are
+// set aside with why, so one bad file stops only itself and what stands
+// on it; only a folder that cannot be read is an error. A base is never
+// among the templates it returns.
 func LoadTemplates(dir string) ([]*Template, []Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -729,7 +761,7 @@ func LoadTemplates(dir string) ([]*Template, []Broken, error) {
 			broken = append(broken, Broken{Name: stem, File: path, Why: err.Error()})
 			continue
 		}
-		t, err := ParseTemplate(raw)
+		t, err := decodeTemplate(raw)
 		if err != nil {
 			broken = append(broken, Broken{Name: nameIn(raw, stem), File: path, Why: err.Error()})
 			continue
@@ -742,7 +774,8 @@ func LoadTemplates(dir string) ([]*Template, []Broken, error) {
 		t.File = path
 		out = append(out, t)
 	}
-	return out, broken, nil
+	run, set := resolve(out)
+	return run, append(broken, set...), nil
 }
 
 // nameIn is the name a template file gives itself, where its top level

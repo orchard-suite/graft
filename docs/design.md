@@ -603,6 +603,14 @@ holds each install (GRF-5010). The program file names the folder an
 estate keeps its templates in; each is one file, changed by review, parsed
 strictly. Graft ships none.
 
+A template builds on a base (ORC-0075). A run stacks five layers, lowest
+first: Graft, the estate, the domain, the program, and the person. A
+base is a template only built on, never run; a template names the base
+it extends, and the folder stacks the chain: instructions in order,
+hosts, tools, and waits added. A higher layer never loosens a lower one:
+no budget or life raised, no tool given more reach. A base's new version
+vets again every template on it.
+
 A template says how it runs (`runs`): `item`, handed an item by a person
 (the default); `workspace`, a workspace job an install fires, working on
 the workspace for no one person; or `personal`, a personal job an install

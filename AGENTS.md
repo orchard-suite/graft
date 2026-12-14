@@ -116,7 +116,11 @@ never restate it.
   are the lane's or the template's grant. An item with no "done when"
   line is not taken, and the item says why (GRF-5011).
 - An agent template is one file in the folder the program file names,
-  parsed strictly; Graft ships none. Its agent writes on its items as
+  parsed strictly; Graft ships none. A template may extend a base in the
+  same folder, and the load stacks its chain lowest first: Graft, estate,
+  domain, program, person. A base is never run, and a layer above never
+  loosens one below; a base's new version vets again every template on
+  it (ORC-0075). Its agent writes on its items as
   itself. A `work` run brings evidence for each "done when" line, and only
   the person it is for accepts it; an agent never accepts its own. The
   template's grant is the boundary: only an act of a tool it names in

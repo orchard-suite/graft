@@ -206,6 +206,83 @@ tests:
   expect: [Example Ltd, widgets]
 ```
 
+#### Layers: a template on a base
+
+A run stacks five layers, lowest first (ORC-0075): Graft, the estate,
+the domain, the program, and the person. Graft's layer is its image and
+its own brief to the agent. Each layer above it is a template file in
+the same folder: a **base** (`base: true`) is only built on, never
+offered, handed, tested, or run, and a template names the one base it
+builds on in `extends`. A base may extend another base.
+
+For an estate called Globex, with its engineering domain and a shop's
+builder on it:
+
+```yaml
+# globex.yaml: the estate's layer, under every domain
+name: globex
+base: true
+version: 2
+owner: lead@example.com
+image: ghcr.io/orchard-suite/graft:19.0.0   # Graft's engineering base, or an image the estate builds on it
+model: claude-sonnet-5-5
+identity: 00000000-0000-0000-0000-000000000001
+instructions: |
+  Globex's rules bind every run: no customer data leaves the estate.
+budget: { run: 10, window: 400, per: 7d }
+runs_per_person: 3
+lives: 4h
+waits: 3d
+reach: [mirror.globex.example.com]
+risks: { private: true }
+---
+# engineering.yaml: the domain, on the estate
+name: engineering
+base: true
+extends: globex
+version: 5
+owner: lead@example.com
+discipline: change
+instructions: |
+  Write a failing test first, then the fix.
+reach: [proxy.golang.org]
+---
+# shop-builder.yaml: the program's builder, on the domain
+name: shop-builder
+extends: engineering
+version: 1
+owner: lead@example.com
+instructions: |
+  The shop's repositories are Go; each one's own instructions load on top.
+budget: { run: 6 }
+handed_by: [{ path: teams, values: [shop] }]
+offered: { kinds: [SW] }
+tests:
+- { task: Say hello., expect: [hello] }
+```
+
+Each `---` part is its own file. Graft loads the builder as one
+template: every layer's instructions in order, lowest first, each
+layer's hosts, tools, and acts that wait added, and what a lower layer
+set kept where a higher one says nothing. The person's layer is the
+person's own instructions, which the agent reads from its sandbox's
+home, as on a laptop.
+
+A higher layer never loosens a lower one. The folder sets aside, with
+the line that loosens, a template that raises a budget, a person's
+runs, how long a run lives or waits, takes proof its base does not,
+changes its base's discipline, or names one of its base's tools again
+with more reach: another authority or product, a scope or path its base
+lacks, a change or a serve its base's tool does not make, or a limit
+dropped. Naming a base's tool again with less reach narrows it. A base
+that does not load, a base that is missing, a chain that comes back to
+itself, and a template that extends one that runs set aside every
+template on them.
+
+A template's catalog entry names each base it stands on, as
+`name@version`, in its reach, so raising a base's version vets again
+every template on it (GRF-5016).
+
 - **A served tool** (GRF-2012). Add `serve: { url: ORRERY_MCP_URL }` to
   a tool that acts as the person, or to a workspace job's hub tool, and
   a plain client in the sandbox reaches it at the address that variable
