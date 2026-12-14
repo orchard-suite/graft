@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("POST /claim", s.claim)
 	mux.HandleFunc("POST /run", s.guard(s.run))
+	mux.HandleFunc("POST /pipe", s.guard(s.pipe))
 	mux.HandleFunc("PUT /files", s.guard(s.put))
 	mux.HandleFunc("GET /files", s.guard(s.get))
 	mux.HandleFunc("DELETE /files", s.guard(s.remove))

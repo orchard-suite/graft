@@ -143,7 +143,7 @@ func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *
 	}
 	// The sandbox runs from when it is asked for, not from when it is ready.
 	asked := d.now().UTC()
-	box, err := d.openBox(ctx, d.boxFor(r, stage, t, secret), t)
+	box, err := d.startConversation(ctx, d.boxFor(r, stage, t, secret), t)
 	if err != nil {
 		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return err
@@ -216,6 +216,12 @@ func (d *Desk) boxFor(r *store.Request, stage string, t *program.Template, secre
 	if repo := d.prog.Repository(r.Repo); repo != nil {
 		f.Entity = repo.Entity
 	}
+	return onTemplate(f, t)
+}
+
+// onTemplate names a conversation's box from its template's image, reach,
+// and catalog entry, where it runs on one.
+func onTemplate(f BoxFor, t *program.Template) BoxFor {
 	if t != nil {
 		f.Image, f.Template, f.Reach = t.Image, t.Name, t.Reach
 		f.Entity = program.TemplateEntity(t.Name)

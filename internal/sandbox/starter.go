@@ -270,6 +270,12 @@ func (w *watchedWorkspace) Run(ctx context.Context, out io.Writer, c shell.Cmd) 
 	return res, err
 }
 
+func (w *watchedWorkspace) Pipe(ctx context.Context, c shell.Cmd, in io.Reader, out io.Writer) (int, error) {
+	code, err := w.Client.Pipe(ctx, c, in, out)
+	w.note(err)
+	return code, err
+}
+
 func (w *watchedWorkspace) note(err error) {
 	var net net.Error
 	if errors.As(err, &net) {

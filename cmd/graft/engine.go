@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,7 @@ import (
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | seats | run | tell | stop | health
+const engineUsage = `graft engine serve | seats | run | seat | tell | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
@@ -26,6 +27,8 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
            GRAFT_SEAT_TOKEN_FILE alone, with no sandbox (ORC-0071)
   run      run the prompt read from stdin (a request as JSON), print what
            the agent does, and end with the run's report
+  seat     run one Sprout turn on this sandbox's engine (ORC-0077): the
+           launch is stdin's first line, the rest the process's input
   tell     hand {"Key","Words"} from stdin to a running session
   stop     stop {"Key"} from stdin and every command it started
   health   say whether the engine answers`
@@ -55,7 +58,11 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 		}
 		defer l.Close()
 		fmt.Fprintf(out, "engine: answering %s\n", socket)
-		return claude.Serve(ctx, l, claude.NewEngine(filepath.Dir(socket)))
+		// An engine on a socket runs in a sandbox, or beside Graft in the
+		// shared kind: either way it is its sessions' computer.
+		e := claude.NewEngine(filepath.Dir(socket))
+		e.Computer = true
+		return claude.Serve(ctx, l, e)
 	case "run":
 		var r claude.Request
 		if err := json.NewDecoder(in).Decode(&r); err != nil {
@@ -84,6 +91,31 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		return c.Stop(ctx, t.Key)
+	case "seat":
+		// One seat's turn on this sandbox's engine (ORC-0077): the launch
+		// is the first line, the rest the process's stdin.
+		body := bufio.NewReaderSize(in, 64<<10)
+		head, err := body.ReadBytes('\n')
+		var l claude.Launch
+		if err == nil {
+			err = json.Unmarshal(head, &l)
+		}
+		if err != nil {
+			return fmt.Errorf("engine seat: the first line is the launch: %w", err)
+		}
+		code, err := c.Seat(ctx, l, body, out)
+		var refused claude.ErrLaunch
+		if errors.As(err, &refused) {
+			fmt.Fprintln(os.Stderr, refused.Error())
+			os.Exit(claude.RefusedExit)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+		}
+		if code != 0 || err != nil {
+			os.Exit(max(code, 1))
+		}
+		return nil
 	case "health":
 		return c.Health(ctx)
 	}

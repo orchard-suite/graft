@@ -45,6 +45,7 @@ func (d *Desk) held() map[string]bool {
 		out[id] = true
 	}
 	d.heldComputers(out)
+	d.heldConversations(out)
 	return out
 }
 

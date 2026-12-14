@@ -150,6 +150,9 @@ type Desk struct {
 	// computers are the computers of the seats whose processes run here,
 	// by seat (GRF-1004).
 	computers map[string]*computer
+	// conversations are the sandboxes of the Sprout conversations whose
+	// turns run here, by conversation (ORC-0077).
+	conversations map[string]*conversation
 	// listened is when each waiting request's ticket was last read for
 	// comments.
 	listened map[string]time.Time
@@ -187,7 +190,7 @@ type Desk struct {
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
-		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, loose: map[string]bool{}, computers: map[string]*computer{}, listened: map[string]time.Time{}, runs: map[string]*live{}, mcpVersions: map[string]string{},
+		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, loose: map[string]bool{}, computers: map[string]*computer{}, conversations: map[string]*conversation{}, listened: map[string]time.Time{}, runs: map[string]*live{}, mcpVersions: map[string]string{},
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}, refused: map[string]map[string]string{},
 		seats: deps.Seats, seatSlots: make(chan struct{}, max(cfg.SeatSlots, 1))}
 }
