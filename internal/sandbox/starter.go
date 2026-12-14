@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -62,6 +63,9 @@ type Starter struct {
 	// Scratch is the starter's template a Sprout seat's computer starts
 	// from (GRF-1004); empty starts none.
 	Scratch string
+	// ScratchImage is the image a seat's computer starts from; empty is
+	// Image.
+	ScratchImage string
 	// StartWait is how long a sandbox may take to be ready.
 	StartWait time.Duration
 	// Lives is the longest one of Graft's own sessions may live.
@@ -165,7 +169,7 @@ func (s *Starter) Declare(ctx context.Context) error {
 	// day.
 	return s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.ScratchSandboxAction(), Title: fmt.Sprintf("Graft %s: a Sprout seat's computer", s.Prog.Name),
 		Description: "One scratch sandbox for one Sprout seat, which Graft asks for as itself on the seat's first computer call and ends with the seat. It has no network and holds no credential.",
-		Starter:     s.Source, Template: s.Scratch, Image: s.Image, Ceiling: s.Lives})
+		Starter:     s.Source, Template: s.Scratch, Image: cmp.Or(s.ScratchImage, s.Image), Ceiling: s.Lives})
 }
 
 // await reads a run until its sandbox is ready, and answers its address.

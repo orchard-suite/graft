@@ -238,7 +238,13 @@ added since the last SQLite release, such as `gate_usage` or
 In the `shared` kind the engine, the workspace, and the runner are three
 containers of one pod. In the `kubernetes` kind the engine and the
 workspace are the sandbox pod's containers, and the runner is Graft's own
-pod. Either way they are the same image.
+pod. Either way they are the same image, Graft's engineering base
+(`ghcr.io/orchard-suite/graft`), except the engine of a template that
+names an image of its own: the lean runtime base
+(`ghcr.io/orchard-suite/graft-runtime`), or an image an estate builds on
+either (ORC-0075). One Dockerfile builds both bases: `runtime`, with the
+binary, the engine, a browser, and document tools, and `engineering` on
+it, with the toolchains.
 
 - The engine container runs the agent runtime. The agents' shell commands
   execute there, with the toolchains the repositories need. It holds no

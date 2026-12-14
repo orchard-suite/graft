@@ -126,6 +126,9 @@ type Config struct {
 	// computer starts from: no network, no engine, no secret (GRF-1004).
 	// Empty gives seats no computer.
 	SandboxScratchTemplate string
+	// SandboxScratchImage is the image a seat's computer starts from, such
+	// as Graft's lean runtime base (ORC-0075); empty is SandboxImage.
+	SandboxScratchImage string
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -245,6 +248,7 @@ func FromEnv() (Config, error) {
 		SandboxJobTemplate:     env("GRAFT_SANDBOX_JOB_TEMPLATE", "graft"),
 		SandboxImage:           os.Getenv("GRAFT_SANDBOX_IMAGE"),
 		SandboxScratchTemplate: os.Getenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE"),
+		SandboxScratchImage:    os.Getenv("GRAFT_SANDBOX_SCRATCH_IMAGE"),
 		GitHubAppID:            os.Getenv("GRAFT_GITHUB_APP_ID"),
 		GitHubAppKeyFile:       os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
 		ForgeTokenFile:         os.Getenv("GRAFT_FORGE_TOKEN_FILE"),

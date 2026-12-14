@@ -3,9 +3,13 @@ name: Build
 # What a release publishes, through the pipeline kit (orchard-suite/pipelines).
 # The release calls this with the tag it just cut; run it by hand to build a
 # tag again.
-# It publishes the runner image, ghcr.io/orchard-suite/graft:<version>, signed,
-# with an SBOM. A hosted runner's disk does not hold the image twice over, as
-# the SBOM's scan needs, beside the toolchains it ships, so it makes room first.
+# It publishes Graft's two bases (ORC-0075), each signed, with an SBOM: the
+# lean runtime, ghcr.io/orchard-suite/graft-runtime:<version>, and the
+# engineering base, ghcr.io/orchard-suite/graft:<version>, built on that
+# runtime image by its digest, so its base layers are the runtime's. A
+# hosted runner's disk does not hold the engineering image twice over, as
+# the SBOM's scan needs, beside the toolchains it ships, so it makes room
+# first.
 
 on:
   workflow_call:
@@ -26,7 +30,25 @@ permissions:
   id-token: write
 
 jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - id: image
+        uses: orchard-suite/pipelines/actions/image@v2
+        with:
+          tag: ${{ inputs.tag }}
+          image: ghcr.io/orchard-suite/graft-runtime
+          target: runtime
+          description: "graft runtime: the lean base for business work"
+
   image:
+    needs: runtime
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -37,5 +59,7 @@ jobs:
         with:
           tag: ${{ inputs.tag }}
           image: ghcr.io/orchard-suite/graft
+          target: engineering
+          build-args: RUNTIME=ghcr.io/orchard-suite/graft-runtime@${{ needs.runtime.outputs.digest }}
           description: "graft: the hands that change a repository"
           make-room: 'true'

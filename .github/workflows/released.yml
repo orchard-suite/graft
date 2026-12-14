@@ -30,4 +30,5 @@ jobs:
       ref: ${{ inputs.ref }}
       # Everything build.yml publishes and signs.
       artifacts: |
+        ghcr.io/orchard-suite/graft-runtime:{version}
         ghcr.io/orchard-suite/graft:{version}

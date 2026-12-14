@@ -47,9 +47,13 @@ Land on `main` with `make land`: `release-damnit land` runs `make check` on
 the tree that lands and signs a landing proof the release verifies first.
 The release workflow runs `make check` again, versions
 every `feat` and `fix` since the last release tag, commits the version, tags
-it, and calls the build workflow, which pushes the image to
-`ghcr.io/orchard-suite/graft`, signs it with cosign keyless, and attests its
-SBOM. A pull request runs `make check` too. A change to Markdown or `docs/` alone
+it, and calls the build workflow, which publishes Graft's two bases
+(ORC-0075), each signed with cosign keyless and with its SBOM attested:
+the lean runtime, `ghcr.io/orchard-suite/graft-runtime` (the binary, the
+engine, a browser, and document tools, for business work), and then the
+engineering base on that runtime image by digest,
+`ghcr.io/orchard-suite/graft` (the toolchains, for every builder). A
+template that does no building names the runtime image. A pull request runs `make check` too. A change to Markdown or `docs/` alone
 cuts no release.
 
 ## The program file
@@ -1238,6 +1242,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SANDBOX_IMAGE` | | With `starter`: the image Graft's own sessions' engine starts from. Required |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `starter`: the longest one of Graft's own sessions' runs may live |
 | `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `starter` and `GRAFT_SEAT_ENGINE`: the starter's template a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
+| `GRAFT_SANDBOX_SCRATCH_IMAGE` | `GRAFT_SANDBOX_IMAGE` | With a scratch template: the image a seat's computer starts from, such as Graft's lean runtime base, `ghcr.io/orchard-suite/graft-runtime` (ORC-0075) |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `kubernetes`: where the pods are made |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `kubernetes`: the workspace's port in the pod |

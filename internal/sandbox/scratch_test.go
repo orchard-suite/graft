@@ -67,3 +67,19 @@ func TestAStarterWithNoScratchTemplateStartsNoComputer(t *testing.T) {
 		t.Fatalf("declared %d: %v", len(f.declared), err)
 	}
 }
+
+func TestASeatsComputerStartsFromItsOwnImageWhereOneIsNamed(t *testing.T) {
+	for want, scratch := range map[string]string{"registry.example.com/graft-runtime:19": "registry.example.com/graft-runtime:19", "": ""} {
+		s, f := newStarter(t)
+		s.Scratch, s.ScratchImage = "graft-scratch", scratch
+		if err := s.Declare(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			want = s.Image
+		}
+		if got := f.declared[len(f.declared)-1].Image; got != want {
+			t.Errorf("a seat's computer starts from %q, want %q", got, want)
+		}
+	}
+}
