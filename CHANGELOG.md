@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.16.0](https://github.com/orchard-suite/graft/compare/v18.15.1...v18.16.0) (2026-12-14)
+
+### Features
+
+* **graft:** add the host contract's runner ([88a5316](https://github.com/orchard-suite/graft/commit/88a5316362a5717d1afea49ccc7045104fb5caf1))
+
 ## [18.15.1](https://github.com/orchard-suite/graft/compare/v18.15.0...v18.15.1) (2026-12-14)
 
 ### Bug Fixes
