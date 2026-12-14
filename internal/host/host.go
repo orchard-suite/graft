@@ -1,0 +1,433 @@
+package host
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"time"
+)
+
+// An Agent runs sessions for the runner: Claude Code, or the scripted
+// agent the contract's suite runs against with no model.
+type Agent interface {
+	// Name is the agent, as the hello says it.
+	Name() string
+	// Open starts a session's process.
+	Open(Start) (Session, error)
+}
+
+// Start is what an agent opens a session with.
+type Start struct {
+	// ID is the session's id. Resume says it ran before, and goes on
+	// knowing what was said.
+	ID     string
+	Resume bool
+	// Name is what the session is called where its person sees it.
+	Name string
+	// Emit takes each thing the session does, in order. Every turn the
+	// agent begins ends with a TurnEnded.
+	Emit func(Event)
+	// Exited says the session's process ended by itself, and why.
+	Exited func(why string)
+}
+
+// A Session is one conversation's agent, while its process lives.
+type Session interface {
+	// Send hands the agent one message. The turn it begins is told with a
+	// TurnStarted that names turn and message.
+	Send(turn, message, words string) error
+	// Interrupt stops the turn under way.
+	Interrupt() error
+	// Close ends the process, and answers once it is gone. Nothing is
+	// emitted after it answers.
+	Close()
+}
+
+// Host runs one person's conversations.
+type Host struct {
+	// Person is who the runner runs for, by sign-in address.
+	Person string
+	Agent  Agent
+	// Kept remembers each conversation's session past the runner's process.
+	Kept *Kept
+	// Idle ends a session no turn has run in for this long; 0 never does.
+	Idle time.Duration
+	// Halt is how long an interrupted turn may take to stop before its
+	// session is ended under it.
+	Halt time.Duration
+	// Keep is how many of a conversation's newest events a stream can send
+	// again.
+	Keep int
+
+	out  sync.Mutex
+	w    io.Writer
+	mu   sync.Mutex
+	open map[string]*conversation
+}
+
+// conversation is one conversation open in this process.
+type conversation struct {
+	h       *Host
+	id      string
+	session string
+
+	mu sync.Mutex
+	// n is the place of the newest event; log holds the newest Keep.
+	n   int
+	log []frame
+	s   Session
+	// sent is the turn a send began that the agent has not started yet;
+	// running is the turn under way.
+	sent, sentMessage string
+	running           string
+	// done says a turn ended in this process: the session is the agent's to
+	// resume.
+	done bool
+	// over says the conversation is closed: what its agent says now is
+	// dropped.
+	over  bool
+	idle  *time.Timer
+	halt  *time.Timer
+	began time.Time
+}
+
+// Serve speaks the contract on in and out until in ends, then ends every
+// session it holds.
+func (h *Host) Serve(in io.Reader, out io.Writer) error {
+	if h.Person == "" || h.Agent == nil || h.Kept == nil {
+		return errors.New("host: a runner needs its person, an agent, and a place to keep sessions")
+	}
+	if h.Keep <= 0 {
+		h.Keep = 20000
+	}
+	if h.Halt <= 0 {
+		h.Halt = 20 * time.Second
+	}
+	h.w, h.open = out, map[string]*conversation{}
+	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person})
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 64<<10), 64<<20)
+	for sc.Scan() {
+		if line := strings.TrimSpace(sc.Text()); line != "" {
+			h.handle([]byte(line))
+		}
+	}
+	h.mu.Lock()
+	all := make([]*conversation, 0, len(h.open))
+	for _, c := range h.open {
+		all = append(all, c)
+	}
+	h.open = map[string]*conversation{}
+	h.mu.Unlock()
+	for _, c := range all {
+		c.shut()
+	}
+	return sc.Err()
+}
+
+// write puts one frame on the wire, whole.
+func (h *Host) write(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	h.out.Lock()
+	defer h.out.Unlock()
+	_, _ = h.w.Write(append(b, '\n'))
+}
+
+func (h *Host) refuse(re string, why Refusal, says string) {
+	h.write(reply{Re: re, Why: why, Says: says})
+}
+
+func (h *Host) handle(line []byte) {
+	c, id, ok := parseCommand(line)
+	if !ok {
+		h.refuse(id, BadFrame, "That frame is not a command of this contract.")
+		return
+	}
+	if c.Do == "start" || c.Do == "resume" {
+		h.opens(c)
+		return
+	}
+	h.mu.Lock()
+	at := h.open[c.Conversation]
+	h.mu.Unlock()
+	if at == nil {
+		h.refuse(c.ID, NoConversation, "That conversation is not open on this host.")
+		return
+	}
+	switch c.Do {
+	case "send":
+		at.send(c)
+	case "interrupt":
+		at.interrupt(c)
+	case "stream":
+		at.stream(c)
+	case "stop":
+		at.stop(c)
+	}
+}
+
+// opens answers a start or a resume. It holds the host's lock while the
+// agent's process starts, so two opens of one conversation never race.
+func (h *Host) opens(c Command) {
+	if !strings.EqualFold(c.Person, h.Person) {
+		h.refuse(c.ID, NotYours, "This host runs only its own person's conversations.")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if at := h.open[c.Conversation]; at != nil && (c.Do == "start" || at.session == c.Session) {
+		at.mu.Lock()
+		n := at.n
+		at.mu.Unlock()
+		h.write(reply{Re: c.ID, OK: true, Session: at.session, At: &n})
+		return
+	}
+	session, ran := c.Session, false
+	if c.Do == "resume" {
+		held, begun, err := h.Kept.Get(c.Conversation)
+		if err != nil || held == "" || held != c.Session {
+			h.refuse(c.ID, NoSession, "This host does not hold that session.")
+			return
+		}
+		ran = begun
+	} else {
+		id, err := newID()
+		if err == nil {
+			err = h.Kept.Put(c.Conversation, id, false)
+		}
+		if err != nil {
+			h.refuse(c.ID, NoSession, "This host could not keep a new session: "+err.Error())
+			return
+		}
+		session = id
+	}
+	at := &conversation{h: h, id: c.Conversation, session: session}
+	s, err := h.Agent.Open(Start{ID: session, Resume: ran, Name: c.Name, Emit: at.emit, Exited: at.exited})
+	if err != nil {
+		h.refuse(c.ID, NoSession, "The agent did not start: "+err.Error())
+		return
+	}
+	at.s = s
+	at.rest()
+	h.open[c.Conversation] = at
+	zero := 0
+	h.write(reply{Re: c.ID, OK: true, Session: session, At: &zero})
+}
+
+// forget takes a conversation out of the open ones, if it is still the one
+// open under its id.
+func (h *Host) forget(at *conversation) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.open[at.id] == at {
+		delete(h.open, at.id)
+	}
+}
+
+// put numbers one event, keeps it, and writes it. The caller holds mu.
+func (c *conversation) put(e Event) {
+	c.n++
+	f := frame{Conversation: c.id, N: c.n, Event: e}
+	c.log = append(c.log, f)
+	if len(c.log) > c.h.Keep {
+		c.log = append(c.log[:0:0], c.log[len(c.log)-c.h.Keep:]...)
+	}
+	c.h.write(f)
+}
+
+// emit takes what the agent's session does.
+func (c *conversation) emit(e Event) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.over {
+		return
+	}
+	switch e := e.(type) {
+	case TurnStarted:
+		if e.Turn == c.sent {
+			c.sent, c.sentMessage = "", ""
+		}
+		c.running, c.began = e.Turn, time.Now()
+		c.resting(false)
+	case TurnEnded:
+		if c.running == e.Turn {
+			c.running = ""
+		}
+		if c.halt != nil {
+			c.halt.Stop()
+			c.halt = nil
+		}
+		if !c.done {
+			c.done = true
+			_ = c.h.Kept.Put(c.id, c.session, true)
+		}
+		defer c.rest()
+	}
+	c.put(e)
+}
+
+// busy says a turn runs, or was sent and has not started. The caller
+// holds mu.
+func (c *conversation) busy() bool { return c.sent != "" || c.running != "" }
+
+// rest starts the idle clock over. The caller holds mu, or the
+// conversation is not shared yet.
+func (c *conversation) rest() { c.resting(true) }
+
+func (c *conversation) resting(on bool) {
+	if c.idle != nil {
+		c.idle.Stop()
+		c.idle = nil
+	}
+	if on && c.h.Idle > 0 && !c.busy() {
+		c.idle = time.AfterFunc(c.h.Idle, func() { c.end(ending{why: WhyIdle, outcome: Stopped, resting: true}) })
+	}
+}
+
+func (c *conversation) send(cmd Command) {
+	c.mu.Lock()
+	if c.over {
+		c.mu.Unlock()
+		c.h.refuse(cmd.ID, NoConversation, "That conversation is not open on this host.")
+		return
+	}
+	if c.busy() {
+		c.mu.Unlock()
+		c.h.refuse(cmd.ID, Busy, "A turn of this conversation runs already.")
+		return
+	}
+	c.sent, c.sentMessage = cmd.Turn, cmd.Message
+	c.resting(false)
+	c.h.write(reply{Re: cmd.ID, OK: true})
+	s := c.s
+	c.mu.Unlock()
+	if err := s.Send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
+		c.end(ending{why: WhyExited, err: "the agent took no message: " + err.Error(), outcome: Failed})
+	}
+}
+
+func (c *conversation) interrupt(cmd Command) {
+	c.mu.Lock()
+	busy, s := c.busy(), c.s
+	if busy && c.halt == nil {
+		// A turn that does not stop is ended with its session.
+		c.halt = time.AfterFunc(c.h.Halt, func() {
+			c.end(ending{why: WhyExited, err: "the agent did not stop its turn", outcome: Stopped})
+		})
+	}
+	c.h.write(reply{Re: cmd.ID, OK: true})
+	c.mu.Unlock()
+	if busy {
+		_ = s.Interrupt()
+	}
+}
+
+func (c *conversation) stream(cmd Command) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := c.n
+	first := n + 1
+	if len(c.log) > 0 {
+		first = c.log[0].N
+	}
+	c.h.write(reply{Re: cmd.ID, OK: true, At: &n, Gap: cmd.After+1 < first})
+	for _, f := range c.log {
+		if f.N > cmd.After {
+			c.h.write(f)
+		}
+	}
+}
+
+func (c *conversation) stop(cmd Command) {
+	if !c.end(ending{why: WhyStopped, outcome: Stopped}) {
+		c.h.refuse(cmd.ID, NoConversation, "That conversation is not open on this host.")
+		return
+	}
+	c.h.write(reply{Re: cmd.ID, OK: true})
+}
+
+// exited is the agent saying its process ended by itself.
+func (c *conversation) exited(why string) {
+	c.end(ending{why: WhyExited, err: why, outcome: Failed, gone: true})
+}
+
+// ending is how a conversation closes.
+type ending struct {
+	// why the session ended, and what went wrong when something did.
+	why, err string
+	// outcome is how the turn under way is said to have ended.
+	outcome string
+	// gone says the agent's process ended already.
+	gone bool
+	// resting closes the conversation only while no turn runs.
+	resting bool
+}
+
+// end closes the conversation once: it ends the agent's process, tells
+// the turn under way as ended, and says the session is gone. It answers
+// false when it closed nothing.
+func (c *conversation) end(e ending) bool {
+	c.mu.Lock()
+	if c.over || (e.resting && c.busy()) {
+		c.mu.Unlock()
+		return false
+	}
+	c.over = true
+	c.resting(false)
+	if c.halt != nil {
+		c.halt.Stop()
+		c.halt = nil
+	}
+	s, done := c.s, c.done
+	c.mu.Unlock()
+	c.h.forget(c)
+	// The process is gone before the session is said to be: a resume that
+	// follows finds no process holding it.
+	if !e.gone {
+		s.Close()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	turn := TurnEnded{Outcome: e.outcome, Ms: time.Since(c.began).Milliseconds()}
+	if e.outcome == Failed {
+		turn.Error = e.err
+	}
+	if c.sent != "" {
+		c.put(TurnStarted{Turn: c.sent, Message: c.sentMessage})
+		turn.Turn, turn.Ms = c.sent, 0
+		c.put(turn)
+	} else if c.running != "" {
+		turn.Turn = c.running
+		c.put(turn)
+	}
+	if e.why == WhyExited && !done {
+		// A session that ended before it answered once is not one to
+		// resume: the hub starts a new one.
+		_ = c.h.Kept.Drop(c.id)
+	}
+	c.put(SessionEnded{Why: e.why, Error: e.err})
+	return true
+}
+
+// shut ends the conversation's process with nothing said: the hub's line
+// is gone.
+func (c *conversation) shut() {
+	c.mu.Lock()
+	over := c.over
+	c.over = true
+	c.resting(false)
+	if c.halt != nil {
+		c.halt.Stop()
+	}
+	s := c.s
+	c.mu.Unlock()
+	if !over {
+		s.Close()
+	}
+}

@@ -22,6 +22,8 @@ the forge's hook ─secret─▶└───────────────
 - `cmd/graft`: wiring. `serve` runs the four ports and the workers.
   `workspace` serves the agent's clones. `git-credential` answers git with
   the forge's credential. `tool` and `evidence` are the agent's handle.
+- `cmd/graft-runner`, `internal/host`: the runner of the host contract,
+  alone and as `graft runner` (below, The runner).
 - `internal/program`: the program file, a repository's `graft.yaml`, and
   the agent templates in the folder the program file names
   (`template.go`), the catalog blueprints a template's model and image
@@ -492,6 +494,52 @@ holds, and nothing of what was said.
 - **End.** The hub deletes the session when its person left or the
   scheduled turn ended. A session the hub never ends stops after 12
   hours, or 1 hour for a scheduled turn (`liveLives`, `liveTurnLives`).
+
+## The runner
+
+The runner speaks the host contract (ORC-0077 point 3): the one way a hub
+talks to anything that runs an agent conversation, whoever's computer it
+is. `internal/host` is the runner, `graft runner` starts it where the
+whole of Graft is, and `cmd/graft-runner` is the runner alone, for a
+person's own machine. The contract's own repository holds it in words and
+the suite every host passes.
+
+- **The wire.** One JSON frame to a line. The hub's commands (start,
+  send, interrupt, stream, resume, stop) come in on the runner's input;
+  its replies and each conversation's numbered events go out on its
+  output (`contract.go`). The runner opens no port and dials nothing:
+  whatever started it carries the lines.
+- **One person.** A runner is started for one person, by sign-in address,
+  and refuses to open any other person's conversation (`Host.opens`).
+- **A session a conversation.** Each open conversation holds one agent
+  session, which lives across its turns (`host.go`). One turn runs at a
+  time: a send while one runs is refused as busy, and the hub keeps the
+  line of waiting messages. An interrupt stops the turn and leaves the
+  session open; a turn that does not stop within `Halt` is ended with its
+  session. A session no turn ran in for `--idle` is ended, and the hub
+  resumes it for the next message. When the runner's input ends, every
+  session ends with it.
+- **What it keeps.** Each conversation's session id, on disk under
+  `--state` (`kept.go`), so a resume works in a new process of the runner
+  and one of a session it never held is refused. It keeps a
+  conversation's newest events in memory to send again after a dropped
+  line. It keeps no words.
+- **The agent.** `Agent` is the seam (`host.go`). `ClaudeCode`
+  (`claudecode.go`) runs each session as one Claude Code process with no
+  screen, as the person who started the runner, with their own sign-ins
+  and settings, in the folder `--dir` names; it asks no permission, since
+  on a person's own machine the person is the fence and in a sandbox the
+  sandbox is. A message goes in as stream-json, and what the agent does
+  is read back as the contract's events (`translate.go`). A turn begins
+  where Claude Code says the hub's message back. What the agent does with
+  no turn under way, as when work it left running ends and wakes it, is a
+  turn of its own, with an id that starts `own_`. `Scripted`
+  (`scripted.go`) is the agent the contract's suite runs against with no
+  model.
+- **The suite.** `internal/host/testdata/host-suite.mjs` is the contract's
+  suite as one file, built from the contract's source by `make host-suite`;
+  `suite_test.go` runs it with node against the runner as a command, so
+  `make check` holds the runner to the contract.
 
 ## Sprout's seats
 

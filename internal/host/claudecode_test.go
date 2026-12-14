@@ -1,0 +1,311 @@
+package host
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The test binary stands in for Claude Code when GRAFT_FAKE_CLAUDE names a
+// file: it writes its arguments there, and answers each user message it
+// reads as Claude Code 2.1.332 does in stream-json with partial messages
+// and replayed user messages. A message that says SLOW writes until it is
+// interrupted; TOOL calls a tool; TODO writes its list; WAKE is answered
+// again later, by itself; DIE ends the process.
+func TestMain(m *testing.M) {
+	if file := os.Getenv("GRAFT_FAKE_CLAUDE"); file != "" {
+		fakeClaude(file)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func fakeClaude(file string) {
+	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	fmt.Fprintf(f, "args: %s\n", strings.Join(os.Args[1:], " "))
+	emit := func(v any) {
+		b, _ := json.Marshal(v)
+		os.Stdout.Write(append(b, '\n'))
+	}
+	stream := func(e map[string]any) {
+		emit(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": e})
+	}
+	says := func(index int, text string) {
+		stream(map[string]any{"type": "content_block_start", "index": index, "content_block": map[string]any{"type": "text", "text": ""}})
+		stream(map[string]any{"type": "content_block_delta", "index": index, "delta": map[string]any{"type": "text_delta", "text": text}})
+		stream(map[string]any{"type": "content_block_stop", "index": index})
+	}
+	assistant := func(content ...map[string]any) {
+		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"content": content}})
+	}
+	cost := 0.0
+	result := func(subtype, terminal string, isError bool) {
+		cost += 0.25
+		emit(map[string]any{"type": "result", "subtype": subtype, "is_error": isError, "terminal_reason": terminal, "total_cost_usd": cost,
+			"usage":      map[string]any{"input_tokens": 3, "output_tokens": 5, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 11},
+			"modelUsage": map[string]any{"claude-sonnet-5-5": map[string]any{"outputTokens": 5}, "claude-haiku-5-5": map[string]any{"outputTokens": 1}}})
+	}
+	// A turn begins with its init; a message is said back before the model
+	// is called for it.
+	begin := func(replay map[string]any) {
+		emit(map[string]any{"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"})
+		if replay != nil {
+			replay["isReplay"] = true
+			emit(replay)
+		}
+		stream(map[string]any{"type": "message_start"})
+	}
+	lines := make(chan map[string]any)
+	go func() {
+		sc := bufio.NewScanner(os.Stdin)
+		sc.Buffer(make([]byte, 64<<10), 16<<20)
+		for sc.Scan() {
+			var l map[string]any
+			if json.Unmarshal(sc.Bytes(), &l) == nil {
+				lines <- l
+			}
+		}
+		close(lines)
+	}()
+	var wake <-chan time.Time
+	for {
+		select {
+		case <-wake:
+			wake = nil
+			emit(map[string]any{"type": "system", "subtype": "task_notification"})
+			begin(nil)
+			says(0, "The work ended.")
+			result("success", "completed", false)
+		case l, ok := <-lines:
+			if !ok {
+				return
+			}
+			if l["type"] != "user" {
+				continue
+			}
+			words := l["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+			begin(l)
+			switch {
+			case strings.Contains(words, "DIE"):
+				fmt.Fprintln(os.Stderr, "some noise first")
+				fmt.Fprintln(os.Stderr, "it broke")
+				os.Exit(3)
+			case strings.Contains(words, "SLOW"):
+				says(0, "Working")
+				for l := range lines {
+					if l["type"] == "control_request" {
+						emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l["request_id"]}})
+						break
+					}
+				}
+				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "[Request interrupted by user]"}}}})
+				result("error_during_execution", "aborted_streaming", true)
+			case strings.Contains(words, "TOOL"):
+				stream(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})
+				stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": ""}})
+				stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": "A file to list."}})
+				stream(map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Bash"}})
+				assistant(map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": map[string]any{"command": "ls"}})
+				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{
+					{"type": "tool_result", "tool_use_id": "toolu_1", "content": []map[string]any{{"type": "text", "text": "notes.md"}, {"type": "image"}}, "is_error": false}}}})
+				// A second call of the model: its parts count on from the first's.
+				stream(map[string]any{"type": "message_start"})
+				says(0, "One file.")
+				result("success", "completed", false)
+			case strings.Contains(words, "TODO"):
+				assistant(map[string]any{"type": "tool_use", "id": "toolu_2", "name": "TodoWrite", "input": map[string]any{"todos": []map[string]any{
+					{"content": "Write the notes", "status": "in_progress", "activeForm": "Writing the notes"}, {"content": "No status"}}}})
+				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "toolu_2", "content": "Todos saved"}}}})
+				says(0, "Listed.")
+				result("success", "completed", false)
+			case strings.Contains(words, "REFUSED"):
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 400 the budget is spent", "total_cost_usd": cost})
+			default:
+				says(0, "Read: "+words)
+				result("success", "completed", false)
+				if strings.Contains(words, "WAKE") {
+					wake = time.After(20 * time.Millisecond)
+				}
+			}
+		}
+	}
+}
+
+// claudeHost is a runner whose agent is the stand-in for Claude Code. It
+// answers the file the stand-in writes its arguments to.
+func claudeHost(t *testing.T) (*Host, string) {
+	t.Helper()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "claude.log")
+	return &Host{Person: ada, Kept: &Kept{Dir: dir}, Agent: &ClaudeCode{Binary: os.Args[0], Dir: dir, Model: "sonnet",
+		Env: append(os.Environ(), "GRAFT_FAKE_CLAUDE="+file)}}, file
+}
+
+func turnOf(turn string) func(map[string]any) bool {
+	return func(e map[string]any) bool { return e["turn"] == turn }
+}
+
+func TestClaudeCodeAnswersATurn(t *testing.T) {
+	h, file := claudeHost(t)
+	b := serve(t, h)
+	session := b.start("cnv_1")
+	if r := b.send("cnv_1", "trn_1", "Hello"); r["ok"] != true {
+		t.Fatalf("send was refused: %v", r)
+	}
+	began := b.event("cnv_1", "turn.started", nil)
+	if began["turn"] != "trn_1" || began["message"] != "msg_trn_1" || began["model"] != "claude-sonnet-5-5" {
+		t.Fatalf("the turn began as %v", began)
+	}
+	if text := b.event("cnv_1", "text", nil); text["delta"] != "Read: Hello" || text["block"] != float64(0) {
+		t.Fatalf("the turn said %v", text)
+	}
+	end := b.event("cnv_1", "turn.ended", nil)
+	tokens := map[string]any{"input": float64(3), "output": float64(5), "cacheRead": float64(7), "cacheWrite": float64(11)}
+	if end["outcome"] != "done" || end["model"] != "claude-sonnet-5-5" || end["costUsd"] != 0.25 || fmt.Sprint(end["tokens"]) != fmt.Sprint(tokens) {
+		t.Fatalf("the turn ended as %v", end)
+	}
+	// A second turn costs what it added to Claude Code's running total.
+	b.send("cnv_1", "trn_2", "Again")
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_2")); end["costUsd"] != 0.25 {
+		t.Fatalf("the second turn cost %v", end["costUsd"])
+	}
+	// One process ran both turns, as a new session with the conversation's name.
+	args, _ := os.ReadFile(file)
+	if strings.Count(string(args), "args: ") != 1 || !strings.Contains(string(args), "--session-id "+session) ||
+		!strings.Contains(string(args), "--name A test") || !strings.Contains(string(args), "--model sonnet") ||
+		!strings.Contains(string(args), "--disallowedTools AskUserQuestion") {
+		t.Fatalf("Claude Code was started as:\n%s", args)
+	}
+}
+
+func TestClaudeCodeResumesASessionThatAnswered(t *testing.T) {
+	h, file := claudeHost(t)
+	b := serve(t, h)
+	session := b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "Hello")
+	b.event("cnv_1", "turn.ended", nil)
+	b.ask(map[string]any{"do": "stop", "conversation": "cnv_1"})
+	r := b.ask(map[string]any{"do": "resume", "conversation": "cnv_1", "person": ada, "name": "A test", "session": session})
+	if r["ok"] != true {
+		t.Fatalf("resume was refused: %v", r)
+	}
+	b.send("cnv_1", "trn_2", "Again")
+	b.event("cnv_1", "turn.ended", turnOf("trn_2"))
+	if args, _ := os.ReadFile(file); !strings.Contains(string(args), "--resume "+session) {
+		t.Fatalf("the resumed session was started as:\n%s", args)
+	}
+}
+
+func TestClaudeCodeStopsATurn(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "SLOW")
+	b.event("cnv_1", "text", nil)
+	if r := b.send("cnv_1", "trn_2", "Hello"); r["why"] != "busy" {
+		t.Fatalf("a send while a turn ran answered %v", r)
+	}
+	b.ask(map[string]any{"do": "interrupt", "conversation": "cnv_1"})
+	if end := b.event("cnv_1", "turn.ended", nil); end["outcome"] != "stopped" || end["error"] != nil {
+		t.Fatalf("the interrupted turn ended as %v", end)
+	}
+	b.send("cnv_1", "trn_3", "Hello")
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_3")); end["outcome"] != "done" {
+		t.Fatalf("the turn after the interrupt ended as %v", end)
+	}
+}
+
+func TestClaudeCodeTellsToolsThinkingAndTheList(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "TOOL")
+	if e := b.event("cnv_1", "thinking", nil); e["delta"] != "A file to list." || e["block"] != float64(0) {
+		t.Fatalf("the thinking was told as %v", e)
+	}
+	call := b.event("cnv_1", "tool.started", nil)
+	if call["call"] != "toolu_1" || call["name"] != "Bash" || fmt.Sprint(call["input"]) != "map[command:ls]" || call["parent"] != nil {
+		t.Fatalf("the call was told as %v", call)
+	}
+	if e := b.event("cnv_1", "tool.ended", nil); e["call"] != "toolu_1" || e["output"] != "notes.md\n[image]" || e["error"] != false {
+		t.Fatalf("the call's end was told as %v", e)
+	}
+	// The text after the tool is the turn's second part: parts count across the model's calls.
+	if e := b.event("cnv_1", "text", nil); e["delta"] != "One file." || e["block"] != float64(1) {
+		t.Fatalf("the text after the tool was told as %v", e)
+	}
+	b.event("cnv_1", "turn.ended", nil)
+
+	b.send("cnv_1", "trn_2", "TODO")
+	list := b.event("cnv_1", "todos", nil)
+	want := "[map[activeForm:Writing the notes content:Write the notes status:in_progress]]"
+	if fmt.Sprint(list["todos"]) != want {
+		t.Fatalf("the list was told as %v", list["todos"])
+	}
+	b.event("cnv_1", "turn.ended", turnOf("trn_2"))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && (e["call"] == "toolu_2") {
+			t.Fatalf("the list's own call was told as a tool call: %v", e)
+		}
+	}
+}
+
+func TestClaudeCodeTellsATurnTheAgentBegan(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "WAKE")
+	b.event("cnv_1", "turn.ended", turnOf("trn_1"))
+	own := b.event("cnv_1", "turn.started", func(e map[string]any) bool { return e["turn"] != "trn_1" })
+	turn := own["turn"].(string)
+	if !strings.HasPrefix(turn, OwnTurn) || own["message"] != "" {
+		t.Fatalf("the agent's own turn began as %v", own)
+	}
+	if e := b.event("cnv_1", "text", turnOf(turn)); e["delta"] != "The work ended." {
+		t.Fatalf("the agent's own turn said %v", e)
+	}
+	if end := b.event("cnv_1", "turn.ended", turnOf(turn)); end["outcome"] != "done" {
+		t.Fatalf("the agent's own turn ended as %v", end)
+	}
+}
+
+func TestClaudeCodeFailsATurnAndSaysWhy(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "REFUSED")
+	if end := b.event("cnv_1", "turn.ended", nil); end["outcome"] != "failed" || end["error"] != "API Error: 400 the budget is spent" {
+		t.Fatalf("the refused turn ended as %v", end)
+	}
+	b.send("cnv_1", "trn_2", "DIE")
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_2")); end["outcome"] != "failed" || end["error"] != "it broke" {
+		t.Fatalf("the turn of a process that ended was told as %v", end)
+	}
+	if e := b.event("cnv_1", "session.ended", nil); e["why"] != "exited" || e["error"] != "it broke" {
+		t.Fatalf("the session ended as %v", e)
+	}
+}
+
+func TestStopEndsClaudeCodeAndWhatItStarted(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "SLOW")
+	b.event("cnv_1", "text", nil)
+	if r := b.ask(map[string]any{"do": "stop", "conversation": "cnv_1"}); r["ok"] != true {
+		t.Fatalf("stop was refused: %v", r)
+	}
+	if end := b.event("cnv_1", "turn.ended", nil); end["outcome"] != "stopped" {
+		t.Fatalf("the turn a stop ended was told as %v", end)
+	}
+	if e := b.event("cnv_1", "session.ended", nil); e["why"] != "stopped" {
+		t.Fatalf("the session ended as %v", e)
+	}
+}

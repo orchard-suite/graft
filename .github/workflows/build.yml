@@ -10,6 +10,9 @@ name: Build
 # hosted runner's disk does not hold the engineering image twice over, as
 # the SBOM's scan needs, beside the toolchains it ships, so it makes room
 # first.
+# It also builds the runner alone for people's own machines (ORC-0077), and
+# publishes it as the release's files and as one signed artifact,
+# ghcr.io/orchard-suite/graft-runner:cli-<version>.
 
 on:
   workflow_call:
@@ -63,3 +66,21 @@ jobs:
           build-args: RUNTIME=ghcr.io/orchard-suite/graft-runtime@${{ needs.runtime.outputs.digest }}
           description: "graft: the hands that change a repository"
           make-room: 'true'
+
+  runner:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: orchard-suite/pipelines/actions/cli@v2
+        with:
+          tag: ${{ inputs.tag }}
+          image: ghcr.io/orchard-suite/graft-runner
+          name: graft-runner
+          package: ./cmd/graft-runner
+          targets: darwin/arm64 darwin/amd64 linux/amd64 linux/arm64
+          prefix: cli-
+          artifact-type: application/vnd.orchard-suite.graft-runner.v1
+          release-assets: 'true'

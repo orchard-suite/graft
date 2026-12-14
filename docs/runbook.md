@@ -1379,6 +1379,31 @@ versions it fetched under `GRAFT_SEAT_DIR` and runs each turn in
 give its pod no secret but its token, and a network policy that lets in
 Graft alone and lets out only the gate, DNS, and the npm registry.
 
+## The runner on a person's own machine
+
+`graft-runner` is the runner alone (ORC-0077), one file a platform. A
+release publishes it as the signed artifact
+`ghcr.io/orchard-suite/graft-runner:cli-<version>` and among the release's
+files. It needs the `claude` command on the machine's path, signed in as
+the person, or `GRAFT_CLAUDE` naming one.
+
+```sh
+graft-runner --person ada@example.com
+```
+
+It reads the hub's commands on its input and writes its replies and events
+on its output, so it is started by whatever holds the line to the hub, and
+never by hand. `--dir` is the folder the sessions work in (the person's
+home), `--state` where it keeps each conversation's session
+(`~/.config/graft/runner`), `--model` the model to ask Claude Code for,
+and `--idle` how long a session may rest before it is ended (15m; 0
+never). `--agent scripted` runs the contract's scripted agent in place of
+Claude Code, for the contract's suite.
+
+It runs every tool as the person, with no permission asked: a person names
+their own machine as a host knowing that. It refuses any conversation that
+is not its person's.
+
 ## A sandbox from the hub's job starter
 
 With `GRAFT_SANDBOX=starter`, each session's sandbox is a run of a job

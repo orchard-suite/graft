@@ -39,6 +39,7 @@ import (
 	"github.com/orchard-suite/graft/internal/forge/github"
 	"github.com/orchard-suite/graft/internal/forge/gitlab"
 	"github.com/orchard-suite/graft/internal/ghapp"
+	"github.com/orchard-suite/graft/internal/host"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
@@ -76,6 +77,10 @@ func main() {
 		err = reportCommand(os.Args[2:], os.Stdout)
 	case "engine":
 		err = engineCommand(os.Args[2:], os.Stdin, os.Stdout)
+	case "runner":
+		// The runner of the host contract (ORC-0077), as it is in a sandbox;
+		// a person's own machine has it as graft-runner.
+		err = host.Run(os.Args[2:], os.Stdin, os.Stdout)
 	case "version":
 		fmt.Println(version)
 	default:
