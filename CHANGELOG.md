@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.11.1](https://github.com/orchard-suite/graft/compare/v18.11.0...v18.11.1) (2026-12-14)
+
+### Bug Fixes
+
+* **graft:** keep rust crates in the shared cache ([7874f49](https://github.com/orchard-suite/graft/commit/7874f496c7a756410357fdec3ea1281253b62ee3))
+
 ## [18.11.0](https://github.com/orchard-suite/graft/compare/v18.10.0...v18.11.0) (2026-12-14)
 
 ### Features
