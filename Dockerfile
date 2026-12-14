@@ -120,6 +120,8 @@ ENV PATH="/usr/local/dotnet:${PATH}" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO
 # Rust. The toolchain and its commands are read-only, at /usr/local/rustup
 # and /usr/local/cargo/bin; Cargo's home, where it keeps the crates it
 # fetches, is in the cache below. sccache keeps compiled crates there too.
+# A debug build keeps its debug info beside the objects, as on a Mac, so
+# the linker never copies it into the program.
 ENV RUSTUP_HOME=/usr/local/rustup
 ENV PATH="/usr/local/cargo/bin:${PATH}"
 RUN HOME=/root CARGO_HOME=/usr/local/cargo sh -c 'curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
@@ -151,6 +153,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright \
     BUN_INSTALL_CACHE_DIR=/cache/bun \
     CARGO_HOME=/cache/cargo \
     RUSTC_WRAPPER=sccache \
+    CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=unpacked \
     SCCACHE_DIR=/cache/sccache \
     SCCACHE_CACHE_SIZE=20G
 
