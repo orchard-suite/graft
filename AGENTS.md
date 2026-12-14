@@ -25,11 +25,13 @@ never restate it.
 |---|---|
 | `cmd/graft/` | The one binary: the ports, the workers, the workspace, and the agent's handle CLI |
 | `internal/program/` | The program file, a repository's `graft.yaml`, and the agent templates |
+| `cmd/graft-runner/` | The runner alone, for a person's own machine |
 | `internal/desk/` | The stages a request moves through |
 | `internal/hub/` | Graft's side of the catalog hub: lanes, plan runs, the tool door |
 | `internal/forge/` | The forge crossing, with a GitHub and a GitLab adapter |
 | `internal/vantage/` | The Vantage crossing: a request's ticket as an item, and a job's install read back, with a fake for tests |
 | `internal/runtime/` | The agent runtime crossing, with the Claude Code adapter and its engine |
+| `internal/host/` | The runner: the host contract for one person, with the Claude Code adapter and the contract's suite (ORC-0077) |
 | `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a run of the hub's job starter (ORY-4005), and a pod per session for an estate with no starter |
 | `internal/web/` | The four ports |
 | `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |

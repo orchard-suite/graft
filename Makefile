@@ -10,12 +10,16 @@ VERSION := $(shell sed -E 's/ .*//' VERSION)
 IMAGE ?= graft:$(VERSION)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: default build run run-workspace test lint check land image clean
+.PHONY: default build runner run run-workspace test lint check land image host-suite clean
 
 default: build
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o graft ./cmd/graft
+
+# The runner alone (ORC-0077), as a person's own machine has it.
+runner:
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o graft-runner ./cmd/graft-runner
 
 # Local run against ./repos and ./work with the local engine socket,
 # signed in as the fixed local user. It needs a program file in
@@ -45,8 +49,16 @@ check: lint test
 land:
 	release-damnit land $(BRANCH)
 
+# The host contract's suite, which the runner's tests run with node, is
+# built from the contract's own source: make host-suite CONTRACT=<a checkout
+# of the repository that holds packages/host>. It needs bun.
+host-suite:
+	@test -n "$(CONTRACT)" || { echo "make host-suite CONTRACT=<checkout of the contract's repository>"; exit 2; }
+	bun build $(CONTRACT)/packages/host/src/check-main.ts --target node --outfile internal/host/testdata/host-suite.mjs
+	git -C $(CONTRACT) describe --tags --always > internal/host/testdata/host-suite.version
+
 image:
 	docker build --platform linux/amd64 -t $(IMAGE) .
 
 clean:
-	rm -rf graft data work dist
+	rm -rf graft graft-runner data work dist
