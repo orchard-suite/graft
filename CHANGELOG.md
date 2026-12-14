@@ -1,5 +1,16 @@
 # Changelog
 
+## [18.9.0](https://github.com/orchard-suite/graft/compare/v18.8.0...v18.9.0) (2026-12-14)
+
+### Features
+
+* **graft:** carry bun in the sandbox image ([300198a](https://github.com/orchard-suite/graft/commit/300198a76c3cb3ca799c79086527d633adb3ab66))
+* **graft:** serve tools and forge reads at the gate ([3438bd1](https://github.com/orchard-suite/graft/commit/3438bd1230611f9e3c4d2263e63f714d910363b2))
+
+### Bug Fixes
+
+* **graft:** give the test run twenty minutes ([400b3f0](https://github.com/orchard-suite/graft/commit/400b3f071de6e0b5d3d3e51961c914f087c4ddfa))
+
 ## [18.8.0](https://github.com/orchard-suite/graft/compare/v18.7.0...v18.8.0) (2026-12-13)
 
 ### Features
