@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/orchard-suite/graft/internal/shell"
 )
 
 // fakeSeat stands in for Claude Code on a seat: it says where it runs and
@@ -105,8 +107,40 @@ func TestASeatLaunchThatReachesPastItsFolderOrHoldsAComputerIsRefused(t *testing
 func TestASeatTakesItsFlagsJoinedAsTheAgentSDKWritesThem(t *testing.T) {
 	l := launch(t)
 	l.Args = []string{"--input-format", "stream-json", "--tools=AskUserQuestion,Skill", "--plugin-dir=" + l.Home + "/plugins/a"}
-	if err := l.check(); err != nil {
+	if err := l.check(false); err != nil {
 		t.Fatalf("a launch with joined flags: %v", err)
+	}
+}
+
+// On a conversation's own sandbox the seat holds Claude Code's own tools,
+// and reaches the model at the gate the sandbox was given (ORC-0077).
+func TestASeatOnItsOwnComputerHoldsEveryToolAndTheSandboxesGate(t *testing.T) {
+	t.Setenv("ANTHROPIC_BASE_URL", "http://gate.example.test/model")
+	e := seatEngine(t)
+	e.Computer = true
+	l := launch(t)
+	l.Gate = ""
+	l.Args = []string{"--input-format", "stream-json", "--tools", "AskUserQuestion,Bash,Read,Edit,Write,Glob,Grep"}
+	var out strings.Builder
+	code, err := e.Seat(context.Background(), l, strings.NewReader("hello\n"), &out)
+	if err != nil || code != 0 {
+		t.Fatalf("seat: %d %v\n%s", code, err, out.String())
+	}
+	for _, want := range []string{"gate=http://gate.example.test/model", "token=seat-secret", "got hello"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in\n%s", want, out.String())
+		}
+	}
+	for name, change := range map[string]func(*Launch){
+		"bypass":     func(l *Launch) { l.Args = append(l.Args, "--permission-mode", "bypassPermissions") },
+		"credential": func(l *Launch) { l.Env["ANTHROPIC_API_KEY"] = "x" },
+		"path":       func(l *Launch) { l.Args = append(l.Args, "--add-dir", "/var/run") },
+	} {
+		l := launch(t)
+		change(&l)
+		if _, err := e.Seat(context.Background(), l, strings.NewReader(""), io.Discard); !errors.As(err, new(ErrLaunch)) {
+			t.Errorf("%s on a computer: want a refusal, got %v", name, err)
+		}
 	}
 }
 
@@ -252,5 +286,42 @@ func TestASeatIsHeldToTheStepsItsRunnerSetsWhateverItsLaunchNames(t *testing.T) 
 		if args, err = l.argv(); err != nil || !slices.Equal(args, []string{"--input-format", "stream-json", "--max-turns", "53"}) {
 			t.Fatalf("held to the runner's steps: %v %v", args, err)
 		}
+	}
+}
+
+// pipes is a sandbox's workspace that answers a piped command as `graft
+// engine seat` would, keeping the command and the first line it read.
+type pipes struct {
+	cmd  []string
+	head string
+	code int
+	err  error
+}
+
+func (p *pipes) Run(context.Context, io.Writer, shell.Cmd) (shell.Result, error) {
+	return shell.Result{}, nil
+}
+func (p *pipes) Put(context.Context, string, io.Reader) error { return nil }
+func (p *pipes) Remove(context.Context, string) error         { return nil }
+func (p *pipes) Pipe(_ context.Context, c shell.Cmd, in io.Reader, out io.Writer) (int, error) {
+	p.cmd = c.Args
+	b, _ := io.ReadAll(in)
+	p.head, _, _ = strings.Cut(string(b), "\n")
+	_, _ = io.WriteString(out, "answered")
+	return p.code, p.err
+}
+
+func TestARemoteSeatRunsOnTheSandboxesEngine(t *testing.T) {
+	p := &pipes{}
+	r := &Remote{In: p, Scratch: "/work"}
+	var out strings.Builder
+	code, err := r.Seat(context.Background(), Launch{Home: "/tmp/seat-abcdef", Token: "s"}, strings.NewReader("hello\n"), &out)
+	var l Launch
+	if err != nil || code != 0 || out.String() != "answered" || !slices.Equal(p.cmd, []string{"graft", "engine", "seat"}) || json.Unmarshal([]byte(p.head), &l) != nil || l.Home != "/tmp/seat-abcdef" {
+		t.Fatalf("seat: %d %v %q %v %q", code, err, out.String(), p.cmd, p.head)
+	}
+	p.code, p.err = RefusedExit, errors.New("a launch never sets ANTHROPIC_API_KEY")
+	if _, err := r.Seat(context.Background(), Launch{}, strings.NewReader(""), io.Discard); !errors.As(err, new(ErrLaunch)) {
+		t.Fatalf("a launch the sandbox's engine refused is a refusal: %v", err)
 	}
 }

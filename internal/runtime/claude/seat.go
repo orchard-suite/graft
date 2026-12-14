@@ -95,8 +95,9 @@ var (
 	unsafeEnv = regexp.MustCompile(`(?i)(^ANTHROPIC_|^AWS_|^GOOGLE_|^AZURE_|TOKEN|SECRET|PASSWORD|_KEY$|^NODE_|^LD_|^DYLD_|^PATH$|^HOME$|^SHELL$|^BASH_ENV$|^ENV$)`)
 )
 
-// check says why the engine refuses a launch, or nothing.
-func (l Launch) check() error {
+// check says why the engine refuses a launch, or nothing. On a computer
+// the seat may name any built-in tool: the sandbox is the fence.
+func (l Launch) check(computer bool) error {
 	inHome := func(p string) bool {
 		p = filepath.Clean(p)
 		for _, root := range append([]string{l.Home}, l.Roots...) {
@@ -151,7 +152,7 @@ func (l Launch) check() error {
 		return ErrLaunch("a launch names its built-in tools with --tools")
 	}
 	for _, t := range strings.Split(tools, ",") {
-		if t = strings.TrimSpace(t); t != "" && !slices.Contains(SeatTools, t) {
+		if t = strings.TrimSpace(t); t != "" && !computer && !slices.Contains(SeatTools, t) {
 			return ErrLaunch("a seat's computer is Graft's tools, never a built-in one, so not " + t)
 		}
 	}
@@ -248,21 +249,27 @@ func (l Launch) filePath(f File) string {
 }
 
 // seatEnv is the process's environment: the engine's own with no
-// credential, the launch's, and the gate under the seat's secret.
-func (l Launch) seatEnv() []string {
+// credential, the launch's, and the gate under the seat's secret. On a
+// computer the gate is the one the sandbox was given, where the launch
+// names none.
+func (l Launch) seatEnv(computer bool) []string {
 	out := []string{}
+	gate := l.Gate
 	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if name == "PATH" || name == "LANG" || name == "TZ" || name == "SSL_CERT_FILE" || name == "NODE_EXTRA_CA_CERTS" {
+		name, value, _ := strings.Cut(kv, "=")
+		switch {
+		case name == "PATH" || name == "LANG" || name == "TZ" || name == "SSL_CERT_FILE" || name == "NODE_EXTRA_CA_CERTS":
 			out = append(out, kv)
+		case computer && gate == "" && name == "ANTHROPIC_BASE_URL":
+			gate = value
 		}
 	}
 	for name, value := range l.Env {
 		out = append(out, name+"="+value)
 	}
 	out = append(out, "HOME="+l.Home)
-	if l.Gate != "" {
-		out = append(out, "ANTHROPIC_BASE_URL="+l.Gate, "ANTHROPIC_AUTH_TOKEN="+l.Token)
+	if gate != "" {
+		out = append(out, "ANTHROPIC_BASE_URL="+gate, "ANTHROPIC_AUTH_TOKEN="+l.Token)
 	}
 	return out
 }
@@ -273,7 +280,7 @@ func (l Launch) seatEnv() []string {
 // ends the process and all it started. The folder is gone when it
 // answers.
 func (e *Engine) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer) (int, error) {
-	if err := l.check(); err != nil {
+	if err := l.check(e.Computer); err != nil {
 		return -1, err
 	}
 	bin, err := e.cli(ctx, l.Version)
@@ -307,7 +314,7 @@ func (e *Engine) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer
 		return -1, err
 	}
 	cmd := exec.Command(bin, argv...)
-	cmd.Dir, cmd.Env, cmd.Stdout = l.Cwd, l.seatEnv(), out
+	cmd.Dir, cmd.Env, cmd.Stdout = l.Cwd, l.seatEnv(e.Computer), out
 	stderr := &tail{}
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -410,7 +417,7 @@ func serveSeat(w http.ResponseWriter, r *http.Request, e *Engine) {
 		http.Error(w, "the first line is the launch", http.StatusBadRequest)
 		return
 	}
-	if err := l.check(); err != nil {
+	if err := l.check(e.Computer); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}

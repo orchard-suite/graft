@@ -320,3 +320,32 @@ func (c *Remote) Stop(ctx context.Context, key string) error {
 	}
 	return nil
 }
+
+// Pipes is a sandbox's workspace that runs a command with its input and
+// output crossing while it runs.
+type Pipes interface {
+	Pipe(ctx context.Context, cmd shell.Cmd, in io.Reader, out io.Writer) (int, error)
+}
+
+// RefusedExit is the exit `graft engine seat` ends with when the engine
+// refused the launch: the last line of its stderr says why.
+const RefusedExit = 3
+
+// Seat runs a seat's turn on the sandbox's own engine, through `graft
+// engine seat` (ORC-0077): the launch is the first line of its input, the
+// rest the process's stdin, and its stdout comes back as it goes.
+func (c *Remote) Seat(ctx context.Context, l Launch, in io.Reader, out io.Writer) (int, error) {
+	p, ok := c.In.(Pipes)
+	if !ok {
+		return -1, errors.New("claude code: this sandbox's workspace cannot pipe a seat's turn")
+	}
+	head, err := json.Marshal(l)
+	if err != nil {
+		return -1, err
+	}
+	code, err := p.Pipe(ctx, shell.Cmd{Dir: c.Scratch, Args: []string{"graft", "engine", "seat"}}, io.MultiReader(bytes.NewReader(append(head, '\n')), in), out)
+	if code == RefusedExit && err != nil {
+		return -1, ErrLaunch(err.Error())
+	}
+	return code, err
+}

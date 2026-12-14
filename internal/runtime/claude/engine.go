@@ -40,6 +40,12 @@ type Engine struct {
 	Dir    string
 	// NPM fetches a Claude Code version a seat's launch names.
 	NPM string
+	// Computer says the engine runs in a conversation's own sandbox, which
+	// is its computer (ORC-0077 point 2): a seat's turn here may hold every
+	// built-in tool, and reaches the model at the gate the sandbox was
+	// given. An engine with none, as the seats' engine is, holds a seat to
+	// SeatTools.
+	Computer bool
 
 	mu   sync.Mutex
 	live map[string]*session

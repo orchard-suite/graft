@@ -19,6 +19,10 @@ type Seat struct {
 	ID string `json:"id"`
 	// Person is who the seat acts for, by sign-in address.
 	Person string `json:"person"`
+	// Conversation is the hub's id for the conversation the seat runs a
+	// turn of: its sandbox is kept across its turns (ORC-0077). Empty from
+	// a hub that does not say.
+	Conversation string `json:"conversation,omitempty"`
 	// Running says a turn of the seat runs now: the hub took a message
 	// and has not ended the turn.
 	Running bool `json:"running"`

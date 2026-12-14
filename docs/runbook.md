@@ -1294,7 +1294,8 @@ approvers let in (GRF-2008).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the server's own telemetry, set up by the platform kit: a span and `http.server.request.duration` per route and port, build info, and the process's CPU and memory |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
 | `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
-| `GRAFT_SEAT_ENGINE` | | The seats' engine, `host:port`, where Sprout's turns run (ORC-0071). Unset, Graft runs no seat |
+| `GRAFT_SEAT_TEMPLATE` | | The agent template Sprout's turns run on, each conversation in a sandbox of its own from the template's entry, with a shell and files (ORC-0077). It takes the place of `GRAFT_SEAT_ENGINE`; it needs `starter` or `kubernetes`. The hub's `SPROUT_RUNS_IN` must be `sandbox`, so its turns hold Claude Code's own tools |
+| `GRAFT_SEAT_ENGINE` | | The seats' engine, `host:port`, where Sprout's turns run when `GRAFT_SEAT_TEMPLATE` is unset (ORC-0071). With neither, Graft runs no seat |
 | `GRAFT_SEAT_TOKEN_FILE` | | The token Graft calls the seats' engine with. Required with `GRAFT_SEAT_ENGINE` |
 | `GRAFT_SEAT_GATE` | | The handle port's `/model` as the seats' engine reaches it. Required with `GRAFT_SEAT_ENGINE` |
 | `GRAFT_SEAT_SLOTS` | `4` | How many seat turns run at once; one more waits |

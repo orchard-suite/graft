@@ -69,7 +69,11 @@ type Config struct {
 	// calls it with. SeatGate is the gate's model door as that engine
 	// reaches it, and SeatSlots how many turns run at once. An empty
 	// SeatEngine runs no seat.
-	SeatEngine    string
+	SeatEngine string
+	// SeatTemplate is the agent template Sprout's turns run on, each
+	// conversation in a sandbox of its own (ORC-0077); it takes the place
+	// of SeatEngine. Empty runs seats on SeatEngine, where one is set.
+	SeatTemplate  string
 	SeatTokenFile string
 	SeatGate      string
 	SeatSlots     int
@@ -232,6 +236,7 @@ func FromEnv() (Config, error) {
 		EventsTokenDir:         os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
 		LiveSender:             os.Getenv("GRAFT_LIVE_SENDER"),
 		SeatEngine:             os.Getenv("GRAFT_SEAT_ENGINE"),
+		SeatTemplate:           os.Getenv("GRAFT_SEAT_TEMPLATE"),
 		SeatTokenFile:          os.Getenv("GRAFT_SEAT_TOKEN_FILE"),
 		SeatGate:               os.Getenv("GRAFT_SEAT_GATE"),
 		DatabaseURL:            os.Getenv("GRAFT_DATABASE_URL"),
@@ -407,7 +412,16 @@ func (c Config) check() error {
 		// A job runs only when the broker's fired event reaches Graft.
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
 	}
-	if c.SeatEngine != "" {
+	if c.SeatTemplate != "" {
+		// A seat's turn opens only on the hub's call, in a sandbox of its
+		// conversation's own, which reaches the model only through the gate.
+		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
+		need("GRAFT_LIVE_SENDER", c.LiveSender)
+		if c.Sandbox == SandboxShared {
+			return fmt.Errorf("GRAFT_SEAT_TEMPLATE runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxStarter, SandboxKubernetes)
+		}
+	}
+	if c.SeatEngine != "" && c.SeatTemplate == "" {
 		// A seat's turn opens only on the hub's call, and reaches the
 		// model only through the gate.
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)

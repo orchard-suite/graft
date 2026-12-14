@@ -466,7 +466,19 @@ holds, and nothing of what was said.
 
 ## Sprout's seats
 
-A seat is one person's Sprout conversation (ORC-0071). The hub keeps all
+A seat is one person's Sprout conversation (ORC-0071). With
+`GRAFT_SEAT_TEMPLATE` set, a seat is a conversation like any run
+(ORC-0077): its turn runs in a sandbox of the conversation's own, opened
+from that template's entry through `startConversation`
+(`desk/conversation.go`), the one path every run's sandbox opens through
+too. The agent runs inside it with Claude Code's own tools, a shell and
+files: the launch reaches the sandbox's engine through the workspace's
+`/pipe` and `graft engine seat`, and the engine there, a computer, takes
+any built-in tool and the gate the sandbox was given. The sandbox is kept
+by the conversation's id, so its files last across its turns, and ends
+once no turn used it for `GRAFT_SANDBOX_IDLE`; the stray sweep counts it
+held while it lives. The rest of this section is the shared seats' engine,
+for a Graft that sets `GRAFT_SEAT_ENGINE` instead. The hub keeps all
 of it: the conversation, its tools, its instructions, and its
 transcript. For each turn the hub's Agent SDK starts Claude Code in
 Graft in place of a process of its own, across one WebSocket on the
