@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.15.1](https://github.com/orchard-suite/graft/compare/v18.15.0...v18.15.1) (2026-12-14)
+
+### Bug Fixes
+
+* **graft:** date a warm build's files on linux ([eb40fff](https://github.com/orchard-suite/graft/commit/eb40fff9649f55f21230d043e599871d447637eb))
+
 ## [18.15.0](https://github.com/orchard-suite/graft/compare/v18.14.0...v18.15.0) (2026-12-14)
 
 ### Features
