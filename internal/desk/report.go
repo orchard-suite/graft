@@ -15,6 +15,7 @@ import (
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/sweep"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // An agent reports what it does in files Graft names, in a folder beside
@@ -327,7 +328,8 @@ func (d *Desk) checkShots(ctx context.Context, r *store.Request, m Manifest, log
 		total += len(data)
 		shot := store.Shot{Name: name, Screen: clip(line(redacted(s.Screen)), 120), State: s.State, Caption: clip(line(redacted(s.Caption)), stepMax)}
 		if uploads {
-			u, err := d.tickets(r).attach(ctx, r, fmt.Sprintf("%s-%s", r.ID, name), kind, data)
+			pic := vantage.Picture{Screen: shot.Screen, When: shot.State, Data: clip(line(redacted(m.Data)), 200)}
+			u, err := d.tickets(r).attach(ctx, r, fmt.Sprintf("%s-%s", r.ID, name), kind, data, pic)
 			switch {
 			case errors.Is(err, errNoFiles):
 				uploads = false

@@ -688,7 +688,9 @@ the ticket's description.
   picture only when its bytes are a PNG, JPEG, GIF, or WebP, under 5 MB, at
   most 12 a run and 25 MB together, and when OCR in the sandbox finds no
   secret in it; it attaches what passes to the ticket, and the note lists
-  what it left off and why. On a forge issue kept from GitHub, whose API
+  what it left off and why. On a Vantage item each picture says what it
+  shows: its screen, before or after, and the data the run named, so the
+  hub's showcase of the item can use it (VAN-3143). On a forge issue kept from GitHub, whose API
   takes no file for a comment, the screenshots are checked and named, not
   shown, and the comment says so.
 - **Never production data.** Screenshots come only from the sandbox, with

@@ -46,7 +46,8 @@ type Tracker interface {
 	// Note writes a note on the item.
 	Note(ctx context.Context, key, text string) error
 	// Attach keeps a file on the item and answers where a person opens it.
-	Attach(ctx context.Context, key, name, contentType string, data []byte) (string, error)
+	// A picture says what it shows; any other file gives the zero Picture.
+	Attach(ctx context.Context, key, name, contentType string, data []byte, pic Picture) (string, error)
 	// Download reads a file kept on the item: at most max bytes of it.
 	Download(ctx context.Context, key, id string, max int64) ([]byte, error)
 	// Claim takes the item for minutes, or renews Graft's claim on it.
@@ -622,12 +623,32 @@ func (c *Client) Note(ctx context.Context, key, text string) error {
 	return c.do(ctx, http.MethodPost, itemPath(key, "notes"), map[string]any{"text": text}, once(), nil)
 }
 
-func (c *Client) Attach(ctx context.Context, key, name, contentType string, data []byte) (string, error) {
+// Picture is what a picture on an item shows (VAN-3143): the screen, when
+// it was taken (before or after the change), and the test or demo data on
+// it. A showcase uses only the pictures that say so.
+type Picture struct {
+	Screen, When, Data string
+}
+
+func (p Picture) query() string {
+	q := url.Values{}
+	for k, v := range map[string]string{"screen": p.Screen, "when": p.When, "data": p.Data} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "&" + q.Encode()
+}
+
+func (c *Client) Attach(ctx context.Context, key, name, contentType string, data []byte, pic Picture) (string, error) {
 	_, before, err := c.State(ctx, key)
 	if err != nil {
 		return "", err
 	}
-	path := itemPath(key, "files") + "?name=" + url.QueryEscape(name)
+	path := itemPath(key, "files") + "?name=" + url.QueryEscape(name) + pic.query()
 	req, err := c.request(ctx, http.MethodPost, path, bytes.NewReader(data), once())
 	if err != nil {
 		return "", err

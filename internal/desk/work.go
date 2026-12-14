@@ -18,6 +18,7 @@ import (
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/sweep"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // A work run is an item handed to a template of the work discipline
@@ -592,7 +593,7 @@ func (d *Desk) carry(ctx context.Context, r *store.Request, dir, file, name stri
 		d.log.Warn("a run's file looked like it held a secret; not put on the item", "request", r.ID, "secrets", strings.Join(kinds, ","))
 		return nil, "", fmt.Sprintf("%s looked like it held a secret (%s), so it was not put on the item", file, strings.Join(kinds, ", "))
 	}
-	url, err := d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType(file), data)
+	url, err := d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType(file), data, vantage.Picture{})
 	if err != nil {
 		fmt.Fprintf(log, "file %s not put on the item: %v\n", file, err)
 		return nil, "", fmt.Sprintf("%s could not be put on the item", file)

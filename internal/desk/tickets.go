@@ -29,8 +29,9 @@ type ticketing interface {
 	// live.
 	edit(ctx context.Context, r *store.Request, note store.RunNote, body string) error
 	// attach keeps a file on the ticket, and answers the address a note
-	// links it by; errNoFiles when the ticket takes none.
-	attach(ctx context.Context, r *store.Request, name, contentType string, data []byte) (string, error)
+	// links it by; errNoFiles when the ticket takes none. pic says what a
+	// picture shows, where the ticket keeps that.
+	attach(ctx context.Context, r *store.Request, name, contentType string, data []byte, pic vantage.Picture) (string, error)
 	// words are what was said on the ticket since the request last read
 	// it, oldest first. Reading them moves the request's mark past them.
 	words(ctx context.Context, r *store.Request) ([]word, error)
@@ -103,7 +104,7 @@ func (t *itemTicket) write(ctx context.Context, r *store.Request, body string) (
 		// A note the hub would refuse goes on the item as a file, with its
 		// start as the note.
 		name := fmt.Sprintf("%s-%d.md", r.ID, t.d.now().UnixNano())
-		if _, err := t.d.tracker(r).Attach(ctx, r.Ticket.Item, name, "text/markdown", []byte(body)); err != nil {
+		if _, err := t.d.tracker(r).Attach(ctx, r.Ticket.Item, name, "text/markdown", []byte(body), vantage.Picture{}); err != nil {
 			return store.RunNote{}, err
 		}
 		more := fmt.Sprintf("\n\nThe whole note is the file `%s` on this item.", name)
@@ -121,8 +122,8 @@ func (t *itemTicket) edit(context.Context, *store.Request, store.RunNote, string
 	return errors.New("an item keeps its notes as they were written")
 }
 
-func (t *itemTicket) attach(ctx context.Context, r *store.Request, name, contentType string, data []byte) (string, error) {
-	return t.d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType, data)
+func (t *itemTicket) attach(ctx context.Context, r *store.Request, name, contentType string, data []byte, pic vantage.Picture) (string, error) {
+	return t.d.tracker(r).Attach(ctx, r.Ticket.Item, name, contentType, data, pic)
 }
 
 func (t *itemTicket) words(ctx context.Context, r *store.Request) ([]word, error) {
@@ -205,7 +206,7 @@ func (t *issueTicket) edit(ctx context.Context, r *store.Request, note store.Run
 	return t.d.forge.EditComment(ctx, r.Repo, r.Ticket.Number, note.ID, body)
 }
 
-func (t *issueTicket) attach(ctx context.Context, r *store.Request, name, contentType string, data []byte) (string, error) {
+func (t *issueTicket) attach(ctx context.Context, r *store.Request, name, contentType string, data []byte, _ vantage.Picture) (string, error) {
 	return t.d.forge.Attach(ctx, r.Repo, name, contentType, data)
 }
 

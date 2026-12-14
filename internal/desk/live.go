@@ -74,7 +74,7 @@ func fitEnd(ctx context.Context, tr vantage.Tracker, key, id string, e *vantage.
 		return nil
 	}
 	name := strings.NewReplacer(":", "-", ".", "-").Replace(id) + "-account.md"
-	address, err := tr.Attach(ctx, key, name, "text/markdown", []byte(e.Summary))
+	address, err := tr.Attach(ctx, key, name, "text/markdown", []byte(e.Summary), vantage.Picture{})
 	if err != nil {
 		return err
 	}

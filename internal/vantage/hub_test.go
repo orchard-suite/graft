@@ -80,7 +80,7 @@ func TestTheItemPathAgainstARealHub(t *testing.T) {
 	if err := c.Note(ctx, it.Key, "### Round 1 of the plan: the investigation\n\n**Done** in 0s."); err != nil {
 		t.Fatal(err)
 	}
-	shot, err := c.Attach(ctx, it.Key, ref+"-orders-after.png", "image/png", []byte("\x89PNG\r\n\x1a\n graft integration test"))
+	shot, err := c.Attach(ctx, it.Key, ref+"-orders-after.png", "image/png", []byte("\x89PNG\r\n\x1a\n graft integration test"), Picture{Screen: "Orders", When: "after", Data: "the integration fixture"})
 	if err != nil || !strings.Contains(shot, "/api/v1/items/"+it.Key+"/files/") {
 		t.Errorf("attached at %q: %v", shot, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,12 +17,25 @@ import (
 // hub is a stand-in for a Vantage hub's REST API: it keeps each call it
 // was sent, and answers as the hub does.
 type hub struct {
-	mu    sync.Mutex
-	calls []string
-	keys  []string
-	feed  []Change
+	mu      sync.Mutex
+	calls   []string
+	queries []url.Values
+	keys    []string
+	feed    []Change
 	// page, when set, is the feed's whole answer, as the hub writes it.
 	page string
+}
+
+// attached is the query of the last file the hub was sent.
+func (h *hub) attached() url.Values {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.calls) - 1; i >= 0; i-- {
+		if strings.HasPrefix(h.calls[i], "POST /items/") && strings.Contains(h.calls[i], "/files ") {
+			return h.queries[i]
+		}
+	}
+	return url.Values{}
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +48,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
 	h.calls = append(h.calls, r.Method+" "+path+" "+string(body))
+	h.queries = append(h.queries, r.URL.Query())
 	if r.Method != http.MethodGet {
 		h.keys = append(h.keys, r.Header.Get("Idempotency-Key"))
 	}
@@ -144,12 +159,29 @@ func TestAnAttachedFileIsLinkedByTheIdItsChangeCarries(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	c := New(srv.URL, "vat_test")
-	got, err := c.Attach(context.Background(), "WORK-7", "r1-shot#1.png", "image/png", []byte("\x89PNG"))
+	got, err := c.Attach(context.Background(), "WORK-7", "r1-shot#1.png", "image/png", []byte("\x89PNG"), Picture{})
 	if err != nil || got != srv.URL+"/api/v1/items/WORK-7/files/f1" {
 		t.Fatalf("attached at %q: %v", got, err)
 	}
 	if !strings.Contains(strings.Join(h.calls, "\n"), "POST /items/WORK-7/files \x89PNG") {
 		t.Errorf("calls %q", h.calls)
+	}
+	if q := h.attached(); q.Has("screen") || q.Has("when") || q.Has("data") {
+		t.Errorf("a file that is no picture says what it shows: %v", q)
+	}
+}
+
+func TestAPictureSaysWhatItShows(t *testing.T) {
+	h := &hub{}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c := New(srv.URL, "vat_test")
+	if _, err := c.Attach(context.Background(), "WORK-7", "r1-orders-after.png", "image/png", []byte("\x89PNG"), Picture{Screen: "The orders page", When: "after", Data: "the fixture orders"}); err != nil {
+		t.Fatal(err)
+	}
+	q := h.attached()
+	if q.Get("name") != "r1-orders-after.png" || q.Get("screen") != "The orders page" || q.Get("when") != "after" || q.Get("data") != "the fixture orders" {
+		t.Errorf("the attach asked %v", q)
 	}
 }
 

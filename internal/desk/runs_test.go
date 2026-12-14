@@ -337,6 +337,9 @@ func TestAScreenshotThatDoesNotPassIsLeftOffTheTicket(t *testing.T) {
 		}
 		t.Fatalf("attached %v", names)
 	}
+	if got, want := fx.item(r).Pictures[r.ID+"-good.png"], (vantage.Picture{Screen: "The orders page", When: "after", Data: "the fixture orders"}); got != want {
+		t.Errorf("a shot on the item says it shows %+v, want %+v, so a showcase can use it", got, want)
+	}
 	build := fx.notes()[1]
 	for _, want := range []string{"page.svg: its bytes are not a PNG, JPEG, GIF, or WebP picture", "big.png: it is over 5 MB",
 		"token.png: it looked like it showed a secret (gitlab-token)", "blur.png: it could not be read for text", "&quot;../../escape.png&quot; is not a file name",

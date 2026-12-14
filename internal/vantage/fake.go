@@ -55,8 +55,10 @@ type FakeItem struct {
 	Claimed bool
 	// Moves are the states it moved to, in order.
 	Moves []string
-	// Files are the files Graft attached, by name.
-	Files map[string][]byte
+	// Files are the files Graft attached, by name, and Pictures what each
+	// picture among them said it shows.
+	Files    map[string][]byte
+	Pictures map[string]Picture
 }
 
 // WorkKind is a work kind as an estate draws one on the hub's shipped work
@@ -369,11 +371,17 @@ func (f *Fake) Note(_ context.Context, key, text string) error {
 	return err
 }
 
-func (f *Fake) Attach(_ context.Context, key, name, _ string, data []byte) (string, error) {
+func (f *Fake) Attach(_ context.Context, key, name, _ string, data []byte, pic Picture) (string, error) {
 	f.mu.Lock()
 	it, err := f.find(key)
 	if err == nil {
 		it.Files[name] = data
+		if pic != (Picture{}) {
+			if it.Pictures == nil {
+				it.Pictures = map[string]Picture{}
+			}
+			it.Pictures[name] = pic
+		}
 	}
 	f.mu.Unlock()
 	if err != nil {
