@@ -286,14 +286,19 @@ func (d *Desk) PollAll(ctx context.Context) {
 
 // Serve runs the desk until the context ends: workers on ready requests,
 // waiting requests read again, each repository's tools kept in step with
-// its main branch, sandboxes nothing holds ended, and captured context
-// dropped when it is old.
+// its main branch, sandboxes nothing holds ended, captured context
+// dropped when it is old, and the runs that work watched.
 func (d *Desk) Serve(ctx context.Context) {
 	work, wait, tools, tidy := time.NewTicker(3*time.Second), time.NewTicker(30*time.Second), time.NewTicker(5*time.Minute), time.NewTicker(time.Hour)
+	watch := time.NewTicker(runWatchEvery)
 	defer work.Stop()
 	defer wait.Stop()
 	defer tools.Stop()
 	defer tidy.Stop()
+	defer watch.Stop()
+	if reg, err := meter.RegisterCallback(d.countRuns, runsWorking, runsQuiet); err == nil {
+		defer func() { _ = reg.Unregister() }()
+	}
 	// A Graft that stopped before its sessions did may have left their
 	// sandboxes standing: the one that leads now ends them (GRF-1004).
 	d.EndStrays(ctx)
@@ -321,8 +326,24 @@ func (d *Desk) Serve(ctx context.Context) {
 			d.keepTemplatesAside(ctx)
 		case <-tidy.C:
 			d.expire(ctx)
+		case <-watch.C:
+			d.watchAside(ctx)
 		}
 	}
+}
+
+// watchAside reads the runs that work beside the main loop: a sandbox slow
+// to answer holds up no request. A read still under way lets the next go.
+func (d *Desk) watchAside(ctx context.Context) {
+	if !d.watching.CompareAndSwap(false, true) {
+		return
+	}
+	d.workers.Add(1)
+	go func() {
+		defer d.workers.Done()
+		defer d.watching.Store(false)
+		d.WatchRuns(ctx)
+	}()
 }
 
 // keepTemplatesAside keeps the templates beside the main loop: a test

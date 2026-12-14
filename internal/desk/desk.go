@@ -181,6 +181,8 @@ type Desk struct {
 	// templates runs beside the main loop.
 	testing sync.Mutex
 	keeping atomic.Bool
+	// watching says a read of the runs that work is under way.
+	watching atomic.Bool
 	// seats runs Sprout's turns; seatSlots holds one token per turn
 	// running now, up to the configured count.
 	seats     SeatEngine

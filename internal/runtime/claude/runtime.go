@@ -58,6 +58,12 @@ func (l *Local) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usa
 
 func (l *Local) Tell(_ context.Context, key, words string) error { return l.Engine.Tell(key, words) }
 
+func (l *Local) Extend(_ context.Context, key string, more time.Duration) (time.Time, error) {
+	return l.Engine.Extend(key, more)
+}
+
+func (l *Local) Load(context.Context) (runtime.Load, error) { return readLoad() }
+
 func (l *Local) Stop(_ context.Context, key string) error {
 	l.Engine.Stop(key)
 	return nil
@@ -114,6 +120,29 @@ func ServeWith(ctx context.Context, l net.Listener, e *Engine, token string) err
 			return
 		}
 		e.Stop(t.Key)
+	})
+	mux.HandleFunc("POST /extend", func(w http.ResponseWriter, r *http.Request) {
+		var t Extend
+		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		until, err := e.Extend(t.Key, time.Duration(t.Seconds)*time.Second)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(Extended{Until: until.UTC()})
+	})
+	mux.HandleFunc("GET /load", func(w http.ResponseWriter, _ *http.Request) {
+		l, err := readLoad()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotImplemented)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(l)
 	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	var h http.Handler = mux
@@ -264,6 +293,42 @@ func (c *Client) Stop(ctx context.Context, key string) error {
 	return resp.Body.Close()
 }
 
+// Extend moves the time limit of the key's running prompt by more.
+func (c *Client) Extend(ctx context.Context, key string, more time.Duration) (time.Time, error) {
+	resp, err := c.post(ctx, "/extend", Extend{Key: key, Seconds: int64(more / time.Second)})
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer resp.Body.Close()
+	var x Extended
+	if err := json.NewDecoder(resp.Body).Decode(&x); err != nil {
+		return time.Time{}, fmt.Errorf("engine extend: %w", err)
+	}
+	return x.Until, nil
+}
+
+// Load reads the engine's container's CPU and memory.
+func (c *Client) Load(ctx context.Context) (runtime.Load, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/load", nil)
+	if err != nil {
+		return runtime.Load{}, err
+	}
+	c.authorize(req)
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return runtime.Load{}, fmt.Errorf("claude code: no engine at %s: %w", c.Socket, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return runtime.Load{}, ErrNoLoad
+	}
+	var l runtime.Load
+	if err := json.NewDecoder(resp.Body).Decode(&l); err != nil {
+		return runtime.Load{}, fmt.Errorf("engine load: %w", err)
+	}
+	return l, nil
+}
+
 // Health says whether the engine answers at its socket.
 func (c *Client) Health(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/health", nil)
@@ -349,6 +414,30 @@ func (c *Remote) Tell(ctx context.Context, key, words string) error {
 		return fmt.Errorf("claude code tell: %w", err)
 	}
 	return nil
+}
+
+func (c *Remote) Extend(ctx context.Context, key string, more time.Duration) (time.Time, error) {
+	var out strings.Builder
+	if _, err := c.engine(ctx, &out, c.Scratch, Extend{Key: key, Seconds: int64(more / time.Second)}, "extend"); err != nil {
+		return time.Time{}, fmt.Errorf("claude code extend: %w", err)
+	}
+	var x Extended
+	if err := json.Unmarshal([]byte(lastLine(strings.TrimSpace(out.String()))), &x); err != nil {
+		return time.Time{}, fmt.Errorf("claude code extend: %w", err)
+	}
+	return x.Until, nil
+}
+
+func (c *Remote) Load(ctx context.Context) (runtime.Load, error) {
+	var out strings.Builder
+	if _, err := c.engine(ctx, &out, c.Scratch, struct{}{}, "load"); err != nil {
+		return runtime.Load{}, fmt.Errorf("claude code load: %w", err)
+	}
+	var l runtime.Load
+	if err := json.Unmarshal([]byte(lastLine(strings.TrimSpace(out.String()))), &l); err != nil {
+		return runtime.Load{}, fmt.Errorf("claude code load: %w", err)
+	}
+	return l, nil
 }
 
 func (c *Remote) Stop(ctx context.Context, key string) error {

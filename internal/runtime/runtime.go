@@ -43,10 +43,34 @@ type Session struct {
 	// Private keeps the run's words out of its log: the log names each tool
 	// the agent called, never what the agent wrote or sent it (GRF-5014).
 	Private bool
+	// Events asks for the run's every event whole, as event lines of its
+	// output, for its kept conversation (GRF-6011).
+	Events bool
 	// Attach takes up the key's run already in flight, from byte From of
 	// what it printed, rather than starting a prompt (GRF-1005).
 	Attach bool
 	From   int64
+}
+
+// Extends is a runtime that gives a keyed session's running prompt more
+// time while it works (GRF-6011 point 5).
+type Extends interface {
+	// Extend moves the running prompt's time limit by more, and answers its
+	// new end.
+	Extend(ctx context.Context, key string, more time.Duration) (time.Time, error)
+}
+
+// Load is what an agent's computer uses: the CPU it has used in all, and the
+// memory it holds now, read at At.
+type Load struct {
+	At          time.Time `json:"at"`
+	CPUMicros   int64     `json:"cpuMicros"`
+	MemoryBytes int64     `json:"memoryBytes"`
+}
+
+// Loads is a runtime that reads its computer's load (GRF-6011 point 4).
+type Loads interface {
+	Load(ctx context.Context) (Load, error)
 }
 
 // FromRun says a run's spend is the runtime's own report of the run, as it

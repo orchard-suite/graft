@@ -173,6 +173,12 @@ type Config struct {
 	BuildTurns         int
 	InvestigateTimeout time.Duration
 	BuildTimeout       time.Duration
+	// RunCeiling is the longest a person may give one agent run, all its
+	// time added up (GRF-6011 point 5).
+	RunCeiling time.Duration
+	// QuietAfter is how long a run may go with no event and almost no CPU
+	// before it is quiet (GRF-6011 point 4).
+	QuietAfter time.Duration
 	// BuildRounds is how many times a build may go back to its agent.
 	BuildRounds int
 	// PipelineWait is how long a landed commit's pipeline may take.
@@ -299,6 +305,12 @@ func FromEnv() (Config, error) {
 		return c, err
 	}
 	if c.BuildTimeout, err = durationEnv("GRAFT_BUILD_TIMEOUT", 2*time.Hour); err != nil {
+		return c, err
+	}
+	if c.RunCeiling, err = durationEnv("GRAFT_RUN_CEILING", 4*time.Hour); err != nil {
+		return c, err
+	}
+	if c.QuietAfter, err = durationEnv("GRAFT_QUIET_AFTER", 10*time.Minute); err != nil {
 		return c, err
 	}
 	if c.PipelineWait, err = durationEnv("GRAFT_PIPELINE_WAIT", 30*time.Minute); err != nil {

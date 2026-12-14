@@ -213,6 +213,14 @@ runs none, or the shared kind.
   from that byte, so each line is kept once. A sandbox that is gone, or a
   request that moved to another stage, starts the stage again from the
   work kept.
+- **Every run kept whole and watched** (GRF-6011, `runevents.go`,
+  `watch.go`). The engine writes each event as an event line among what a
+  run prints; the desk splits them from the log and keeps them in
+  `run_events`, swept of secrets, a fenced run's as its shape only. Each
+  event is the run's last sign of life. Each minute the leader reads the
+  computer of every run working (`runtime.Loads`) and marks one quiet on
+  its item; a person stops one run, or moves its time limit
+  (`runtime.Extends`).
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's

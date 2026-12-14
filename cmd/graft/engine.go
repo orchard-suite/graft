@@ -13,11 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | seats | run | attach | seat | tell | stop | health
+const engineUsage = `graft engine serve | seats | run | attach | seat | tell | extend | load | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
@@ -33,6 +34,9 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
   seat     run one Sprout turn on this sandbox's engine (ORC-0077): the
            launch is stdin's first line, the rest the process's input
   tell     hand {"Key","Words"} from stdin to a running session
+  extend   move the time limit of {"key","seconds"} from stdin's running
+           prompt by that many seconds, and print its new end
+  load     print the engine's container's CPU used and memory held
   stop     stop {"Key"} from stdin and every command it started
   health   say whether the engine answers`
 
@@ -98,6 +102,22 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		return c.Tell(ctx, t.Key, t.Words)
+	case "extend":
+		var x claude.Extend
+		if err := json.NewDecoder(in).Decode(&x); err != nil {
+			return fmt.Errorf("engine extend: %w", err)
+		}
+		until, err := c.Extend(ctx, x.Key, time.Duration(x.Seconds)*time.Second)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(claude.Extended{Until: until})
+	case "load":
+		l, err := c.Load(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(l)
 	case "stop":
 		var t struct{ Key string }
 		if err := json.NewDecoder(in).Decode(&t); err != nil {

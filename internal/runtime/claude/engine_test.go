@@ -51,8 +51,12 @@ func fakeClaude(file string) {
 		os.Stdout.Write(append(b, '\n'))
 	}
 	emit(map[string]any{"type": "system", "subtype": "init", "session_id": id, "model": "claude-sonnet-5-5"})
+	replay := strings.Contains(args, "--replay-user-messages")
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
+		if replay {
+			os.Stdout.Write(append(append([]byte{}, sc.Bytes()...), '\n'))
+		}
 		var msg struct {
 			Message struct {
 				Content []struct{ Text string } `json:"content"`
@@ -77,6 +81,8 @@ func fakeClaude(file string) {
 			{"type": "tool_use", "name": "Bash", "input": map[string]string{"command": "go test ./..."}},
 		}}})
 		emit(map[string]any{"type": "assistant", "parent_tool_use_id": "toolu_1", "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "a subagent's words"}}}})
+		emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []map[string]any{
+			{"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok, and the token is ghp_" + strings.Repeat("a", 36)}}}})
 		emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "session_id": id, "result": "Answered: " + words,
 			"total_cost_usd": 99.0,
 			"model_usage_since_last_result": map[string]any{"claude-sonnet-5-5": map[string]any{

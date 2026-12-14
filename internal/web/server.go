@@ -76,6 +76,11 @@ type Desk interface {
 	LiveTools(ls *store.LiveSession) desk.ToolList
 	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)
 	AskTest(ctx context.Context, name, by string) error
+	// RunSigns is the agent run working a request now (GRF-6011), and a
+	// person stops it or gives it more time.
+	RunSigns(request string) (desk.Signs, bool)
+	StopRun(ctx context.Context, id, by, reason string) error
+	ExtendRun(ctx context.Context, id, by string, more time.Duration) (time.Time, error)
 }
 
 type Server struct {
@@ -118,6 +123,9 @@ func (s *Server) sessionRoutes() []route {
 		{"GET /api/requests/{id}/events", s.requestEvents},
 		{"GET /api/requests/{id}/evidence", s.requestEvidence},
 		{"GET /api/requests/{id}/log", s.requestLog},
+		{"GET /api/requests/{id}/conversation", s.requestConversation},
+		{"POST /api/requests/{id}/run/stop", s.stopRun},
+		{"POST /api/requests/{id}/run/extend", s.extendRun},
 		{"POST /api/requests/{id}/retry", s.retryRequest},
 		{"POST /api/requests/{id}/withdraw", s.withdrawRequest},
 		{"POST /api/repositories/stop", s.stopRepository},

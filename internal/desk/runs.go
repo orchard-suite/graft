@@ -63,8 +63,9 @@ type live struct {
 // liveAgent is the agent session a prompt works now, where a person's note
 // to the run reaches it.
 type liveAgent struct {
-	rt  runtime.Runtime
-	key string
+	rt    runtime.Runtime
+	key   string
+	signs *signs
 }
 
 // runView is what a run's comment shows of the request around it.

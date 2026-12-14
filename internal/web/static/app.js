@@ -389,7 +389,7 @@
   }
 
   // runParts is everything the reader may see of one request.
-  function runParts(full, again) {
+  function runParts(full, again, convo) {
     const card = runCard(full.id);
     const title = full.title || (card && card.title) || full.text.split("\n")[0].slice(0, 120) || full.id;
     const where = full.repo || (card && lineOfCard(card)) || "";
@@ -415,6 +415,7 @@
     if (d && d.pr) links.append(link("Pull request", d.pr.url));
     if (d) links.append(link("Evidence", `/api/requests/${full.id}/evidence`), link("Steps", `/api/requests/${full.id}/events`), link("Log", `/api/requests/${full.id}/log`));
     if (links.childElementCount) parts.push(links);
+    if (convo) parts.push(...convoPart(full, convo, again));
     if (full.retry) parts.push(...retryPart(full, again));
     if (full.mayWithdraw) parts.push(withdrawPart(full, again));
     if (d && d.held) parts.push(el("p", "muted", `Holding: ${d.held}.`));
@@ -463,6 +464,112 @@
     return parts;
   }
 
+  // ---- A run's whole conversation, live and after (GRF-6011). -----------
+  const convos = new Map();
+  async function readConvo(id) {
+    let c = convos.get(id);
+    if (!c) { c = { events: [], after: 0, working: null, open: false, scroll: null }; convos.set(id, c); }
+    for (let i = 0; i < 20; i++) {
+      const page = await api(`/api/requests/${encodeURIComponent(id)}/conversation?after=${c.after}`);
+      c.events.push(...page.events);
+      if (page.events.length) c.after = page.events[page.events.length - 1].id;
+      c.working = page.working || null;
+      if (!page.more) break;
+    }
+    return c;
+  }
+  const clipped = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+  const asText = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+  function blocks(content) {
+    if (typeof content === "string") return [{ type: "text", text: content }];
+    return Array.isArray(content) ? content : [];
+  }
+  // whole is a block's text, folded when it is long.
+  function whole(lead, text, cls) {
+    const t = text || "";
+    if (t.length <= 400) return el("div", `turn ${cls}`, `${lead}${t}`);
+    const fold = el("details", `turn ${cls}`);
+    fold.append(el("summary", "", `${lead}${clipped(t.replace(/\s+/g, " "), 200)}`), el("pre", "", t));
+    return fold;
+  }
+  function turnsOf(e) {
+    const ev = e.event || {};
+    const sub = ev.parent_tool_use_id ? "subagent " : "";
+    const out = [];
+    switch (ev.type) {
+      case "system":
+        if (ev.subtype === "init") out.push(el("div", "turn sys", `Session started${ev.model ? ` on ${ev.model}` : ""}.`));
+        break;
+      case "assistant":
+        for (const b of blocks(ev.message && ev.message.content)) {
+          if (b.type === "text" && b.text) out.push(whole(sub ? "Subagent: " : "Agent: ", b.text, sub ? "sub" : "agent"));
+          if (b.type === "tool_use") out.push(whole(`${sub ? "Subagent calls" : "Calls"} ${b.name}: `, asText(b.input), "call"));
+        }
+        break;
+      case "user":
+        for (const b of blocks(ev.message && ev.message.content)) {
+          if (b.type === "tool_result") out.push(whole(b.is_error ? "Tool error: " : "Result: ", blocks(b.content).map((x) => x.text || asText(x)).join("\n"), b.is_error ? "err" : "result"));
+          else if (b.type === "text" && b.text) out.push(whole("Prompt: ", b.text, "prompt"));
+        }
+        break;
+      case "result": {
+        const use = Object.entries(ev.model_usage_since_last_result || {}).map(([m, u]) => `${m.replace(/^claude-/, "")} ${u.inputTokens || 0} in, ${u.outputTokens || 0} out, ${u.cacheReadInputTokens || 0} cached`).join("; ");
+        out.push(el("div", `turn ${ev.is_error ? "err" : "sys"}`, `Turn ended (${ev.subtype || "done"}${ev.num_turns ? `, ${plural(ev.num_turns, "turn")}` : ""})${use ? `: ${use}` : ""}.`));
+        break;
+      }
+    }
+    for (const t of out) t.title = `${when(e.at)} · ${e.session}`;
+    return out;
+  }
+  function workingPart(full, w, again) {
+    const box = el("div", w.quiet ? "working quiet" : "working");
+    const gb = (b) => `${(b / 1073741824).toFixed(1)} GB`;
+    box.append(el("strong", "", w.quiet ? `Quiet since ${when(w.quiet)}` : "An agent works on it now"));
+    box.append(facts([
+      ["Began", `${when(w.began)} (${ago(w.began)})`],
+      ["Last event", w.last ? `${when(w.last)} (${ago(w.last)})` : "none yet"],
+      ["Waits on", w.waiting || ""],
+      ["CPU", w.cpuMillicores ? `${(w.cpuMillicores / 1000).toFixed(2)} cores` : ""],
+      ["Memory", w.memoryBytes ? gb(w.memoryBytes) : ""],
+      ["Time limit", w.until ? `ends ${when(w.until)}` : ""],
+    ]));
+    const row = el("div", "actions");
+    const more = button("More time", "btn", async () => {
+      const m = window.prompt("How many more minutes?", "30");
+      if (!m) return;
+      more.disabled = true;
+      try { await api(`/api/requests/${full.id}/run/extend`, { method: "POST", body: JSON.stringify({ minutes: Number(m) }) }); event("run.extend"); await again(); }
+      catch (e) { shown(e); row.append(el("span", "error", e.message)); more.disabled = false; }
+    });
+    const stop = button("Stop this run", "btn danger", async () => {
+      const why = window.prompt("Why does this run stop?");
+      if (!why) return;
+      stop.disabled = true;
+      try { await api(`/api/requests/${full.id}/run/stop`, { method: "POST", body: JSON.stringify({ reason: why }) }); event("run.stop"); await again(); }
+      catch (e) { shown(e); row.append(el("span", "error", e.message)); stop.disabled = false; }
+    });
+    row.append(more, stop);
+    box.append(row);
+    return box;
+  }
+  function convoPart(full, c, again) {
+    const out = [];
+    if (c.working) out.push(workingPart(full, c.working, again));
+    if (!c.events.length) return out;
+    const fold = el("details", "convo");
+    fold.open = c.open;
+    fold.addEventListener("toggle", () => { c.open = fold.open; });
+    fold.append(el("summary", "", `The agents' conversation (${plural(c.events.length, "event")})`));
+    const list = el("div", "turns");
+    for (const e of c.events) list.append(...turnsOf(e));
+    // A reader at the bottom follows it live; one who scrolled up stays.
+    list.addEventListener("scroll", () => { c.scroll = list.scrollTop + list.clientHeight >= list.scrollHeight - 8 ? null : list.scrollTop; });
+    requestAnimationFrame(() => { list.scrollTop = c.scroll === null ? list.scrollHeight : c.scroll; });
+    fold.append(list);
+    out.push(fold);
+    return out;
+  }
+
   let runTimer = 0;
   async function openRun(id, how = "sheet") {
     clearTimeout(runTimer);
@@ -477,7 +584,8 @@
         else $("own").replaceChildren(el("p", "error", msg));
         return;
       }
-      const parts = runParts(full, show);
+      const convo = await readConvo(id).catch(() => null);
+      const parts = runParts(full, show, convo);
       if (how === "sheet") openSheet({ kind: "run", key: id }, parts);
       else $("own").replaceChildren(...parts);
       if (!full.ended) runTimer = setTimeout(() => {

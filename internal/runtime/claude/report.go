@@ -25,6 +25,8 @@ type Request struct {
 	Env map[string]string `json:"env,omitempty"`
 	// Private writes only the tools the agent called to the log (GRF-5014).
 	Private bool `json:"private,omitempty"`
+	// Events writes every event of the run whole, as event lines (GRF-6011).
+	Events bool `json:"events,omitempty"`
 }
 
 // Attach takes up the key's run where its reader left it: from byte From
@@ -34,8 +36,19 @@ type Attach struct {
 	From int64  `json:"from,omitempty"`
 }
 
+// Extend moves a running prompt's time limit by Seconds.
+type Extend struct {
+	Key     string `json:"key"`
+	Seconds int64  `json:"seconds"`
+}
+
+// Extended is the new end of a run's time limit.
+type Extended struct {
+	Until time.Time `json:"until"`
+}
+
 func requestOf(s runtime.Session) Request {
-	return Request{Dir: s.Dir, Key: s.Key, Model: s.Model, MaxTurns: s.MaxTurns, Timeout: s.Timeout, Prompt: s.Prompt, Token: s.Token, Env: s.Env, Private: s.Private}
+	return Request{Dir: s.Dir, Key: s.Key, Model: s.Model, MaxTurns: s.MaxTurns, Timeout: s.Timeout, Prompt: s.Prompt, Token: s.Token, Env: s.Env, Private: s.Private, Events: s.Events}
 }
 
 // How a run ended.
