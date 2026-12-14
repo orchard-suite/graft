@@ -1,7 +1,7 @@
 # Graft image: the binary, Claude Code (the agents' engine, GRF-4001),
 # release-damnit with the ssh-keygen that signs its landing proofs, and the
 # toolchains the repositories Graft works in build and test with (Go, Node,
-# .NET, Python with uv, Rust). One image serves three containers: `graft
+# Bun, .NET, Python with uv, Rust). One image serves three containers: `graft
 # engine serve` (the engine the agents run in, which runs Claude Code for
 # each prompt), `graft workspace` (where the gate runs), and `graft` (the
 # ports and the workers). The engine and the workspace need the
@@ -36,6 +36,7 @@ ARG DOTNET_SDK_VERSION=10.0.402
 ARG CLAUDE_CODE_VERSION=2.1.331
 ARG RUST_VERSION=1.97.1
 ARG UV_VERSION=0.13.5
+ARG BUN_VERSION=1.4.4
 ARG RELEASE_DAMNIT_VERSION=1.14.0
 # Only for the system libraries Chromium needs: the browser itself is the
 # one each repository's Playwright wants, installed at run time.
@@ -81,6 +82,13 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile min
 RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
     | tar -C /usr/local/bin --strip-components=1 -xz uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx
 
+# Bun, the runtime and package manager some repositories build and test with.
+RUN curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip" -o /tmp/bun.zip \
+ && unzip -j /tmp/bun.zip bun-linux-x64/bun -d /usr/local/bin \
+ && rm /tmp/bun.zip \
+ && ln -s /usr/local/bin/bun /usr/local/bin/bunx \
+ && bun --version
+
 # release-damnit: the commit-msg hook, the gate's commit check, and landing,
 # for the repositories that version with it. Its landing proof is signed
 # with ssh-keygen, from openssh-client above.
@@ -102,7 +110,8 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright \
     GOMODCACHE=/cache/go/mod \
     GOCACHE=/cache/go/build \
     UV_CACHE_DIR=/cache/uv \
-    PIP_CACHE_DIR=/cache/pip
+    PIP_CACHE_DIR=/cache/pip \
+    BUN_INSTALL_CACHE_DIR=/cache/bun
 RUN mkdir -p /cache && chown 1000:1000 /cache
 
 COPY --from=build /out/graft /usr/local/bin/graft

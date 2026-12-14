@@ -1369,7 +1369,7 @@ spec:
 - **The package caches.** The image points every package cache at
   `/cache`: `NUGET_PACKAGES` and `NUGET_HTTP_CACHE_PATH`,
   `npm_config_cache`, `PLAYWRIGHT_BROWSERS_PATH`, `GOMODCACHE` and
-  `GOCACHE`, `UV_CACHE_DIR`, and `PIP_CACHE_DIR`. Mount one volume at
+  `GOCACHE`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`, and `BUN_INSTALL_CACHE_DIR`. Mount one volume at
   `/cache` in the engine's container and the workspace's, so the browser
   the workspace installs is the one the agent runs, and keep it across
   sandboxes with a PersistentVolumeClaim so each request starts warm.
