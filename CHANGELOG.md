@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.15.0](https://github.com/orchard-suite/graft/compare/v18.14.0...v18.15.0) (2026-12-14)
+
+### Features
+
+* **graft:** start each run from a warm build ([6269038](https://github.com/orchard-suite/graft/commit/6269038f6d3e2259bce25c1459c0c15b6c5228d0))
+
 ## [18.14.0](https://github.com/orchard-suite/graft/compare/v18.13.0...v18.14.0) (2026-12-14)
 
 ### Features
