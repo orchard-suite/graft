@@ -272,6 +272,18 @@ CREATE TABLE live_acts (
   error TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (name, version)
 );`,
+	// Every event of each agent run, whole and swept of secrets, by the
+	// request, the run's session, and the order they came (GRF-6011). A
+	// fenced run's events keep their shape only, for its person alone.
+	`CREATE TABLE run_events (
+  id BIGSERIAL PRIMARY KEY,
+  request TEXT NOT NULL,
+  session TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
+  fenced BOOLEAN NOT NULL,
+  event TEXT NOT NULL
+);
+CREATE INDEX run_events_request ON run_events (request, id);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

@@ -63,15 +63,25 @@ func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runt
 			return fmt.Errorf("the run's budget could not be held at the gate: %w", err)
 		}
 	}
+	sg := &signs{began: d.now().UTC()}
+	if s.Timeout > 0 {
+		sg.limit, sg.until = s.Timeout, sg.began.Add(s.Timeout)
+	}
 	lv := d.running(r.ID)
 	if lv != nil {
 		lv.mu.Lock()
-		lv.agent = &liveAgent{rt: rt, key: s.Key}
+		lv.agent = &liveAgent{rt: rt, key: s.Key, signs: sg}
 		lv.mu.Unlock()
 	}
 	before := d.gateCounted(ctx, r.ID)
-	read := &countWriter{w: log}
+	s.Events = true
+	out, kept := d.keepEvents(ctx, r, p, s.Key, log, sg)
+	read := &countWriter{w: out}
 	use, err := rt.Run(ctx, s, read)
+	kept()
+	if by := sg.stoppedBy(); by != nil {
+		err = by
+	}
 	if graftStopping(ctx) && d.mayLetGo(r, s.Key) {
 		// The run goes on in its sandbox; the next Graft reads it on.
 		if lv != nil {
@@ -204,7 +214,7 @@ func agentEnd(ctx context.Context, box *Box, err error) (outcome, why string) {
 	switch {
 	case err == nil:
 		return store.AgentDone, ""
-	case errors.As(context.Cause(ctx), &by):
+	case errors.As(err, &by), errors.As(context.Cause(ctx), &by):
 		return store.AgentStoppedByPerson, by.Error()
 	case ctx.Err() != nil:
 		return store.AgentStopped, "Graft stopped while the run worked, for a release or a restart"

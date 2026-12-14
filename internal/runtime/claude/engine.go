@@ -70,6 +70,7 @@ type session struct {
 	pending int
 	closed  bool
 	stop    func()
+	limit   *limit
 }
 
 // send writes one user message to the run, unless its input is closed.
@@ -128,6 +129,11 @@ func (e *Engine) args(r Request, id string, resume bool, keyless bool) []string 
 		"--model", r.Model, "--permission-mode", "bypassPermissions"}
 	if r.MaxTurns > 0 {
 		a = append(a, "--max-turns", strconv.Itoa(r.MaxTurns))
+	}
+	if r.Events {
+		// The prompt and the words a person sends come back as events, so
+		// the kept conversation holds both sides (GRF-6011).
+		a = append(a, "--replay-user-messages")
 	}
 	switch {
 	case id == "":
@@ -200,13 +206,15 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		rep.Error = err.Error()
 		return finish()
 	}
-	if r.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
-		defer cancel()
-	}
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
+	// The time limit is a timer, so a person may give the run more time
+	// while it works (GRF-6011 point 5).
+	lim := &limit{}
+	if r.Timeout > 0 {
+		lim.start(r.Timeout, stop)
+		defer lim.end()
+	}
 	environ, keyless := env(r)
 	cmd := exec.Command(e.Binary, e.args(r, id, resume, keyless)...)
 	cmd.Dir, cmd.Env = r.Dir, environ
@@ -224,7 +232,7 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 	}
 	stderr := &tail{}
 	cmd.Stderr = stderr
-	s := &session{stdin: stdin, stop: stop}
+	s := &session{stdin: stdin, stop: stop, limit: lim}
 	if r.Key != "" {
 		e.mu.Lock()
 		if e.live[r.Key] != nil {
@@ -259,9 +267,6 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		case <-ended:
 		}
 	}()
-	if _, err := s.send(r.Prompt); err != nil {
-		rep.Error = err.Error()
-	}
 	var last result
 	read := newReader(out, r.Private, &rep, func(res result) {
 		last = res
@@ -274,12 +279,16 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		}
 		s.answered()
 	})
+	read.events = r.Events
+	if _, err := s.send(r.Prompt); err != nil {
+		rep.Error = err.Error()
+	}
 	read.all(stdout)
 	s.close()
 	waitErr := cmd.Wait()
 	close(ended)
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case lim.passed():
 		rep.End, rep.Error = EndTimeout, fmt.Sprintf("the run passed its time limit of %s", r.Timeout)
 	case runCtx.Err() != nil:
 		rep.Error = "the session was stopped"
@@ -314,6 +323,22 @@ func (e *Engine) Tell(key, words string) error {
 	}
 	_, err := s.send(words)
 	return err
+}
+
+// ErrNoLimit is more time asked for a run with no time limit, or none
+// running under the key.
+var ErrNoLimit = errors.New("no run with a time limit works under this key")
+
+// Extend moves the time limit of the key's running prompt by more, and
+// answers the new end.
+func (e *Engine) Extend(key string, more time.Duration) (time.Time, error) {
+	e.mu.Lock()
+	s := e.live[key]
+	e.mu.Unlock()
+	if s == nil {
+		return time.Time{}, ErrNoLimit
+	}
+	return s.limit.extend(more)
 }
 
 // Stop ends the key's running prompt and every command it started. It is
@@ -413,9 +438,11 @@ type reader struct {
 	// private writes only the tools called, never the agent's words or a
 	// tool's inputs (GRF-5014).
 	private bool
-	rep     *Report
-	result  func(result)
-	models  map[string]int
+	// events writes every event whole as an event line (GRF-6011).
+	events bool
+	rep    *Report
+	result func(result)
+	models map[string]int
 }
 
 func newReader(out io.Writer, private bool, rep *Report, onResult func(result)) *reader {
@@ -466,6 +493,7 @@ func (rd *reader) all(r io.Reader) {
 }
 
 func (rd *reader) line(b []byte) {
+	rd.keep(b)
 	var ev event
 	if json.Unmarshal(b, &ev) != nil {
 		return

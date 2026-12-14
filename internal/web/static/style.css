@@ -262,3 +262,14 @@ table.runs button { background: none; border: 0; padding: 0; min-height: 44px; t
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: 6px; }
 }
+
+/* A run's conversation and the run working now (GRF-6011). */
+.working { border: 1px solid var(--grid); border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.working.quiet { border-color: var(--bad, #b42318); }
+.convo .turns { max-height: 60vh; overflow-y: auto; font-size: 13px; }
+.turn { padding: 4px 0; border-bottom: 1px solid var(--grid); white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn pre { white-space: pre-wrap; margin: 4px 0 0; }
+.turn.sub { padding-left: 18px; color: var(--muted); }
+.turn.call, .turn.result { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.turn.sys { color: var(--muted); }
+.turn.err { color: var(--bad, #b42318); }

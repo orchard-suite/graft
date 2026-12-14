@@ -1296,6 +1296,8 @@ approvers let in (GRF-2008).
 | `GRAFT_INVESTIGATE_TURNS` | `150` | Model turns for the investigator |
 | `GRAFT_BUILD_TIMEOUT` | `2h` | Wall clock per builder round |
 | `GRAFT_BUILD_TURNS` | `400` | Model turns per builder round |
+| `GRAFT_RUN_CEILING` | `4h` | The most time a person may give one agent run, all its time added up |
+| `GRAFT_QUIET_AFTER` | `10m` | How long a run may go with no event, and almost no CPU, before it is quiet |
 | `GRAFT_BUILD_ROUNDS` | `3` | Builder rounds before the request is filed, or taken back out once it has landed |
 | `GRAFT_PIPELINE_WAIT` | `30m` | How long to wait for a landed commit's pipeline |
 | `GRAFT_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the requests' metrics. Unset, none are sent |
@@ -1321,6 +1323,14 @@ with no permission prompts (the sandbox is the fence). Each keyed session
 keeps Claude Code's own session id, which the engine names itself and
 keeps beside the socket; a later prompt resumes it. A note a person writes
 reaches a running prompt as its next message.
+
+Graft asks each prompt for its events: the engine then writes every
+stream-json event Claude Code prints, the prompt and a person's words
+among them, as event lines among the run's output, each led by the byte
+`0x1e`; the desk keeps them and the log never shows them. The engine's
+time limit is a timer that `graft engine extend` moves, and `graft engine
+load` reads its container's CPU used and memory held from cgroup v2, which
+the leading Graft reads each minute for every run working.
 
 Claude Code reaches the model only through the gate: `ANTHROPIC_BASE_URL`
 is the handle port's `/model`. Its key is the session's own secret, which
@@ -1698,6 +1708,15 @@ its name where the program names it (a template's model or a stage's), and
 | `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
 | `graft.sandbox.seconds` | Seconds agent sandboxes ran, by `program` and `template` (`none` for Graft's own sessions), added as each span ends |
 
+Four watch the agent runs working (GRF-6011), with no run in any label:
+
+| Metric | Is |
+|---|---|
+| `graft.runs.working` | Agent runs working now on the copy that leads |
+| `graft.runs.quiet` | Of those, the ones that are quiet: no event past `GRAFT_QUIET_AFTER`, and waiting on nothing or on a command that uses almost no CPU |
+| `graft.runs.quietened` | A count of the times a run was found quiet |
+| `graft.runs.first_event` | Seconds from an agent run's start to its first event, by `stage` |
+
 One counts what live sessions asked of the gate (ORC-0063):
 
 | Metric | Counts |
@@ -1789,6 +1808,20 @@ whom, when, and with what note. Three kinds of reader see a request
   program's) let in, reads the request in full by its link, as who runs it
   does. Nothing more is set for this: the program file's `approvers`
   already name them.
+
+Every reader reads the agents' conversation on the sheet, live while a
+run works and whole after (GRF-6011): the prompt, the agent's words, each
+tool call with its whole input, each result, subagents' turns, and each
+turn's usage, swept of secrets, with a long string kept to its first 64
+KB. A fenced job's run keeps only its shape (its tools, sizes, and
+usage), and only its person reads it. While a run works the sheet shows
+when it began, its last event, the tool it waits on, its computer's CPU
+and memory, and when its time limit ends; a reader stops that one run
+with a reason, or gives it more time up to `GRAFT_RUN_CEILING` in all. A
+stopped run ends as `stopped-by-person`, and its stage waits for a retry.
+A run with no event past `GRAFT_QUIET_AFTER`, waiting on nothing or on a
+command whose computer does almost nothing, is quiet: its item says so,
+`graft.runs.quiet` counts it, and the next event says it works again.
 
 Anyone else signed in gets 404 for the request, its steps, and its files.
 A link to one request is the page's address with `#<id>`; the plan's run

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orchard-suite/graft/internal/attach"
 	"github.com/orchard-suite/graft/internal/auth"
@@ -79,6 +81,10 @@ type fakeDesk struct {
 	tests []string
 	// product is where a served tool's calls go.
 	product string
+	// working are the agent runs working now, by request; steered are the
+	// stops and more time asked of them.
+	working map[string]desk.Signs
+	steered []string
 }
 
 // AskTest keeps the ask; the fake knows every template but "nope".
@@ -179,6 +185,28 @@ func (f *fakeDesk) Stop(_ context.Context, repo *program.Repository, by, _ strin
 }
 func (f *fakeDesk) Start(context.Context, *program.Repository, string) error { return nil }
 func (f *fakeDesk) Log(context.Context, string) (string, error)              { return "", nil }
+func (f *fakeDesk) RunSigns(request string) (desk.Signs, bool) {
+	sg, ok := f.working[request]
+	return sg, ok
+}
+func (f *fakeDesk) StopRun(_ context.Context, id, by, reason string) error {
+	if _, ok := f.working[id]; !ok {
+		return desk.ErrNoRun
+	}
+	f.steered = append(f.steered, "stop "+id+" by "+by+": "+reason)
+	return nil
+}
+func (f *fakeDesk) ExtendRun(_ context.Context, id, by string, more time.Duration) (time.Time, error) {
+	sg, ok := f.working[id]
+	if !ok {
+		return time.Time{}, desk.ErrNoRun
+	}
+	if more > 4*time.Hour {
+		return time.Time{}, desk.ErrPastCeiling
+	}
+	f.steered = append(f.steered, fmt.Sprintf("extend %s by %s: %s", id, by, more))
+	return sg.Until.Add(more), nil
+}
 func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) {
 	if address == "10.0.0.42" {
 		return "r1", nil

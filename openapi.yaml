@@ -218,6 +218,117 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/requests/{id}/conversation:
+    get:
+      operationId: getRequestConversation
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Read a request's agent conversation
+      description: |
+        Every event of the request's agent runs, oldest first, swept of
+        secrets: the agent's words, each tool call and its result,
+        subagents' turns, and each model call's usage. Read again after the
+        last id to follow it live. Every reader of the request reads it; a
+        fenced job's events, which keep their shape only, are read only by
+        its person.
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - name: after
+          in: query
+          description: The id of the last event already read.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: A page of events, and the run working now.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, more]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, session, at, event]
+                      properties:
+                        id: { type: integer }
+                        session: { type: string }
+                        at: { type: string, format: date-time }
+                        fenced: { type: boolean }
+                        event: { type: object, description: The event as Claude Code wrote it. }
+                  more: { type: boolean }
+                  working:
+                    type: object
+                    description: The agent run working now, if one is.
+                    properties:
+                      began: { type: string, format: date-time }
+                      last: { type: string, format: date-time }
+                      events: { type: integer }
+                      waiting: { type: string, description: The tool the agent called last, with nothing back yet. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/requests/{id}/run/stop:
+    post:
+      operationId: stopRequestRun
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Stop the agent run working a request now
+      description: |
+        Stops the one agent run working the request, and every command it
+        started, for the reason given. The run ends as stopped by its
+        person, and its stage waits to be tried again. Any reader of the
+        request may.
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, description: Why the run stops. }
+      responses:
+        "204": { description: The run was stopped. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/requests/{id}/run/extend:
+    post:
+      operationId: extendRequestRun
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Give the agent run working a request more time
+      description: |
+        Moves the time limit of the agent run working the request by the
+        minutes given, up to the most one run may have in all. Any reader
+        of the request may.
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                minutes: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The run's new time limit.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  until: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/requests/{id}/retry:
     post:
       operationId: retryRequest
