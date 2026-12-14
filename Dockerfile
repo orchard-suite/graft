@@ -23,7 +23,8 @@
 #
 # Every package cache is under /cache: npm's and pip's in runtime, and in
 # engineering NuGet's packages, Playwright's browsers for a repository's
-# own Playwright, Go's modules and builds, uv's and Bun's. A deployment
+# own Playwright, Go's modules and builds, uv's and Bun's, and Cargo's
+# crates with sccache's compiled crates. A deployment
 # mounts one volume there, in the engine and the workspace alike, and keeps
 # it across sandboxes so each request starts warm.
 #
@@ -99,6 +100,7 @@ ARG DOTNET_SDK_VERSION=10.0.402
 ARG RUST_VERSION=1.97.1
 ARG UV_VERSION=0.13.5
 ARG BUN_VERSION=1.4.4
+ARG SCCACHE_VERSION=0.21.0
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -115,13 +117,17 @@ RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && rm /tmp/dotnet-install.sh
 ENV PATH="/usr/local/dotnet:${PATH}" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 
-# Rust. The toolchain is read-only at /usr/local/rustup; a deployment points
-# CARGO_HOME at a writable cache for the registry.
-ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
+# Rust. The toolchain and its commands are read-only, at /usr/local/rustup
+# and /usr/local/cargo/bin; Cargo's home, where it keeps the crates it
+# fetches, is in the cache below. sccache keeps compiled crates there too.
+ENV RUSTUP_HOME=/usr/local/rustup
 ENV PATH="/usr/local/cargo/bin:${PATH}"
-RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
-      --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy \
+RUN HOME=/root CARGO_HOME=/usr/local/cargo sh -c 'curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
+      --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy' \
  && rustc --version
+RUN curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+    | tar -C /usr/local/bin --strip-components=1 -xz "sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl/sccache" \
+ && sccache --version
 
 # uv, the Python project manager some repositories use.
 RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
@@ -142,6 +148,10 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright \
     GOMODCACHE=/cache/go/mod \
     GOCACHE=/cache/go/build \
     UV_CACHE_DIR=/cache/uv \
-    BUN_INSTALL_CACHE_DIR=/cache/bun
+    BUN_INSTALL_CACHE_DIR=/cache/bun \
+    CARGO_HOME=/cache/cargo \
+    RUSTC_WRAPPER=sccache \
+    SCCACHE_DIR=/cache/sccache \
+    SCCACHE_CACHE_SIZE=20G
 
 USER 1000:1000
