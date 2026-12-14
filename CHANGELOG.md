@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.11.0](https://github.com/orchard-suite/graft/compare/v18.10.0...v18.11.0) (2026-12-14)
+
+### Features
+
+* **graft:** ship a lean runtime base ([8a302ad](https://github.com/orchard-suite/graft/commit/8a302adb21a26b5d52a62b27c868798deec20354))
+
 ## [18.10.0](https://github.com/orchard-suite/graft/compare/v18.9.1...v18.10.0) (2026-12-14)
 
 ### Features
