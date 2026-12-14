@@ -185,19 +185,41 @@ func TestAPictureSaysWhatItShows(t *testing.T) {
 	}
 }
 
-func TestAKindsPathTakesOnlyMovesGraftMayMake(t *testing.T) {
+func TestTowardTriesTheHubsOpenMovesNearestFirst(t *testing.T) {
 	k := WorkKind("WORK")
-	k.Moves = append(k.Moves, Move{From: "open", To: "done", Approval: true}, Move{From: "open", To: "dropped", People: true})
-	path := k.Path("open", func(s State) bool { return s.Class == Done })
-	if len(path) != 2 || path[0].To != "doing" || path[1].To != "done" {
-		t.Errorf("to done: %+v", path)
+	done := func(s State) bool { return s.Class == Done }
+	open := []Open{{To: "dropped"}, {To: "review", Needs: []string{"note"}}, {To: "done"}}
+	tries, held := k.Toward("doing", done, open, false)
+	if held != "" || len(tries) != 1 || tries[0].To != "done" {
+		t.Errorf("from doing, only a move that gets nearer: %+v, held %q", tries, held)
 	}
-	if path := k.Path("waiting", func(s State) bool { return s.Class == InProgress && !s.Waits }); len(path) != 1 || path[0].To != "doing" {
-		t.Errorf("back to work: %+v", path)
+	if tries, _ := k.Toward("open", done, []Open{{To: "dropped"}, {To: "doing"}}, false); len(tries) != 1 || tries[0].To != "doing" {
+		t.Errorf("from open: %+v", tries)
 	}
-	k.Moves = []Move{{From: "open", To: "done", Who: []string{"owner"}}}
-	if path := k.Path("open", func(s State) bool { return s.Class == Done }); path != nil {
-		t.Errorf("a move for the owner alone: %+v", path)
+	if tries, _ := k.Toward("review", done, []Open{{To: "done", Approval: true}}, false); tries != nil {
+		t.Errorf("an approval before the plan is: %+v", tries)
+	}
+	if tries, _ := k.Toward("review", done, []Open{{To: "done", Approval: true}}, true); len(tries) != 1 {
+		t.Errorf("an approval once the plan is: %+v", tries)
+	}
+	if tries, _ := k.Toward("open", done, []Open{{To: "done", People: true}}, true); tries != nil {
+		t.Errorf("a move for people alone: %+v", tries)
+	}
+}
+
+func TestTowardSaysWhatHoldsAnItemShort(t *testing.T) {
+	k := Kind{Prefix: "AW", States: []State{{ID: "triage", Class: NotStarted}, {ID: "shaping", Class: NotStarted}, {ID: "ready", Class: NotStarted}, {ID: "building", Class: InProgress}, {ID: "shipping", Class: InProgress}, {ID: "done", Class: Done}},
+		Moves: []Move{{From: "triage", To: "shaping", Who: []string{"owner"}}, {From: "shaping", To: "ready", Who: []string{"owner"}, Approval: true},
+			{From: "ready", To: "building", Who: []string{"author"}}, {From: "building", To: "shipping", Who: []string{"holder"}}, {From: "shipping", To: "done", Who: []string{"proof"}}}}
+	working := func(s State) bool { return s.Class == InProgress }
+	if _, held := k.Toward("shaping", working, nil, false); held != HeldByApproval {
+		t.Errorf("shaping before the plan is approved: held %q", held)
+	}
+	if _, held := k.Toward("shipping", func(s State) bool { return s.Class == Done }, nil, true); held != HeldByProof {
+		t.Errorf("shipping: held %q", held)
+	}
+	if tries, held := k.Toward("triage", working, nil, true); tries != nil || held != "" {
+		t.Errorf("triage with nothing open: %+v, held %q", tries, held)
 	}
 }
 

@@ -1130,12 +1130,15 @@ ends; nothing moves it.
   to an `in-progress` state that does not wait while a stage runs, to the
   state that `waits` when it asks a person, to a `done` state once
   released or answered, and to a `parked` one once declined or withdrawn.
-  It takes only moves an agent may make as `author`, `asker`, or
-  `holder`; a move marked `approval` or `people` is never Graft's. A kind
-  whose lifecycle draws no such path leaves the item where it is, and the
-  log says `item not settled`. Draw at least: start (not-started to
-  in-progress), ask (in-progress to a waiting state), answer (back again),
-  finish (to done), and drop (from each open state to parked).
+  At each step it asks the hub which moves are open to it on the item
+  (`GET /items/<key>/moves`) and makes the one that leaves the least way
+  to go; the hub judges who may make it and what it needs, and a refused
+  move gives way to the next. Graft carries a plan's approval to the item
+  only once the plan may go ahead. Where the rest of the way is the hub's
+  proof, or an approval the plan has not had yet, the item stays where it
+  got to. Where the hub opens Graft no move that helps, the item stays
+  where it is and the log says `item not settled` or `item not moved to
+  work`, naming the moves that were open.
 - **Graft's key.** An automation token pinned to the workspace that holds
   the work kinds, at `author`, that signs in Graft's own agent
   (`POST /api/v1/tokens` with `kind: automation`, `workspace`, `role:

@@ -66,14 +66,19 @@ func TestTheItemPathAgainstARealHub(t *testing.T) {
 		if s := k.StateOf(at); s != nil && want(*s) {
 			return
 		}
-		path := k.Path(at, want)
-		if path == nil {
-			t.Fatalf("%s draws no move Graft may make from %s", kind, at)
-		}
-		for _, m := range path {
-			if err := c.Move(ctx, it.Key, m.To, note); err != nil {
+		for s := k.StateOf(at); s == nil || !want(*s); s = k.StateOf(at) {
+			open, err := c.Moves(ctx, it.Key)
+			if err != nil {
 				t.Fatal(err)
 			}
+			tries, held := k.Toward(at, want, open, true)
+			if len(tries) == 0 {
+				t.Fatalf("%s opens Graft no move from %s (held %q)", kind, at, held)
+			}
+			if err := c.Move(ctx, it.Key, tries[0].To, note); err != nil {
+				t.Fatal(err)
+			}
+			at = tries[0].To
 		}
 	}
 	move(func(s State) bool { return s.Class == InProgress && !s.Waits }, "Graft is investigating.")

@@ -33,6 +33,9 @@ type Fake struct {
 	seats map[string]Seat
 	// Down says the hub takes nothing.
 	Down bool
+	// Roles are the roles the fake judges Graft holds on every item, as
+	// the hub would: author, asker, and holder when nil.
+	Roles []string
 }
 
 // FakeAgent is the id of the agent Graft's token signs in on the fake.
@@ -609,6 +612,40 @@ func (f *Fake) State(_ context.Context, key string) (string, int64, error) {
 		}
 	}
 	return it.State, version, nil
+}
+
+// Moves opens the moves from the item's state that name a role Graft
+// holds, or none, and that an agent may make.
+func (f *Fake) Moves(_ context.Context, key string) ([]Open, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	it, err := f.find(key)
+	if err != nil {
+		return nil, err
+	}
+	roles := f.Roles
+	if roles == nil {
+		roles = []string{"author", "asker", "holder"}
+	}
+	var open []Open
+	for _, m := range f.kind.Moves {
+		if m.From != it.State || m.People || !(len(m.Who) == 0 || overlaps(m.Who, roles)) {
+			continue
+		}
+		open = append(open, Open{To: m.To, Needs: m.Needs, Approval: m.Approval})
+	}
+	return open, nil
+}
+
+func overlaps(a, b []string) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x == y {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (f *Fake) Kind(_ context.Context, prefix string) (Kind, error) {

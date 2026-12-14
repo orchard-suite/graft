@@ -265,8 +265,11 @@ func class(c string) func(vantage.State) bool {
 	return func(s vantage.State) bool { return s.Class == c && !s.Waits }
 }
 
-// moveItem moves the item along its kind's shortest path to a state that
-// fits want, each move with note.
+// moveItem moves the item toward a state that fits want, each move with
+// note, by the moves the hub opens to Graft at each step: it judges who
+// may make each and what each needs. Graft carries a plan's approval to
+// the item only once the plan is approved. Where the way on is the hub's
+// proof or the plan's approval, the item stays where it got to.
 func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage.State) bool, note string) error {
 	key := r.Ticket.Item
 	k, err := d.kindOf(ctx, r, prefixOf(key))
@@ -277,19 +280,58 @@ func (d *Desk) moveItem(ctx context.Context, r *store.Request, want func(vantage
 	if err != nil {
 		return err
 	}
-	if s := k.StateOf(at); s != nil && want(*s) {
-		return nil
-	}
-	path := k.Path(at, want)
-	if path == nil {
-		return fmt.Errorf("%s draws no move Graft may make from %s to the state it wants", k.Prefix, at)
-	}
-	for _, m := range path {
-		if err := d.tracker(r).Move(ctx, key, m.To, note); err != nil {
+	for range k.States {
+		if s := k.StateOf(at); s != nil && want(*s) {
+			return nil
+		}
+		open, err := d.tracker(r).Moves(ctx, key)
+		if err != nil {
 			return err
+		}
+		tries, held := k.Toward(at, want, open, planCleared(r))
+		if len(tries) == 0 {
+			if held != "" {
+				return nil
+			}
+			return fmt.Errorf("%s opens Graft no move from %s toward the state it wants (open: %s)", key, at, openTo(open))
+		}
+		var refused error
+		for _, m := range tries {
+			if refused = d.tracker(r).Move(ctx, key, m.To, note); refused == nil {
+				at = m.To
+				break
+			}
+		}
+		if refused != nil {
+			return refused
 		}
 	}
 	return nil
+}
+
+// planCleared says the request's plan may go ahead: approved, or let
+// through by the hub's rule, so its build has begun.
+func planCleared(r *store.Request) bool {
+	if r.Decision == store.DecisionApproved {
+		return true
+	}
+	switch r.State {
+	case store.StateBuilding, store.StateLanding, store.StateWatching, store.StateReleased:
+		return true
+	}
+	return false
+}
+
+// openTo names the states the hub's open moves lead to.
+func openTo(open []vantage.Open) string {
+	if len(open) == 0 {
+		return "none"
+	}
+	to := make([]string, len(open))
+	for i, o := range open {
+		to[i] = o.To
+	}
+	return strings.Join(to, ", ")
 }
 
 // prefixOf is the kind an item key is of.

@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -68,6 +69,8 @@ type Tracker interface {
 	State(ctx context.Context, key string) (string, int64, error)
 	// Kind is a kind's lifecycle.
 	Kind(ctx context.Context, prefix string) (Kind, error)
+	// Moves are the moves the hub opens to Graft on the item now.
+	Moves(ctx context.Context, key string) ([]Open, error)
 	// Changes lists what changed on the kinds' items after position after,
 	// oldest first, and the position to read on from.
 	Changes(ctx context.Context, after int64, kinds []string) ([]Change, int64, error)
@@ -254,55 +257,85 @@ func (k Kind) StateOf(id string) *State {
 	return nil
 }
 
-// graftRoles are the roles Graft holds on an item it filed and claims: it
-// writes the workspace, asked for the item, and holds it.
-var graftRoles = map[string]bool{"author": true, "asker": true, "holder": true}
-
-// mine says Graft may make the move: an agent may, and Graft holds a role
-// it names.
-func (m Move) mine() bool {
-	if m.People || m.Approval {
-		return false
-	}
-	if len(m.Who) == 0 {
-		return true
-	}
-	for _, w := range m.Who {
-		if graftRoles[w] {
-			return true
-		}
-	}
-	return false
+// Open is a move the hub opens to Graft on one item now, and what it
+// still needs before it lands.
+type Open struct {
+	To       string   `json:"to"`
+	Needs    []string `json:"needs,omitempty"`
+	Approval bool     `json:"approval,omitempty"`
+	People   bool     `json:"people,omitempty"`
 }
 
-// Path is the shortest run of moves Graft may make from state from to a
-// state that fits want, or nil when there is none, or from already fits.
-func (k Kind) Path(from string, want func(State) bool) []Move {
-	if s := k.StateOf(from); s != nil && want(*s) {
-		return nil
+// What holds an item short of the state Graft wants, when no move the hub
+// opens to Graft brings it nearer.
+const (
+	// HeldByProof: the way on is the hub's own, which moves the item on
+	// its proof.
+	HeldByProof = "proof"
+	// HeldByApproval: the way on is the plan's approval, which Graft
+	// carries to the item only once the plan is approved.
+	HeldByApproval = "approval"
+)
+
+// Toward are the moves Graft may try from state at toward a state that
+// fits want, of the moves the hub opens to it now, the one that leaves the
+// least way to go first. The hub judges what each still needs when Graft
+// makes it, so a refused one gives way to the next. It offers an approval
+// only when approved. With none, held says why the way on is not Graft's:
+// HeldByProof, HeldByApproval, or empty when the kind or the hub leaves
+// Graft no way at all.
+func (k Kind) Toward(at string, want func(State) bool, open []Open, approved bool) (tries []Open, held string) {
+	left := k.toGo(want)
+	here, reach := left[at]
+	if !reach {
+		return nil, ""
 	}
-	type step struct {
-		at   string
-		path []Move
-	}
-	seen := map[string]bool{from: true}
-	queue := []step{{at: from}}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, m := range k.Moves {
-			if m.From != cur.at || seen[m.To] || !m.mine() {
-				continue
-			}
-			path := append(append([]Move{}, cur.path...), m)
-			if s := k.StateOf(m.To); s != nil && want(*s) {
-				return path
-			}
-			seen[m.To] = true
-			queue = append(queue, step{at: m.To, path: path})
+	for _, o := range open {
+		if d, on := left[o.To]; on && d < here && !o.People && (approved || !o.Approval) {
+			tries = append(tries, o)
 		}
 	}
-	return nil
+	sort.SliceStable(tries, func(i, j int) bool { return left[tries[i].To] < left[tries[j].To] })
+	if len(tries) > 0 {
+		return tries, ""
+	}
+	for _, m := range k.Moves {
+		if m.From != at || m.People || left[m.To] != here-1 {
+			continue
+		}
+		if m.Approval && !approved {
+			return nil, HeldByApproval
+		}
+		if len(m.Who) == 1 && m.Who[0] == HeldByProof {
+			return nil, HeldByProof
+		}
+	}
+	return nil, ""
+}
+
+// toGo is how many moves each state is from a state that fits want, by any
+// move a kind draws but one only a person makes.
+func (k Kind) toGo(want func(State) bool) map[string]int {
+	left := map[string]int{}
+	var queue []string
+	for _, s := range k.States {
+		if want(s) {
+			left[s.ID] = 0
+			queue = append(queue, s.ID)
+		}
+	}
+	for len(queue) > 0 {
+		to := queue[0]
+		queue = queue[1:]
+		for _, m := range k.Moves {
+			if _, seen := left[m.From]; m.To != to || m.People || seen {
+				continue
+			}
+			left[m.From] = left[to] + 1
+			queue = append(queue, m.From)
+		}
+	}
+	return left
 }
 
 // Change is one thing that happened on an item, as the hub's feed says
@@ -757,6 +790,16 @@ func (c *Client) State(ctx context.Context, key string) (string, int64, error) {
 		return "", 0, err
 	}
 	return out.Card.State, out.Card.Version, nil
+}
+
+func (c *Client) Moves(ctx context.Context, key string) ([]Open, error) {
+	var out struct {
+		Moves []Open `json:"moves"`
+	}
+	if err := c.do(ctx, http.MethodGet, itemPath(key, "moves"), nil, "", &out); err != nil {
+		return nil, err
+	}
+	return out.Moves, nil
 }
 
 func (c *Client) Kind(ctx context.Context, prefix string) (Kind, error) {
