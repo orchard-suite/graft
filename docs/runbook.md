@@ -794,9 +794,17 @@ reads and writes, turns, time, and how it ended. A run that failed, timed
 out, or was stopped at its budget is kept too. The figure is Claude Code's
 own, from each result it writes, at its own list prices (GRF-4001); Graft
 estimates nothing. A run Claude Code reported nothing of (a timeout before
-its first result, a crash) is `unknown` and adds no dollars. The gate's own
-count, priced from the catalog, sits beside it on the run's entry
-(below).
+its first result, a crash) takes the gate's count of its own calls, priced
+from the catalog, marked `gate` (GRF-6011); only one whose model has no
+price is `unknown` and adds no dollars. Every run keeps the gate's count
+beside the runtime's report, and the gate's count of the whole request
+sits on the run's entry (below).
+
+Every agent run that did not end done says why, on its row, in the
+request's log, and in Graft's log: its time limit (`timeout`), its budget
+(`capped`), Graft's own stop (`stopped`), a person's stop
+(`stopped-by-person`), a sandbox that stopped answering (`lost`), or the
+engine's error in its own words (`failed`).
 
 - **On the page.** A request's sheet shows its spend: the total, and each
   run with every agent prompt in it, laid out on one clock, a prompt that
@@ -1678,7 +1686,7 @@ counters of what agents spent, by `program`, `lane`, and `stage` (`screen`,
 | Metric | Counts |
 |---|---|
 | `graft.agent.spend` | US dollars agent runs spent, as the runtime reported |
-| `graft.agent.runs` | Agent runs, also by `outcome` (`done`, `capped`, `timeout`, `failed`) and `cost` (`reported`, `stopped`, `unknown`) |
+| `graft.agent.runs` | Agent runs, also by `outcome` (`done`, `capped`, `timeout`, `stopped`, `stopped-by-person`, `lost`, `failed`) and `cost` (`reported`, `stopped`, `gate`, `unknown`) |
 
 Three more count what Graft sees itself (GRF-6007). A model is labelled by
 its name where the program names it (a template's model or a stage's), and

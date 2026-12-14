@@ -37,6 +37,10 @@ type Local struct{ Engine *Engine }
 func (l *Local) Name() string { return Name }
 
 func (l *Local) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
+	if s.Attach {
+		// The engine in Graft's own process ends with it: no run outlives it.
+		return runtime.Usage{}, ErrNoRun
+	}
 	t := &tail{}
 	start := time.Now()
 	l.Engine.Run(ctx, requestOf(s), io.MultiWriter(out, t))
@@ -77,7 +81,21 @@ func ServeWith(ctx context.Context, l net.Listener, e *Engine, token string) err
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		e.Run(r.Context(), req, flusher{w})
+		if req.Key == "" {
+			e.Run(r.Context(), req, flusher{w})
+			return
+		}
+		// A keyed run goes on when its caller goes (GRF-1005).
+		_ = e.startAndFollow(r.Context(), req, flusher{w})
+	})
+	mux.HandleFunc("POST /attach", func(w http.ResponseWriter, r *http.Request) {
+		var a Attach
+		if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_ = e.attach(r.Context(), a.Key, a.From, flusher{w})
 	})
 	mux.HandleFunc("POST /tell", func(w http.ResponseWriter, r *http.Request) {
 		var t struct{ Key, Words string }
@@ -183,7 +201,17 @@ func (c *Client) post(ctx context.Context, route string, body any) (*http.Respon
 // Stream sends a prompt to the engine and copies its run to out, ending
 // with the run's report.
 func (c *Client) Stream(ctx context.Context, r Request, out io.Writer) error {
-	resp, err := c.post(ctx, "/run", r)
+	return c.stream(ctx, "/run", r, out)
+}
+
+// Attach copies the key's run to out from byte from, ending with the
+// run's report.
+func (c *Client) Attach(ctx context.Context, a Attach, out io.Writer) error {
+	return c.stream(ctx, "/attach", a, out)
+}
+
+func (c *Client) stream(ctx context.Context, route string, body any, out io.Writer) error {
+	resp, err := c.post(ctx, route, body)
 	if err != nil {
 		return err
 	}
@@ -195,7 +223,11 @@ func (c *Client) Stream(ctx context.Context, r Request, out io.Writer) error {
 func (c *Client) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
 	t := &tail{}
 	start := time.Now()
-	if err := c.Stream(ctx, requestOf(s), io.MultiWriter(out, t)); err != nil {
+	send := func() error { return c.Stream(ctx, requestOf(s), io.MultiWriter(out, t)) }
+	if s.Attach {
+		send = func() error { return c.Attach(ctx, Attach{Key: s.Key, From: s.From}, io.MultiWriter(out, t)) }
+	}
+	if err := send(); err != nil {
 		if use, done := outcome(t.String(), time.Since(start)); use.Reported() {
 			return use, done
 		}
@@ -286,7 +318,12 @@ func (c *Remote) engine(ctx context.Context, out io.Writer, dir string, body any
 
 func (c *Remote) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
 	start := time.Now()
-	res, err := c.engine(ctx, out, s.Dir, requestOf(s), "run")
+	var body any = requestOf(s)
+	verb := "run"
+	if s.Attach {
+		body, verb = Attach{Key: s.Key, From: s.From}, "attach"
+	}
+	res, err := c.engine(ctx, out, s.Dir, body, verb)
 	use, ended := outcome(shell.Tail(res.Output, tailMax), time.Since(start))
 	if _, ok := ReportOf(res.Output); !ok && err != nil {
 		return use, err

@@ -204,8 +204,13 @@ func (d *Desk) build(ctx context.Context, r *store.Request, log io.Writer) error
 	if ok, err := d.ready(ctx, r, log); err != nil || !ok {
 		return err
 	}
-	if err := d.enter(ctx, r, "build"); err != nil {
-		return err
+	// A builder round a stopping Graft left going is read on where it
+	// stands, in the sandbox it runs in (GRF-1005).
+	rejoined := d.rejoin(ctx, r, "build")
+	if !rejoined {
+		if err := d.enter(ctx, r, "build"); err != nil {
+			return err
+		}
 	}
 	defer d.shut(ctx, r)
 	dir := d.dir(r)
@@ -215,6 +220,8 @@ func (d *Desk) build(ctx context.Context, r *store.Request, log io.Writer) error
 		u, r.Unfinished = nil, nil
 	}
 	switch {
+	case rejoined:
+		d.step(r, store.StepDid, fmt.Sprintf("Picked up builder round %d where it stood: it went on in its sandbox while Graft restarted.", r.Rounds), nil)
 	case r.Rounds == 0 && u == nil:
 		// The builder starts from main as it is now, in a sandbox the
 		// investigator never touched.
@@ -247,15 +254,23 @@ func (d *Desk) build(ctx context.Context, r *store.Request, log io.Writer) error
 	if err := d.giveHandle(ctx, r); err != nil {
 		return err
 	}
-	defer d.dropHandle(ctx, r)
 	if err := d.watchReport(ctx, r); err != nil {
 		return err
 	}
-	defer d.unwatchReport(ctx, r)
-	// The files the builder left go to the item before the sandbox shuts,
-	// whether the build finished or stalls (GRF-6008).
-	defer d.takeOut(ctx, r, log)
-	d.prepare(ctx, r, dir, log)
+	defer func() {
+		if leaving(ctx, r) {
+			// The run goes on; the next Graft takes what it leaves.
+			return
+		}
+		d.dropHandle(ctx, r)
+		d.unwatchReport(ctx, r)
+		// The files the builder left go to the item before the sandbox
+		// shuts, whether the build finished or stalls (GRF-6008).
+		d.takeOut(ctx, r, log)
+	}()
+	if !rejoined {
+		d.prepare(ctx, r, dir, log)
+	}
 	check := d.checkCmd(ctx, r, dir)
 	if u == nil || u.Part == store.PartBuild {
 		if err := d.builder(ctx, r, dir, filesBrief(files, dir), check, u, log); err != nil {
@@ -298,12 +313,16 @@ func (d *Desk) builder(ctx context.Context, r *store.Request, dir, files string,
 	budget, key := d.budget("build", false)
 	session := runtime.Session{Dir: dir, Key: d.key(r, "build"), Model: d.modelFor(r, d.cfg.BuildModel), MaxTurns: d.cfg.BuildTurns, Timeout: d.cfg.BuildTimeout, Budget: budget}
 	for {
-		r.Rounds++
-		if err := d.store.Save(ctx, r); err != nil {
-			return err
+		if r.LetGo != nil && r.LetGo.Key == session.Key {
+			fmt.Fprintf(log, "\n---- agent round %d, read on from byte %d ----\n", r.Rounds, r.LetGo.Read)
+		} else {
+			r.Rounds++
+			if err := d.store.Save(ctx, r); err != nil {
+				return err
+			}
+			fmt.Fprintf(log, "\n---- agent round %d ----\n", r.Rounds)
+			d.step(r, store.StepDid, fmt.Sprintf("Builder round %d of %d started.", r.Rounds, d.cfg.BuildRounds), nil)
 		}
-		fmt.Fprintf(log, "\n---- agent round %d ----\n", r.Rounds)
-		d.step(r, store.StepDid, fmt.Sprintf("Builder round %d of %d started.", r.Rounds, d.cfg.BuildRounds), nil)
 		session.Prompt = d.instructionsFor(r) + prompt + spends(budget)
 		wound, err := d.runAgent(ctx, r, agentPart{stage: store.SpendBuild, round: r.PlanRound, try: r.Rounds}, session, buildWindDown, log)
 		d.refresh(ctx, r)

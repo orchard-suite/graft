@@ -226,6 +226,9 @@ type Doc struct {
 	// what is left, and the work kept on the request for a retry to go on
 	// from. Nil once a build is finished.
 	Unfinished *Unfinished `json:"unfinished,omitempty"`
+	// LetGo is an agent run a stopping Graft left going in its sandbox, for
+	// the next Graft to pick up where it stands (GRF-1005).
+	LetGo *LetGo `json:"letGo,omitempty"`
 	// Waived are what the plan's approvers let a build land without: a
 	// criterion's proof, or its screenshots.
 	Waived []Waiver `json:"waived,omitempty"`
@@ -518,6 +521,19 @@ const (
 	// for each criterion of the plan.
 	PartProve = "prove"
 )
+
+// LetGo is an agent run a stopping Graft left going in its sandbox: the
+// stage that ran it, what finds the sandbox again, the hash of the session
+// secret the run holds, the agent session's key, and how many bytes of
+// what the run printed Graft had kept.
+type LetGo struct {
+	Stage   string            `json:"stage"`
+	Box     map[string]string `json:"box"`
+	Session string            `json:"session"`
+	Key     string            `json:"key"`
+	Read    int64             `json:"read"`
+	At      time.Time         `json:"at"`
+}
 
 // Unfinished is a build that stopped before its builder said it was
 // finished, or before every criterion of its plan was proven. Its commits

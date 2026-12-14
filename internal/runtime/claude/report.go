@@ -27,6 +27,13 @@ type Request struct {
 	Private bool `json:"private,omitempty"`
 }
 
+// Attach takes up the key's run where its reader left it: from byte From
+// of what it printed.
+type Attach struct {
+	Key  string `json:"key"`
+	From int64  `json:"from,omitempty"`
+}
+
 func requestOf(s runtime.Session) Request {
 	return Request{Dir: s.Dir, Key: s.Key, Model: s.Model, MaxTurns: s.MaxTurns, Timeout: s.Timeout, Prompt: s.Prompt, Token: s.Token, Env: s.Env, Private: s.Private}
 }

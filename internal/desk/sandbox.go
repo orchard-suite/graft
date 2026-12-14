@@ -41,6 +41,8 @@ type Box struct {
 	// of the hub's job starter.
 	Timed bool
 	Run   string
+	// Lost says the sandbox stopped answering; nil where nothing watches.
+	Lost func() bool
 	// Close shuts the sandbox and drops everything in it.
 	Close func(ctx context.Context)
 }
@@ -137,6 +139,8 @@ const sessionLives = 24 * time.Hour
 // image where one is given, with a secret of the session's own.
 func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *program.Template) error {
 	d.shut(ctx, r)
+	// A run left going that this stage does not pick up ends here.
+	d.dropLetGo(ctx, r, "its stage starts again in a new sandbox")
 	secret, err := d.openSession(ctx, r.ID)
 	if err != nil {
 		return err
@@ -260,7 +264,9 @@ func (d *Desk) Session(ctx context.Context, secret string) (string, error) {
 	return owner, err
 }
 
-// shut closes the request's box, if one is open.
+// shut closes the request's box, if one is open. A box whose run a
+// stopping Graft left going is only let go: it, and its session, stay for
+// the next Graft (GRF-1005).
 func (d *Desk) shut(ctx context.Context, r *store.Request) {
 	d.mu.Lock()
 	box := d.open[r.ID]
@@ -268,6 +274,9 @@ func (d *Desk) shut(ctx context.Context, r *store.Request) {
 	delete(d.open, r.ID)
 	delete(d.secrets, r.ID)
 	d.mu.Unlock()
+	if leaving(ctx, r) {
+		return
+	}
 	if box != nil {
 		box.Close(context.WithoutCancel(ctx))
 		if box.Timed {

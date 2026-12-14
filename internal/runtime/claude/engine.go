@@ -49,6 +49,8 @@ type Engine struct {
 
 	mu   sync.Mutex
 	live map[string]*session
+	// running are the keyed runs Start began, each closed as it ends.
+	running map[string]chan struct{}
 	// fetching is held while a version is fetched, so two turns never
 	// fetch one at once.
 	fetching sync.Mutex

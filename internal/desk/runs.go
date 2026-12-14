@@ -139,7 +139,11 @@ func (d *Desk) begin(ctx context.Context, r *store.Request, stage string) {
 		if same {
 			if restarted {
 				d.log.Info("run picked up again after a restart", "request", r.ID, "run", lv.run.N, "kind", kind)
-				lv.add(store.Step{At: d.now(), By: store.ByGraft, Kind: store.StepDid, Text: "Graft started again; this stage runs again from its start."})
+				text := "Graft started again; this stage runs again from its start."
+				if r.LetGo != nil {
+					text = "Graft started again; it picks the run up where it stands."
+				}
+				lv.add(store.Step{At: d.now(), By: store.ByGraft, Kind: store.StepDid, Text: text})
 				d.flush(ctx, r, lv, true)
 			}
 			return

@@ -198,9 +198,21 @@ runs none, or the shared kind.
   Graft's sandbox actions, and the pod adapter its pods labelled
   `graft.request`. When a Graft takes the lead, and every five minutes
   after, `EndStrays` (`strays.go`) ends each one that no session of its
-  own holds (an open box, or a template's tests) and no waiting run keeps
-  suspended, once it has stood past `GRAFT_SANDBOX_IDLE`. A stopping Graft
-  waits for its workers, so their sessions shut their sandboxes first.
+  own holds (an open box, or a template's tests) and no request keeps
+  (suspended by a waiting run, or a build left going), once it has stood
+  past `GRAFT_SANDBOX_IDLE`. A stopping Graft waits for its workers, so
+  their sessions shut their sandboxes first, but a builder round's.
+- **A release never stops a build** (GRF-1005, `letgo.go`). The engine
+  runs a keyed prompt to its end with no caller connected, and keeps all
+  it prints in the key's run log beside its socket; `graft engine attach`
+  reads it on from any byte. A Graft that stops while a builder round
+  works lets go: it keeps on the request (`LetGo`) the sandbox, the
+  session, and the bytes it had read, and ends neither. The next Graft's
+  build finds the sandbox again (`desk.Rejoins`; the starter reads the run
+  and its address), gives it a session of its own, and reads the round on
+  from that byte, so each line is kept once. A sandbox that is gone, or a
+  request that moved to another stage, starts the stage again from the
+  work kept.
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's
@@ -214,8 +226,10 @@ background work: the workers, the sweeps, the declarations, and the
 heartbeats (`Store.Lead`). A copy that stops, or loses its connection,
 lets the lead go, and another takes it within seconds. A request a person
 and the sweep reach at once, on any copies, is held by a lock in the
-database (`Store.Hold`). A restart or a new lead loses no request: each
-stage runs again from its start.
+database (`Store.Hold`). A restart or a new lead loses no request: a
+builder round left going is picked up where it stands, and every other
+stage runs again from its start. So a release rolls with a surge: the new
+copy is ready before the old one lets go.
 
 ### The move from SQLite
 

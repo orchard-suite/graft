@@ -43,6 +43,10 @@ type Session struct {
 	// Private keeps the run's words out of its log: the log names each tool
 	// the agent called, never what the agent wrote or sent it (GRF-5014).
 	Private bool
+	// Attach takes up the key's run already in flight, from byte From of
+	// what it printed, rather than starting a prompt (GRF-1005).
+	Attach bool
+	From   int64
 }
 
 // FromRun says a run's spend is the runtime's own report of the run, as it

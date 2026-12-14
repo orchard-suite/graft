@@ -296,7 +296,7 @@ func (d *Desk) Run(ctx context.Context, id string) {
 		d.begin(ctx, r, stage)
 		err := steps[stage](ctx, r, f)
 		if ctx.Err() != nil {
-			// Shutting down: the stage runs again from its start.
+			d.stoppedByGraft(ctx, r, stage, f)
 			return
 		}
 		var back *backToAgent
@@ -533,4 +533,26 @@ func shortSHA(sha string) string {
 		return sha[:12]
 	}
 	return sha
+}
+
+// stoppedByGraft says, on the request's log, Graft's log, and its open
+// run, that Graft's own stop ended the stage, and what comes of it: the
+// stage runs again from its start, or its run goes on for the next Graft
+// (GRF-6011, GRF-1005).
+func (d *Desk) stoppedByGraft(ctx context.Context, r *store.Request, stage string, log io.Writer) {
+	ctx = context.WithoutCancel(ctx)
+	doing := stageWords[stage]
+	if doing == "" {
+		doing = stage
+	}
+	next := "the stage runs again from its start"
+	if r.LetGo != nil {
+		next = "its run goes on in its sandbox, and the next Graft picks it up"
+	}
+	fmt.Fprintf(log, "\n==== %s Graft stopped while %s; %s ====\n", d.now().UTC().Format(time.RFC3339), doing, next)
+	d.log.Info("Graft stopped a stage", "request", r.ID, "stage", stage, "left_going", r.LetGo != nil)
+	if lv := d.running(r.ID); lv != nil {
+		lv.add(store.Step{At: d.now(), By: store.ByGraft, Kind: store.StepDid, Text: "Graft stopped while " + doing + ", for a release or a restart; " + next + "."})
+		d.flush(ctx, r, lv, true)
+	}
 }

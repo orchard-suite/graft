@@ -314,6 +314,10 @@ type fakeRuntime struct {
 	// env is what the last prompt's agent was given besides the engine's
 	// own.
 	env map[string]string
+	// print is what a prompt's run prints, before its agent works; nil
+	// prints nothing. attaches are the bytes each run read on from.
+	print    func(s runtime.Session) string
+	attaches []int64
 }
 
 func (f *fakeRuntime) Tell(_ context.Context, key, words string) error {
@@ -334,8 +338,14 @@ func (f *fakeRuntime) Ask(_ context.Context, s runtime.Session) (string, runtime
 	return f.screen, f.used(s, nil), nil
 }
 
-func (f *fakeRuntime) Run(_ context.Context, s runtime.Session, _ io.Writer) (runtime.Usage, error) {
+func (f *fakeRuntime) Run(_ context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
 	f.mu.Lock()
+	if s.Attach {
+		f.attaches = append(f.attaches, s.From)
+	}
+	if f.print != nil {
+		_, _ = io.WriteString(out, f.print(s))
+	}
 	f.prompts = append(f.prompts, s.Key+"\n"+s.Prompt)
 	f.env = s.Env
 	if f.budgets == nil {

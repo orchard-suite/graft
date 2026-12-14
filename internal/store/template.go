@@ -151,10 +151,12 @@ func (s *Store) SetActs(ctx context.Context, id string, acts []Act) error {
 	return err
 }
 
-// SuspendedSandboxes names the sandbox runs that waiting runs keep
-// suspended (GRF-1002), so nothing ends one as a stray (GRF-1004).
-func (s *Store) SuspendedSandboxes(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.query(ctx, `SELECT doc->'work'->'suspended'->'held'->>'run' FROM requests WHERE doc->'work'->'suspended'->'held' ? 'run'`)
+// KeptSandboxes names the sandbox runs that requests keep: suspended by a
+// waiting run (GRF-1002), or running a build a stopping Graft let go of
+// (GRF-1005), so nothing ends one as a stray (GRF-1004).
+func (s *Store) KeptSandboxes(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.query(ctx, `SELECT doc->'work'->'suspended'->'held'->>'run' FROM requests WHERE doc->'work'->'suspended'->'held' ? 'run'
+UNION SELECT doc->'letGo'->'box'->>'run' FROM requests WHERE doc->'letGo'->'box' ? 'run'`)
 	if err != nil {
 		return nil, err
 	}

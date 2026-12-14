@@ -86,13 +86,16 @@ type agentReport struct {
 func (d *Desk) reportDir(r *store.Request) string { return filepath.Join(d.home(r), ReportDir) }
 
 // watchReport starts a new report folder for an agent run of the request's
-// open run, and reads it while the agent runs.
+// open run, and reads it while the agent runs. A run picked up where it
+// stood keeps the folder it writes.
 func (d *Desk) watchReport(ctx context.Context, r *store.Request) error {
 	lv := d.running(r.ID)
 	dir := d.reportDir(r)
 	ws := d.box(r).WS
-	if err := ws.Remove(ctx, dir); err != nil {
-		return err
+	if r.LetGo == nil {
+		if err := ws.Remove(ctx, dir); err != nil {
+			return err
+		}
 	}
 	for _, sub := range []string{ShotsDir, OutDir} {
 		if _, err := ws.Run(ctx, io.Discard, cmdMkdir(d.home(r), filepath.Join(dir, sub))); err != nil {

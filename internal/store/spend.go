@@ -29,17 +29,28 @@ const (
 	// CostStopped is what the runtime said the run had spent when it
 	// stopped it at its budget: the dollars, and nothing else.
 	CostStopped = "stopped"
-	// CostUnknown is a run the runtime reported nothing of: its spend is
-	// not known, and counts as nothing.
+	// CostGate is a run the runtime reported nothing of, priced from the
+	// calls the gate counted while it ran (GRF-6011).
+	CostGate = "gate"
+	// CostUnknown is a run neither the runtime nor the gate could price:
+	// its spend is not known, and counts as nothing.
 	CostUnknown = "unknown"
 )
 
-// How an agent run ended.
+// How an agent run ended (GRF-6011). Every end but done carries its
+// reason in words.
 const (
 	AgentDone    = "done"
 	AgentCapped  = "capped"
 	AgentTimeout = "timeout"
-	AgentFailed  = "failed"
+	// AgentStopped is a run Graft's own stop ended: a release or a restart.
+	AgentStopped = "stopped"
+	// AgentStoppedByPerson is a run a person stopped.
+	AgentStoppedByPerson = "stopped-by-person"
+	// AgentLost is a run whose sandbox stopped answering.
+	AgentLost = "lost"
+	// AgentFailed is the engine's own error, its words in the reason.
+	AgentFailed = "failed"
 )
 
 // AgentRun is one prompt Graft sent an agent runtime, and what the runtime
@@ -63,18 +74,32 @@ type AgentRun struct {
 	Session  string `json:"session,omitempty"`
 
 	Model string `json:"model,omitempty"`
-	// Cost says where CostUSD came from: CostReported, CostStopped, or
-	// CostUnknown.
-	Cost                string    `json:"cost"`
-	CostUSD             float64   `json:"costUsd"`
-	InputTokens         int       `json:"inputTokens,omitempty"`
-	OutputTokens        int       `json:"outputTokens,omitempty"`
-	CacheReadTokens     int       `json:"cacheReadTokens,omitempty"`
-	CacheCreationTokens int       `json:"cacheCreationTokens,omitempty"`
-	Turns               int       `json:"turns,omitempty"`
-	DurationMs          int64     `json:"durationMs"`
-	Outcome             string    `json:"outcome"`
-	At                  time.Time `json:"at"`
+	// Cost says where CostUSD came from: CostReported, CostStopped,
+	// CostGate, or CostUnknown.
+	Cost                string  `json:"cost"`
+	CostUSD             float64 `json:"costUsd"`
+	InputTokens         int     `json:"inputTokens,omitempty"`
+	OutputTokens        int     `json:"outputTokens,omitempty"`
+	CacheReadTokens     int     `json:"cacheReadTokens,omitempty"`
+	CacheCreationTokens int     `json:"cacheCreationTokens,omitempty"`
+	Turns               int     `json:"turns,omitempty"`
+	DurationMs          int64   `json:"durationMs"`
+	Outcome             string  `json:"outcome"`
+	// Why says, in words, why a run that is not done ended.
+	Why string `json:"why,omitempty"`
+	// Gate is what the gate counted of the run's model calls, whatever
+	// the runtime reported.
+	Gate *GateCount `json:"gate,omitempty"`
+	At   time.Time  `json:"at"`
+}
+
+// GateCount is what the gate counted of one agent run's model calls:
+// every call, those whose usage it could not read, and the tokens of the
+// rest.
+type GateCount struct {
+	Calls   int64 `json:"calls"`
+	Unknown int64 `json:"unknown,omitempty"`
+	Tokens
 }
 
 // AddAgentRun keeps one agent run, and gives it its id.

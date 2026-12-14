@@ -82,6 +82,7 @@ type Starter struct {
 var (
 	_ desk.Suspends = (*Starter)(nil)
 	_ desk.Strays   = (*Starter)(nil)
+	_ desk.Rejoins  = (*Starter)(nil)
 )
 
 // action is the job action a session's sandbox is a run of: Graft's own
@@ -226,7 +227,7 @@ func (s *Starter) box(ctx context.Context, id, address, token string) (*desk.Box
 	var lost atomic.Bool
 	watched := &watchedWorkspace{Client: ws, lost: &lost}
 	held := map[string]string{"run": id, "token": token}
-	return &desk.Box{WS: watched, RT: &claude.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Timed: true, Run: id, Close: func(ctx context.Context) {
+	return &desk.Box{WS: watched, RT: &claude.Remote{In: watched, Scratch: s.WorkDir}, Address: ip, Held: held, Timed: true, Run: id, Lost: lost.Load, Close: func(ctx context.Context) {
 		summary := "the session ended"
 		if lost.Load() {
 			summary = "the sandbox stopped answering"
@@ -389,6 +390,33 @@ func (s *Starter) Resume(ctx context.Context, f desk.BoxFor, held map[string]str
 		return nil, err
 	}
 	s.Log.Info("sandbox resumed", "run", id, "stage", f.Stage)
+	return box, nil
+}
+
+// Rejoin answers the box of a sandbox whose run still runs, as a stopping
+// Graft left it (GRF-1005): at the address the run reports now, with the
+// token its workspace already holds. A run that ended has no sandbox.
+func (s *Starter) Rejoin(ctx context.Context, f desk.BoxFor, held map[string]string) (*desk.Box, error) {
+	id, token := held["run"], held["token"]
+	if id == "" || token == "" {
+		return nil, errors.New("no sandbox run to rejoin")
+	}
+	run, err := s.Runs.SandboxRun(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if run.Over() || run.Sandbox == "suspended" {
+		return nil, fmt.Errorf("the sandbox's run is %s, not running", run.State)
+	}
+	address, err := s.await(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	box, err := s.box(ctx, id, address, token)
+	if err != nil {
+		return nil, err
+	}
+	s.Log.Info("sandbox rejoined", "run", id, "stage", f.Stage)
 	return box, nil
 }
 

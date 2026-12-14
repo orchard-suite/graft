@@ -429,12 +429,15 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 		if err := d.holdBudget(ctx, store.TemplateRequest(t.Name), s.Budget); err != nil {
 			return fail(err)
 		}
+		before := d.gateCounted(ctx, store.TemplateRequest(t.Name))
 		use, runErr := box.RT.Run(ctx, s, io.Discard)
 		if spent := d.releaseBudget(ctx, store.TemplateRequest(t.Name)); spent != "" {
 			runErr = runtime.ErrBudget
 		}
 		_ = box.RT.Stop(context.WithoutCancel(ctx), s.Key)
-		a := agentRunOf(store.TemplateRequest(t.Name), agentPart{stage: store.SpendWork, round: t.Version, try: i + 1}, s, use, runErr)
+		outcome, why := agentEnd(ctx, box, runErr)
+		a := agentRunOf(store.TemplateRequest(t.Name), agentPart{stage: store.SpendWork, round: t.Version, try: i + 1}, s, use, outcome, why)
+		d.byGate(context.WithoutCancel(ctx), &a, before, d.gateCounted(ctx, store.TemplateRequest(t.Name)))
 		if err := d.store.AddAgentRun(context.WithoutCancel(ctx), &a); err != nil {
 			d.log.Error("agent run not kept", "template", t.Key(), "error", err)
 		}

@@ -83,9 +83,9 @@ func (d *Desk) EndStrays(ctx context.Context) int {
 	if len(standing) == 0 {
 		return 0
 	}
-	kept, err := d.store.SuspendedSandboxes(ctx)
+	kept, err := d.store.KeptSandboxes(ctx)
 	if err != nil {
-		d.log.Warn("suspended sandboxes not read; ending none this pass", "error", err)
+		d.log.Warn("kept sandboxes not read; ending none this pass", "error", err)
 		return 0
 	}
 	held := d.held()
