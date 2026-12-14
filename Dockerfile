@@ -51,7 +51,7 @@ ARG PYTHON_PPTX_VERSION=1.0.2
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git bash make jq unzip xz-utils tini \
+      ca-certificates curl git bash make jq unzip xz-utils zstd tini \
       python3 python3-pip python3-docx python3-openpyxl pandoc \
       poppler-utils tesseract-ocr openssh-client \
  && rm -rf /var/lib/apt/lists/* \

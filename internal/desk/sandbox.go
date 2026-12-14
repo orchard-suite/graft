@@ -77,7 +77,15 @@ type BoxFor struct {
 	// scratch template, with no network, no engine, and no secret, on no
 	// catalog entry. A service that cannot start one refuses it.
 	Scratch bool
+	// Warm is a repository's warm build (GRF-1006): a sandbox from the
+	// estate's warm template, the one that may write the warm archives.
+	// It runs no agent and holds no secret. A service that cannot start
+	// one refuses it.
+	Warm bool
 }
+
+// ErrNoWarm is a warm build's sandbox asked of a service that starts none.
+var ErrNoWarm = errors.New("this Graft's sandboxes cannot start a warm build: it needs the starter kind and GRAFT_SANDBOX_WARM_TEMPLATE")
 
 // ErrNoScratch is a scratch sandbox asked of a service that starts none.
 var ErrNoScratch = errors.New("this Graft's sandboxes cannot start a scratch computer: it needs the starter kind and GRAFT_SANDBOX_SCRATCH_TEMPLATE")

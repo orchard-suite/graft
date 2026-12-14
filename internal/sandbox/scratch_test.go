@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/desk"
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/shell"
 )
 
@@ -81,5 +82,36 @@ func TestASeatsComputerStartsFromItsOwnImageWhereOneIsNamed(t *testing.T) {
 		if got := f.declared[len(f.declared)-1].Image; got != want {
 			t.Errorf("a seat's computer starts from %q, want %q", got, want)
 		}
+	}
+}
+
+func TestAWarmBuildRunsFromTheOneTemplateThatWritesTheArchives(t *testing.T) {
+	s, f := newStarter(t)
+	if _, err := s.Open(context.Background(), desk.BoxFor{Request: "warm-acme-api", Stage: "warm", Entity: "repository:acme-api", For: "graft@example.com", Warm: true}); !errors.Is(err, desk.ErrNoWarm) {
+		t.Fatalf("a warm build with no warm template: %v", err)
+	}
+	s.Warm = "graft-warm"
+	if err := s.Declare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var warm *hub.SandboxAction
+	for i, a := range f.declared {
+		if a.ID == "graft_acme_sandbox_warm" {
+			warm = &f.declared[i]
+		}
+	}
+	if warm == nil || warm.Template != "graft-warm" || warm.Image != "registry.example.com/graft:10" || warm.Blueprints[0] != "repository" {
+		t.Fatalf("declared %+v", f.declared)
+	}
+	box, err := s.Open(context.Background(), desk.BoxFor{Request: "warm-acme-api", Stage: "warm", Entity: "repository:acme-api", For: "graft@example.com", Warm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer box.Close(context.Background())
+	if got := f.asked[len(f.asked)-1]; got != "graft_acme_sandbox_warm repository:acme-api graft@example.com warm-acme-api warm" {
+		t.Errorf("asked %s", got)
+	}
+	if got := s.actions(); got[len(got)-1] != "graft_acme_sandbox_warm" {
+		t.Errorf("the stray sweep reads %v", got)
 	}
 }

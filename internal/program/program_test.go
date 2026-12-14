@@ -435,6 +435,31 @@ func TestARepositoryNamesItsOwnCheck(t *testing.T) {
 	}
 }
 
+func TestARepositoryNamesItsWarmBuild(t *testing.T) {
+	p := parse(t, sample)
+	f, err := p.ParseRepoFile([]byte("warm: {run: [make, warm], keep: [target, web/node_modules]}\n"))
+	if err != nil || f.Warm == nil || strings.Join(f.Warm.Run, " ") != "make warm" || strings.Join(f.Warm.Keep, " ") != "target web/node_modules" {
+		t.Fatalf("warm: %+v %v", f.Warm, err)
+	}
+	if f, err := p.ParseRepoFile([]byte("check: [make, check]\n")); err != nil || f.Warm != nil {
+		t.Errorf("no warm: %+v %v", f, err)
+	}
+	for _, bad := range []string{
+		"warm: {keep: [target]}\n",
+		"warm: {run: [make, \"\"], keep: [target]}\n",
+		"warm: {run: [make, warm]}\n",
+		"warm: {run: [make, warm], keep: [/etc]}\n",
+		"warm: {run: [make, warm], keep: [../other]}\n",
+		"warm: {run: [make, warm], keep: [.git/objects]}\n",
+		"warm: {run: [make, warm], keep: [.]}\n",
+		"warm: {run: [make, warm], keep: [target], cache: true}\n",
+	} {
+		if _, err := p.ParseRepoFile([]byte(bad)); err == nil {
+			t.Errorf("a bad warm was taken: %s", bad)
+		}
+	}
+}
+
 func TestTheProgramNamesTheKindsItTakesHandedItemsFromAndTheirLanes(t *testing.T) {
 	p, err := Parse([]byte(sample + "items:\n- { kind: work, repository: ACME/API, lanes: { doing: developer, review: user } }\n"))
 	if err != nil {

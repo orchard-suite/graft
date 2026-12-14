@@ -968,6 +968,9 @@ tools declared before stay.
 ```yaml
 runbooks: docs/runbooks/
 check: [make, check]      # the repository's own verify command, as argv
+warm:                     # what Graft builds on main so each run starts warm
+  run: [make, warm]
+  keep: [target, web/node_modules]
 tools:
 - id: queue-depth
   title: Queue depth
@@ -992,6 +995,27 @@ runs it on what was built, and a small fix's new test must fail it on the
 code as it was. Left out, it is `make check` where the root Makefile has
 that target, and the gate runs none otherwise. Give it in a repository
 with no such target, or the gate checks only the tree and the commits.
+
+`warm` is the repository's warm build (GRF-1006). Where Graft has
+`GRAFT_WARM_DIR`, the copy that leads checks every five minutes for a
+newer release on main (the newest tag main reaches, or main itself where
+it has none). For one with no warm build yet, it clones that commit in a
+sandbox of the warm template, the only one that may write the warm
+volume, runs `run` at the clone's root, and keeps the `keep` paths that
+exist as one archive per commit and toolchain. The toolchain is the
+sandbox's compilers and runtimes, so a new image starts new archives.
+Each warm build starts from the one before it, so it builds only what
+changed. Graft keeps `GRAFT_WARM_KEEP` archives per repository and
+deletes the rest.
+
+Each run's clone unpacks the newest archive at or before its base, built
+with its own toolchain. Build tools judge a file by its time, so every
+tracked file is then dated 2000-01-01 and the files that changed since
+the archive's commit are touched: only those are newer than what the
+warm build left, and only those are rebuilt. The run's log says which
+build it started from, or that it had none, in which case it builds from
+nothing and Graft builds main warm for the next one. A run never writes
+the archives: the warm volume is read-only in every other sandbox.
 
 ## What the admin sets in the hub
 
@@ -1298,6 +1322,10 @@ approvers let in (GRF-2008).
 | `GRAFT_BUILD_TURNS` | `400` | Model turns per builder round |
 | `GRAFT_RUN_CEILING` | `4h` | The most time a person may give one agent run, all its time added up |
 | `GRAFT_QUIET_AFTER` | `10m` | How long a run may go with no event, and almost no CPU, before it is quiet |
+| `GRAFT_WARM_DIR` | | Where the warm archives sit inside every sandbox (GRF-1006). Unset, Graft makes no warm build |
+| `GRAFT_SANDBOX_WARM_TEMPLATE` | | With `starter` and `GRAFT_WARM_DIR`: the starter's template a warm build runs in, the only one that mounts the warm volume to write |
+| `GRAFT_WARM_KEEP` | `3` | How many warm archives each repository keeps |
+| `GRAFT_WARM_LIMIT` | `90m` | How long one warm build may run |
 | `GRAFT_BUILD_ROUNDS` | `3` | Builder rounds before the request is filed, or taken back out once it has landed |
 | `GRAFT_PIPELINE_WAIT` | `30m` | How long to wait for a landed commit's pipeline |
 | `GRAFT_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the requests' metrics. Unset, none are sent |
@@ -1366,7 +1394,9 @@ sandbox.
   backend of `GRAFT_SANDBOX_STARTER` (GRF-6010). With
   `GRAFT_SANDBOX_SCRATCH_TEMPLATE`, a third, global one,
   `graft_<program>_sandbox_scratch`, for Sprout seats' computers
-  (GRF-1004). The second reads the
+  (GRF-1004). With `GRAFT_SANDBOX_WARM_TEMPLATE`, one more,
+  `graft_<program>_sandbox_warm`, for each repository's warm build, on
+  the repositories' blueprint (GRF-1006). The second reads the
   starter's template and the image from the template's entry, in the
   fields `sandbox` and `sandbox_image`, which only Graft's source writes
   and nobody may change by hand (ORY-4005). Give each action access that
@@ -1716,6 +1746,14 @@ Four watch the agent runs working (GRF-6011), with no run in any label:
 | `graft.runs.quiet` | Of those, the ones that are quiet: no event past `GRAFT_QUIET_AFTER`, and waiting on nothing or on a command that uses almost no CPU |
 | `graft.runs.quietened` | A count of the times a run was found quiet |
 | `graft.runs.first_event` | Seconds from an agent run's start to its first event, by `stage` |
+
+Three count the warm builds (GRF-1006), with no repository in any label:
+
+| Metric | Counts |
+|---|---|
+| `graft.warm.builds` | Warm builds of main, by `outcome` (`kept`, `failed`) |
+| `graft.warm.starts` | Run clones seeded, by `outcome`: `warm` from a warm build, `cold` with none, `failed` where reading or unpacking one failed |
+| `graft.warm.unpack` | Seconds a run's clone took to unpack its warm build and date its files |
 
 One counts what live sessions asked of the gate (ORC-0063):
 

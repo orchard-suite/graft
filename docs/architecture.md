@@ -221,6 +221,13 @@ runs none, or the shared kind.
   computer of every run working (`runtime.Loads`) and marks one quiet on
   its item; a person stops one run, or moves its time limit
   (`runtime.Extends`).
+- **A run starts warm** (GRF-1006, `warm.go`). Where a repository names
+  a warm build, the leader builds main's newest release in a sandbox of
+  the warm template, the only one that writes the warm volume, and keeps
+  its outputs as one archive per commit and toolchain (`warm_builds`). A
+  run's seed unpacks the newest archive at or before its base and dates
+  every tracked file older than the build, touching only what changed
+  since, so the run rebuilds only that.
 - **`shared`: one pod for everything.** The engine and the workspace are
   containers beside Graft. Each session has its own directory there,
   removed when the session ends. One agent could read another session's

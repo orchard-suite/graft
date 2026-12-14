@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -133,6 +134,16 @@ type Config struct {
 	// SandboxScratchImage is the image a seat's computer starts from, such
 	// as Graft's lean runtime base (ORC-0075); empty is SandboxImage.
 	SandboxScratchImage string
+	// SandboxWarmTemplate is the starter's template a repository's warm
+	// build runs in: the one sandbox that mounts the warm archives to
+	// write (GRF-1006).
+	SandboxWarmTemplate string
+	// WarmDir is where the warm archives sit inside every sandbox; empty
+	// makes no warm build. WarmKeep is how many each repository keeps, and
+	// WarmLimit how long one warm build may run.
+	WarmDir   string
+	WarmKeep  int
+	WarmLimit time.Duration
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -260,6 +271,8 @@ func FromEnv() (Config, error) {
 		SandboxImage:           os.Getenv("GRAFT_SANDBOX_IMAGE"),
 		SandboxScratchTemplate: os.Getenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE"),
 		SandboxScratchImage:    os.Getenv("GRAFT_SANDBOX_SCRATCH_IMAGE"),
+		SandboxWarmTemplate:    os.Getenv("GRAFT_SANDBOX_WARM_TEMPLATE"),
+		WarmDir:                os.Getenv("GRAFT_WARM_DIR"),
 		GitHubAppID:            os.Getenv("GRAFT_GITHUB_APP_ID"),
 		GitHubAppKeyFile:       os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
 		ForgeTokenFile:         os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
@@ -311,6 +324,12 @@ func FromEnv() (Config, error) {
 		return c, err
 	}
 	if c.QuietAfter, err = durationEnv("GRAFT_QUIET_AFTER", 10*time.Minute); err != nil {
+		return c, err
+	}
+	if c.WarmKeep, err = intEnv("GRAFT_WARM_KEEP", 3); err != nil {
+		return c, err
+	}
+	if c.WarmLimit, err = durationEnv("GRAFT_WARM_LIMIT", 90*time.Minute); err != nil {
 		return c, err
 	}
 	if c.PipelineWait, err = durationEnv("GRAFT_PIPELINE_WAIT", 30*time.Minute); err != nil {
@@ -461,6 +480,18 @@ func (c Config) check() error {
 	}
 	if c.SandboxScratchTemplate != "" && (c.Sandbox != SandboxStarter || c.SeatEngine == "") {
 		return fmt.Errorf("GRAFT_SANDBOX_SCRATCH_TEMPLATE gives Sprout's seats a computer: it needs GRAFT_SANDBOX=%s and GRAFT_SEAT_ENGINE", SandboxStarter)
+	}
+	if c.WarmDir != "" && !path.IsAbs(c.WarmDir) {
+		return fmt.Errorf("GRAFT_WARM_DIR %q: want an absolute path", c.WarmDir)
+	}
+	if c.WarmDir != "" && c.WarmKeep < 1 {
+		return fmt.Errorf("GRAFT_WARM_KEEP %d: keep at least one warm build", c.WarmKeep)
+	}
+	if c.WarmDir != "" && c.Sandbox == SandboxKubernetes {
+		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds, which need GRAFT_SANDBOX=%s or %s", SandboxStarter, SandboxShared)
+	}
+	if c.WarmDir != "" && c.Sandbox == SandboxStarter && c.SandboxWarmTemplate == "" {
+		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds: GRAFT_SANDBOX_WARM_TEMPLATE names the one template that may write them")
 	}
 	switch c.Sandbox {
 	case SandboxShared:

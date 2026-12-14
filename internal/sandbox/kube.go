@@ -327,6 +327,9 @@ func (k *Kubernetes) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error)
 		// Its pods reach the gate and their template's hosts: none has no network.
 		return nil, desk.ErrNoScratch
 	}
+	if f.Warm {
+		return nil, desk.ErrNoWarm
+	}
 	name := podName(f)
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

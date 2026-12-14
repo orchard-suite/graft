@@ -209,3 +209,33 @@ func TestASeatsComputerNeedsTheStarterAndTheSeatsEngine(t *testing.T) {
 		})
 	}
 }
+
+func TestAWarmBuildNeedsTheTemplateThatWritesIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sandbox, template, dir, keep string
+		ok                           bool
+	}{
+		"the starter and its template": {sandbox: SandboxStarter, template: "graft-warm", dir: "/warm", ok: true},
+		"the starter with no template": {sandbox: SandboxStarter, dir: "/warm"},
+		"one shared sandbox":           {sandbox: SandboxShared, dir: "/warm", ok: true},
+		"no warm build":                {sandbox: SandboxStarter, ok: true},
+		"a relative folder":            {sandbox: SandboxShared, dir: "warm"},
+		"none kept":                    {sandbox: SandboxShared, dir: "/warm", keep: "0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set(t)
+			t.Setenv("GRAFT_SANDBOX", tc.sandbox)
+			t.Setenv("GRAFT_SANDBOX_STARTER", "job-starter")
+			t.Setenv("GRAFT_SANDBOX_IMAGE", "registry.example.com/graft:18")
+			t.Setenv("GRAFT_SANDBOX_WARM_TEMPLATE", tc.template)
+			t.Setenv("GRAFT_WARM_DIR", tc.dir)
+			if tc.keep != "" {
+				t.Setenv("GRAFT_WARM_KEEP", tc.keep)
+			}
+			c, err := FromEnv()
+			if tc.ok != (err == nil) || (tc.ok && (c.WarmKeep != 3 || c.WarmLimit != 90*time.Minute)) {
+				t.Fatalf("%+v: %v", c, err)
+			}
+		})
+	}
+}

@@ -142,6 +142,7 @@ func (d *Desk) seed(ctx context.Context, r *store.Request, log io.Writer) error 
 			return err
 		}
 	}
+	d.startWarm(ctx, r, log)
 	return nil
 }
 

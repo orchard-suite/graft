@@ -284,6 +284,18 @@ CREATE TABLE live_acts (
   event TEXT NOT NULL
 );
 CREATE INDEX run_events_request ON run_events (request, id);`,
+	// Each repository's warm builds of main (GRF-1006): the commit and the
+	// toolchain it was built with, and its archive on the warm volume.
+	`CREATE TABLE warm_builds (
+  repo TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  toolchain TEXT NOT NULL,
+  archive TEXT NOT NULL,
+  bytes BIGINT NOT NULL,
+  seconds DOUBLE PRECISION NOT NULL,
+  made_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (repo, sha, toolchain)
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

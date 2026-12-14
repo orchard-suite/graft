@@ -66,6 +66,9 @@ type Starter struct {
 	// ScratchImage is the image a seat's computer starts from; empty is
 	// Image.
 	ScratchImage string
+	// Warm is the starter's template a repository's warm build starts
+	// from (GRF-1006); empty starts none.
+	Warm string
 	// StartWait is how long a sandbox may take to be ready.
 	StartWait time.Duration
 	// Lives is the longest one of Graft's own sessions may live.
@@ -92,6 +95,9 @@ func (s *Starter) action(f desk.BoxFor) string {
 	if f.Scratch {
 		return s.Prog.ScratchSandboxAction()
 	}
+	if f.Warm {
+		return s.Prog.WarmSandboxAction()
+	}
 	if f.Template == "" {
 		return s.Prog.SandboxAction()
 	}
@@ -103,6 +109,9 @@ func (s *Starter) actions() []string {
 	out := []string{s.Prog.SandboxAction(), s.Prog.AgentSandboxAction()}
 	if s.Scratch != "" {
 		out = append(out, s.Prog.ScratchSandboxAction())
+	}
+	if s.Warm != "" {
+		out = append(out, s.Prog.WarmSandboxAction())
 	}
 	return out
 }
@@ -145,6 +154,15 @@ func (s *Starter) Declare(ctx context.Context) error {
 		Description: "One sandbox for one of Graft's agent sessions on a repository, which Graft asks for as itself, drives, and ends. It holds no credential.",
 		Blueprints:  bps, Starter: s.Source, Template: s.Template, Image: s.Image, Ceiling: s.Lives}); err != nil {
 		return err
+	}
+	// A repository's warm build runs on its entry, from the one template
+	// that may write the warm archives (GRF-1006).
+	if s.Warm != "" {
+		if err := s.Runs.DeclareSandbox(ctx, hub.SandboxAction{ID: s.Prog.WarmSandboxAction(), Title: fmt.Sprintf("Graft %s: a repository's warm build", s.Prog.Name),
+			Description: "One sandbox that builds a repository's main and keeps what it leaves, so every run on the repository starts warm. It runs no agent and holds no credential.",
+			Blueprints:  bps, Starter: s.Source, Template: s.Warm, Image: s.Image, Ceiling: s.Lives}); err != nil {
+			return err
+		}
 	}
 	// Every agent template's sandbox is a run of one action, on the
 	// template's entry, which names the starter's template and the image in
@@ -289,6 +307,8 @@ func (s *Starter) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
 	switch {
 	case f.Scratch && s.Scratch == "":
 		return nil, desk.ErrNoScratch
+	case f.Warm && s.Warm == "":
+		return nil, desk.ErrNoWarm
 	case f.Scratch && (f.Entity != "" || f.Secret != "" || len(f.Reach) > 0):
 		// A seat's computer is on no entry and holds nothing of the seat's.
 		return nil, errors.New("a scratch sandbox is on no entity, and is handed no secret and no reach")

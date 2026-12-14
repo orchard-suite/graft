@@ -901,6 +901,13 @@ func (p *Program) SandboxAction() string {
 	return "graft_" + under(p.Name) + "_sandbox"
 }
 
+// WarmSandboxAction is the job action a repository's warm build is a run
+// of (GRF-1006): on the repository's entry, from the starter's warm
+// template, the one sandbox that may write the warm archives.
+func (p *Program) WarmSandboxAction() string {
+	return "graft_" + under(p.Name) + "_sandbox_warm"
+}
+
 // AgentSandboxAction is the one job action every agent template's sandbox
 // is a run of, on the template's entry, which says the starter's template
 // and the image (GRF-6010). An admin gives it access once.
@@ -1049,6 +1056,18 @@ type RepoFile struct {
 	// has that target, and nothing otherwise.
 	Check []string `yaml:"check"`
 	Tools []Tool   `yaml:"tools"`
+	// Warm is the repository's warm build (GRF-1006): what Graft builds
+	// on main so a run starts from it. Nil builds none.
+	Warm *Warm `yaml:"warm"`
+}
+
+// Warm is a repository's warm build: the command that builds what a run
+// needs, and the paths it leaves that a run starts with.
+type Warm struct {
+	// Run is the command, as argv, run at the clone's root.
+	Run []string `yaml:"run"`
+	// Keep are the paths, inside the repository, kept as the archive.
+	Keep []string `yaml:"keep"`
 }
 
 // Tool is one tool a repository declares: a command a hub runner runs
@@ -1093,6 +1112,9 @@ func (p *Program) ParseRepoFile(raw []byte) (*RepoFile, error) {
 			return nil, fmt.Errorf("check: every word of the command is filled in")
 		}
 	}
+	if err := f.Warm.check(); err != nil {
+		return nil, fmt.Errorf("warm: %w", err)
+	}
 	seen := map[string]bool{}
 	for _, t := range f.Tools {
 		if !slug.MatchString(t.ID) {
@@ -1131,4 +1153,30 @@ func (p *Program) ParseRepoFile(raw []byte) (*RepoFile, error) {
 		}
 	}
 	return &f, nil
+}
+
+// check refuses a warm build with no command, or a path to keep that is
+// not inside the repository.
+func (w *Warm) check() error {
+	if w == nil {
+		return nil
+	}
+	if len(w.Run) == 0 {
+		return fmt.Errorf("run: give the command that builds main")
+	}
+	for _, a := range w.Run {
+		if strings.TrimSpace(a) == "" {
+			return fmt.Errorf("run: every word of the command is filled in")
+		}
+	}
+	if len(w.Keep) == 0 {
+		return fmt.Errorf("keep: give the paths the build leaves that a run starts with")
+	}
+	for _, k := range w.Keep {
+		clean := path.Clean(k)
+		if k == "" || path.IsAbs(k) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean == ".git" || strings.HasPrefix(clean, ".git/") {
+			return fmt.Errorf("keep %q is not a path inside the repository", k)
+		}
+	}
+	return nil
 }

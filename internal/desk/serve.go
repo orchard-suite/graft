@@ -304,6 +304,7 @@ func (d *Desk) Serve(ctx context.Context) {
 	d.EndStrays(ctx)
 	d.SyncAllTools(ctx)
 	d.keepTemplatesAside(ctx)
+	d.WarmAll(ctx)
 	d.expire(ctx)
 	// A worker's session shuts its sandbox as it ends: Serve returns only
 	// once each has (GRF-1004).
@@ -324,6 +325,7 @@ func (d *Desk) Serve(ctx context.Context) {
 			d.EndStrays(ctx)
 			d.SyncAllTools(ctx)
 			d.keepTemplatesAside(ctx)
+			d.WarmAll(ctx)
 		case <-tidy.C:
 			d.expire(ctx)
 		case <-watch.C:
