@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.14.0](https://github.com/orchard-suite/graft/compare/v18.13.0...v18.14.0) (2026-12-14)
+
+### Features
+
+* **graft:** keep and watch every run ([13c9c92](https://github.com/orchard-suite/graft/commit/13c9c92d138f3801a2d1eefc8bea5685927452a1))
+
 ## [18.13.0](https://github.com/orchard-suite/graft/compare/v18.12.0...v18.13.0) (2026-12-14)
 
 ### Features
