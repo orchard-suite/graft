@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.12.0](https://github.com/orchard-suite/graft/compare/v18.11.2...v18.12.0) (2026-12-14)
+
+### Features
+
+* **graft:** run each sprout chat in its own sandbox ([b2d4df6](https://github.com/orchard-suite/graft/commit/b2d4df6502d46492edfb6a1ec739d206d65a13d2))
+
 ## [18.11.2](https://github.com/orchard-suite/graft/compare/v18.11.1...v18.11.2) (2026-12-14)
 
 ### Bug Fixes
