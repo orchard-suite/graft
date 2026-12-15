@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.4.2](https://github.com/orchard-suite/graft/compare/v19.4.1...v19.4.2) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** unpack kept files in any sandbox ([5358372](https://github.com/orchard-suite/graft/commit/5358372cbdfa9efce96f64d8380ad4065151fc37))
+
 ## [19.4.1](https://github.com/orchard-suite/graft/compare/v19.4.0...v19.4.1) (2026-12-15)
 
 ### Bug Fixes
