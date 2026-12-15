@@ -1903,8 +1903,9 @@ and, once a plan was asked about, where it is decided and how it was: by
 whom, when, and with what note. Three kinds of reader see a request
 (GRF-2003, GRF-2011):
 
-- **The person who asked** sees their own, by its link, and may retry or
-  withdraw it there.
+- **The person who asked** sees their own, by its link. They retry or
+  withdraw it on its item in Vantage, never here: a person's door is
+  Vantage (ORC-0077), and this page is Graft's admins'.
 - **Who runs the program**, anyone holding a lane above the lowest, reads
   every request and every template's run, on the floor and in full: the
   verdict, the plan, each run and what its agents spent, and links to the
@@ -2052,9 +2053,11 @@ To retry, the person who asked, as often as they like, or one of the
 request's approvers (the repository's `approvers`, else the program's, as
 the hub judges them at that moment):
 
-- writes exactly `/graft retry` on the request's ticket, or
-- opens the request on Graft's page and presses **Retry**
-  (`POST /api/requests/{id}/retry`).
+- presses **Try again** on the failed run on its item in Vantage, or
+- writes exactly `/graft retry` on the request's ticket.
+
+An admin may also press **Retry** on the request's sheet on Graft's page
+(`POST /api/requests/{id}/retry`).
 
 An agent tries again only as its lane's `retries` say (GRF-2008):
 
@@ -2078,8 +2081,9 @@ the lane's `retries.waits` (seven days when unset) ends the request
 to ask again. The person who asked or an approver may still retry it.
 
 **Withdraw.** The person who asked ends their own request with
-`/graft withdraw` on its ticket or **Withdraw** on Graft's page
-(`POST /api/requests/{id}/withdraw`), while it waits for someone. It ends
+**Withdraw** on its failed run on the item, or `/graft withdraw` on its
+ticket (an admin: **Withdraw** on Graft's page,
+`POST /api/requests/{id}/withdraw`), while it waits for someone. It ends
 `declined`, and every run of it that waits in the hub is withdrawn.
 
 A request that ended `failed` before Graft kept the stage that failed is
