@@ -34,19 +34,23 @@ type RunnerStart struct {
 	Dir string `json:"dir"`
 	// IdleSeconds ends a session no turn ran in for this long; 0 never.
 	IdleSeconds int `json:"idleSeconds,omitempty"`
+	// Token is the conversation's secret: Claude Code presents it to the
+	// gate, at the address the engine was given.
+	Token string `json:"token,omitempty"`
 }
 
 // Runner runs a conversation's runner on this engine, with the contract's
 // commands from in and its frames to out, until in ends.
 func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
-	if s.Person == "" || s.Dir == "" {
-		return ErrLaunch("a runner names its person and its folder")
+	if s.Person == "" || s.Dir == "" || s.Token == "" {
+		return ErrLaunch("a runner names its person, its folder, and its secret")
 	}
+	vars, _ := env(Request{Token: s.Token})
 	h := &host.Host{
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: filepath.Join(e.Dir, "runner")},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars},
 	}
 	return h.Serve(in, out)
 }
