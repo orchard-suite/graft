@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.2.3](https://github.com/orchard-suite/graft/compare/v19.2.2...v19.2.3) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** keep a change's commits through a restart ([1206ba5](https://github.com/orchard-suite/graft/commit/1206ba5f03754dbf7deb56cf184ed596508f9500))
+
 ## [19.2.2](https://github.com/orchard-suite/graft/compare/v19.2.1...v19.2.2) (2026-12-15)
 
 ### Bug Fixes
