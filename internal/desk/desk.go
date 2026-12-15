@@ -514,11 +514,16 @@ func firstLine(s string) string {
 	return s
 }
 
-// clip cuts s to at most n bytes at a rune boundary.
+// clip cuts s to at most n bytes, the ellipsis it ends with included, at a
+// rune boundary.
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
+	if n < len("...") {
+		return "..."[:max(n, 0)]
+	}
+	n -= len("...")
 	for n > 0 && s[n]&0xC0 == 0x80 {
 		n--
 	}

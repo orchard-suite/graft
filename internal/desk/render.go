@@ -8,6 +8,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/sweep"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // What a run's comment holds at most. The forges cap a comment (GitHub at
@@ -15,7 +16,7 @@ import (
 const (
 	commentMax = 60000
 	shownSteps = 60
-	stepMax    = 300
+	stepMax    = vantage.StepTextMax
 	detailMax  = 1500
 )
 

@@ -36,6 +36,10 @@ const NoteMax = 4000
 // longer account goes on the item as a file.
 const RunTextMax = 400
 
+// StepTextMax is the longest step, link, or proof line a run's event may
+// carry on the hub.
+const StepTextMax = 300
+
 // Tracker is a Vantage hub, as Graft uses it. An item is named by its key,
 // such as WORK-12.
 type Tracker interface {

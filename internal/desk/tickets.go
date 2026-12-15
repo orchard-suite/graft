@@ -140,7 +140,7 @@ func (t *itemTicket) write(ctx context.Context, r *store.Request, body string) (
 			return store.RunNote{}, err
 		}
 		more := fmt.Sprintf("\n\nThe whole note is the file `%s` on this item.", name)
-		text = clip(body, vantage.NoteMax-len(more)-4) + more
+		text = clip(body, vantage.NoteMax-len(more)) + more
 	}
 	if err := t.d.tracker(r).Note(ctx, r.Ticket.Item, text); err != nil {
 		return store.RunNote{}, err

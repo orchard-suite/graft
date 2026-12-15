@@ -493,6 +493,10 @@ func (f *Fake) Report(_ context.Context, key, id string, e RunEvent) error {
 		f.mu.Unlock()
 		return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 400, Body: fmt.Sprintf("summary: at most %d characters", RunTextMax)}
 	}
+	if e.Event == RunStepped && len(e.Step) > StepTextMax {
+		f.mu.Unlock()
+		return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 400, Body: fmt.Sprintf("step: at most %d characters", StepTextMax)}
+	}
 	if e.Event == RunEnded && e.Report != "" && !slices.Contains(e.Files, e.Report) {
 		f.mu.Unlock()
 		return &Error{Method: "POST", Path: "/items/" + key + "/runs", Status: 400, Body: fmt.Sprintf("report names %s, which is not one of the run's files", e.Report)}

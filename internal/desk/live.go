@@ -2,7 +2,9 @@ package desk
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +46,9 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 	}
 	for lv.run.Stepped < len(lv.run.Steps) {
 		i := lv.run.Stepped
-		if err := tr.Report(ctx, key, id+":step:"+strconv.Itoa(i), stepOf(id, lv.run.Steps[i])); err != nil {
+		if err := tr.Report(ctx, key, id+":step:"+strconv.Itoa(i), stepOf(id, lv.run.Steps[i])); refused(err) {
+			d.log.Error("run's step refused by the hub, and passed over", "request", lv.request, "run", lv.run.N, "step", i, "error", err)
+		} else if err != nil {
 			d.log.Warn("run's step not reported on its item", "request", lv.request, "run", lv.run.N, "step", i, "error", err)
 			return false
 		}
@@ -55,7 +59,9 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 			d.log.Warn("run's whole account not kept on its item", "request", lv.request, "run", lv.run.N, "error", err)
 			return false
 		}
-		if err := tr.Report(ctx, key, id+":ended", *lv.end); err != nil {
+		if err := tr.Report(ctx, key, id+":ended", *lv.end); refused(err) {
+			d.log.Error("run's end refused by the hub, and passed over", "request", lv.request, "run", lv.run.N, "error", err)
+		} else if err != nil {
 			d.log.Warn("run's end not reported on its item", "request", lv.request, "run", lv.run.N, "error", err)
 			return false
 		}
@@ -63,6 +69,14 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 		d.log.Info("run's end reported on its item", "request", lv.request, "run", lv.run.N, "outcome", lv.end.Outcome)
 	}
 	return true
+}
+
+// refused says the hub turned an event down for its shape: sent again as it
+// is, it is turned down again, so it must not hold back the run's later
+// events.
+func refused(err error) bool {
+	var e *vantage.Error
+	return errors.As(err, &e) && (e.Status == http.StatusBadRequest || e.Status == http.StatusUnprocessableEntity)
 }
 
 // fitEnd keeps a run's end within what the hub takes: a summary longer than
@@ -79,7 +93,7 @@ func fitEnd(ctx context.Context, tr vantage.Tracker, key, id string, e *vantage.
 		return err
 	}
 	more := fmt.Sprintf("\n\nThe whole account is the file `%s` on this item.", name)
-	e.Summary = clip(e.Summary, vantage.RunTextMax-len(more)-len("...")) + more
+	e.Summary = clip(e.Summary, vantage.RunTextMax-len(more)) + more
 	if file, ok := vantage.FileID(address); ok && len(e.Files) < 20 {
 		e.Files = append(e.Files, file)
 	}

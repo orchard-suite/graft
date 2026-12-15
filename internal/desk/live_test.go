@@ -267,3 +267,16 @@ func TestARunsLongAccountGoesOnItsItemAsAFileAndItsEndFitsTheHub(t *testing.T) {
 		t.Fatalf("a short summary was changed: %+v %v", short, err)
 	}
 }
+
+// A step the agent wrote at length, cut to fit, still fits the hub: a step
+// the hub refuses holds back every later event of the run.
+func TestALongStepFitsTheHub(t *testing.T) {
+	for _, s := range []store.Step{
+		{By: store.ByAgent, Text: strings.Repeat("Reading the food week heading ", 20)},
+		{By: store.ByGraft, Text: strings.Repeat("é", 400)},
+	} {
+		if got := stepOf("r.1", s).Step; len(got) > vantage.StepTextMax || !strings.HasSuffix(got, "...") {
+			t.Fatalf("a long step is %d bytes, over the hub's %d: %q", len(got), vantage.StepTextMax, got)
+		}
+	}
+}
