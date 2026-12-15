@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.1.2](https://github.com/orchard-suite/graft/compare/v19.1.1...v19.1.2) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** run where the warm build ran ([bcfdaca](https://github.com/orchard-suite/graft/commit/bcfdaca48e68ce85d224a154da6d369c62424be2))
+
 ## [19.1.1](https://github.com/orchard-suite/graft/compare/v19.1.0...v19.1.1) (2026-12-15)
 
 ### Bug Fixes
