@@ -1,5 +1,15 @@
 # Changelog
 
+## [20.0.0](https://github.com/orchard-suite/graft/compare/v19.10.0...v20.0.0) (2026-12-15)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** host conversations, desk gone ([d308bba](https://github.com/orchard-suite/graft/commit/d308bbafed32dbaef83bf324a55a60e558cabddb))
+
+### Features
+
+* **graft:** host conversations, desk gone ([d308bba](https://github.com/orchard-suite/graft/commit/d308bbafed32dbaef83bf324a55a60e558cabddb))
+
 ## [19.10.0](https://github.com/orchard-suite/graft/compare/v19.9.1...v19.10.0) (2026-12-15)
 
 ### Features
