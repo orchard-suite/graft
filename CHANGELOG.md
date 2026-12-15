@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.0.3](https://github.com/orchard-suite/graft/compare/v20.0.2...v20.0.3) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** a job's sandbox rests after its turn ([915690c](https://github.com/orchard-suite/graft/commit/915690cac8469d32d14886a655912b968d15e08a))
+
 ## [20.0.2](https://github.com/orchard-suite/graft/compare/v20.0.1...v20.0.2) (2026-12-15)
 
 ### Bug Fixes
