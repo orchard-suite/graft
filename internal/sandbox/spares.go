@@ -20,15 +20,22 @@ import (
 const (
 	// spareLabel marks a Sandbox that waits to be taken.
 	spareLabel = "graft.sandbox.users.io/spare"
-	// imageMark is the image a spare was made with: one made with another
-	// is ended and made again.
+	// imageMark is the image and the ceiling a spare was made with: one
+	// made with others is ended and made again.
 	imageMark = "graft/image"
 )
 
+// spareMark is what a spare is made with: the image, and the ceiling of a
+// conversation on no template.
+func (a *AgentSandbox) spareMark() string {
+	c := a.Prog.Ceiling(nil)
+	return a.Image + " " + c.Memory + "/" + c.CPU
+}
+
 // spareFor says a start may take a spare: one of the estate's own
-// template and image.
+// template and image, under the ceiling of a conversation on no template.
 func (a *AgentSandbox) spareFor(f desk.BoxFor) bool {
-	return a.Spares > 0 && f.Template == "" && !f.Scratch && !f.Warm && (f.Image == "" || f.Image == a.Image)
+	return a.Spares > 0 && f.Template == "" && !f.Scratch && !f.Warm && (f.Image == "" || f.Image == a.Image) && f.Ceiling == a.Prog.Ceiling(nil)
 }
 
 // spareSelector picks this program's spares.
@@ -69,7 +76,7 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 	}
 	kept := 0
 	for _, s := range have {
-		if s.Metadata.Annotations[imageMark] != a.Image || kept == a.Spares || s.is("Finished") {
+		if s.Metadata.Annotations[imageMark] != a.spareMark() || kept == a.Spares || s.is("Finished") {
 			if err := a.remove(ctx, s.Metadata.Name); err != nil {
 				a.Log.Warn("spare sandbox not ended", "sandbox", s.Metadata.Name, "error", err)
 			}
@@ -95,13 +102,13 @@ func (a *AgentSandbox) makeSpare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sb, err := a.build(tpl, id, a.Template, a.Image, desk.BoxFor{Request: "spare", Stage: "spare"}, a.clock()().Add(a.Lives))
+	sb, err := a.build(tpl, id, a.Template, a.Image, desk.BoxFor{Request: "spare", Stage: "spare", Ceiling: a.Prog.Ceiling(nil)}, a.clock()().Add(a.Lives))
 	if err != nil {
 		return err
 	}
 	meta := sb["metadata"].(map[string]any)
 	meta["labels"].(map[string]any)[spareLabel] = "true"
-	meta["annotations"].(map[string]any)[imageMark] = a.Image
+	meta["annotations"].(map[string]any)[imageMark] = a.spareMark()
 	_, err = a.call(ctx, http.MethodPost, a.sandboxes(), sb, nil)
 	return err
 }
@@ -116,7 +123,7 @@ func (a *AgentSandbox) takeSpare(ctx context.Context, f desk.BoxFor) *desk.Box {
 		return nil
 	}
 	for _, s := range have {
-		if !s.is("Ready") || s.is("Finished") || s.Metadata.Annotations[imageMark] != a.Image {
+		if !s.is("Ready") || s.is("Finished") || s.Metadata.Annotations[imageMark] != a.spareMark() {
 			continue
 		}
 		ip, err := a.ipOf(ctx, s.standing)

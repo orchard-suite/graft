@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -75,6 +74,7 @@ var (
 	_ desk.Strays   = (*AgentSandbox)(nil)
 	_ desk.Rejoins  = (*AgentSandbox)(nil)
 	_ desk.Measures = (*AgentSandbox)(nil)
+	_ desk.Kills    = (*AgentSandbox)(nil)
 )
 
 func (a *AgentSandbox) sandboxes() string {
@@ -120,12 +120,15 @@ func (a *AgentSandbox) build(tpl map[string]any, id, template, image string, f d
 	if _, err := container(pod, WorkspaceContainer); err != nil {
 		return nil, fmt.Errorf("sandbox template %s: %w", template, err)
 	}
+	engine, err := container(pod, EngineContainer)
+	if err != nil {
+		engine, _ = container(pod, WorkspaceContainer)
+	}
 	if image != "" {
-		c, err := container(pod, EngineContainer)
-		if err != nil {
-			c, _ = container(pod, WorkspaceContainer)
-		}
-		c["image"] = image
+		engine["image"] = image
+	}
+	if f.Ceiling != (program.Ceiling{}) {
+		ceil(engine, f.Ceiling)
 	}
 	if err := noSecrets(pod); err != nil {
 		return nil, fmt.Errorf("a sandbox holds no credential (GRF-2009): sandbox template %s: %w", template, err)
@@ -157,6 +160,35 @@ func (a *AgentSandbox) build(tpl map[string]any, id, template, image string, f d
 			"annotations": map[string]any{"graft/request": f.Request, "graft/stage": f.Stage, "graft/template": template}},
 		"spec": out,
 	}, nil
+}
+
+// ceil holds the container that runs the agent to a conversation's
+// ceiling (ORC-0077 point 15): its limits are the ceiling, and a request
+// the estate set above it comes down to it.
+func ceil(c map[string]any, to program.Ceiling) {
+	res, _ := c["resources"].(map[string]any)
+	if res == nil {
+		res = map[string]any{}
+	}
+	limits, _ := res["limits"].(map[string]any)
+	if limits == nil {
+		limits = map[string]any{}
+	}
+	requests, _ := res["requests"].(map[string]any)
+	for name, v := range map[string]string{"memory": to.Memory, "cpu": to.CPU} {
+		if v == "" {
+			continue
+		}
+		limits[name] = v
+		asked, _ := requests[name].(string)
+		if a, ok := program.Quantity(asked); ok && requests != nil {
+			if l, _ := program.Quantity(v); a > l {
+				requests[name] = v
+			}
+		}
+	}
+	res["limits"] = limits
+	c["resources"] = res
 }
 
 // standing is the part of a Sandbox's state Graft waits on.
@@ -430,10 +462,10 @@ func (a *AgentSandbox) Usage(ctx context.Context) (map[string]desk.Usage, error)
 		}
 		u := out[id]
 		for _, c := range pod.Containers {
-			if v, ok := quantity(c.Usage.Memory); ok {
+			if v, ok := program.Quantity(c.Usage.Memory); ok {
 				u.MemoryBytes += int64(v)
 			}
-			if v, ok := quantity(c.Usage.CPU); ok {
+			if v, ok := program.Quantity(c.Usage.CPU); ok {
 				u.CPUMillicores += int64(v*1000 + 0.5)
 			}
 		}
@@ -442,24 +474,43 @@ func (a *AgentSandbox) Usage(ctx context.Context) (map[string]desk.Usage, error)
 	return out, nil
 }
 
-// units are the suffixes of a cluster's quantity, longest first.
-var units = []struct {
-	suffix string
-	times  float64
-}{{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40}, {"n", 1e-9}, {"u", 1e-6}, {"m", 1e-3}, {"k", 1e3}, {"M", 1e6}, {"G", 1e9}, {"T", 1e12}}
-
-// quantity reads a cluster's quantity, such as 250m, 12345678n, or 512Mi,
-// in its base unit: cores, or bytes.
-func quantity(s string) (float64, bool) {
-	times := 1.0
-	for _, u := range units {
-		if rest, ok := strings.CutSuffix(s, u.suffix); ok {
-			s, times = rest, u.times
-			break
+// CeilingKilled says whether the container a sandbox's agent runs in was
+// killed for passing its memory ceiling: the cluster ends every process
+// in it at once, and starts it again empty.
+func (a *AgentSandbox) CeilingKilled(ctx context.Context, run string) (bool, error) {
+	type ended struct {
+		Terminated *struct {
+			Reason string `json:"reason"`
+		} `json:"terminated"`
+	}
+	var list struct {
+		Items []struct {
+			Status struct {
+				ContainerStatuses []struct {
+					Name      string `json:"name"`
+					State     ended  `json:"state"`
+					LastState ended  `json:"lastState"`
+				} `json:"containerStatuses"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	sel := "?labelSelector=" + url.QueryEscape(sandboxLabel+"="+run)
+	if _, err := a.call(ctx, http.MethodGet, "/api/v1/namespaces/"+a.Namespace+"/pods"+sel, nil, &list); err != nil {
+		return false, fmt.Errorf("the pod of sandbox %s: %w", run, err)
+	}
+	for _, pod := range list.Items {
+		for _, c := range pod.Status.ContainerStatuses {
+			if c.Name != EngineContainer && c.Name != WorkspaceContainer {
+				continue
+			}
+			for _, e := range []ended{c.State, c.LastState} {
+				if e.Terminated != nil && e.Terminated.Reason == "OOMKilled" {
+					return true, nil
+				}
+			}
 		}
 	}
-	v, err := strconv.ParseFloat(s, 64)
-	return v * times, err == nil
+	return false, nil
 }
 
 // labelValue is s as a label's value: its letters, digits, dashes, dots,

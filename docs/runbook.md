@@ -119,6 +119,7 @@ limits:
   plan_rounds: 3          # rounds a plan may take; at the last, it stands as it is
   requests_per_hour: 10   # per person
   context_days: 30        # how long captured context is kept
+  ceiling: { memory: 1Gi, cpu: "1" }   # a conversation's sandbox on a template that names no ceiling; left out, 1Gi and one core
 runners:                  # a tool's runs_as name, per environment tier
   reader:   { production: acme-reader-prod, nonproduction: acme-reader-nonprod }
   operator: { production: acme-operator-prod, nonproduction: acme-operator-nonprod }
@@ -185,6 +186,7 @@ runs_per_person: 2          # runs one person may have at work at once; one that
 lives: 2h                   # how long one run may work
 waits: 3d                   # how long a run may wait for a person before it ends
 reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets a credential
+ceiling: { memory: 1Gi, cpu: "1" }   # the most a conversation's sandbox on it may use; a part left out is limits.ceiling's, else 1Gi and one core. Past its memory every process in the agent's container is killed, the person reads why, and its next sandbox's agent is told first (ORC-0077 point 15). A template never raises its base's
 sandbox: graft-mail         # with agent-sandbox: the estate's SandboxTemplate its sandbox starts from; left out, <GRAFT_SANDBOX_TEMPLATE>-<discipline> (GRF-6010)
 tools:
 - id: lookup                # graft tool call lookup
@@ -1279,7 +1281,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SANDBOX_TEMPLATE` | `graft` | With `agent-sandbox`: the estate's SandboxTemplate Graft's own sessions start from; an agent template's is `<this>-<discipline>`, or the one it names in `sandbox` (GRF-6010) |
 | `GRAFT_SANDBOX_IMAGE` | | With `agent-sandbox`: the image Graft's own sessions' engine starts from. Unset, the SandboxTemplate's own |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `agent-sandbox`: the longest one of Graft's own sessions' sandboxes may live; the cluster deletes it then |
-| `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes of the estate's own template and image the leader keeps standing ready (GRF-1008). A start of that template, such as a shared host's conversation, takes one with no pod start, and a new one is made in its place. Each spare holds its pod's requests all the time |
+| `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes of the estate's own template and image, under the ceiling of a conversation on no template, the leader keeps standing ready (GRF-1008). A start of that template under that ceiling, such as a shared host's conversation, takes one with no pod start, and a new one is made in its place. Each spare holds its pod's requests all the time |
 | `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `agent-sandbox` and `GRAFT_SEAT_ENGINE`: the SandboxTemplate a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
 | `GRAFT_SANDBOX_SCRATCH_IMAGE` | `GRAFT_SANDBOX_IMAGE` | With a scratch template: the image a seat's computer starts from, such as Graft's lean runtime base, `ghcr.io/orchard-suite/graft-runtime` (ORC-0075) |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
@@ -1439,7 +1441,10 @@ delays a sandbox's record, and never its start.
   and its pods reach nothing: no DNS, no gate, no internet.
 - **What Graft changes.** It copies the SandboxTemplate's pod, puts the
   session's image on the container named `engine`, or on `workspace`
-  where there is no engine, and adds two labels. It changes nothing else.
+  where there is no engine, and adds two labels. A conversation's sandbox
+  is also held to its ceiling (ORC-0077 point 15): that container's
+  memory and CPU limits are the ceiling, and a request the estate set
+  above it comes down to it. It changes nothing else.
   It refuses a pod that holds a secret of any kind, as it does a pod
   manifest (GRF-2009, below).
 - **What Graft's service account may do.** One Role in the sandbox
@@ -1454,10 +1459,11 @@ delays a sandbox's record, and never its start.
   - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, patch, delete] }   # patch takes a spare (GRF-1008)
   - { apiGroups: [extensions.agents.x-k8s.io], resources: [sandboxtemplates], verbs: [get] }
   - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list] }   # a sandbox's peaks; leave out and a record carries none
+  - { apiGroups: [""], resources: [pods], verbs: [list] }   # whether a conversation's agent passed its memory ceiling
   ```
 
   Graft can make a Sandbox only in that namespace, and cannot write a
-  SandboxTemplate, read a secret, or touch a pod. An estate that wants
+  SandboxTemplate, read a secret, or change a pod. An estate that wants
   the cluster to check each Sandbox as well puts an admission policy on
   Sandboxes in that namespace: the images it admits, and the runtime
   class.
@@ -1809,6 +1815,7 @@ its name where the program names it (a template's model or a stage's), and
 | `graft.gate.tokens` | Tokens the gate read from the model's answers, by `model` and `kind` (`input`, `output`, `cache_read`, `cache_write`) |
 | `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
 | `graft.sandbox.seconds` | Seconds agent sandboxes ran, by `program` and `template` (`none` for Graft's own sessions), added as each span ends |
+| `graft.sandbox.ceiling_kills` | Conversation sandboxes whose agent was killed for passing its memory ceiling, by `program` and `template` (`claude-code` for none) |
 | `graft.sandbox.records.waiting` | Records of ended sandboxes the catalog has not taken yet (GRF-1007), read on the copy that leads. It stays above zero while the catalog does not answer, or an action does not let Graft ask it |
 
 Four watch the agent runs working (GRF-6011), with no run in any label:

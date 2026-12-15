@@ -122,6 +122,15 @@ func (w *Template) add(upper *Template) error {
 	case w.Waits > 0 && upper.Waits > w.Waits:
 		return fmt.Errorf("waits: longer than its base's")
 	}
+	if err := w.Ceiling.loosens(upper.Ceiling); err != nil {
+		return err
+	}
+	if upper.Ceiling.Memory != "" {
+		w.Ceiling.Memory = upper.Ceiling.Memory
+	}
+	if upper.Ceiling.CPU != "" {
+		w.Ceiling.CPU = upper.Ceiling.CPU
+	}
 	for _, p := range upper.Proof {
 		if len(w.Proof) > 0 && !slices.Contains(w.Proof, p) {
 			return fmt.Errorf("proof %s: its base takes only %s", p, strings.Join(w.Proof, ", "))

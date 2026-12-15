@@ -45,12 +45,13 @@ func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
 
 // runnerStart is what a shared conversation's runner starts with: its
 // person, its folder and state, its secret, and its template's model,
-// instructions, and served tools.
-func (d *Desk) runnerStart(person, secret string, t *program.Template) claude.RunnerStart {
-	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret, State: d.conversationState()}
+// instructions, and served tools, after what its agent must hear of its
+// last sandbox.
+func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template) claude.RunnerStart {
+	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation)}
 	var signing [][2]string
 	if t != nil {
-		s.Model, s.Instructions, s.Env = t.Model, templateInstructions(t), d.servedOn(t, secret)
+		s.Model, s.Instructions, s.Env = t.Model, s.Instructions+templateInstructions(t), d.servedOn(t, secret)
 		if t.Discipline == program.DisciplineChange {
 			s.Instructions += landsItsOwn
 			signing, s.Signer = d.lentSigning()

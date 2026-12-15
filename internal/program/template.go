@@ -150,6 +150,9 @@ type Template struct {
 	// a person before it ends.
 	Lives Wait `yaml:"lives"`
 	Waits Wait `yaml:"waits"`
+	// Ceiling is the most memory and CPU a conversation's sandbox on it
+	// may use; a part left out is the program's (ORC-0077 point 15).
+	Ceiling Ceiling `yaml:"ceiling"`
 	// Reach are the hosts its sandbox reaches besides Graft, such as the
 	// package registries a build needs. None of them gets a credential.
 	Reach []string       `yaml:"reach"`
@@ -553,6 +556,9 @@ func (t *Template) check() error {
 		}
 	}
 	if err := t.checkTools(); err != nil {
+		return err
+	}
+	if err := t.Ceiling.check(); err != nil {
 		return err
 	}
 	if err := t.checkJobFields(); err != nil {

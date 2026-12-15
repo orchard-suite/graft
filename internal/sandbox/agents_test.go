@@ -386,7 +386,7 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 		}
 		return n
 	}
-	if spares() != 2 || len(e.made) != 2 || at(e.made[0], "metadata", "annotations", imageMark) != a.Image || at(e.made[0], "spec", "podTemplate", "spec", "containers") == nil {
+	if spares() != 2 || len(e.made) != 2 || at(e.made[0], "metadata", "annotations", imageMark) != a.spareMark() || at(e.made[0], "spec", "podTemplate", "spec", "containers") == nil {
 		t.Fatalf("two spares of the estate's own image: %d, %+v", spares(), e.made)
 	}
 	if standing, err := a.Standing(ctx); err != nil || len(standing) != 0 {
@@ -394,14 +394,15 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 	}
 
 	a.now = func() time.Time { return time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC) }
-	box, err := a.Open(ctx, desk.BoxFor{Request: "conversation:conv-a", Stage: "conversation", For: "ana@example.com", Secret: "its-own"})
+	spareNames := []any{at(e.made[0], "metadata", "name"), at(e.made[1], "metadata", "name")}
+	box, err := a.Open(ctx, desk.BoxFor{Request: "conversation:conv-a", Stage: "conversation", For: "ana@example.com", Secret: "its-own", Ceiling: a.Prog.Ceiling(nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.mu.Lock()
 	taken := e.sandboxes[box.Run]
 	e.mu.Unlock()
-	if taken == nil || at(taken, "metadata", "labels", spareLabel) != nil || at(taken, "metadata", "annotations", "graft/request") != "conversation:conv-a" || at(taken, "spec", "shutdownTime") != "2026-01-04T00:00:00Z" {
+	if taken == nil || (box.Run != spareNames[0] && box.Run != spareNames[1]) || at(taken, "metadata", "labels", spareLabel) != nil || at(taken, "metadata", "annotations", "graft/request") != "conversation:conv-a" || at(taken, "spec", "shutdownTime") != "2026-01-04T00:00:00Z" {
 		t.Fatalf("the conversation took a spare and made it its own: %+v", taken)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -410,6 +411,28 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 			t.Fatalf("the spare taken was not made again: %d stand", spares())
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+
+	// A conversation under another ceiling takes none, and its agent's
+	// container is held to that ceiling, its request brought down to it.
+	e.mu.Lock()
+	e.ws = &workspace.Server{Root: e.work, Claimable: true}
+	e.templates["graft"] = podTemplate(map[string]any{"name": "engine", "image": "registry.example.com/graft:1", "resources": map[string]any{"requests": map[string]any{"memory": "2Gi", "cpu": "250m"}}}, map[string]any{"name": "workspace", "image": "registry.example.com/graft:1"})
+	made0 := len(e.made)
+	e.mu.Unlock()
+	tight, err := a.Open(ctx, desk.BoxFor{Request: "conversation:conv-b", Stage: "conversation", For: "ana@example.com", Secret: "its-own", Ceiling: program.Ceiling{Memory: "512Mi", CPU: "500m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.mu.Lock()
+	sb := e.sandboxes[tight.Run]
+	e.mu.Unlock()
+	engine, _ := container(at(sb, "spec", "podTemplate").(map[string]any), EngineContainer)
+	if len(e.made) != made0+1 || at(engine, "resources", "limits", "memory") != "512Mi" || at(engine, "resources", "limits", "cpu") != "500m" || at(engine, "resources", "requests", "memory") != "512Mi" || at(engine, "resources", "requests", "cpu") != "250m" {
+		t.Fatalf("a conversation under its own ceiling: %d made, engine %+v", len(e.made)-made0, engine)
+	}
+	if spareEngine, _ := container(at(taken, "spec", "podTemplate").(map[string]any), EngineContainer); at(spareEngine, "resources", "limits", "memory") != program.DefaultMemory {
+		t.Fatalf("a spare is held to the ceiling of a conversation on no template: %+v", spareEngine)
 	}
 
 	// An agent template's start runs its own image, so it takes none. Its

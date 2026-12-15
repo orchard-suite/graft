@@ -76,6 +76,10 @@ type BoxFor struct {
 	// scratch template, with no network, no engine, and no secret, on no
 	// catalog entry. A service that cannot start one refuses it.
 	Scratch bool
+	// Ceiling is the most memory and CPU a conversation's sandbox may use
+	// (ORC-0077 point 15), set on the container its agent runs in; zero
+	// leaves the estate's own.
+	Ceiling program.Ceiling
 	// Warm is a repository's warm build (GRF-1006): a sandbox from the
 	// estate's warm template, the one that may write the warm archives.
 	// It runs no agent and holds no secret. A service that cannot start
@@ -125,6 +129,14 @@ type Usage struct {
 // record carries no peaks.
 type Measures interface {
 	Usage(ctx context.Context) (map[string]Usage, error)
+}
+
+// Kills is a sandbox service that says whether a sandbox's agent was
+// killed for passing its memory ceiling (ORC-0077 point 15), by the
+// sandbox's id at the service. A service that cannot leaves this out, and
+// a sandbox that stops says only that it stopped.
+type Kills interface {
+	CeilingKilled(ctx context.Context, run string) (bool, error)
 }
 
 // Suspends is a sandbox service that can suspend a sandbox, keeping its
