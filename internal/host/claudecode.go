@@ -119,6 +119,16 @@ type claudeSession struct {
 	// cost is Claude Code's running total at the last result.
 	cost    float64
 	closing bool
+	// steers are the messages written into the turn under way that Claude
+	// Code has not taken up yet, by the uuid each was written with. steered
+	// says the turn took a steer. held is a result that ended the turn while
+	// a steer still waited: the turn goes on if Claude Code takes it up, and
+	// ends on held if it drops it. spent is what the turn's earlier parts
+	// used, before a steer cut in.
+	steers  map[string]string
+	steered bool
+	held    *line
+	spent   Tokens
 }
 
 type sentMessage struct{ turn, message, uuid string }
@@ -142,6 +152,69 @@ func (s *claudeSession) Send(turn, message, words string) error {
 	s.mu.Unlock()
 	return s.write(map[string]any{"type": "user", "uuid": uuid,
 		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": words}}}})
+}
+
+// Steer writes the message into the turn under way, ahead of the rest, as
+// Claude Code reads a message a person types while it works: between its
+// steps.
+func (s *claudeSession) Steer(turn, message, words string) error {
+	uuid, err := newID()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.turn == nil || s.turn.turn != turn {
+		s.mu.Unlock()
+		return errors.New("that turn is not running")
+	}
+	if s.steers == nil {
+		s.steers = map[string]string{}
+	}
+	s.steers[uuid], s.steered = message, true
+	s.mu.Unlock()
+	return s.write(map[string]any{"type": "user", "uuid": uuid, "priority": "next",
+		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": words}}}})
+}
+
+// took tells a steer Claude Code took up: the turn answers it now. The
+// caller holds mu.
+func (s *claudeSession) took(uuid string) {
+	message, ok := s.steers[uuid]
+	if !ok {
+		return
+	}
+	delete(s.steers, uuid)
+	s.st.Emit(Steered{Message: message, Taken: true})
+	if s.held != nil {
+		// The turn goes on past the result that seemed to end it.
+		s.absorb(*s.held)
+		s.held = nil
+	}
+}
+
+// dropped tells a steer Claude Code let go unread; the hub sends it as the
+// next turn. A turn held only for it ends. The caller holds mu.
+func (s *claudeSession) dropped(uuid string) {
+	message, ok := s.steers[uuid]
+	if !ok {
+		return
+	}
+	delete(s.steers, uuid)
+	s.st.Emit(Steered{Message: message})
+	if len(s.steers) == 0 && s.held != nil {
+		held := *s.held
+		s.held = nil
+		s.end(held)
+	}
+}
+
+// absorb counts a part of the turn that a steer cut off. The caller holds
+// mu.
+func (s *claudeSession) absorb(l line) {
+	s.spent.Input += l.Usage.Input
+	s.spent.Output += l.Usage.Output
+	s.spent.CacheRead += l.Usage.CacheRead
+	s.spent.CacheWrite += l.Usage.CacheWrite
 }
 
 func (s *claudeSession) Interrupt() error {
@@ -199,8 +272,14 @@ type line struct {
 	Result         string   `json:"result"`
 	Errors         []string `json:"errors"`
 	TerminalReason string   `json:"terminal_reason"`
-	TotalCostUSD   float64  `json:"total_cost_usd"`
-	Usage          struct {
+	// A command's place in Claude Code's own queue: started, or let go as
+	// cancelled, discarded, or refused.
+	CommandUUID string `json:"command_uuid"`
+	State       string `json:"state"`
+	// The messages a result answered.
+	UserMessageUUIDs []string `json:"user_message_uuids"`
+	TotalCostUSD     float64  `json:"total_cost_usd"`
+	Usage            struct {
 		Input      int `json:"input_tokens"`
 		Output     int `json:"output_tokens"`
 		CacheRead  int `json:"cache_read_input_tokens"`
@@ -243,8 +322,17 @@ func (s *claudeSession) take(l line) {
 			s.model = l.Model
 		}
 		return
+	case "command_lifecycle":
+		switch l.State {
+		case "started":
+			s.took(l.CommandUUID)
+		case "cancelled", "discarded", "refused":
+			s.dropped(l.CommandUUID)
+		}
+		return
 	case "user":
 		if l.IsReplay {
+			s.took(l.UUID)
 			if s.sent != nil && l.UUID == s.sent.uuid {
 				sent := s.sent
 				s.sent = nil
@@ -276,8 +364,29 @@ func (s *claudeSession) take(l line) {
 	}
 }
 
-// result ends the turn under way. The caller holds mu.
+// result ends the turn under way, unless a steer goes on with it. The
+// caller holds mu.
 func (s *claudeSession) result(l line) {
+	for _, uuid := range l.UserMessageUUIDs {
+		s.took(uuid)
+	}
+	if s.turn != nil && s.steered && !s.stopped && (l.TerminalReason == "aborted_streaming" || l.TerminalReason == "aborted_tools") {
+		// A steer cut the answer off: the turn goes on with it.
+		s.absorb(l)
+		return
+	}
+	if s.turn != nil && len(s.steers) > 0 && len(l.UserMessageUUIDs) > 0 && !s.stopped && l.Subtype == "success" && !l.IsError {
+		// Claude Code answers a steer it has not read yet as a turn of its
+		// own, which ends this one only if it drops the steer.
+		s.held = &l
+		return
+	}
+	s.end(l)
+}
+
+// end ends the turn under way as its last result says. The caller holds
+// mu.
+func (s *claudeSession) end(l line) {
 	if s.turn == nil {
 		if s.sent == nil {
 			return
@@ -290,9 +399,14 @@ func (s *claudeSession) result(l line) {
 	}
 	t := s.turn
 	s.turn = nil
-	end := TurnEnded{Turn: t.turn, Outcome: Done, Model: s.model, Ms: time.Since(t.began).Milliseconds(),
-		Tokens:  Tokens{Input: l.Usage.Input, Output: l.Usage.Output, CacheRead: l.Usage.CacheRead, CacheWrite: l.Usage.CacheWrite},
+	s.absorb(l)
+	end := TurnEnded{Turn: t.turn, Outcome: Done, Model: s.model, Ms: time.Since(t.began).Milliseconds(), Tokens: s.spent,
 		CostUSD: max(0, l.TotalCostUSD-s.cost)}
+	// A steer still waiting is the hub's to send as the next turn.
+	for _, message := range s.steers {
+		s.st.Emit(Steered{Message: message})
+	}
+	s.steers, s.steered, s.held, s.spent = nil, false, nil, Tokens{}
 	s.cost = l.TotalCostUSD
 	// The turn's model is the one that wrote the most of it.
 	most := -1

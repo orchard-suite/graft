@@ -15,7 +15,8 @@ import (
 // file: it writes its arguments there, and answers each user message it
 // reads as Claude Code 2.1.332 does in stream-json with partial messages
 // and replayed user messages. A message that says SLOW writes until it is
-// interrupted; TOOL calls a tool; TODO writes its list; WAKE is answered
+// interrupted, or until a message written into it with priority next cuts
+// in, which it takes up in the same turn, or lets go when it says DROP; TOOL calls a tool; TODO writes its list; WAKE is answered
 // again later, by itself; DIE ends the process.
 func TestMain(m *testing.M) {
 	if file := os.Getenv("GRAFT_FAKE_CLAUDE"); file != "" {
@@ -97,14 +98,33 @@ func fakeClaude(file string) {
 				os.Exit(3)
 			case strings.Contains(words, "SLOW"):
 				says(0, "Working")
+				steered := false
 				for l := range lines {
+					if l["type"] == "user" && l["priority"] == "next" {
+						steer := l["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+						if strings.Contains(steer, "DROP") {
+							emit(map[string]any{"type": "command_lifecycle", "command_uuid": l["uuid"], "state": "discarded"})
+							continue
+						}
+						emit(map[string]any{"type": "command_lifecycle", "command_uuid": l["uuid"], "state": "started"})
+						result("error_during_execution", "aborted_streaming", true)
+						begin(l)
+						says(0, "Read: "+steer)
+						cost += 0.25
+						emit(map[string]any{"type": "result", "subtype": "success", "terminal_reason": "completed", "total_cost_usd": cost, "user_message_uuids": []any{l["uuid"]},
+							"usage": map[string]any{"input_tokens": 3, "output_tokens": 5, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 11}})
+						steered = true
+						break
+					}
 					if l["type"] == "control_request" {
 						emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l["request_id"]}})
 						break
 					}
 				}
-				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "[Request interrupted by user]"}}}})
-				result("error_during_execution", "aborted_streaming", true)
+				if !steered {
+					emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "[Request interrupted by user]"}}}})
+					result("error_during_execution", "aborted_streaming", true)
+				}
 			case strings.Contains(words, "TOOL"):
 				stream(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "thinking", "thinking": ""}})
 				stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": ""}})
@@ -217,6 +237,42 @@ func TestClaudeCodeStopsATurn(t *testing.T) {
 	b.send("cnv_1", "trn_3", "Hello")
 	if end := b.event("cnv_1", "turn.ended", turnOf("trn_3")); end["outcome"] != "done" {
 		t.Fatalf("the turn after the interrupt ended as %v", end)
+	}
+}
+
+func TestClaudeCodeTakesASteerIntoTheTurnAndTellsOneItLetGo(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	steer := func(turn, message, words string) map[string]any {
+		return b.ask(map[string]any{"do": "steer", "conversation": "cnv_1", "turn": turn, "message": message, "words": words})
+	}
+	if r := steer("trn_1", "msg_s0", "Early"); r["why"] != "no-turn" {
+		t.Fatalf("a steer with no turn running answered %v", r)
+	}
+	b.send("cnv_1", "trn_1", "SLOW")
+	b.event("cnv_1", "text", nil)
+	if r := steer("trn_1", "msg_s1", "Use PEAR"); r["ok"] != true {
+		t.Fatalf("the steer was refused: %v", r)
+	}
+	// The answer the steer cut off is not the turn's end: the turn goes on with it.
+	if s := b.event("cnv_1", "steered", nil); s["message"] != "msg_s1" || s["taken"] != true {
+		t.Fatalf("the steer was told as %v", s)
+	}
+	if text := b.event("cnv_1", "text", func(e map[string]any) bool { return e["delta"] != "Working" }); text["turn"] != "trn_1" || text["delta"] != "Read: Use PEAR" {
+		t.Fatalf("the turn went on as %v", text)
+	}
+	end := b.event("cnv_1", "turn.ended", nil)
+	tokens := map[string]any{"input": float64(6), "output": float64(10), "cacheRead": float64(14), "cacheWrite": float64(22)}
+	if end["turn"] != "trn_1" || end["outcome"] != "done" || fmt.Sprint(end["tokens"]) != fmt.Sprint(tokens) {
+		t.Fatalf("the steered turn ended as %v", end)
+	}
+	// One Claude Code let go unread is told as not taken: the hub sends it as the next turn.
+	b.send("cnv_1", "trn_2", "SLOW")
+	b.event("cnv_1", "text", turnOf("trn_2"))
+	steer("trn_2", "msg_s2", "DROP this")
+	if s := b.event("cnv_1", "steered", func(e map[string]any) bool { return e["message"] == "msg_s2" }); s["taken"] != false {
+		t.Fatalf("the steer let go was told as %v", s)
 	}
 }
 

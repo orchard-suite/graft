@@ -414,6 +414,30 @@ func (s *t3Session) Send(turn, message, words string) error {
 	})
 }
 
+// Steer hands the message to the run under way, as T3 Code steers a run
+// when its person types while it works. T3 Code holds it from there: one
+// its agent lets go unread, it sends as a run of its own.
+func (s *t3Session) Steer(turn, message, words string) error {
+	id, err := newID()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	run := s.reader.runOf(turn)
+	s.mu.Unlock()
+	if run == "" {
+		return errors.New("that turn is not running")
+	}
+	if err := s.dispatch("message.dispatch", map[string]any{
+		"messageId": id, "text": words, "attachments": []string{}, "dispatchMode": map[string]string{"type": "steer_active", "targetRunId": run},
+		"createdBy": "user", "creationSource": "server",
+	}); err != nil {
+		return err
+	}
+	s.st.Emit(Steered{Message: message, Taken: true})
+	return nil
+}
+
 func (s *t3Session) Interrupt() error {
 	s.mu.Lock()
 	runs := s.reader.under()
