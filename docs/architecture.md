@@ -539,9 +539,21 @@ the suite every host passes.
   is read back as the contract's events (`translate.go`). A turn begins
   where Claude Code says the hub's message back. What the agent does with
   no turn under way, as when work it left running ends and wakes it, is a
-  turn of its own, with an id that starts `own_`. `Scripted`
-  (`scripted.go`) is the agent the contract's suite runs against with no
-  model.
+  turn of its own, with an id that starts `own_`. `T3Code` (`t3code.go`)
+  runs each session as a thread of T3 Code, the agent app its person uses
+  on the machine (ORC-0077 point 5), named as the hub named the
+  conversation, so its person finds it among their own and may type into
+  it there. The runner keeps no process for it: it holds one socket to T3
+  Code's server on the machine (`t3line.go`), signed in with a session
+  the `t3` command mints, sends each message and interrupt as T3 Code's
+  own commands, and reads the thread's live events back as the
+  contract's (`t3read.go`). A run the hub did not send, such as one its
+  person typed at the app or one that work left running began, is a turn
+  of the agent's own. A socket that closes is opened again, and each
+  thread is read on from the place it had reached. `--agent auto`, the
+  default, takes T3 Code where it is on the machine, else Claude Code.
+  `Scripted` (`scripted.go`) is the agent the contract's suite runs
+  against with no model.
 - **The suite.** `internal/host/testdata/host-suite.mjs` is the contract's
   suite as one file, built from the contract's source by `make host-suite`;
   `suite_test.go` runs it with node against the runner as a command, so

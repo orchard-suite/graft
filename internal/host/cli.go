@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const usage = `graft-runner --person <address> [--agent claude-code|scripted] [--dir <folder>] [--state <folder>] [--model <name>] [--idle <time>]
+const usage = `graft-runner --person <address> [--agent auto|t3-code|claude-code|scripted] [--dir <folder>] [--state <folder>] [--model <name>] [--idle <time>]
 
 The runner (ORC-0077): it speaks the host contract for one person, on
 this computer. The hub's commands are read from its input, one JSON frame
@@ -19,13 +19,17 @@ its output the same way. It runs only its own person's conversations,
 each in an agent session of its own, and ends them when its input ends.
 
   --person  who the runner runs for, by sign-in address
-  --agent   claude-code, the claude command on this machine as the person
-            who started the runner; or scripted, the agent the contract's
+  --agent   auto (the default): t3-code where T3 Code is on this
+            machine, else claude-code. t3-code runs each conversation as
+            a named thread of T3 Code, the app the person uses (ORC-0077
+            point 5); claude-code runs the claude command as the person
+            who started the runner; scripted is the agent the contract's
             suite runs against, which calls no model
-  --dir     the folder the sessions work in (the person's home)
+  --dir     the folder Claude Code's sessions work in (the person's
+            home); a T3 Code thread works where T3 Code puts it
   --state   where the runner keeps each conversation's session
             (~/.config/graft/runner)
-  --model   the model to ask Claude Code for (the person's own default)
+  --model   the model to ask for (the person's own default)
   --idle    end a session no turn has run in for this long (15m; 0 never)`
 
 // Run is the runner as a command: its flags, then the contract on in
@@ -34,7 +38,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("graft-runner", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	person := fs.String("person", "", "")
-	agent := fs.String("agent", "claude-code", "")
+	agent := fs.String("agent", "auto", "")
 	dir := fs.String("dir", "", "")
 	state := fs.String("state", "", "")
 	model := fs.String("model", "", "")
@@ -53,7 +57,19 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		*state = filepath.Join(home, ".config", "graft", "runner")
 	}
 	h := &Host{Person: *person, Kept: &Kept{Dir: *state}, Idle: *idle}
+	if *agent == "auto" {
+		*agent = "claude-code"
+		if _, _, err := findT3(); err == nil {
+			*agent = "t3-code"
+		}
+	}
 	switch *agent {
+	case "t3-code":
+		binary, t3home, err := findT3()
+		if err != nil {
+			return err
+		}
+		h.Agent = &T3Code{Binary: binary, Home: t3home, Model: *model}
 	case "claude-code":
 		binary, err := findClaude()
 		if err != nil {
