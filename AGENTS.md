@@ -32,7 +32,7 @@ never restate it.
 | `internal/vantage/` | The Vantage crossing: a request's ticket as an item, and a job's install read back, with a fake for tests |
 | `internal/runtime/` | The agent runtime crossing, with the Claude Code adapter and its engine |
 | `internal/host/` | The runner: the host contract for one person, with the Claude Code adapter and the contract's suite (ORC-0077) |
-| `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a run of the hub's job starter (ORY-4005), and a pod per session for an estate with no starter |
+| `internal/sandbox/` | The sandbox services' adapters behind the desk's one port: a Sandbox Graft makes from the estate's template (GRF-1007), and a pod per session for a cluster with no agent sandbox interface |
 | `internal/web/` | The four ports |
 | `internal/store/` | Requests, evidence, events, files, and logs in Postgres; the lead, and the mover from SQLite |
 | `internal/azure/` | Signs in as the pod's Azure workload identity |
@@ -139,10 +139,14 @@ never restate it.
   why, a version's tests that could not start say why there too, and a
   run's entry lists each call refused it. Graft never grants itself the
   access a template lacks (GRF-6009).
+- Graft starts its own sandboxes, and nothing in a start or an end calls
+  the hub. Every box opens through `newBox` (`desk/ledger.go`), which
+  keeps its record; the copy that leads sends the record to the hub
+  after (GRF-1007).
 - A template asks the estate only for grants: every template's sandbox
-  is a run of one action, from its discipline's starter template unless
-  it names its own, and its entry's `setup` lists each piece it needs,
-  found or missing. Why its tests could not start is kept in the store,
+  starts from its discipline's SandboxTemplate unless it names its own,
+  its record is a run of one action, and its entry's `setup` lists each
+  piece it needs, found or missing. Why its tests could not start is kept in the store,
   and a refusal says it. A test never waits on an approval and never
   holds the lead's main loop (GRF-6010).
 - A template says how it runs: handed an item, a workspace job, a

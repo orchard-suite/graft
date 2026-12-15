@@ -92,11 +92,15 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		e := hub.Entry{Tested: testState(res), Setup: d.setup(t, res, started)}
+		recorded, err := d.store.Mark(ctx, recordMark(d.prog.AgentSandboxAction()))
+		if err != nil {
+			return err
+		}
+		e := hub.Entry{Tested: testState(res), Setup: d.setup(t, res, started, recorded)}
 		if t.Live() {
 			e.Tested = "none: it has no agent of its own to test"
-		} else if d.cfg.Sandbox == config.SandboxStarter {
-			e.Sandbox = t.SandboxTemplate(d.cfg.SandboxJobTemplate)
+		} else if d.cfg.Sandbox == config.SandboxAgent {
+			e.Sandbox = t.SandboxTemplate(d.cfg.SandboxTemplate)
 		}
 		if err := d.hub.PutTemplate(ctx, t, e, vet); err != nil {
 			return err
@@ -280,7 +284,7 @@ func (d *Desk) keepUnstarted(ctx context.Context, t *program.Template, err error
 // setup is every piece the estate gives a template, as its entry lists it
 // (GRF-6010): each with whether Graft found it, and how to give it. Graft
 // grants none of them itself.
-func (d *Desk) setup(t *program.Template, res *store.TemplateTest, started int64) string {
+func (d *Desk) setup(t *program.Template, res *store.TemplateTest, started, recorded int64) string {
 	if t.Live() {
 		return "Nothing: a live template's tools are called by the hub's own agent, through the tool door or as the person."
 	}
@@ -292,22 +296,28 @@ func (d *Desk) setup(t *program.Template, res *store.TemplateTest, started int64
 	case !t.Job():
 		line("found", fmt.Sprintf("its agent signs in with the token in `%s`, made in the hub for the template's own agent.", filepath.Join(d.cfg.AgentTokenDir, t.Name)))
 	}
-	if d.cfg.Sandbox == config.SandboxStarter {
+	if d.cfg.Sandbox == config.SandboxAgent {
 		// The newest start of its sandbox, a test's, a job's, or a run's,
-		// says what it found: one that started found both, and one the
-		// starter ended was let ask.
-		access, starter := "not checked yet", "not checked yet"
+		// says what it found; the newest ask of its record says the other.
+		sandbox, access := "not checked yet", "not checked yet"
 		switch started {
 		case startedFine:
-			access, starter = "found", "found"
-		case startLackedAccess:
-			access = "missing"
-		case startLackedStarter:
-			access, starter = "found", "missing"
+			sandbox = "found"
+		case startLackedSandbox:
+			sandbox = "missing"
 		}
-		action := d.prog.AgentSandboxAction()
-		line(access, fmt.Sprintf("the action `%s` lets this Graft's machine token ask it, with no approval. Given once, for every template.", action))
-		line(starter, fmt.Sprintf("the job starter `%s` has the template `%s`, and it allows the image `%s`.", d.cfg.SandboxStarterSource, t.SandboxTemplate(d.cfg.SandboxJobTemplate), t.Image))
+		switch recorded {
+		case recordTaken:
+			access = "found"
+		case recordRefused:
+			access = "missing"
+		}
+		namespace := "Graft's own namespace"
+		if d.cfg.SandboxNamespace != "" {
+			namespace = "the namespace `" + d.cfg.SandboxNamespace + "`"
+		}
+		line(sandbox, fmt.Sprintf("%s has the SandboxTemplate `%s`, lets this Graft's service account make a Sandbox from it, and admits the image `%s`.", namespace, t.SandboxTemplate(d.cfg.SandboxTemplate), t.Image))
+		line(access, fmt.Sprintf("the action `%s` lets this Graft's machine token ask it, with no approval, so the catalog takes each sandbox's record. Given once, for every template. A sandbox starts without it.", d.prog.AgentSandboxAction()))
 		if res != nil && res.Unstarted != "" {
 			lines = append(lines, "", "The last try could not start: "+res.Unstarted)
 		}

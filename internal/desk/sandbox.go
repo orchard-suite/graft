@@ -32,13 +32,12 @@ type Box struct {
 	// the gate takes the engine's calls from that address while the
 	// session runs (GRF-2009). Empty where the engine holds the secret.
 	Address string
-	// Held is what a service that suspends keeps to find this sandbox
-	// again (GRF-1002); nil from one that cannot.
+	// Held is what finds this sandbox again, for a service that can
+	// (GRF-1005); nil from one that cannot.
 	Held map[string]string
 	// Timed says the sandbox was started for this session, so Graft keeps
-	// its time (GRF-6007); false for the one engine beside Graft. Run is
-	// the sandbox service's own record of it, where it keeps one: its run
-	// of the hub's job starter.
+	// its time (GRF-6007) and its record (GRF-1007); false for the one
+	// engine beside Graft. Run is the sandbox's id at its service.
 	Timed bool
 	Run   string
 	// Lost says the sandbox stopped answering; nil where nothing watches.
@@ -85,20 +84,18 @@ type BoxFor struct {
 }
 
 // ErrNoWarm is a warm build's sandbox asked of a service that starts none.
-var ErrNoWarm = errors.New("this Graft's sandboxes cannot start a warm build: it needs the starter kind and GRAFT_SANDBOX_WARM_TEMPLATE")
+var ErrNoWarm = errors.New("this Graft's sandboxes cannot start a warm build: it needs GRAFT_SANDBOX=agent-sandbox and GRAFT_SANDBOX_WARM_TEMPLATE")
 
 // ErrNoScratch is a scratch sandbox asked of a service that starts none.
-var ErrNoScratch = errors.New("this Graft's sandboxes cannot start a scratch computer: it needs the starter kind and GRAFT_SANDBOX_SCRATCH_TEMPLATE")
+var ErrNoScratch = errors.New("this Graft's sandboxes cannot start a scratch computer: it needs GRAFT_SANDBOX=agent-sandbox and GRAFT_SANDBOX_SCRATCH_TEMPLATE")
 
 // What a sandbox could not start for lacking, of the setup an estate gives
 // its agent templates (GRF-6010).
 const (
-	// LacksAccess is the sandbox's action not letting Graft's machine
-	// token ask it with no approval.
-	LacksAccess = "access"
-	// LacksStarter is the sandbox service ending a run before its sandbox
-	// was ready: it holds no template of that name, or refuses its image.
-	LacksStarter = "starter"
+	// LacksSandbox is the sandbox service refusing the sandbox: it holds
+	// no template of that name, does not let Graft make one from it, or
+	// refuses what the template asks for, such as its image.
+	LacksSandbox = "sandbox"
 )
 
 // Unready is a sandbox that could not start for a piece of the estate's
@@ -114,6 +111,20 @@ func (u *Unready) Unwrap() error { return u.Err }
 // Sandboxes opens boxes.
 type Sandboxes interface {
 	Open(ctx context.Context, f BoxFor) (*Box, error)
+}
+
+// Usage is what a sandbox uses at one reading.
+type Usage struct {
+	MemoryBytes   int64
+	CPUMillicores int64
+}
+
+// Measures is a sandbox service that reads what each standing sandbox
+// uses now, by its id at the service. Graft keeps the most each used on
+// its record (GRF-1007). A service that cannot leaves this out, and a
+// record carries no peaks.
+type Measures interface {
+	Usage(ctx context.Context) (map[string]Usage, error)
 }
 
 // Suspends is a sandbox service that can suspend a sandbox, keeping its
@@ -190,9 +201,8 @@ func (d *Desk) install(ctx context.Context, r *store.Request, box *Box, secret s
 // setup its entry lists reads it, so a piece the estate took away after
 // its tests passed shows missing (GRF-6010).
 const (
-	startedFine int64 = iota + 1
-	startLackedAccess
-	startLackedStarter
+	startedFine        int64 = 1
+	startLackedSandbox int64 = 3
 )
 
 // startMark names the mark of how a template's newest sandbox start went.
@@ -200,17 +210,15 @@ func startMark(template string) string { return "sandbox-start:" + template }
 
 // openBox opens a session's box, and keeps how a template's start went.
 func (d *Desk) openBox(ctx context.Context, f BoxFor, t *program.Template) (*Box, error) {
-	box, err := d.boxes.Open(ctx, f)
+	box, err := d.newBox(ctx, f)
 	if t == nil {
 		return box, err
 	}
 	went := startedFine
 	var unready *Unready
 	switch {
-	case errors.As(err, &unready) && unready.Lacks == LacksAccess:
-		went = startLackedAccess
-	case errors.As(err, &unready) && unready.Lacks == LacksStarter:
-		went = startLackedStarter
+	case errors.As(err, &unready) && unready.Lacks == LacksSandbox:
+		went = startLackedSandbox
 	case err != nil:
 		// A start that failed for anything else says nothing of the setup.
 		return box, err

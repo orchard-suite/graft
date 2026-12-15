@@ -34,8 +34,12 @@ const (
 const (
 	SandboxShared     = "shared"
 	SandboxKubernetes = "kubernetes"
-	SandboxStarter    = "starter"
+	SandboxAgent      = "agent-sandbox"
 )
+
+// sandboxStarter is the kind that asked the hub's job starter for each
+// sandbox, which Graft runs no more (GRF-1007).
+const sandboxStarter = "starter"
 
 type Config struct {
 	// Program is the program file, read once at start.
@@ -117,24 +121,23 @@ type Config struct {
 	// session of the leading Graft holding it and no waiting run keeping
 	// it, before Graft ends it (GRF-1004).
 	SandboxIdle time.Duration
-	// With the starter kind, each sandbox is a run of a job action the
-	// hub's job starter starts (ORY-4005): SandboxStarter names the
-	// starter's source, SandboxJobTemplate the starter's template for
-	// Graft's own sessions (a template's is SandboxJobTemplate-<template>),
-	// SandboxImage their engine's image, and SandboxLives how long one may
-	// live.
-	SandboxStarterSource string
-	SandboxJobTemplate   string
-	SandboxImage         string
-	SandboxLives         time.Duration
-	// SandboxScratchTemplate is the starter's template a Sprout seat's
+	// With the agent-sandbox kind, Graft makes each sandbox itself, in
+	// SandboxNamespace, from a SandboxTemplate the estate owns there
+	// (GRF-1007): SandboxTemplate names the one for Graft's own sessions
+	// (an agent template's is SandboxTemplate-<discipline>, or the one its
+	// file names), SandboxImage their engine's image where the estate's
+	// template leaves it to Graft, and SandboxLives how long one may live.
+	SandboxTemplate string
+	SandboxImage    string
+	SandboxLives    time.Duration
+	// SandboxScratchTemplate is the SandboxTemplate a Sprout seat's
 	// computer starts from: no network, no engine, no secret (GRF-1004).
 	// Empty gives seats no computer.
 	SandboxScratchTemplate string
 	// SandboxScratchImage is the image a seat's computer starts from, such
 	// as Graft's lean runtime base (ORC-0075); empty is SandboxImage.
 	SandboxScratchImage string
-	// SandboxWarmTemplate is the starter's template a repository's warm
+	// SandboxWarmTemplate is the SandboxTemplate a repository's warm
 	// build runs in: the one sandbox that mounts the warm archives to
 	// write (GRF-1006).
 	SandboxWarmTemplate string
@@ -266,8 +269,7 @@ func FromEnv() (Config, error) {
 		Sandbox:                env("GRAFT_SANDBOX", SandboxShared),
 		SandboxPodFile:         os.Getenv("GRAFT_SANDBOX_POD_FILE"),
 		SandboxNamespace:       os.Getenv("GRAFT_SANDBOX_NAMESPACE"),
-		SandboxStarterSource:   os.Getenv("GRAFT_SANDBOX_STARTER"),
-		SandboxJobTemplate:     env("GRAFT_SANDBOX_JOB_TEMPLATE", "graft"),
+		SandboxTemplate:        env("GRAFT_SANDBOX_TEMPLATE", "graft"),
 		SandboxImage:           os.Getenv("GRAFT_SANDBOX_IMAGE"),
 		SandboxScratchTemplate: os.Getenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE"),
 		SandboxScratchImage:    os.Getenv("GRAFT_SANDBOX_SCRATCH_IMAGE"),
@@ -449,7 +451,7 @@ func (c Config) check() error {
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
 		need("GRAFT_LIVE_SENDER", c.LiveSender)
 		if c.Sandbox == SandboxShared {
-			return fmt.Errorf("GRAFT_SEAT_TEMPLATE runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxStarter, SandboxKubernetes)
+			return fmt.Errorf("GRAFT_SEAT_TEMPLATE runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxKubernetes)
 		}
 	}
 	if c.SeatEngine != "" && c.SeatTemplate == "" {
@@ -478,8 +480,8 @@ func (c Config) check() error {
 	if c.Program.Hours.Schedule != "" && (c.DispatchURL == "" || c.DispatchToken == "") {
 		return fmt.Errorf("hours.schedule names an on-call schedule, so GRAFT_DISPATCH_URL and GRAFT_DISPATCH_TOKEN are required")
 	}
-	if c.SandboxScratchTemplate != "" && (c.Sandbox != SandboxStarter || c.SeatEngine == "") {
-		return fmt.Errorf("GRAFT_SANDBOX_SCRATCH_TEMPLATE gives Sprout's seats a computer: it needs GRAFT_SANDBOX=%s and GRAFT_SEAT_ENGINE", SandboxStarter)
+	if c.SandboxScratchTemplate != "" && (c.Sandbox != SandboxAgent || c.SeatEngine == "") {
+		return fmt.Errorf("GRAFT_SANDBOX_SCRATCH_TEMPLATE gives Sprout's seats a computer: it needs GRAFT_SANDBOX=%s and GRAFT_SEAT_ENGINE", SandboxAgent)
 	}
 	if c.WarmDir != "" && !path.IsAbs(c.WarmDir) {
 		return fmt.Errorf("GRAFT_WARM_DIR %q: want an absolute path", c.WarmDir)
@@ -488,20 +490,20 @@ func (c Config) check() error {
 		return fmt.Errorf("GRAFT_WARM_KEEP %d: keep at least one warm build", c.WarmKeep)
 	}
 	if c.WarmDir != "" && c.Sandbox == SandboxKubernetes {
-		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds, which need GRAFT_SANDBOX=%s or %s", SandboxStarter, SandboxShared)
+		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds, which need GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxShared)
 	}
-	if c.WarmDir != "" && c.Sandbox == SandboxStarter && c.SandboxWarmTemplate == "" {
+	if c.WarmDir != "" && c.Sandbox == SandboxAgent && c.SandboxWarmTemplate == "" {
 		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds: GRAFT_SANDBOX_WARM_TEMPLATE names the one template that may write them")
 	}
 	switch c.Sandbox {
 	case SandboxShared:
 	case SandboxKubernetes:
 		need("GRAFT_SANDBOX_POD_FILE", c.SandboxPodFile)
-	case SandboxStarter:
-		need("GRAFT_SANDBOX_STARTER", c.SandboxStarterSource)
-		need("GRAFT_SANDBOX_IMAGE", c.SandboxImage)
+	case SandboxAgent:
+	case sandboxStarter:
+		return fmt.Errorf("GRAFT_SANDBOX=%s is gone: Graft starts its own sandboxes (GRF-1007). Set GRAFT_SANDBOX=%s, name the sandboxes' namespace in GRAFT_SANDBOX_NAMESPACE and the estate's SandboxTemplate in GRAFT_SANDBOX_TEMPLATE where GRAFT_SANDBOX_JOB_TEMPLATE named it, and drop GRAFT_SANDBOX_STARTER", sandboxStarter, SandboxAgent)
 	default:
-		return fmt.Errorf("GRAFT_SANDBOX %q: want %s, %s, or %s", c.Sandbox, SandboxShared, SandboxKubernetes, SandboxStarter)
+		return fmt.Errorf("GRAFT_SANDBOX %q: want %s, %s, or %s", c.Sandbox, SandboxShared, SandboxKubernetes, SandboxAgent)
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing: %s", strings.Join(missing, ", "))

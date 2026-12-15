@@ -71,6 +71,11 @@ func (d *Desk) sandboxEvent(ctx context.Context, r *store.Request, event string,
 	if event == store.SandboxSuspend || event == store.SandboxEnd {
 		d.countSandboxSpan(ctx, r, at)
 	}
+	if event == store.SandboxEnd {
+		// A sandbox that ended while no box of it was open: one dropped
+		// while it was suspended.
+		d.endRecord(ctx, run, false, "the session ended")
+	}
 	if err := d.store.AddSandboxEvent(ctx, r.ID, store.SandboxEvent{At: at, Event: event, Run: run}); err != nil {
 		d.log.Warn("sandbox event not kept", "request", r.ID, "event", event, "error", err)
 		return
@@ -146,29 +151,11 @@ func (d *Desk) meterOf(ctx context.Context, r *store.Request, spend store.Spend)
 			m.SandboxUSD = &usd
 		}
 		m.StartedAt = store.FirstStart(events)
-		m.PeakMemoryBytes, m.PeakCPUMillicores = d.peaks(ctx, r, events)
 	}
-	return m, d.hub.RunURL(store.SandboxRunOf(events)), nil
-}
-
-// peaks is the most memory and CPU any of a request's sandboxes used, as
-// the job starter that ran each measured it. A run not read adds nothing,
-// and is logged: the record is a view, and its peaks show the next time.
-func (d *Desk) peaks(ctx context.Context, r *store.Request, events []store.SandboxEvent) (memory, cpu int64) {
-	read := map[string]bool{}
-	for _, e := range events {
-		if e.Run == "" || read[e.Run] {
-			continue
-		}
-		read[e.Run] = true
-		run, err := d.hub.SandboxRun(ctx, e.Run)
-		if err != nil {
-			d.log.Debug("sandbox run not read for its peaks", "request", r.ID, "run", e.Run, "error", err)
-			continue
-		}
-		memory, cpu = max(memory, run.PeakMemoryBytes), max(cpu, run.PeakCPUMillicores)
-	}
-	return memory, cpu
+	// The peaks and the run are its sandboxes' records' (GRF-1007).
+	memory, cpu, run := d.recordsOf(ctx, r.ID)
+	m.PeakMemoryBytes, m.PeakCPUMillicores = memory, cpu
+	return m, d.hub.RunURL(run), nil
 }
 
 // showRun writes a template's run as its catalog entry (ORC-0060,

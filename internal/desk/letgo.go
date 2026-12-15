@@ -93,6 +93,8 @@ func (d *Desk) rejoin(ctx context.Context, r *store.Request, stage string) bool 
 	}
 	box, err := rj.Rejoin(ctx, d.boxFor(r, stage, nil, secret), lg.Box)
 	if err == nil {
+		// Its record stayed open with the Graft that left it going.
+		d.recorded(box)
 		err = d.install(ctx, r, box, secret)
 	} else {
 		d.closeSession(ctx, r, HashSecret(secret))
@@ -134,6 +136,8 @@ func (d *Desk) dropLetGo(ctx context.Context, r *store.Request, why string) {
 	if s, ok := d.boxes.(Strays); ok && lg.Box["run"] != "" {
 		if err := s.EndStray(ctx, lg.Box["run"], "the run left going is not picked up: "+why); err != nil {
 			d.log.Warn("the sandbox of a run left going not ended; the stray sweep takes it", "request", r.ID, "error", err)
+		} else {
+			d.endRecord(ctx, lg.Box["run"], true, "the run left going was not picked up: "+why)
 		}
 	}
 	d.closeSession(ctx, r, lg.Session)

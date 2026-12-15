@@ -59,9 +59,6 @@ func TestSandboxTimeSumsOnlyTheSpansItRan(t *testing.T) {
 	if got := SandboxTime(events, at.Add(48*time.Hour)); got != 15*time.Minute {
 		t.Fatalf("ran %v, want 15m", got)
 	}
-	if run := SandboxRunOf(events); run != "run-1" {
-		t.Fatalf("run %q", run)
-	}
 	// A sandbox that runs now counts until the moment asked.
 	running := []SandboxEvent{{At: at, Event: SandboxStart}, {At: at.Add(time.Minute), Event: SandboxSuspend}, {At: at.Add(time.Hour), Event: SandboxResume}}
 	if got := SandboxTime(running, at.Add(time.Hour+2*time.Minute)); got != 3*time.Minute {

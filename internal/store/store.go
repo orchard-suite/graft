@@ -296,6 +296,29 @@ CREATE INDEX run_events_request ON run_events (request, id);`,
   made_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (repo, sha, toolchain)
 );`,
+	// Each sandbox Graft opened, kept here until the catalog has its run
+	// (GRF-1007).
+	`CREATE TABLE sandbox_records (
+  id BIGSERIAL PRIMARY KEY,
+  sandbox TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  person TEXT NOT NULL,
+  request TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  asked TIMESTAMPTZ NOT NULL,
+  ready TIMESTAMPTZ,
+  ended TIMESTAMPTZ,
+  failed BOOLEAN NOT NULL DEFAULT false,
+  summary TEXT NOT NULL DEFAULT '',
+  peak_memory_bytes BIGINT NOT NULL DEFAULT 0,
+  peak_cpu_millicores BIGINT NOT NULL DEFAULT 0,
+  run TEXT NOT NULL DEFAULT '',
+  told TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX sandbox_records_open ON sandbox_records (sandbox) WHERE ended IS NULL;
+CREATE INDEX sandbox_records_unsent ON sandbox_records (id) WHERE told <> 'ended';
+CREATE INDEX sandbox_records_request ON sandbox_records (request);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

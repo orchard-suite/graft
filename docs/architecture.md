@@ -143,9 +143,11 @@ later starts in a new sandbox from the work so far.
 
 The desk asks one port for a sandbox (`desk.Sandboxes`), and names no
 service: the estate brings the service its sandboxes come from, and an
-adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three: the
-hub's job starter where the estate runs one, a pod per session where it
-runs none, or the shared kind.
+adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three: a
+Sandbox Graft makes from the estate's template where the cluster has the
+agent sandbox interface, a pod per session where it has none, or the
+shared kind. Graft starts every sandbox itself, and the catalog gets the
+record after (GRF-1007).
 
 - **`kubernetes`: a pod per session.** Graft makes a pod from a manifest
   the estate owns (`GRAFT_SANDBOX_POD_FILE`), named
@@ -157,48 +159,52 @@ runs none, or the shared kind.
   the pod, beside its engine. No session can read what another left, and
   ten requests are ten pods the cluster schedules. Graft itself is then
   one small pod: the ports and the workers.
-- **`starter`: a run the hub's job starter starts** (`sandbox.Starter`,
-  ORY-4005). Graft asks a run of a sandbox's job action as itself, for the
-  person: `graft_<program>_sandbox` for its own sessions, on its
-  repositories' blueprint, and `graft_<program>_sandbox_agents` for every
-  agent template's, on the template's entry, which Graft declares for the
-  estate's starter (`GRAFT_SANDBOX_STARTER`). The second reads the
-  starter's template and the image from the entry's locked fields
-  `sandbox` and `sandbox_image`, which `DeclareTemplates` writes: the
-  template's own, or `<job template>-<discipline>` (GRF-6010). A sandbox
-  that cannot start for the estate's setup answers `desk.Unready`,
-  naming the piece it lacks: a run the hub holds for an approval is
-  withdrawn at once. The starter
-  starts the sandbox from the estate's own template, under its runtime
-  class (such as a micro virtual machine's), hands it no credential
-  (`credential: none`), and reports where it stands and its address as
-  the run's outputs, `sandbox` and `address`. Graft reads the run until
-  `sandbox` is `ready`, claims the workspace at that address with a token
-  made for it alone (the workspace takes one claim, from Graft's first
-  call), binds the sandbox's address to the session, so the gate takes its
-  engine's model calls from there, and drives the agent through the
-  workspace. When the session ends, Graft ends the run, `succeeded`, or
-  `failed` where the sandbox stopped answering, and the starter deletes
-  the sandbox. Graft holds no right to make a pod or a sandbox, and the
-  estate keeps one launcher and one record of runs.
+- **`agent-sandbox`: a Sandbox Graft makes itself**
+  (`sandbox.AgentSandbox`, GRF-1007). Graft reads the estate's
+  SandboxTemplate in the sandbox namespace: `GRAFT_SANDBOX_TEMPLATE` for
+  its own sessions, and for an agent template its own, or
+  `<that name>-<discipline>` (GRF-6010). It copies the template's pod,
+  puts the session's image on the engine's container, or on the
+  workspace's where there is no engine, labels it, refuses one that
+  holds a secret (GRF-2009), and makes one Sandbox with a shutdown time,
+  so the cluster deletes one nobody ends. The runtime class (such as a
+  micro virtual machine's) and every fence are the template's. A start
+  the cluster refuses for the estate's setup answers `desk.Unready`,
+  naming the piece it lacks. Graft waits for the Sandbox's `Ready`
+  condition, reads the pod's address from its status, claims the
+  workspace there with a token made for it alone (the workspace takes
+  one claim, from Graft's first call), binds the address to the session,
+  so the gate takes its engine's model calls from there, and drives the
+  agent through the workspace. When the session ends, Graft deletes the
+  Sandbox. No call to the hub is in the path.
+- **The record** (GRF-1007, `desk/ledger.go`). Every box opens through
+  `newBox`, which keeps a row in `sandbox_records` for a box that is a
+  sandbox of its own: what it was for, who for, when it was asked for and
+  ready, and, when it shuts, when and how it ended. A start that failed
+  is a row too. On the copy that leads, `KeepRecords` runs every thirty
+  seconds: it raises each standing sandbox's peaks from what the service
+  reads now (`desk.Measures`, the cluster's pod metrics), and sends each
+  row the hub has not heard the end of, as a run of the sandbox's action
+  that Graft asks as itself, for the person, and reports into: `running`,
+  then `succeeded` or `failed`, with the real times and the peaks as the
+  run's outputs. The actions are `graft_<program>_sandbox` on the
+  repositories' blueprint, `graft_<program>_sandbox_agents` on
+  `agent_template`, and the scratch and warm ones, each with the `caller`
+  backend (`hub.DeclareSandboxes`). A hub that does not answer leaves the
+  rows for the next pass. An action that does not let Graft ask it, or
+  holds its run for an approval, which Graft withdraws, is left ten
+  minutes and marked for the template's `setup`. A row whose sandbox the
+  cluster ended is ended by the stray pass, and a row goes a month after
+  its sandbox ended.
 - **Suspend and resume** (GRF-1002). A service that can suspend a sandbox
-  and resume the same one implements `desk.Suspends` beside the port; the
-  starter does where its platform can, by the run's `suspend` and
-  `resume`, read back until `sandbox` is `suspended`, and `ready` with an
-  address that may be new. When a work run waits for its person, the desk
-  suspends its sandbox (`suspend` in `work.go`) and keeps the run and the
-  workspace's token (`Work.Suspended`), so any copy resumes it; the next
-  round resumes it (`resumeOrEnter`), or, where it does not resume, ends
-  its run and opens a new one with the files the run kept (`stageKept`,
-  from the store). Every end of a request ends its suspended run, and the
-  starter deletes the sandbox and every snapshot of it (`ending`); the
-  sweep does the same past the snapshot's end and stalls the run
-  (`pollWork`). A run's ceiling, its template's `lives` and `waits` and an
-  hour, ends it should Graft not.
+  and resume the same one implements `desk.Suspends` beside the port.
+  No service does today: a work run that waits for its person ends its
+  session, and the next round opens a new sandbox with the files the run
+  kept (`stageKept`, from the store).
 - **Strays** (GRF-1004). A service that can list the sandboxes Graft asked
-  it for implements `desk.Strays`: the starter lists the running runs of
-  Graft's sandbox actions, and the pod adapter its pods labelled
-  `graft.request`. When a Graft takes the lead, and every five minutes
+  it for implements `desk.Strays`: the agent sandbox adapter lists the
+  Sandboxes labelled with its program, and the pod adapter its pods
+  labelled `graft.request`. When a Graft takes the lead, and every five minutes
   after, `EndStrays` (`strays.go`) ends each one that no session of its
   own holds (an open box, or a template's tests) and no request keeps
   (suspended by a waiting run, or a build left going), once it has stood
@@ -210,8 +216,8 @@ runs none, or the shared kind.
   reads it on from any byte. A Graft that stops while a builder round
   works lets go: it keeps on the request (`LetGo`) the sandbox, the
   session, and the bytes it had read, and ends neither. The next Graft's
-  build finds the sandbox again (`desk.Rejoins`; the starter reads the run
-  and its address), gives it a session of its own, and reads the round on
+  build finds the sandbox again (`desk.Rejoins`; the agent sandbox adapter
+  reads the Sandbox and its address), gives it a session of its own, and reads the round on
   from that byte, so each line is kept once. A sandbox that is gone, or a
   request that moved to another stage, starts the stage again from the
   work kept.
@@ -598,9 +604,9 @@ sender `GRAFT_LIVE_SENDER` names may open it.
   secret: the tools `run`, `read_file`, `write_file`, and `list_files`
   (`desk/computer.go`, `web/computer.go`). It answers each message as
   JSON and opens no stream. A seat that never calls one starts nothing.
-  The first call asks the sandbox port for a scratch box: a run of the
-  global action `graft_<program>_sandbox_scratch`, from the starter's
-  scratch template, handed no secret, no entry, and no reach, and bound
+  The first call asks the sandbox port for a scratch box: a Sandbox from
+  the estate's scratch template, whose record is a run of the global
+  action `graft_<program>_sandbox_scratch`, handed no secret, no entry, and no reach, and bound
   to no session, so nothing in it reaches the gate. Later calls reuse
   it. It ends with the seat's process, or once no call used it for
   `GRAFT_SANDBOX_IDLE`, and the seat's next call starts another. The
@@ -1162,9 +1168,9 @@ Graft also counts what a run costs where it can see it (GRF-6007,
   call and adds no tokens. An error status is the provider refusing, and
   is no model call. A call from the shared engine names no session, so it
   is counted in the metrics alone.
-- **The sandbox's time.** A box started for its session is `Timed`: the
-  starter's run (named in `Box.Run`) and a pod per session; the shared
-  engine is not. The desk keeps each `start` (from when the box was asked
+- **The sandbox's time.** A box started for its session is `Timed`: a
+  Sandbox Graft made (named in `Box.Run`) and a pod per session; the
+  shared engine is not. The desk keeps each `start` (from when the box was asked
   for), `suspend`, `resume`, and `end` in `sandbox_events`.
   `store.SandboxTime` sums each span from a start or a resume to the next
   event; the last, while it runs, until now.
@@ -1183,12 +1189,14 @@ Graft also counts what a run costs where it can see it (GRF-6007,
   tokens and calls, both costs and their sum, the runtime's figure
   (`cost_runtime_usd`) and whether it saw more tokens than the gate
   (`tokens_unseen`), each "done when" line and whether it is proven, the
-  agent's summary, and links to the log, the newest file on the item, and
-  the starter's run.
+  agent's summary, the peaks its sandboxes' records hold, and links to
+  the log, the newest file on the item, and the newest sandbox's run in
+  the hub.
 - **Counted.** `graft.gate.tokens` by `model` and `kind`,
   `graft.gate.metered` by `model` and `usage` (`known`, `unknown`), and
   `graft.sandbox.seconds` by `program` and `template`, added as each span
-  ends. A model the program does not name is labelled `other`.
+  ends, and `graft.sandbox.records.waiting`, the records of ended
+  sandboxes the hub has not taken. A model the program does not name is labelled `other`.
 
 Each agent run is also started with a limit: its stage's budget from the
 program file, `limits.budget.investigate`, `.revise`, `.build`, or `.prove`

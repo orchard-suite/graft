@@ -7,9 +7,10 @@ Every copy answers the ports; the copy that holds the lead runs the
 workers and the sweeps, and another takes the lead within seconds when it
 stops, so a release rolls with no downtime. With `GRAFT_SANDBOX=shared`
 each pod has three containers from one image: the agent runtime's engine,
-`graft workspace`, and `graft`. With `GRAFT_SANDBOX=starter` or
+`graft workspace`, and `graft`. With `GRAFT_SANDBOX=agent-sandbox` or
 `kubernetes` it has `graft` alone, and each agent session gets a sandbox
-the hub's job starter starts, or a pod of its own (below).
+Graft makes itself from the estate's template, or a pod of its own
+(below).
 
 ## The database
 
@@ -184,7 +185,7 @@ runs_per_person: 2          # runs one person may have at work at once; one that
 lives: 2h                   # how long one run may work
 waits: 3d                   # how long a run may wait for a person before it ends
 reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets a credential
-sandbox: graft-mail         # with the job starter: the starter's template its sandbox starts from; left out, <job template>-<discipline> (GRF-6010)
+sandbox: graft-mail         # with agent-sandbox: the estate's SandboxTemplate its sandbox starts from; left out, <GRAFT_SANDBOX_TEMPLATE>-<discipline> (GRF-6010)
 tools:
 - id: lookup                # graft tool call lookup
   description: Looks a customer up in the CRM.
@@ -614,9 +615,10 @@ every template on it (GRF-5016).
 - **What it needs from the estate** (GRF-6010). Its entry's `setup`
   lists every piece, each `found`, `missing`, `not checked yet`, or the
   hub's to judge, and how to give it: its agent's token (a template run
-  on items, or a job with a hub tool), with the job starter the sandbox
-  action's access and the starter's template with the image, and for each
-  `machine` tool the tier its action carries. Graft grants none of them.
+  on items, or a job with a hub tool), with `agent-sandbox` the
+  SandboxTemplate its sandbox starts from and the access of the action
+  its sandbox's record is a run of, and for each `machine` tool the tier
+  its action carries. Graft grants none of them.
   A new template needs none of the sandbox pieces once they are given for
   its discipline.
 
@@ -888,12 +890,12 @@ sandbox, and at most every 30 seconds while its model calls pass the gate:
 | `log_url` | Log | Its log in Graft |
 | `output_url` | Output | The newest file it put on its item |
 | `url` | Graft | Its request in Graft |
-| `sandbox_run` | Orrery run | The job starter's run of its newest sandbox, in the hub |
+| `sandbox_run` | Orrery run | The record of its newest sandbox: the run Graft wrote for it in the hub (GRF-1007) |
 | `requested_at` | Posted | When its item was handed over, or its job fired |
 | `started_at` | Started | When its first sandbox started |
 | `queued_seconds` | Time in queue | Seconds from posted to started |
 | `ended_at` | Ended | When it ended |
-| `peak_memory_mib`, `peak_cpu_cores` | Peak memory (MiB), Peak CPU (cores) | The most any of its sandboxes used at once, as the job starter measured it; empty where the starter measures none |
+| `peak_memory_mib`, `peak_cpu_cores` | Peak memory (MiB), Peak CPU (cores) | The most any of its sandboxes used at once, as Graft read it from the cluster's pod metrics; empty where it read none |
 
 The hub adds a field Graft offers that a blueprint lacks, and keeps the
 title of one it already holds. After an upgrade that renames a field, an
@@ -1271,18 +1273,17 @@ approvers let in (GRF-2008).
 | `GRAFT_DATA_DIR` | `data` | Where a Graft before Postgres kept its SQLite file, files, and logs. Read once by the move |
 | `GRAFT_REPO_DIR` | `repos` | The runner's own clones, the ones it pushes from. The runner's alone |
 | `GRAFT_WORK_DIR` | `work` | The agents' clones, as the engine and the workspace see them. The runner only needs the paths to exist |
-| `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft), `starter` (a run of the hub's job starter), or `kubernetes` (a pod per session, for an estate with no starter) |
-| `GRAFT_SANDBOX_STARTER` | | With `starter`: the job starter's source at the hub. Required |
-| `GRAFT_SANDBOX_JOB_TEMPLATE` | `graft` | With `starter`: the starter's template Graft's own sessions start from; an agent template's is `<this>-<discipline>`, or the one it names in `sandbox` (GRF-6010) |
-| `GRAFT_SANDBOX_IMAGE` | | With `starter`: the image Graft's own sessions' engine starts from. Required |
-| `GRAFT_SANDBOX_LIVES` | `24h` | With `starter`: the longest one of Graft's own sessions' runs may live |
-| `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `starter` and `GRAFT_SEAT_ENGINE`: the starter's template a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
+| `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft), `agent-sandbox` (a Sandbox Graft makes from the estate's SandboxTemplate, GRF-1007), or `kubernetes` (a pod per session, for a cluster with no agent sandbox interface). `starter` is refused, with what to set in its place |
+| `GRAFT_SANDBOX_TEMPLATE` | `graft` | With `agent-sandbox`: the estate's SandboxTemplate Graft's own sessions start from; an agent template's is `<this>-<discipline>`, or the one it names in `sandbox` (GRF-6010) |
+| `GRAFT_SANDBOX_IMAGE` | | With `agent-sandbox`: the image Graft's own sessions' engine starts from. Unset, the SandboxTemplate's own |
+| `GRAFT_SANDBOX_LIVES` | `24h` | With `agent-sandbox`: the longest one of Graft's own sessions' sandboxes may live; the cluster deletes it then |
+| `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `agent-sandbox` and `GRAFT_SEAT_ENGINE`: the SandboxTemplate a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
 | `GRAFT_SANDBOX_SCRATCH_IMAGE` | `GRAFT_SANDBOX_IMAGE` | With a scratch template: the image a seat's computer starts from, such as Graft's lean runtime base, `ghcr.io/orchard-suite/graft-runtime` (ORC-0075) |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
-| `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `kubernetes`: where the pods are made |
-| `GRAFT_SANDBOX_PORT` | `8090` | With `kubernetes`: the workspace's port in the pod |
-| `GRAFT_SANDBOX_START_WAIT` | `5m` | With `kubernetes` or `starter`: how long a sandbox may take to be ready |
-| `GRAFT_SANDBOX_IDLE` | `15m`, or `GRAFT_SANDBOX_START_WAIT` and `5m` when that is longer | With `kubernetes` or `starter`: how long a sandbox Graft asked for may stand with no session holding it and no waiting run keeping it, before the leading Graft ends it (GRF-1004). Longer than `GRAFT_SANDBOX_START_WAIT`. With `kubernetes`, every pod labelled `graft.request` in the namespace is this Graft's |
+| `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `agent-sandbox` or `kubernetes`: where the sandboxes are made, and with `agent-sandbox` where the SandboxTemplates are read |
+| `GRAFT_SANDBOX_PORT` | `8090` | With `agent-sandbox` or `kubernetes`: the workspace's port in the sandbox |
+| `GRAFT_SANDBOX_START_WAIT` | `5m` | With `agent-sandbox` or `kubernetes`: how long a sandbox may take to be ready |
+| `GRAFT_SANDBOX_IDLE` | `15m`, or `GRAFT_SANDBOX_START_WAIT` and `5m` when that is longer | With `agent-sandbox` or `kubernetes`: how long a sandbox Graft asked for may stand with no session holding it and no waiting run keeping it, before the leading Graft ends it (GRF-1004). Longer than `GRAFT_SANDBOX_START_WAIT`. With `kubernetes`, every pod labelled `graft.request` in the namespace is this Graft's; with `agent-sandbox`, every Sandbox labelled `graft.sandbox.users.io/program` with its program's name |
 | `GRAFT_WORKSPACE_URL` | `http://127.0.0.1:8090` | With `shared`: where the runner reaches the workspace |
 | `GRAFT_WORKSPACE_LISTEN` | `127.0.0.1:8090` | Where `graft workspace` listens. Graft sets it in a sandbox pod |
 | `GRAFT_WORKSPACE_TOKEN` | | The bearer token `graft workspace` asks for. Graft sets it in a sandbox pod; never set it yourself |
@@ -1323,7 +1324,7 @@ approvers let in (GRF-2008).
 | `GRAFT_RUN_CEILING` | `4h` | The most time a person may give one agent run, all its time added up |
 | `GRAFT_QUIET_AFTER` | `10m` | How long a run may go with no event, and almost no CPU, before it is quiet |
 | `GRAFT_WARM_DIR` | | Where the warm archives sit inside every sandbox (GRF-1006). Unset, Graft makes no warm build |
-| `GRAFT_SANDBOX_WARM_TEMPLATE` | | With `starter` and `GRAFT_WARM_DIR`: the starter's template a warm build runs in, the only one that mounts the warm volume to write |
+| `GRAFT_SANDBOX_WARM_TEMPLATE` | | With `agent-sandbox` and `GRAFT_WARM_DIR`: the SandboxTemplate a warm build runs in, the only one that mounts the warm volume to write |
 | `GRAFT_WARM_KEEP` | `3` | How many warm archives each repository keeps |
 | `GRAFT_WARM_LIMIT` | `90m` | How long one warm build may run |
 | `GRAFT_BUILD_ROUNDS` | `3` | Builder rounds before the request is filed, or taken back out once it has landed |
@@ -1335,7 +1336,7 @@ approvers let in (GRF-2008).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the server's own telemetry, set up by the platform kit: a span and `http.server.request.duration` per route and port, build info, and the process's CPU and memory |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
 | `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
-| `GRAFT_SEAT_TEMPLATE` | | The agent template Sprout's turns run on, each conversation in a sandbox of its own from the template's entry, with a shell and files (ORC-0077). It takes the place of `GRAFT_SEAT_ENGINE`; it needs `starter` or `kubernetes`. The hub's `SPROUT_RUNS_IN` must be `sandbox`, so its turns hold Claude Code's own tools |
+| `GRAFT_SEAT_TEMPLATE` | | The agent template Sprout's turns run on, each conversation in a sandbox of its own from the template's entry, with a shell and files (ORC-0077). It takes the place of `GRAFT_SEAT_ENGINE`; it needs `agent-sandbox` or `kubernetes`. The hub's `SPROUT_RUNS_IN` must be `sandbox`, so its turns hold Claude Code's own tools |
 | `GRAFT_SEAT_ENGINE` | | The seats' engine, `host:port`, where Sprout's turns run when `GRAFT_SEAT_TEMPLATE` is unset (ORC-0071). With neither, Graft runs no seat |
 | `GRAFT_SEAT_TOKEN_FILE` | | The token Graft calls the seats' engine with. Required with `GRAFT_SEAT_ENGINE` |
 | `GRAFT_SEAT_GATE` | | The handle port's `/model` as the seats' engine reaches it. Required with `GRAFT_SEAT_ENGINE` |
@@ -1404,71 +1405,108 @@ It runs every tool as the person, with no permission asked: a person names
 their own machine as a host knowing that. It refuses any conversation that
 is not its person's.
 
-## A sandbox from the hub's job starter
+## A sandbox Graft makes itself
 
-With `GRAFT_SANDBOX=starter`, each session's sandbox is a run of a job
-action that the hub's job starter starts on its agent-sandbox platform
-(ORY-4005; Orrery 3.14.0 or later). Graft holds no right to make a pod or a
-sandbox.
+With `GRAFT_SANDBOX=agent-sandbox`, Graft makes each session's sandbox
+itself, through the cluster's agent sandbox interface
+(`agents.x-k8s.io/v1beta1`), from a SandboxTemplate the estate owns
+(GRF-1007). No call to the hub is in the path: a hub that does not answer
+delays a sandbox's record, and never its start.
 
-- **The actions.** Graft declares, from the copy that leads, two:
-  `graft_<program>_sandbox` for its own sessions (on its repositories'
-  blueprint, image `GRAFT_SANDBOX_IMAGE`, starter template
-  `GRAFT_SANDBOX_JOB_TEMPLATE`), and `graft_<program>_sandbox_agents`
-  for every agent template (on `agent_template`), each with the job
-  backend of `GRAFT_SANDBOX_STARTER` (GRF-6010). With
-  `GRAFT_SANDBOX_SCRATCH_TEMPLATE`, a third, global one,
-  `graft_<program>_sandbox_scratch`, for Sprout seats' computers
-  (GRF-1004). With `GRAFT_SANDBOX_WARM_TEMPLATE`, one more,
-  `graft_<program>_sandbox_warm`, for each repository's warm build, on
-  the repositories' blueprint (GRF-1006). The second reads the
-  starter's template and the image from the template's entry, in the
-  fields `sandbox` and `sandbox_image`, which only Graft's source writes
-  and nobody may change by hand (ORY-4005). Give each action access that
-  lets Graft's machine token ask it, with no approval, once. A run the
-  hub holds for an approval is withdrawn at once, and the template's
-  entry says the access is missing.
-- **The starter's templates.** One for Graft's own sessions, one for the
-  seats' computers where they have one, and one for
-  each discipline its agent templates use: `<job template>-work` and
-  `<job template>-change`, such as `graft-work`. A template that needs a
-  fence of its own names its own in `sandbox`, and the starter needs that
-  one too. Each is `platform: agent-sandbox`, `credential: none`, a
-  `sandbox_template` or a `warm_pool`, the `runtime_class` (such as
-  `kata-vm-isolation-v2`), `port: 8090` (the workspace's), and, to let a
-  waiting run suspend, a `snapshot_policy`. Its `images` allow the images
-  of the templates that start from it. The seats' computers' template
-  names the workspace's container as its `container`, runs no engine,
+- **The SandboxTemplates** are the estate's, in
+  `GRAFT_SANDBOX_NAMESPACE`: one for Graft's own sessions
+  (`GRAFT_SANDBOX_TEMPLATE`), one for each discipline its agent templates
+  use (`<that name>-work` and `<that name>-change`, such as `graft-work`),
+  one for the seats' computers where they have one, and one for warm
+  builds where it makes them. A template that needs a fence of its own
+  names its own in `sandbox`. Each has a container named `workspace`
+  running `graft workspace` on `:8090` with
+  `GRAFT_WORKSPACE_CLAIMABLE=true`: it takes its token from Graft's first
+  call. Each but the seats' has a container named `engine`, with
+  `ANTHROPIC_BASE_URL` set to the handle port's `/model` and no key. The
+  runtime class (such as `kata-vm-isolation-v2`), the limits, the node
+  pool, the volumes, and the labels its network policy reads are the
+  estate's to set there. The seats' computers' template runs no engine,
   and its pods reach nothing: no DNS, no gate, no internet.
+- **What Graft changes.** It copies the SandboxTemplate's pod, puts the
+  session's image on the container named `engine`, or on `workspace`
+  where there is no engine, and adds two labels. It changes nothing else.
+  It refuses a pod that holds a secret of any kind, as it does a pod
+  manifest (GRF-2009, below).
+- **What Graft's service account may do.** One Role in the sandbox
+  namespace, bound to Graft's service account, and nothing else in the
+  cluster. Graft's pod mounts its service account's token.
+
+  ```yaml
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: Role
+  metadata: { name: graft-sandboxes, namespace: graft-sandboxes }
+  rules:
+  - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, delete] }
+  - { apiGroups: [extensions.agents.x-k8s.io], resources: [sandboxtemplates], verbs: [get] }
+  - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list] }   # a sandbox's peaks; leave out and a record carries none
+  ```
+
+  Graft can make a Sandbox only in that namespace, and cannot write a
+  SandboxTemplate, read a secret, or touch a pod. An estate that wants
+  the cluster to check each Sandbox as well puts an admission policy on
+  Sandboxes in that namespace: the images it admits, and the runtime
+  class.
+- **Each session.** Graft makes one Sandbox named `graft-<id>`, labelled
+  `graft.sandbox.users.io/program` with its program's name and
+  `graft.sandbox.users.io/sandbox` with its own, on the Sandbox and on
+  its pod. It waits for the Sandbox's `Ready` condition, reads the pod's
+  address from the Sandbox's status, claims the workspace there, binds
+  the address to the session for the gate, and deletes the Sandbox when
+  the session ends.
+- **A sandbox nobody ends still ends.** Every Sandbox carries a
+  `shutdownTime` with `shutdownPolicy: Delete`: `GRAFT_SANDBOX_LIVES`
+  from when it was asked for, or an agent template's `lives` and an hour.
+  The cluster deletes it then, whether Graft is there or not. The stray
+  sweep ends one sooner (GRF-1004).
+- **The record.** Graft keeps each sandbox it asked for in its own
+  database, and the copy that leads sends it to the hub as a run it asks
+  for the person and reports into: `running` once the sandbox stands, and
+  `succeeded` or `failed` at its end. The run's outputs carry the real
+  times, since the hub hears of it after the fact: `asked_at`,
+  `ready_at`, `ended_at`, `ready_seconds`, `ran_seconds`, `sandbox`, and
+  the peaks `peak_memory_bytes` and `peak_cpu_millicores`. Graft
+  declares, from the copy that leads, the actions these are runs of, each
+  with the `caller` backend: `graft_<program>_sandbox` for its own
+  sessions (on its repositories' blueprint), `graft_<program>_sandbox_agents`
+  for every agent template (on `agent_template`, GRF-6010), with
+  `GRAFT_SANDBOX_SCRATCH_TEMPLATE` the global
+  `graft_<program>_sandbox_scratch` for seats' computers (GRF-1004), and
+  with `GRAFT_SANDBOX_WARM_TEMPLATE` `graft_<program>_sandbox_warm` for
+  warm builds (GRF-1006). Give each action access that lets Graft's
+  machine token ask it, with no approval, once; the token's role holds
+  `actions.report`. While an action lacks that access its sandboxes
+  still start, their records wait, and `graft.sandbox.records.waiting`
+  stays above zero. A record goes from Graft's database a month after
+  its sandbox ended. A sandbox on a repository with no catalog entry has
+  no record in the hub.
 - **What is missing.** A template's entry lists in `setup` each piece it
-  needs, and whether its tests' first sandbox found it; `tested` says why
-  the last try could not start (GRF-6009, GRF-6010). Both are kept in
-  the database, so a refusal on any copy says the same.
-- **Upgrading from one action per template.** Before 18.0.0 each agent
-  template had an action `graft_<program>_sandbox_<template>` and a
-  starter template `<job template>-<template>`. Give the new
-  `graft_<program>_sandbox_agents` access, add `<job template>-work`
-  (and `-change` where a template is of that discipline) to the starter,
-  then delete the old actions and templates once their runs have ended.
-- **The SandboxTemplate** has a container named `engine`, from the image
-  the run names, with `ANTHROPIC_BASE_URL` set to the handle port's
-  `/model` and no key, and a container named `workspace` running `graft
-  workspace` on `:8090` with `GRAFT_WORKSPACE_CLAIMABLE=true`: it takes
-  its token from Graft's first call. It holds no secret of any kind.
-- **Each session.** Graft asks a run as itself, for the person, reads it
-  until its output `sandbox` is `ready`, claims the workspace at its
-  `address`, binds the sandbox's address to the session for the gate, and
-  ends the run when the session ends: `succeeded`, or `failed` where the
-  sandbox stopped answering. The starter then deletes the sandbox.
-- **Suspend and resume** (GRF-1002). Where the starter's template names a
-  `snapshot_policy`, a work run that waits for its person asks its run to
-  suspend the sandbox, and the person's answer asks it to resume the same
-  one, whose address Graft reads again. A run's ceiling is its template's
-  `lives` and `waits` and an hour, so a suspended sandbox ends even if
-  Graft does not end its run.
+  needs: whether the newest start of its sandbox found the
+  SandboxTemplate and was let make a Sandbox from it, and whether the
+  hub took the newest record. `tested` says why the last try could not
+  start (GRF-6009, GRF-6010). Both are kept in the database, so a
+  refusal on any copy says the same.
+- **Upgrading from the job starter.** Before 19.0.0 the kind `starter`
+  asked the hub's job starter for each sandbox. Graft now refuses to
+  start with it. In one change of the estate: grant the Role above and
+  mount the service account's token in Graft's pod; name the runtime
+  class in each SandboxTemplate, which the starter's own template named
+  before; set `GRAFT_SANDBOX=agent-sandbox` and
+  `GRAFT_SANDBOX_NAMESPACE`; move `GRAFT_SANDBOX_JOB_TEMPLATE` to
+  `GRAFT_SANDBOX_TEMPLATE`; and drop `GRAFT_SANDBOX_STARTER`. The actions
+  keep their names and their access; Graft declares them again with the
+  new backend. A waiting run no longer suspends its sandbox: its session
+  ends and the next round starts from the work kept (GRF-1002 point 4).
+  The starter's own templates for Graft, and the starter where nothing
+  else uses it, can go once no run of the old kind is left.
 - **Network policy.** Only Graft's pod reaches a sandbox's workspace port,
   since the first claim wins; a sandbox reaches Graft's handle port and
-  the hosts its template names.
+  the hosts its template names. Graft's pod reaches the cluster's API.
 
 ## A pod per session
 
@@ -1762,6 +1800,7 @@ its name where the program names it (a template's model or a stage's), and
 | `graft.gate.tokens` | Tokens the gate read from the model's answers, by `model` and `kind` (`input`, `output`, `cache_read`, `cache_write`) |
 | `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
 | `graft.sandbox.seconds` | Seconds agent sandboxes ran, by `program` and `template` (`none` for Graft's own sessions), added as each span ends |
+| `graft.sandbox.records.waiting` | Records of ended sandboxes the catalog has not taken yet (GRF-1007), read on the copy that leads. It stays above zero while the catalog does not answer, or an action does not let Graft ask it |
 
 Four watch the agent runs working (GRF-6011), with no run in any label:
 

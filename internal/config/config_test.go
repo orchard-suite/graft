@@ -183,19 +183,18 @@ func TestTheIdleLimitStandsPastTheStartWait(t *testing.T) {
 	}
 }
 
-func TestASeatsComputerNeedsTheStarterAndTheSeatsEngine(t *testing.T) {
+func TestASeatsComputerNeedsSandboxesOfItsOwnAndTheSeatsEngine(t *testing.T) {
 	for name, tc := range map[string]struct {
 		sandbox, engine string
 		ok              bool
 	}{
-		"the starter and seats": {sandbox: SandboxStarter, engine: "graft-seats:8084", ok: true},
-		"no seats":              {sandbox: SandboxStarter},
-		"the shared engine":     {sandbox: SandboxShared, engine: "graft-seats:8084"},
+		"its own sandboxes and seats": {sandbox: SandboxAgent, engine: "graft-seats:8084", ok: true},
+		"no seats":                    {sandbox: SandboxAgent},
+		"the shared engine":           {sandbox: SandboxShared, engine: "graft-seats:8084"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			set(t)
 			t.Setenv("GRAFT_SANDBOX", tc.sandbox)
-			t.Setenv("GRAFT_SANDBOX_STARTER", "job-starter")
 			t.Setenv("GRAFT_SANDBOX_IMAGE", "registry.example.com/graft:18")
 			t.Setenv("GRAFT_SEAT_ENGINE", tc.engine)
 			t.Setenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE", "graft-scratch")
@@ -215,17 +214,16 @@ func TestAWarmBuildNeedsTheTemplateThatWritesIt(t *testing.T) {
 		sandbox, template, dir, keep string
 		ok                           bool
 	}{
-		"the starter and its template": {sandbox: SandboxStarter, template: "graft-warm", dir: "/warm", ok: true},
-		"the starter with no template": {sandbox: SandboxStarter, dir: "/warm"},
-		"one shared sandbox":           {sandbox: SandboxShared, dir: "/warm", ok: true},
-		"no warm build":                {sandbox: SandboxStarter, ok: true},
-		"a relative folder":            {sandbox: SandboxShared, dir: "warm"},
-		"none kept":                    {sandbox: SandboxShared, dir: "/warm", keep: "0"},
+		"its own sandboxes and their template": {sandbox: SandboxAgent, template: "graft-warm", dir: "/warm", ok: true},
+		"its own sandboxes with no template":   {sandbox: SandboxAgent, dir: "/warm"},
+		"one shared sandbox":                   {sandbox: SandboxShared, dir: "/warm", ok: true},
+		"no warm build":                        {sandbox: SandboxAgent, ok: true},
+		"a relative folder":                    {sandbox: SandboxShared, dir: "warm"},
+		"none kept":                            {sandbox: SandboxShared, dir: "/warm", keep: "0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			set(t)
 			t.Setenv("GRAFT_SANDBOX", tc.sandbox)
-			t.Setenv("GRAFT_SANDBOX_STARTER", "job-starter")
 			t.Setenv("GRAFT_SANDBOX_IMAGE", "registry.example.com/graft:18")
 			t.Setenv("GRAFT_SANDBOX_WARM_TEMPLATE", tc.template)
 			t.Setenv("GRAFT_WARM_DIR", tc.dir)
@@ -237,5 +235,20 @@ func TestAWarmBuildNeedsTheTemplateThatWritesIt(t *testing.T) {
 				t.Fatalf("%+v: %v", c, err)
 			}
 		})
+	}
+}
+
+func TestTheStarterKindIsRefusedWithWhatToSetInItsPlace(t *testing.T) {
+	set(t)
+	t.Setenv("GRAFT_SANDBOX", "starter")
+	_, err := FromEnv()
+	if err == nil || !strings.Contains(err.Error(), "GRAFT_SANDBOX=agent-sandbox") || !strings.Contains(err.Error(), "GRAFT_SANDBOX_TEMPLATE") {
+		t.Fatalf("got %v", err)
+	}
+	t.Setenv("GRAFT_SANDBOX", "agent-sandbox")
+	t.Setenv("GRAFT_SANDBOX_TEMPLATE", "graft-own")
+	c, err := FromEnv()
+	if err != nil || c.SandboxTemplate != "graft-own" || c.SandboxImage != "" {
+		t.Fatalf("%q %q: %v", c.SandboxTemplate, c.SandboxImage, err)
 	}
 }

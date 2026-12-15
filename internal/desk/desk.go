@@ -57,9 +57,9 @@ type Hub interface {
 	ModelPrice(ctx context.Context, model string) (hub.ModelPrice, error)
 	Sees(ctx context.Context, address, entity string) (bool, error)
 	RunURL(run string) string
-	// SandboxRun reads a sandbox's run of the hub's job starter: its peak
-	// memory and CPU go on the run's entry (GRF-6007).
-	SandboxRun(ctx context.Context, id string) (hub.SandboxRun, error)
+	// AskSandbox asks the run that is a sandbox's record (GRF-1007), which
+	// Graft then reports into.
+	AskSandbox(ctx context.Context, action, entity, person string, inputs map[string]any) (string, error)
 }
 
 // Incidents is what the desk asks the incident desk. A nil
@@ -172,6 +172,10 @@ type Desk struct {
 	// refused are the acts the hub refused in each job's run now, by the
 	// call's shape, with why.
 	refused map[string]map[string]string
+	// askWent is how the newest ask of each sandbox action went, and
+	// unasked when the catalog last refused Graft one (GRF-1007).
+	askWent map[string]int64
+	unasked map[string]time.Time
 	// mcpVersions is the protocol version each MCP server a person tool
 	// calls said it speaks, by its URL.
 	mcpVersions map[string]string
@@ -195,7 +199,7 @@ func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
 		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, loose: map[string]bool{}, computers: map[string]*computer{}, conversations: map[string]*conversation{}, listened: map[string]time.Time{}, runs: map[string]*live{}, warming: map[string]bool{}, mcpVersions: map[string]string{},
-		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}, refused: map[string]map[string]string{},
+		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}, refused: map[string]map[string]string{}, askWent: map[string]int64{}, unasked: map[string]time.Time{},
 		seats: deps.Seats, seatSlots: make(chan struct{}, max(cfg.SeatSlots, 1))}
 }
 

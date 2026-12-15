@@ -773,12 +773,12 @@ func TestAnAdminsAskRunsATemplatesTestsAgainAndKeepsWhatTheyFound(t *testing.T) 
 	}
 }
 
-// unstartable is a sandbox service whose every run ends before it starts,
-// as a job starter with no template for it ends one.
+// unstartable is a sandbox service whose every sandbox ends before it is
+// ready.
 type unstartable struct{}
 
 func (unstartable) Open(context.Context, BoxFor) (*Box, error) {
-	return nil, errors.New(`the sandbox's run ended failed: the starter has no job template "graft-brief-writer"`)
+	return nil, errors.New(`sandbox graft-1: its pod was never scheduled`)
 }
 
 func TestATestThatCannotStartSaysWhyOnItsCatalogEntryUntilItRuns(t *testing.T) {
@@ -788,7 +788,7 @@ func TestATestThatCannotStartSaysWhyOnItsCatalogEntryUntilItRuns(t *testing.T) {
 	fx.d.boxes = unstartable{}
 	fx.d.KeepTemplates(ctx)
 	last := fx.hub.templates[len(fx.hub.templates)-1]
-	if !strings.Contains(last, `tested=not yet run: the last try could not start: the sandbox's run ended failed: the starter has no job template "graft-brief-writer"`) {
+	if !strings.Contains(last, `tested=not yet run: the last try could not start: sandbox graft-1: its pod was never scheduled`) {
 		t.Fatalf("entry written: %s", last)
 	}
 	fx.d.boxes = boxes
@@ -818,14 +818,14 @@ func TestATemplateSetAsideSaysWhyOnItsEntryAndOneOfItsNameThatRunsKeepsItsOwn(t 
 }
 
 // A template whose tests cannot start for a piece of the estate's setup
-// lists it on its entry, the starter's template it starts from and every
+// lists it on its entry, the SandboxTemplate it starts from and every
 // other piece with it, and a refused hand-off says why on any copy
 // (GRF-6010).
 func TestATemplateThatLacksItsSetupSaysWhichPieceOnItsEntryAndInARefusal(t *testing.T) {
 	fx, _ := workFixture(t, false)
-	fx.d.cfg.Sandbox, fx.d.cfg.SandboxJobTemplate, fx.d.cfg.SandboxStarterSource = config.SandboxStarter, "graft", "job-starter"
+	fx.d.cfg.Sandbox, fx.d.cfg.SandboxTemplate, fx.d.cfg.SandboxNamespace = config.SandboxAgent, "graft", "graft-sandboxes"
 	opens := fx.d.boxes
-	fx.d.boxes = unready{LacksAccess}
+	fx.d.boxes = unready{}
 	ctx := context.Background()
 	fx.d.KeepTemplates(ctx)
 	e := fx.hub.entries["brief-writer"]
@@ -833,20 +833,20 @@ func TestATemplateThatLacksItsSetupSaysWhichPieceOnItsEntryAndInARefusal(t *test
 		t.Fatalf("the entry's sandbox %q", e.Sandbox)
 	}
 	for _, want := range []string{
-		"**missing**: the action `graft_acme_sandbox_agents` lets this Graft's machine token ask it, with no approval",
-		"**not checked yet**: the job starter `job-starter` has the template `graft-work`",
+		"**missing**: the namespace `graft-sandboxes` has the SandboxTemplate `graft-work`",
+		"**not checked yet**: the action `graft_acme_sandbox_agents` lets this Graft's machine token ask it, with no approval",
 		"**found**: its agent signs in with the token in",
-		"The last try could not start: the hub holds the run for an approval",
+		"The last try could not start: sandbox template graft-work in graft-sandboxes: not found",
 	} {
 		if !strings.Contains(e.Setup, want) {
 			t.Errorf("the setup lacks %q:\n%s", want, e.Setup)
 		}
 	}
 	key, r := fx.hand("lead@example.com")
-	if r != nil || !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "its tests: not yet run: the last try could not start: the hub holds the run for an approval") {
+	if r != nil || !strings.Contains(strings.Join(fx.vantage.Item(key).Notes, "\n"), "its tests: not yet run: the last try could not start: sandbox template graft-work in graft-sandboxes: not found") {
 		t.Fatalf("the refusal does not say why: %+v %v", r, fx.vantage.Item(key).Notes)
 	}
-	// Once its sandbox starts, every piece it checks is found.
+	// Once its sandbox starts, the piece it checks is found.
 	fx.d.boxes = opens
 	fx.rt.work = func(dir, prompt string) error {
 		write(t, dir, outDir+"/answer.md", "Hello there.")
@@ -856,25 +856,25 @@ func TestATemplateThatLacksItsSetupSaysWhichPieceOnItsEntryAndInARefusal(t *test
 	if e := fx.hub.entries["brief-writer"]; strings.Contains(e.Setup, "missing") || strings.Contains(e.Setup, "could not start") {
 		t.Fatalf("after its tests ran:\n%s", e.Setup)
 	}
-	// The estate takes the access away after its tests passed: the next
+	// The estate takes the template away after its tests passed: the next
 	// run's start that lacks it shows it missing again.
-	fx.d.boxes = unready{LacksAccess}
+	fx.d.boxes = unready{}
 	if _, err := fx.d.openBox(ctx, BoxFor{}, fx.d.prog.Template("brief-writer")); err == nil {
 		t.Fatal("the sandbox opened")
 	}
 	if err := fx.d.DeclareTemplates(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if e := fx.hub.entries["brief-writer"]; !strings.Contains(e.Setup, "**missing**: the action `graft_acme_sandbox_agents`") {
-		t.Fatalf("after a run lacked its access:\n%s", e.Setup)
+	if e := fx.hub.entries["brief-writer"]; !strings.Contains(e.Setup, "**missing**: the namespace `graft-sandboxes` has the SandboxTemplate `graft-work`") {
+		t.Fatalf("after a run lacked its template:\n%s", e.Setup)
 	}
 }
 
-// unready is a sandbox service that lacks a piece of the estate's setup.
-type unready struct{ lacks string }
+// unready is a sandbox service that lacks the estate's SandboxTemplate.
+type unready struct{}
 
-func (u unready) Open(context.Context, BoxFor) (*Box, error) {
-	return nil, &Unready{Lacks: u.lacks, Err: errors.New("the hub holds the run for an approval")}
+func (unready) Open(context.Context, BoxFor) (*Box, error) {
+	return nil, &Unready{Lacks: LacksSandbox, Err: errors.New("sandbox template graft-work in graft-sandboxes: not found")}
 }
 
 // The run's catalog entry says why it waits, and carries when Graft read it.

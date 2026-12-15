@@ -1,0 +1,467 @@
+package sandbox
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/desk"
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
+)
+
+// The labels of a sandbox Graft made, on the Sandbox and on its pod. A
+// cluster's sandbox controller may take a pod's labels only under
+// sandbox.users.io.
+const (
+	programLabel = "graft.sandbox.users.io/program"
+	sandboxLabel = "graft.sandbox.users.io/sandbox"
+)
+
+// AgentSandbox makes each session's sandbox itself, through the cluster's
+// agent sandbox interface (GRF-1007): one Sandbox from the estate's
+// SandboxTemplate, with the session's image on its engine. Graft changes
+// nothing else in the estate's pod, refuses one that holds a credential
+// (GRF-2009), and gives every Sandbox a shutdown time, so the cluster ends
+// one Graft never comes back for.
+type AgentSandbox struct {
+	// Cluster is where the sandboxes are made, in its namespace.
+	Cluster
+	Prog *program.Program
+	// Template is the estate's SandboxTemplate Graft's own sessions start
+	// from; an agent template's is Template-<discipline>, or the one its
+	// file names (GRF-6010).
+	Template string
+	// Image is the image Graft's own sessions' engine starts from; empty
+	// leaves the SandboxTemplate's own.
+	Image string
+	// Scratch is the SandboxTemplate a Sprout seat's computer starts from
+	// (GRF-1004), and ScratchImage its image; Warm the one a repository's
+	// warm build starts from (GRF-1006). An empty name starts none.
+	Scratch, ScratchImage, Warm string
+	// Port is the workspace's port in the sandbox.
+	Port int
+	// StartWait is how long a sandbox may take to be ready, and Lives the
+	// longest one of Graft's own sessions may live.
+	StartWait, Lives time.Duration
+	// WorkDir is the work directory inside the sandbox.
+	WorkDir string
+	Log     *slog.Logger
+	// every is how often a starting sandbox is read, address how a ready
+	// one's workspace is reached, and now the time; tests set them.
+	every   time.Duration
+	address func(ip string, port int) string
+	now     func() time.Time
+}
+
+var (
+	_ desk.Strays   = (*AgentSandbox)(nil)
+	_ desk.Rejoins  = (*AgentSandbox)(nil)
+	_ desk.Measures = (*AgentSandbox)(nil)
+)
+
+func (a *AgentSandbox) sandboxes() string {
+	return "/apis/agents.x-k8s.io/v1beta1/namespaces/" + a.Namespace + "/sandboxes"
+}
+
+// mine selects the sandboxes of this Graft's program.
+func (a *AgentSandbox) mine() string {
+	return "?labelSelector=" + url.QueryEscape(programLabel+"="+labelValue(a.Prog.Name))
+}
+
+// from is what a session's sandbox starts from: the estate's
+// SandboxTemplate, the image, and how long it may live.
+func (a *AgentSandbox) from(f desk.BoxFor) (template, image string, lives time.Duration, err error) {
+	switch {
+	case f.Scratch:
+		return a.Scratch, cmp.Or(a.ScratchImage, a.Image), a.Lives, nil
+	case f.Warm:
+		return a.Warm, a.Image, a.Lives, nil
+	case f.Template == "":
+		return a.Template, cmp.Or(f.Image, a.Image), a.Lives, nil
+	}
+	t := a.Prog.Template(f.Template)
+	if t == nil {
+		return "", "", 0, fmt.Errorf("the program has no agent template %s", f.Template)
+	}
+	return t.SandboxTemplate(a.Template), cmp.Or(f.Image, t.Image), t.RunLives() + time.Hour, nil
+}
+
+// build is the Sandbox of one session: the estate's SandboxTemplate's pod
+// with the image on its engine, or on its workspace where it has no
+// engine, under Graft's labels, to be shut down at until.
+func (a *AgentSandbox) build(tpl map[string]any, id, template, image string, f desk.BoxFor, until time.Time) (map[string]any, error) {
+	raw, err := json.Marshal(tpl["spec"])
+	if err != nil {
+		return nil, err
+	}
+	var spec map[string]any
+	if err := json.Unmarshal(raw, &spec); err != nil || spec["podTemplate"] == nil {
+		return nil, fmt.Errorf("sandbox template %s has no podTemplate", template)
+	}
+	pod, _ := spec["podTemplate"].(map[string]any)
+	if _, err := container(pod, WorkspaceContainer); err != nil {
+		return nil, fmt.Errorf("sandbox template %s: %w", template, err)
+	}
+	if image != "" {
+		c, err := container(pod, EngineContainer)
+		if err != nil {
+			c, _ = container(pod, WorkspaceContainer)
+		}
+		c["image"] = image
+	}
+	if err := noSecrets(pod); err != nil {
+		return nil, fmt.Errorf("a sandbox holds no credential (GRF-2009): sandbox template %s: %w", template, err)
+	}
+	labels := map[string]any{programLabel: labelValue(a.Prog.Name), sandboxLabel: id}
+	meta, _ := pod["metadata"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	podLabels, _ := meta["labels"].(map[string]any)
+	if podLabels == nil {
+		podLabels = map[string]any{}
+	}
+	for k, v := range labels {
+		podLabels[k] = v
+	}
+	meta["labels"] = podLabels
+	pod["metadata"] = meta
+	out := map[string]any{"podTemplate": pod, "shutdownTime": until.UTC().Format(time.RFC3339), "shutdownPolicy": "Delete"}
+	for _, key := range []string{"volumeClaimTemplates", "service", "failedPodPolicy"} {
+		if v, ok := spec[key]; ok {
+			out[key] = v
+		}
+	}
+	return map[string]any{
+		"apiVersion": "agents.x-k8s.io/v1beta1",
+		"kind":       "Sandbox",
+		"metadata": map[string]any{"name": id, "namespace": a.Namespace, "labels": labels,
+			"annotations": map[string]any{"graft/request": f.Request, "graft/stage": f.Stage, "graft/template": template}},
+		"spec": out,
+	}, nil
+}
+
+// standing is the part of a Sandbox's state Graft waits on.
+type standing struct {
+	Status struct {
+		Conditions []struct {
+			Type    string `json:"type"`
+			Status  string `json:"status"`
+			Reason  string `json:"reason"`
+			Message string `json:"message"`
+		} `json:"conditions"`
+		PodIPs      []string `json:"podIPs"`
+		ServiceFQDN string   `json:"serviceFQDN"`
+	} `json:"status"`
+}
+
+// is says a condition is true, and why answers its reason while it is not.
+func (s standing) is(kind string) bool {
+	for _, c := range s.Status.Conditions {
+		if c.Type == kind {
+			return c.Status == "True"
+		}
+	}
+	return false
+}
+
+func (s standing) why(kind string) string {
+	for _, c := range s.Status.Conditions {
+		if c.Type == kind {
+			return strings.Trim(c.Reason+": "+c.Message, ": ")
+		}
+	}
+	return ""
+}
+
+// await reads a Sandbox until it is ready, and answers the address of its
+// pod: the one the gate knows the sandbox by (GRF-2009).
+func (a *AgentSandbox) await(ctx context.Context, id string) (string, error) {
+	every := cmp.Or(a.every, 2*time.Second)
+	wait, cancel := context.WithTimeout(ctx, a.StartWait)
+	defer cancel()
+	var st standing
+	for {
+		st = standing{}
+		code, err := a.call(wait, http.MethodGet, a.sandboxes()+"/"+id, nil, &st)
+		switch {
+		case code == http.StatusNotFound:
+			return "", errors.New("the sandbox is gone")
+		case err != nil && wait.Err() == nil:
+			a.Log.Warn("sandbox not read; reading again", "sandbox", id, "error", err)
+		case err == nil && st.is("Finished"):
+			return "", fmt.Errorf("the sandbox ended before it was ready: %s", st.why("Finished"))
+		case err == nil && st.is("Ready"):
+			if ip, err := a.ipOf(wait, st); err == nil {
+				return ip, nil
+			}
+		}
+		select {
+		case <-wait.Done():
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			return "", fmt.Errorf("the sandbox was not ready within %s: %s", a.StartWait, cmp.Or(st.why("Ready"), "it says nothing of why"))
+		case <-time.After(every):
+		}
+	}
+}
+
+// ipOf is a ready Sandbox's pod address: the first it reports, or the
+// first its service's name stands for.
+func (a *AgentSandbox) ipOf(ctx context.Context, st standing) (string, error) {
+	if len(st.Status.PodIPs) > 0 {
+		return st.Status.PodIPs[0], nil
+	}
+	if st.Status.ServiceFQDN == "" {
+		return "", errors.New("the sandbox reports no address yet")
+	}
+	ips, err := net.DefaultResolver.LookupHost(ctx, st.Status.ServiceFQDN)
+	if err != nil || len(ips) == 0 {
+		return "", fmt.Errorf("the sandbox's name %s stands for nothing: %v", st.Status.ServiceFQDN, err)
+	}
+	return ips[0], nil
+}
+
+// remove deletes a Sandbox; its pod goes with it.
+func (a *AgentSandbox) remove(ctx context.Context, id string) error {
+	code, err := a.call(ctx, http.MethodDelete, a.sandboxes()+"/"+id, map[string]any{"propagationPolicy": "Background"}, nil)
+	if code == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+// box is the box of a ready sandbox at ip, whose workspace takes the
+// token, or already took it.
+func (a *AgentSandbox) box(ctx context.Context, id, ip, token string) (*desk.Box, error) {
+	address := a.address
+	if address == nil {
+		address = podAddress
+	}
+	ws, err := claim(ctx, address(ip, a.Port), token, a.WorkDir)
+	if err != nil {
+		return nil, err
+	}
+	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: a.WorkDir}, Address: ip, Held: map[string]string{"run": id, "token": token}, Timed: true, Run: id, Lost: ws.lost.Load,
+		Close: func(ctx context.Context) {
+			if err := a.remove(ctx, id); err != nil {
+				a.Log.Error("sandbox not deleted; the stray sweep or its shutdown time takes it", "sandbox", id, "error", err)
+				return
+			}
+			a.Log.Info("sandbox shut", "sandbox", id)
+		}}, nil
+}
+
+// Open makes the session's Sandbox and waits until it is ready. No call
+// leaves the cluster.
+func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
+	switch {
+	case f.Scratch && a.Scratch == "":
+		return nil, desk.ErrNoScratch
+	case f.Warm && a.Warm == "":
+		return nil, desk.ErrNoWarm
+	case f.Scratch && (f.Entity != "" || f.Secret != "" || len(f.Reach) > 0):
+		// A seat's computer is on no entry and holds nothing of the seat's.
+		return nil, errors.New("a scratch sandbox is on no entity, and is handed no secret and no reach")
+	}
+	template, image, lives, err := a.from(f)
+	if err != nil {
+		return nil, err
+	}
+	var tpl map[string]any
+	path := "/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/" + a.Namespace + "/sandboxtemplates/" + template
+	if code, err := a.call(ctx, http.MethodGet, path, nil, &tpl); err != nil {
+		return nil, lacks(code, fmt.Errorf("sandbox template %s in %s: %w", template, a.Namespace, err))
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	id, token := "graft-"+hex.EncodeToString(b[:8]), hex.EncodeToString(b)
+	now := time.Now
+	if a.now != nil {
+		now = a.now
+	}
+	sandbox, err := a.build(tpl, id, template, image, f, now().Add(lives))
+	if err != nil {
+		return nil, err
+	}
+	if code, err := a.call(ctx, http.MethodPost, a.sandboxes(), sandbox, nil); err != nil {
+		return nil, lacks(code, fmt.Errorf("sandbox %s from %s: %w", id, template, err))
+	}
+	gone := func() {
+		if err := a.remove(context.WithoutCancel(ctx), id); err != nil {
+			a.Log.Error("sandbox not deleted; the stray sweep or its shutdown time takes it", "sandbox", id, "error", err)
+		}
+	}
+	ip, err := a.await(ctx, id)
+	if err != nil {
+		gone()
+		return nil, fmt.Errorf("sandbox %s: %w", id, err)
+	}
+	box, err := a.box(ctx, id, ip, token)
+	if err != nil {
+		gone()
+		return nil, fmt.Errorf("sandbox %s: its workspace did not take Graft's claim: %w", id, err)
+	}
+	a.Log.Info("sandbox ready", "sandbox", id, "stage", f.Stage, "template", template)
+	return box, nil
+}
+
+// lacks names a start the cluster refused as the estate's setup missing a
+// piece (GRF-6010): the SandboxTemplate is not there, Graft's service
+// account may not read it or make a Sandbox, or the cluster admits no
+// Sandbox that asks what this one does.
+func lacks(code int, err error) error {
+	switch code {
+	case http.StatusNotFound, http.StatusForbidden, http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return &desk.Unready{Lacks: desk.LacksSandbox, Err: err}
+	}
+	return err
+}
+
+// Rejoin answers the box of a Sandbox that still stands, as a stopping
+// Graft left it (GRF-1005), with the token its workspace already holds.
+func (a *AgentSandbox) Rejoin(ctx context.Context, f desk.BoxFor, held map[string]string) (*desk.Box, error) {
+	id, token := held["run"], held["token"]
+	if id == "" || token == "" {
+		return nil, errors.New("no sandbox to rejoin")
+	}
+	ip, err := a.await(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	box, err := a.box(ctx, id, ip, token)
+	if err != nil {
+		return nil, err
+	}
+	a.Log.Info("sandbox rejoined", "sandbox", id, "stage", f.Stage)
+	return box, nil
+}
+
+// Standing lists the Sandboxes of this Graft's program that still stand
+// (GRF-1004).
+func (a *AgentSandbox) Standing(ctx context.Context) ([]desk.Standing, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name              string    `json:"name"`
+				CreationTimestamp time.Time `json:"creationTimestamp"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+	if _, err := a.call(ctx, http.MethodGet, a.sandboxes()+a.mine(), nil, &list); err != nil {
+		return nil, err
+	}
+	out := make([]desk.Standing, 0, len(list.Items))
+	for _, s := range list.Items {
+		out = append(out, desk.Standing{ID: s.Metadata.Name, Asked: s.Metadata.CreationTimestamp})
+	}
+	return out, nil
+}
+
+// EndStray deletes a Sandbox no session holds.
+func (a *AgentSandbox) EndStray(ctx context.Context, id, why string) error {
+	if err := a.remove(ctx, id); err != nil {
+		return err
+	}
+	a.Log.Info("sandbox shut", "sandbox", id, "why", why)
+	return nil
+}
+
+// Usage is what each standing sandbox's pod uses now, summed over its
+// containers, by the sandbox's id, as the cluster's metrics last sampled
+// it. A cluster that serves no pod metrics, or does not let Graft read
+// them, answers nothing: a peak is a view, and a sandbox runs the same
+// without it.
+func (a *AgentSandbox) Usage(ctx context.Context) (map[string]desk.Usage, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Labels map[string]string `json:"labels"`
+			} `json:"metadata"`
+			Containers []struct {
+				Usage struct {
+					CPU    string `json:"cpu"`
+					Memory string `json:"memory"`
+				} `json:"usage"`
+			} `json:"containers"`
+		} `json:"items"`
+	}
+	code, err := a.call(ctx, http.MethodGet, "/apis/metrics.k8s.io/v1beta1/namespaces/"+a.Namespace+"/pods"+a.mine(), nil, &list)
+	if code == http.StatusNotFound || code == http.StatusForbidden || code == http.StatusServiceUnavailable {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("pod metrics in %s: %w", a.Namespace, err)
+	}
+	out := map[string]desk.Usage{}
+	for _, pod := range list.Items {
+		id := pod.Metadata.Labels[sandboxLabel]
+		if id == "" {
+			continue
+		}
+		u := out[id]
+		for _, c := range pod.Containers {
+			if v, ok := quantity(c.Usage.Memory); ok {
+				u.MemoryBytes += int64(v)
+			}
+			if v, ok := quantity(c.Usage.CPU); ok {
+				u.CPUMillicores += int64(v*1000 + 0.5)
+			}
+		}
+		out[id] = u
+	}
+	return out, nil
+}
+
+// units are the suffixes of a cluster's quantity, longest first.
+var units = []struct {
+	suffix string
+	times  float64
+}{{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40}, {"n", 1e-9}, {"u", 1e-6}, {"m", 1e-3}, {"k", 1e3}, {"M", 1e6}, {"G", 1e9}, {"T", 1e12}}
+
+// quantity reads a cluster's quantity, such as 250m, 12345678n, or 512Mi,
+// in its base unit: cores, or bytes.
+func quantity(s string) (float64, bool) {
+	times := 1.0
+	for _, u := range units {
+		if rest, ok := strings.CutSuffix(s, u.suffix); ok {
+			s, times = rest, u.times
+			break
+		}
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	return v * times, err == nil
+}
+
+// labelValue is s as a label's value: its letters, digits, dashes, dots,
+// and underscores, at most 63, starting and ending on a letter or digit.
+func labelValue(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	out := b.String()
+	if len(out) > 63 {
+		out = out[:63]
+	}
+	return strings.Trim(out, "-_.")
+}

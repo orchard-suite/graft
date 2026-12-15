@@ -456,17 +456,34 @@ type fakeHub struct {
 	// what a read of any model answers, while it is set.
 	models   map[string]hub.ModelPrice
 	modelErr error
-	// sandboxRuns are the job starter's runs of sandboxes, by id.
-	sandboxRuns map[string]hub.SandboxRun
+	// sandboxAsks are the sandbox records asked of it, in order, each the
+	// run it named; sandboxErr is what it answers such an ask, and a
+	// report into one, while it is set.
+	sandboxAsks []sandboxAsk
+	sandboxErr  error
+	// sandboxCalls counts every call about a sandbox's record, answered or
+	// not; closed are the record runs it holds open no more.
+	sandboxCalls int
+	closed       map[string]bool
+	// reported are the reports into each run, by run.
+	reported map[string][]orrery.ActionReport
 }
 
-func (h *fakeHub) SandboxRun(_ context.Context, id string) (hub.SandboxRun, error) {
+// sandboxAsk is one sandbox record asked of the hub.
+type sandboxAsk struct {
+	Run, Action, Entity, Person string
+	Inputs                      map[string]any
+}
+
+func (h *fakeHub) AskSandbox(_ context.Context, action, entity, person string, inputs map[string]any) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	run, ok := h.sandboxRuns[id]
-	if !ok {
-		return hub.SandboxRun{}, errors.New("no such run")
+	h.sandboxCalls++
+	if h.sandboxErr != nil {
+		return "", h.sandboxErr
 	}
+	run := fmt.Sprintf("sbx-run-%d", len(h.sandboxAsks)+1)
+	h.sandboxAsks = append(h.sandboxAsks, sandboxAsk{Run: run, Action: action, Entity: entity, Person: person, Inputs: inputs})
 	return run, nil
 }
 
@@ -637,6 +654,20 @@ func (h *fakeHub) decide(id, state, by, note string) {
 func (h *fakeHub) Report(_ context.Context, id string, report orrery.ActionReport) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if strings.HasPrefix(id, "sbx-run-") {
+		h.sandboxCalls++
+		if h.sandboxErr != nil {
+			return h.sandboxErr
+		}
+		if h.closed[id] {
+			return &orrery.APIError{Status: 409, Message: "Run is already unknown"}
+		}
+		if h.reported == nil {
+			h.reported = map[string][]orrery.ActionReport{}
+		}
+		h.reported[id] = append(h.reported[id], report)
+		return nil
+	}
 	h.reports = append(h.reports, report)
 	if run := h.runs[id]; run != nil && report.State != "" {
 		run.State = report.State

@@ -163,7 +163,7 @@ func (d *Desk) take(ctx context.Context, c *computer) (*Box, func(), error) {
 	}
 	if box == nil {
 		asked := d.now()
-		opened, err := d.boxes.Open(ctx, BoxFor{Request: "seat:" + c.seat, Stage: "scratch", Key: "seat-" + c.seat, Home: d.cfg.WorkDir, For: c.person, Scratch: true})
+		opened, err := d.newBox(ctx, BoxFor{Request: "seat:" + c.seat, Stage: "scratch", Key: "seat-" + c.seat, Home: d.cfg.WorkDir, For: c.person, Scratch: true})
 		took := d.now().Sub(asked).Seconds()
 		if err != nil {
 			scratchStart.Record(ctx, took, metric.WithAttributes(attribute.String("outcome", "failed")))

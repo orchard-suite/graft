@@ -264,7 +264,7 @@ func (d *Desk) Warm(ctx context.Context, repo *program.Repository) error {
 	if _, err := d.git(ctx, d.repoDir(r), log, "checkout", "--quiet", "-B", "main", commit); err != nil {
 		return err
 	}
-	box, err := d.boxes.Open(ctx, BoxFor{Request: r.ID, Stage: "warm", Key: r.ID, Home: d.home(r), For: r.Person, Entity: repo.Entity, Warm: true})
+	box, err := d.newBox(ctx, BoxFor{Request: r.ID, Stage: "warm", Key: r.ID, Home: d.home(r), For: r.Person, Entity: repo.Entity, Warm: true})
 	if errors.Is(err, ErrNoWarm) {
 		return err
 	}
