@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.2.4](https://github.com/orchard-suite/graft/compare/v19.2.3...v19.2.4) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** hand a shared runner its gate secret ([d9e0710](https://github.com/orchard-suite/graft/commit/d9e0710a5bb69eb1e71ea8b1da657a1ff7abc847))
+
 ## [19.2.3](https://github.com/orchard-suite/graft/compare/v19.2.2...v19.2.3) (2026-12-15)
 
 ### Bug Fixes
