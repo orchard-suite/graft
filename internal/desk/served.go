@@ -42,11 +42,17 @@ func (d *Desk) servedEnv(r *store.Request) map[string]string {
 	if t == nil {
 		return nil
 	}
+	return d.servedOn(t, d.secret(r))
+}
+
+// servedOn tells an agent on template t where each tool it serves is, and
+// hands a tool that wants one the session's secret.
+func (d *Desk) servedOn(t *program.Template, secret string) map[string]string {
 	env := map[string]string{}
 	for _, tool := range t.Served() {
 		env[tool.Serve.URL] = ServedURL(d.cfg.HandleURL, tool.ID)
 		if tool.Serve.Token != "" {
-			env[tool.Serve.Token] = d.secret(r)
+			env[tool.Serve.Token] = secret
 		}
 	}
 	if len(env) == 0 {
@@ -78,6 +84,9 @@ type Lent struct {
 // template, the call's method and path under the tool's address, and its
 // raw query. The session is the one the call's secret or address names.
 func (d *Desk) Lend(ctx context.Context, session, id, method, at, query string) (*Lent, error) {
+	if conversation, ok := strings.CutPrefix(session, hostedSession); ok {
+		return d.lendHosted(ctx, conversation, id, method, at, query)
+	}
 	r, err := d.store.Get(ctx, session)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, ErrNoHandle
@@ -102,6 +111,12 @@ func (d *Desk) Lend(ctx context.Context, session, id, method, at, query string) 
 	step := annals.Step{Verb: "request.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
 		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "item": item(r), "stage": r.State, "served": "true"}}
 	lent, err := d.lend(ctx, r, t, tool, method, at, query)
+	d.annals.Post(ctx, r, "served", judged(step, err))
+	return lent, err
+}
+
+// judged is a served call's step with how the gate answered it.
+func judged(step annals.Step, err error) annals.Step {
 	var refused *Refusal
 	switch {
 	case errors.As(err, &refused):
@@ -109,8 +124,7 @@ func (d *Desk) Lend(ctx context.Context, session, id, method, at, query string) 
 	case err != nil:
 		step.Outcome, step.Reason = annals.Failed, "the gate could not lend the call its authority"
 	}
-	d.annals.Post(ctx, r, "served", step)
-	return lent, err
+	return step
 }
 
 // lend holds the call to the tool's grant and gives it the tool's
@@ -138,6 +152,8 @@ func (d *Desk) lend(ctx context.Context, r *store.Request, t *program.Template, 
 			return nil, &Refusal{http.StatusServiceUnavailable, err.Error()}
 		case errors.Is(err, signin.ErrNotGranted):
 			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s.", t.Name, tool.ID, tool.Product)}
+		case errors.Is(err, consentNeeded) && strings.HasPrefix(r.ID, hostedSession):
+			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("%s has not let %s act for them yet. Give them this link to let it: %s/api/consent/%s", r.Person, t.Name, d.cfg.PublicURL, url.PathEscape(t.Name))}
 		case errors.Is(err, consentNeeded):
 			if r.Job == nil {
 				if err := d.store.SetConsent(ctx, r.ID, true); err != nil {

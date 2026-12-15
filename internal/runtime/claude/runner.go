@@ -42,6 +42,13 @@ type RunnerStart struct {
 	// the next sandbox (ORC-0077 point 9); empty keeps them in the
 	// engine's own folder.
 	State string `json:"state,omitempty"`
+	// Model, Instructions, and Env come from the agent template the
+	// conversation runs on (ORC-0077 point 10): the model it asks for, what
+	// is added to the agent's own instructions, and where its served tools
+	// are. None of them where it runs on no template.
+	Model        string            `json:"model,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
 }
 
 // Runner runs a conversation's runner on this engine, with the contract's
@@ -50,7 +57,7 @@ func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.W
 	if s.Person == "" || s.Dir == "" || s.Token == "" {
 		return ErrLaunch("a runner names its person, its folder, and its secret")
 	}
-	vars, _ := env(Request{Token: s.Token})
+	vars, _ := env(Request{Token: s.Token, Env: s.Env})
 	kept := filepath.Join(e.Dir, "runner")
 	if s.State != "" {
 		kept = filepath.Join(s.State, "runner")
@@ -60,7 +67,7 @@ func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.W
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions},
 	}
 	return h.Serve(in, out)
 }

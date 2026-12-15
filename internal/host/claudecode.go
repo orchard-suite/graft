@@ -28,6 +28,9 @@ type ClaudeCode struct {
 	Dir string
 	// Model is the model to ask for; empty takes the person's own default.
 	Model string
+	// System is added to Claude Code's own instructions for every turn: an
+	// agent template's, where the conversation runs on one.
+	System string
 	// Env is the process's environment; nil is the runner's own.
 	Env []string
 }
@@ -43,6 +46,9 @@ func (a *ClaudeCode) args(st Start) []string {
 		"--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion"}
 	if a.Model != "" {
 		args = append(args, "--model", a.Model)
+	}
+	if a.System != "" {
+		args = append(args, "--append-system-prompt", a.System)
 	}
 	if st.Name != "" {
 		args = append(args, "--name", st.Name)
