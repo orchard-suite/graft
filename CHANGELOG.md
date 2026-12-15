@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.1.0](https://github.com/orchard-suite/graft/compare/v19.0.1...v19.1.0) (2026-12-15)
+
+### Features
+
+* **graft:** run a conversation as a t3 code thread ([d9f772b](https://github.com/orchard-suite/graft/commit/d9f772be39973d3c3d057bb89828560b5abac55d))
+
 ## [19.0.1](https://github.com/orchard-suite/graft/compare/v19.0.0...v19.0.1) (2026-12-15)
 
 ### Bug Fixes
