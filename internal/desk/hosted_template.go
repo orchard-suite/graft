@@ -48,11 +48,29 @@ func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
 // instructions, and served tools.
 func (d *Desk) runnerStart(person, secret string, t *program.Template) claude.RunnerStart {
 	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret, State: d.conversationState()}
+	var signing [][2]string
 	if t != nil {
 		s.Model, s.Instructions, s.Env = t.Model, templateInstructions(t), d.servedOn(t, secret)
+		if t.Discipline == program.DisciplineChange {
+			s.Instructions += landsItsOwn
+			signing, s.Signer = d.lentSigning()
+			signing = append(signing, [2]string{"user.name", d.prog.Committer.Name}, [2]string{"user.email", d.prog.Committer.Email})
+		}
 	}
+	// Every conversation's git reaches the forge through the gate, which
+	// lends it to one whose template changes repositories and tells any
+	// other why not.
+	s.Env = d.forgeEnv(secret, s.Env, signing...)
 	return s
 }
+
+// landsItsOwn tells a conversation on a template that changes
+// repositories how its change reaches the forge (ORC-0077 point 7).
+const landsItsOwn = `## How your change lands
+
+You land your own change, the way the repository's own instructions say: its check, its delivery rule, and its landing command. Your git reaches the forge through Graft's gate, which lends each fetch and push the forge's token; you hold no forge credential, and need none. git signs with a key the gate holds: release-damnit's landing proof is signed through the SSH agent in your sandbox, and the gate signs nothing else. Clone a repository by its usual address. A call the gate refuses says why: that is final.
+
+`
 
 // templateInstructions are what a template tells its agent first.
 func templateInstructions(t *program.Template) string {

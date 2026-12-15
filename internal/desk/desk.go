@@ -22,6 +22,7 @@ import (
 
 	"github.com/orchard-suite/platformkit/v3/dispatch"
 	"github.com/orchard-suite/platformkit/v3/orrery"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/config"
@@ -159,7 +160,12 @@ type Desk struct {
 	// hosted are the conversations on the shared host whose sandboxes
 	// live now, by conversation; line is the hub's shared line.
 	hosted map[string]*hosted
-	line   SharedLine
+	// landKey is the deployment's landing key, which the sign door
+	// signs with, read once.
+	keyOnce sync.Once
+	landKey ssh.Signer
+	keyErr  error
+	line    SharedLine
 	// listened is when each waiting request's ticket was last read for
 	// comments.
 	listened map[string]time.Time

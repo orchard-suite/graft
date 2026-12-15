@@ -55,8 +55,11 @@ type Desk interface {
 	SessionAt(ctx context.Context, address string) (string, error)
 	// Lend gives a served call its tool's authority (GRF-2012).
 	Lend(ctx context.Context, session, tool, method, at, query string) (*desk.Lent, error)
-	// ForgeRead lends a fetch the forge's read (GRF-2013).
-	ForgeRead(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)
+	// Forge lends a git call the forge: a run's fetch (GRF-2013), or a
+	// conversation's fetch and push (ORC-0077 point 7).
+	Forge(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)
+	// Sign signs a conversation's landing proof (ORC-0077 point 7).
+	Sign(ctx context.Context, session string, data []byte, flags uint32) ([]byte, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error
 	Admit(ctx context.Context, request string) error
 	ConsentURL(ctx context.Context, a desk.Ask) (string, error)

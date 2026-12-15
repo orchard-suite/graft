@@ -49,6 +49,9 @@ type RunnerStart struct {
 	Model        string            `json:"model,omitempty"`
 	Instructions string            `json:"instructions,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
+	// Signer is where the agent's landing proof is signed, for a
+	// conversation that lands its own change; nil for any other.
+	Signer *Signer `json:"signer,omitempty"`
 }
 
 // Runner runs a conversation's runner on this engine, with the contract's
@@ -62,6 +65,14 @@ func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.W
 	if s.State != "" {
 		kept = filepath.Join(s.State, "runner")
 		vars = append(vars, "CLAUDE_CONFIG_DIR="+filepath.Join(s.State, "claude"))
+	}
+	if s.Signer != nil {
+		sock, stop, err := ServeSigner(filepath.Join(kept, "agent"), s.Token, s.Signer)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		vars = append(vars, "SSH_AUTH_SOCK="+sock)
 	}
 	h := &host.Host{
 		Person: s.Person,

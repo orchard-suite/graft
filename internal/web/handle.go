@@ -32,8 +32,11 @@ func (s *Server) Handle() http.Handler {
 	// A template's served tools, for a plain client in the sandbox
 	// (GRF-2012).
 	mux.Handle("/serve/", s.served())
-	// The forge's read of the program's repositories (GRF-2013).
+	// The forge, for the program's repositories: a run's fetch (GRF-2013),
+	// a conversation's fetch and push (ORC-0077 point 7).
 	mux.Handle("/forge/", s.forgeDoor())
+	// A conversation's landing proof, signed with a key no sandbox holds.
+	mux.HandleFunc("POST /sign", s.signDoor)
 	// A Sprout seat's computer, under the seat's secret (GRF-1004). It
 	// answers each message and opens no stream.
 	mux.HandleFunc("POST /computer", s.computer)

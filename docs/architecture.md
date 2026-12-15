@@ -418,13 +418,27 @@ every copy of Graft knows it. A pod per session gets it as the engine's
   its own, streams the answer back, and drops the product's
   `Set-Cookie`. Annals gets each call's shape; it keeps no evidence.
 - **The forge door** (GRF-2013, `desk/forgedoor.go`). Git in the
-  sandbox fetches any repository of the program at
-  `/forge/<repository>.git/`: each prompt's agent gets
-  `GIT_CONFIG_COUNT` pairs that rewrite the forge's address to the door
-  and send the session's secret as the gate's key (`forgeEnv`). The gate
-  takes a fetch alone, `info/refs` for `git-upload-pack` and
-  `git-upload-pack`, of a repository the program file names, and adds the
-  forge's token for it (`forge.Basic`). A push is refused.
+  sandbox reaches any repository of the program at
+  `/forge/<repository>.git/`: each prompt's agent, and each conversation
+  on the shared host, gets `GIT_CONFIG_COUNT` pairs that rewrite the
+  forge's address to the door and send the session's secret as the
+  gate's key (`forgeEnv`). The gate adds the forge's token for a
+  repository the program file names (`forge.Basic`) to a call it lends.
+  A run on the desk is lent a fetch alone, `info/refs` for
+  `git-upload-pack` and `git-upload-pack`. A conversation whose template
+  works under `discipline: change` is lent the push too, and lands its own
+  change the way its repository says (ORC-0077 point 7); a conversation
+  on any other template is lent nothing. A refusal of git's first call is
+  answered as git's own `ERR` line, so the agent reads why.
+- **The sign door** (`desk/signdoor.go`, `runtime/claude/signer.go`). A
+  conversation that lands its own change signs release-damnit's landing
+  proof with the deployment's key, which never enters a sandbox: git is
+  set to sign with its public half (`user.signingkey key::...`), and the
+  engine serves an SSH agent in the sandbox that holds only that half and
+  sends each signature to `POST /sign` under the conversation's secret.
+  The gate signs only ssh-keygen's signed data under the namespace
+  `release-damnit`, only for a conversation on a `change` template, and
+  Annals gets each one.
 - **The sign-in provider** is an adapter (`internal/signin`): the Entra
   agent identity adapter (`signin/entra`) trades consent with the
   blueprint and the sign-in client, each proving itself with the pod's

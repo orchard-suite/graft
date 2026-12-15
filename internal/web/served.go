@@ -2,9 +2,12 @@ package web
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"strconv"
 	"strings"
 
 	"github.com/orchard-suite/graft/internal/desk"
@@ -104,10 +107,11 @@ func (s *Server) servedSession(r *http.Request) (string, bool) {
 	return owner, err == nil
 }
 
-// forgeDoor is the forge's read on the handle port (GRF-2013): git in the
-// sandbox fetches `/forge/<repository>.git/...` as it would fetch the
-// forge, under the session's secret or from its bound address, and the
-// gate adds the forge's token for that repository. A push is refused.
+// forgeDoor is the forge on the handle port: git in the sandbox calls
+// `/forge/<repository>.git/...` as it would call the forge, under the
+// session's secret or from its bound address, and the gate adds the
+// forge's token for that repository to a call it lends. A call it does
+// not lend is answered as git's own error, so git shows the reason.
 func (s *Server) forgeDoor() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		repo, at, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/forge/"), ".git/")
@@ -121,10 +125,54 @@ func (s *Server) forgeDoor() http.Handler {
 			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
 			return
 		}
-		lent, err := s.desk.ForgeRead(r.Context(), session, repo, r.Method, "/"+at, r.URL.RawQuery)
+		lent, err := s.desk.Forge(r.Context(), session, repo, r.Method, "/"+at, r.URL.RawQuery)
+		var refused *desk.Refusal
+		if errors.As(err, &refused) && r.Method == http.MethodGet && "/"+at == "/info/refs" {
+			s.log.WarnContext(r.Context(), "forge call refused", "repository", repo, "reason", refused.Why)
+			gitRefusal(w, r.URL.Query().Get("service"), refused.Why)
+			return
+		}
 		if !s.lent(w, r, err) {
 			return
 		}
 		s.pass(w, r, lent, "forge")
 	})
+}
+
+// gitRefusal answers a git client's first call as its service would, with
+// the reason as git's ERR line, which git prints as the remote's error.
+func gitRefusal(w http.ResponseWriter, service, why string) {
+	if service != "git-upload-pack" && service != "git-receive-pack" {
+		writeError(w, http.StatusForbidden, why)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-"+service+"-advertisement")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.WriteString(w, pktLine("# service="+service+"\n")+"0000"+pktLine("ERR "+why))
+}
+
+// pktLine is one line of git's packet format: its length, then itself.
+func pktLine(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+
+// signDoor signs a conversation's landing proof: the body is the data its
+// engine's agent was asked to sign, flags the agent's flags, and the
+// answer the signature in SSH's wire form.
+func (s *Server) signDoor(w http.ResponseWriter, r *http.Request) {
+	session, ok := s.servedSession(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "the data to sign was not read")
+		return
+	}
+	flags, _ := strconv.ParseUint(r.URL.Query().Get("flags"), 10, 32)
+	sig, err := s.desk.Sign(r.Context(), session, data, uint32(flags))
+	if !s.lent(w, r, err) {
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(sig)
 }
