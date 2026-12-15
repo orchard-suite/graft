@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.2.2](https://github.com/orchard-suite/graft/compare/v19.2.1...v19.2.2) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** log a refused run end as refused only ([eb7a8bb](https://github.com/orchard-suite/graft/commit/eb7a8bb00610933fba499742b937e12a31eb086f))
+
 ## [19.2.1](https://github.com/orchard-suite/graft/compare/v19.2.0...v19.2.1) (2026-12-15)
 
 ### Bug Fixes
