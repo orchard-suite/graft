@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.0.1](https://github.com/orchard-suite/graft/compare/v19.0.0...v19.0.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** keep why a sandbox was not ready ([7de2b68](https://github.com/orchard-suite/graft/commit/7de2b68c0c288ff4357071cffd6410d8c80248f7))
+
 ## [19.0.0](https://github.com/orchard-suite/graft/compare/v18.16.1...v19.0.0) (2026-12-15)
 
 ### ⚠ BREAKING CHANGES
