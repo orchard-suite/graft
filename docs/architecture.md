@@ -659,6 +659,15 @@ was open here as gone.
   sandbox that stops before its runner said so ends its turn failed and
   its session `exited`, and keeps nothing. The stray sweep counts each
   sandbox held while it lives.
+- **A ceiling.** A conversation's sandbox is held to its template's
+  `ceiling`, else the program's `limits.ceiling`, else 1Gi and one core
+  (ORC-0077 point 15, `program/ceiling.go`); a template may lower the
+  program's, never raise it. Past the memory ceiling the kernel kills
+  the sandbox. Graft reads the kill from the pod (`desk/ceiling.go`),
+  counts it in `graft.sandbox.ceiling_kills`, ends the turn with why
+  the person can read, and tells the next sandbox's agent in its
+  instructions, once. A spare is made at the program's ceiling, and
+  only a conversation on that ceiling takes one.
 - **Files kept.** A sandbox is throwaway (ORC-0077 point 9, GRF-1009).
   The runner keeps its sessions, and Claude Code its own
   (`CLAUDE_CONFIG_DIR`), under `<work>/.conversation`, so the work

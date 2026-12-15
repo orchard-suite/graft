@@ -265,7 +265,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
 	go func() {
-		err := runner.Runner(ctx, d.runnerStart(open.Person, secret, h.template), inR, outW)
+		err := runner.Runner(ctx, d.runnerStart(h.id, open.Person, secret, h.template), inR, outW)
 		_ = outW.CloseWithError(err)
 		ran <- err
 	}()
@@ -290,7 +290,9 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	<-fed
 	if !ended.over {
 		why := "its sandbox stopped"
-		if err != nil {
+		if c := d.prog.Ceiling(h.template); d.killedAtCeiling(done, h, c) {
+			why = ceilingWhy(c.Memory)
+		} else if err != nil {
 			why += ": " + err.Error()
 		}
 		if ended.turn != "" {
@@ -324,7 +326,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
-	box, err := d.openSandbox(ctx, h.id, got.Person, secret)
+	box, err := d.openSandbox(ctx, h.id, got.Person, secret, d.prog.Ceiling(t))
 	if err == nil {
 		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens)
 		if err != nil {
@@ -343,9 +345,10 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 }
 
 // openSandbox starts a conversation's sandbox under its session's secret,
-// bound to the sandbox's address, with an engine that runs the runner.
-func (d *Desk) openSandbox(ctx context.Context, id, person, secret string) (*Box, error) {
-	f := BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret}
+// bound to the sandbox's address, held to its ceiling, with an engine that
+// runs the runner.
+func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, ceiling program.Ceiling) (*Box, error) {
+	f := BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret, Ceiling: ceiling}
 	box, err := d.startConversation(ctx, f, nil)
 	if err != nil {
 		return nil, err

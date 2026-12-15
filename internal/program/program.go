@@ -420,6 +420,9 @@ type Limits struct {
 	PlanRounds      int `yaml:"plan_rounds"`
 	RequestsPerHour int `yaml:"requests_per_hour"`
 	ContextDays     int `yaml:"context_days"`
+	// Ceiling is the ceiling of a conversation's sandbox on a template that
+	// names none (ORC-0077 point 15).
+	Ceiling Ceiling `yaml:"ceiling"`
 }
 
 // Budget is the most one agent run may spend, in US dollars, by stage. A
@@ -553,6 +556,9 @@ func (p *Program) check() error {
 	}
 	if !slug.MatchString(p.Name) || !actionID.MatchString(under(p.Name)) {
 		return fmt.Errorf("program %q: want a slug that starts with a letter", p.Name)
+	}
+	if err := p.Limits.Ceiling.check(); err != nil {
+		return fmt.Errorf("limits.%w", err)
 	}
 	switch p.Forge.Kind {
 	case "github":
