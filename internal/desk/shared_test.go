@@ -148,7 +148,8 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	if hello["person"] != "" {
 		t.Fatalf("the shared host's hello names a person: %v", hello)
 	}
-	line.down <- `{"id":"c1","do":"start","conversation":"conv-a","person":"ana@example.com","name":""}`
+	// The hub names the agent the hello said it runs as the conversation's template: that is Graft's own agent, no template.
+	line.down <- `{"id":"c1","do":"start","conversation":"conv-a","person":"ana@example.com","name":"","template":"claude-code"}`
 	started := line.heard(t, re("c1"))
 	if started["ok"] != true || started["session"] == "" {
 		t.Fatalf("the start was not taken: %v", started)

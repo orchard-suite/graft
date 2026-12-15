@@ -38,9 +38,14 @@ type ConversationRunner interface {
 	Runner(ctx context.Context, s claude.RunnerStart, in io.Reader, out io.Writer) error
 }
 
+// sharedAgent is the agent the shared host says it runs: Graft's own,
+// on no template. The hub keeps it as a conversation's template when none
+// was picked.
+const sharedAgent = "claude-code"
+
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names none.
-const sharedHello = `{"hello":1,"agent":"claude-code","person":""}`
+const sharedHello = `{"hello":1,"agent":"` + sharedAgent + `","person":""}`
 
 // sharedBeat is how often the shared host says it is here when nothing
 // else goes up.
