@@ -437,7 +437,7 @@ every copy of Graft knows it. A pod per session gets it as the engine's
   engine serves an SSH agent in the sandbox that holds only that half and
   sends each signature to `POST /sign` under the conversation's secret.
   The gate signs only ssh-keygen's signed data under the namespace
-  `release-damnit`, only for a conversation on a `change` template, and
+  `release-damnit-landing`, release-damnit's own, only for a conversation on a `change` template, and
   Annals gets each one.
 - **The sign-in provider** is an adapter (`internal/signin`): the Entra
   agent identity adapter (`signin/entra`) trades consent with the

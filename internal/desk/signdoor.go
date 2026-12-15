@@ -28,7 +28,7 @@ import (
 
 // proofNamespace is the namespace release-damnit signs landing proofs
 // under, which the signed data names.
-const proofNamespace = "release-damnit"
+const proofNamespace = "release-damnit-landing"
 
 // sshsigMagic opens the data ssh-keygen -Y sign asks an agent to sign.
 const sshsigMagic = "SSHSIG"
