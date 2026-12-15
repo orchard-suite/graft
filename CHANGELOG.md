@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.2.0](https://github.com/orchard-suite/graft/compare/v19.1.3...v19.2.0) (2026-12-15)
+
+### Features
+
+* **graft:** run each shared conversation boxed ([4431605](https://github.com/orchard-suite/graft/commit/44316059081f5e853fd4d6d961ea0c353a75f5c0))
+
 ## [19.1.3](https://github.com/orchard-suite/graft/compare/v19.1.2...v19.1.3) (2026-12-15)
 
 ### Bug Fixes
