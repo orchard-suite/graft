@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.6.1](https://github.com/orchard-suite/graft/compare/v19.6.0...v19.6.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** run a shared chat that names no template ([85e0870](https://github.com/orchard-suite/graft/commit/85e08705b732181dc2d6a2cd491af5350e4d0849))
+
 ## [19.6.0](https://github.com/orchard-suite/graft/compare/v19.5.0...v19.6.0) (2026-12-15)
 
 ### Features
