@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.6.0](https://github.com/orchard-suite/graft/compare/v19.5.0...v19.6.0) (2026-12-15)
+
+### Features
+
+* **graft:** steer a turn under way ([840fc69](https://github.com/orchard-suite/graft/commit/840fc6923d68bd97736380f2456df65b4bd96965))
+
 ## [19.5.0](https://github.com/orchard-suite/graft/compare/v19.4.2...v19.5.0) (2026-12-15)
 
 ### Features
