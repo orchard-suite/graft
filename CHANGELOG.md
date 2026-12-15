@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.9.0](https://github.com/orchard-suite/graft/compare/v19.8.0...v19.9.0) (2026-12-15)
+
+### Features
+
+* **graft:** lend a conversation its own landing ([9ca498e](https://github.com/orchard-suite/graft/commit/9ca498ee445baac92e78071442782dde423165ba))
+
 ## [19.8.0](https://github.com/orchard-suite/graft/compare/v19.7.0...v19.8.0) (2026-12-15)
 
 ### Features
