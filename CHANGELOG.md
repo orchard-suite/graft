@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.3.0](https://github.com/orchard-suite/graft/compare/v19.2.5...v19.3.0) (2026-12-15)
+
+### Features
+
+* **graft:** keep sandboxes ready for starts ([23753ed](https://github.com/orchard-suite/graft/commit/23753ed757760174275efae7493482cc69e74e6f))
+
 ## [19.2.5](https://github.com/orchard-suite/graft/compare/v19.2.4...v19.2.5) (2026-12-15)
 
 ### Bug Fixes
