@@ -58,7 +58,7 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 		"a held tool it does not have":       {"risks:", "waits_for: [nope]\nrisks:"},
 		"no test task":                       {"- { task: Say hello., expect: [hello] }", ""},
 		"a reach that is no host":            {"[registry.npmjs.org]", "[https://registry.npmjs.org/]"},
-		"a sandbox that is no starter name":  {"reach:", "sandbox: Graft Work\nreach:"},
+		"a sandbox that is no template name": {"reach:", "sandbox: Graft Work\nreach:"},
 		"proof it does not know":             {"risks:", "proof: [vibes]\nrisks:"},
 		"the workspaces that offer it":       {"offered: { kinds: [cr] }", "offered: { kinds: [cr], workspaces: [customers] }"},
 		"a way to run it does not know":      {"discipline: work", "discipline: work\nruns: nightly"},

@@ -74,12 +74,11 @@ const (
 	FenceOwn = "own"
 )
 
-// starterName is a name the hub's job starter knows a template by
-// (ORY-4005).
-var starterName = regexp.MustCompile(`^[a-z0-9_-]+$`)
+// sandboxName is a name a cluster knows a SandboxTemplate by.
+var sandboxName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
-// SandboxTemplate is the job starter's template a sandbox of this template
-// starts from: its own, or base and its discipline, as graft-work
+// SandboxTemplate is the estate's SandboxTemplate a sandbox of this
+// template starts from: its own, or base and its discipline, as graft-work
 // (GRF-6010).
 func (t *Template) SandboxTemplate(base string) string {
 	if t.Sandbox != "" {
@@ -186,10 +185,10 @@ type Template struct {
 	// Fence says where a job's runs may write: FenceOwn, or left out for
 	// wherever its person may.
 	Fence string `yaml:"fence"`
-	// Sandbox names the job starter's template its sandbox starts from,
-	// where the estate's sandboxes are runs of the hub's job starter. Left
-	// out, it is its discipline's (GRF-6010); a template names its own only
-	// when its sandbox needs a fence of its own.
+	// Sandbox names the estate's SandboxTemplate its sandbox starts from,
+	// where Graft makes its sandboxes from one (GRF-1007). Left out, it is
+	// its discipline's (GRF-6010); a template names its own only when its
+	// sandbox needs a fence of its own.
 	Sandbox string `yaml:"sandbox"`
 
 	// File is where the template was read from.
@@ -517,8 +516,8 @@ func (t *Template) check() error {
 		return fmt.Errorf("offered.kinds: the work kinds whose items it may be handed")
 	case len(t.Tests) == 0:
 		return fmt.Errorf("tests: at least one test task with a known answer")
-	case t.Sandbox != "" && !starterName.MatchString(t.Sandbox):
-		return fmt.Errorf("sandbox %q: a job starter's template, by name: lowercase letters, digits, - and _", t.Sandbox)
+	case t.Sandbox != "" && !sandboxName.MatchString(t.Sandbox):
+		return fmt.Errorf("sandbox %q: a SandboxTemplate, by name: lowercase letters, digits, and -", t.Sandbox)
 	}
 	if err := checkGrants("handed_by", t.HandedBy); err != nil {
 		return err

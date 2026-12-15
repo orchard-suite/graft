@@ -7,7 +7,7 @@ import (
 
 // A sandbox outlives its session only when the Graft that held it stopped
 // before the session did: a rollout, a crash, a lost lead. Nothing then
-// hands it work, and only its run's ceiling would end it. The leading
+// hands it work, and only the end of its life would end it. The leading
 // Graft ends each one that no session of its own holds and no waiting run
 // keeps, once it has stood past the idle limit (GRF-1004).
 
@@ -20,13 +20,13 @@ type Standing struct {
 
 // Strays is a sandbox service that can list the sandboxes Graft asked it
 // for that still stand, and end one. A service that cannot leaves this
-// out, and what it leaves behind ends at its run's ceiling.
+// out, and what it leaves behind ends when the service ends it.
 type Strays interface {
 	Standing(ctx context.Context) ([]Standing, error)
 	EndStray(ctx context.Context, id, why string) error
 }
 
-// strayWhy is what a sandbox's run says when Graft ends it as a stray.
+// strayWhy is what a sandbox's record says when Graft ends it as a stray.
 const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
 
 // held are the sandboxes this Graft's sessions hold now, by their id at the
@@ -75,10 +75,19 @@ func (d *Desk) EndStrays(ctx context.Context) int {
 	if !ok {
 		return 0
 	}
+	// Read before the sandboxes that stand: a record whose sandbox is not
+	// among them was ended by its service (GRF-1007).
+	open, oerr := d.store.OpenSandboxRecords(ctx)
+	if oerr != nil {
+		d.log.Warn("open sandbox records not read; reading again on the next pass", "error", oerr)
+	}
 	standing, err := s.Standing(ctx)
 	if err != nil {
 		d.log.Warn("standing sandboxes not read; reading again on the next pass", "error", err)
 		return 0
+	}
+	if oerr == nil {
+		d.endGone(ctx, open, standing)
 	}
 	if len(standing) == 0 {
 		return 0
@@ -100,6 +109,7 @@ func (d *Desk) EndStrays(ctx context.Context) int {
 			continue
 		}
 		ended++
+		d.endRecord(ctx, sb.ID, true, strayWhy)
 		d.log.Warn("stray sandbox ended", "sandbox", sb.ID, "asked", sb.Asked, "idle", d.cfg.SandboxIdle)
 	}
 	return ended

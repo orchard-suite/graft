@@ -58,11 +58,11 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"work":     text("Work", "each: a job runs at every time its person picked. Empty: only when something changed."),
 			"fence":    text("Fence", "own: a job's runs write only in its person's own space, which the hub that holds the install enforces. Empty: wherever its person may."),
 			"tested":   text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says why when they could not start, and when its model has no entry or no price in the catalog."),
-			"setup":    map[string]any{"type": "markdown", "title": "Setup", "description": "Every piece the estate gives this template, each with whether Graft found it and how to give it: its agent's token, its sandbox's action and starter template, and its tools' tiers."},
+			"setup":    map[string]any{"type": "markdown", "title": "Setup", "description": "Every piece the estate gives this template, each with whether Graft found it and how to give it: its agent's token, the SandboxTemplate its sandbox starts from, its sandbox record's action, and its tools' tiers."},
 			SandboxField: map[string]any{"type": "string", "title": "Sandbox", "overridable": false,
-				"description": "The job starter's template its sandbox starts from. Only Graft writes it: the sandbox's action reads it, so nobody who may run the action chooses what its sandbox runs as."},
+				"description": "The estate's SandboxTemplate its sandbox starts from, where Graft makes its sandboxes from one. Only Graft writes it."},
 			SandboxImageField: map[string]any{"type": "string", "title": "Sandbox image", "overridable": false,
-				"description": "The image its sandbox's engine starts from. Only Graft writes it, for the sandbox's action to read."},
+				"description": "The image its sandbox's engine starts from. Only Graft writes it."},
 			"problem": text("Problem", "Why Graft set the template aside and runs none of it: its file did not load, it does not fit the program, or its agent could not sign in. Empty while it runs."),
 		},
 	}
@@ -120,9 +120,9 @@ func runBlueprint() orrery.Blueprint {
 			"refused":             map[string]any{"type": "markdown", "title": "Refused", "description": "Each tool call Graft or the hub refused the run, by its tool, with why."},
 			"held":                map[string]any{"type": "string", "title": "Held", "description": "Why Graft holds the run back from starting, while it waits its turn: a cap of its template or a spent budget. Empty once it starts."},
 			"output_url":          link("Output", "The newest file the run made, on its item."),
-			"sandbox_run":         link("Orrery run", "The sandbox service's own record of the run's newest sandbox, where it keeps one: its run of the job starter in this hub."),
-			"peak_memory_mib":     num("Peak memory (MiB)", "The most memory any of the run's sandboxes used at once, in MiB, as the job starter measured it. Empty where it measured none."),
-			"peak_cpu_cores":      num("Peak CPU (cores)", "The most CPU any of the run's sandboxes used at once, in cores, as the job starter measured it. Empty where it measured none."),
+			"sandbox_run":         link("Orrery run", "The record of the run's newest sandbox: the run Graft wrote for it in this hub."),
+			"peak_memory_mib":     num("Peak memory (MiB)", "The most memory any of the run's sandboxes used at once, in MiB, as Graft read it from the sandbox service. Empty where it read none."),
+			"peak_cpu_cores":      num("Peak CPU (cores)", "The most CPU any of the run's sandboxes used at once, in cores, as Graft read it from the sandbox service. Empty where it read none."),
 			"sandbox_seconds":     num("Sandbox time", "How long the run's sandboxes ran, in seconds: every span from a start or a resume to the suspend or end after it. Time suspended is not in it."),
 			"cost_sandbox_usd":    costField("Cost: sandbox", "Sandbox time at the program's price per hour, in US dollars. Empty while the program gives the template's sandbox no price."),
 			"cost_model_usd":      costField("Cost: model", "The tokens Graft's gate counted, at each model's prices on its catalog entry, in US dollars. Empty while a model has no entry or no price, its entry could not be read, or a call's usage could not be read."),
@@ -158,10 +158,8 @@ func (h *Hub) offerTemplates(ctx context.Context) error {
 	return nil
 }
 
-// The template entry's fields the one action of every agent template's
-// sandbox reads (GRF-6010). They are locked: only Graft's source writes
-// them, as the hub's job starter asks of a field that names a template
-// (ORY-4005).
+// The template entry's fields that say what its sandbox starts from
+// (GRF-6010). They are locked: only Graft's source writes them.
 const (
 	SandboxField      = "sandbox"
 	SandboxImageField = "sandbox_image"
@@ -169,8 +167,8 @@ const (
 
 // Entry is what Graft says of a template on its entry besides the file:
 // how its tests went and why, every piece of the estate's setup it needs
-// (GRF-6010), and the starter's template its sandbox starts from, where the
-// estate's sandboxes are runs of the starter.
+// (GRF-6010), and the estate's SandboxTemplate its sandbox starts from,
+// where Graft makes its sandboxes from one (GRF-1007).
 type Entry struct {
 	Tested  string
 	Setup   string
@@ -316,8 +314,8 @@ type Meter struct {
 	// StartedAt is when its first sandbox started; zero before one did.
 	StartedAt time.Time
 	// PeakMemoryBytes and PeakCPUMillicores are the most any of its
-	// sandboxes used, as their starter measured them; zero where it
-	// measured none.
+	// sandboxes used, as Graft read them from the sandbox service; zero
+	// where it read none.
 	PeakMemoryBytes, PeakCPUMillicores int64
 }
 

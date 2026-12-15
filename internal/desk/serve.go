@@ -285,9 +285,10 @@ func (d *Desk) PollAll(ctx context.Context) {
 }
 
 // Serve runs the desk until the context ends: workers on ready requests,
-// waiting requests read again, each repository's tools kept in step with
-// its main branch, sandboxes nothing holds ended, captured context
-// dropped when it is old, and the runs that work watched.
+// waiting requests read again, each sandbox's record sent to the catalog,
+// each repository's tools kept in step with its main branch, sandboxes
+// nothing holds ended, captured context dropped when it is old, and the
+// runs that work watched.
 func (d *Desk) Serve(ctx context.Context) {
 	work, wait, tools, tidy := time.NewTicker(3*time.Second), time.NewTicker(30*time.Second), time.NewTicker(5*time.Minute), time.NewTicker(time.Hour)
 	watch := time.NewTicker(runWatchEvery)
@@ -297,6 +298,9 @@ func (d *Desk) Serve(ctx context.Context) {
 	defer tidy.Stop()
 	defer watch.Stop()
 	if reg, err := meter.RegisterCallback(d.countRuns, runsWorking, runsQuiet); err == nil {
+		defer func() { _ = reg.Unregister() }()
+	}
+	if reg, err := meter.RegisterCallback(d.countRecords, recordsWaiting); err == nil {
 		defer func() { _ = reg.Unregister() }()
 	}
 	// A Graft that stopped before its sessions did may have left their
@@ -319,6 +323,7 @@ func (d *Desk) Serve(ctx context.Context) {
 		case <-wait.C:
 			d.SweepItems(ctx)
 			d.PollAll(ctx)
+			d.KeepRecords(ctx)
 		case <-d.hints:
 			d.SweepItems(ctx)
 		case <-tools.C:
@@ -367,6 +372,7 @@ func (d *Desk) keepTemplatesAside(ctx context.Context) {
 // the program keeps them. A file is deleted before the request stops
 // naming it, so one that could not be deleted is tried again.
 func (d *Desk) expire(ctx context.Context) {
+	d.dropOldRecords(ctx)
 	before := d.now().AddDate(0, 0, -d.prog.Limits.ContextDays)
 	n, err := d.store.ExpireContext(ctx, before)
 	if err != nil {

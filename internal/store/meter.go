@@ -81,8 +81,7 @@ const (
 )
 
 // SandboxEvent is one start, suspend, resume, or end of a request's
-// sandbox. Run is the sandbox service's own record of it, where it keeps
-// one: the run of the hub's job starter.
+// sandbox. Run is the sandbox's id at its service.
 type SandboxEvent struct {
 	At    time.Time `json:"at"`
 	Event string    `json:"event"`
@@ -149,17 +148,6 @@ func FirstStart(events []SandboxEvent) time.Time {
 		}
 	}
 	return first
-}
-
-// SandboxRunOf is the sandbox service's record of the request's newest
-// sandbox, or empty.
-func SandboxRunOf(events []SandboxEvent) string {
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].Run != "" {
-			return events[i].Run
-		}
-	}
-	return ""
 }
 
 // ForgetUsage drops what the gate counted for a request whose run keeps

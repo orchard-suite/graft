@@ -20,7 +20,7 @@ type timedSuspending struct{ *suspending }
 func (s timedSuspending) Open(ctx context.Context, f BoxFor) (*Box, error) {
 	box, err := s.suspending.Open(ctx, f)
 	if err == nil {
-		box.Timed, box.Run = true, "sbx-run-1"
+		box.Timed, box.Run = true, "sbx-1"
 	}
 	return box, err
 }
@@ -28,7 +28,7 @@ func (s timedSuspending) Open(ctx context.Context, f BoxFor) (*Box, error) {
 func (s timedSuspending) Resume(ctx context.Context, f BoxFor, held map[string]string) (*Box, error) {
 	box, err := s.suspending.Resume(ctx, f, held)
 	if err == nil {
-		box.Timed, box.Run = true, "sbx-run-1"
+		box.Timed, box.Run = true, "sbx-1"
 	}
 	return box, err
 }
@@ -80,14 +80,18 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheCatalog(t
 		writeEvidence(t, dir, workOut{Finished: true, Summary: "Wrote the brief.", Lines: lines})
 		return nil
 	}
-	// Its starter measured its one sandbox at most 768 MiB and 1.75 cores.
-	fx.hub.sandboxRuns = map[string]hub.SandboxRun{"sbx-run-1": {State: "running", PeakMemoryBytes: 805306368, PeakCPUMillicores: 1750}}
 	key, r := fx.hand("lead@example.com")
 	id = r.ID
 	r = fx.work(r)
 	if r.Work.Suspended == nil {
 		t.Fatal("the run did not suspend its sandbox")
 	}
+	// Its sandbox was read at most at 768 MiB and 1.75 cores, and the
+	// catalog took its record.
+	if err := fx.st.RaiseSandboxPeaks(context.Background(), "sbx-1", 805306368, 1750); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.KeepRecords(context.Background())
 
 	// With no prices, the record has the time and the tokens, and no cost.
 	first := fx.hub.runEntries[len(fx.hub.runEntries)-1]
@@ -137,7 +141,7 @@ func TestARunsRecordCarriesItsSandboxTimeAndTheGatesTokensPricedFromTheCatalog(t
 	if m.ModelUSD == nil || math.Abs(*m.ModelUSD-10.80) > 1e-9 || m.SandboxUSD == nil || math.Abs(*m.SandboxUSD-0.20) > 1e-9 {
 		t.Fatalf("costs: model %v sandbox %v", m.ModelUSD, m.SandboxUSD)
 	}
-	// It started when its first sandbox did, and the starter's peaks ride along.
+	// It started when its first sandbox did, and its record's peaks ride along.
 	if !m.StartedAt.Equal(events[0].At) || m.PeakMemoryBytes != 805306368 || m.PeakCPUMillicores != 1750 {
 		t.Fatalf("started %v, peaks %d %d", m.StartedAt, m.PeakMemoryBytes, m.PeakCPUMillicores)
 	}

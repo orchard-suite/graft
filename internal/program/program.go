@@ -895,28 +895,28 @@ func (p *Program) TemplateAction(template string) string {
 	return "graft_" + under(p.Name) + "_agent_" + under(template)
 }
 
-// SandboxAction is the job action Graft's own sessions' sandboxes are runs
-// of, where the hub's job starter starts Graft's sandboxes (ORY-4005).
+// SandboxAction is the action the record of one of Graft's own sessions'
+// sandboxes is a run of, on its repository's entry (GRF-1007).
 func (p *Program) SandboxAction() string {
 	return "graft_" + under(p.Name) + "_sandbox"
 }
 
-// WarmSandboxAction is the job action a repository's warm build is a run
-// of (GRF-1006): on the repository's entry, from the starter's warm
-// template, the one sandbox that may write the warm archives.
+// WarmSandboxAction is the action the record of a repository's warm build
+// is a run of (GRF-1006), on the repository's entry: the one sandbox that
+// may write the warm archives.
 func (p *Program) WarmSandboxAction() string {
 	return "graft_" + under(p.Name) + "_sandbox_warm"
 }
 
-// AgentSandboxAction is the one job action every agent template's sandbox
-// is a run of, on the template's entry, which says the starter's template
-// and the image (GRF-6010). An admin gives it access once.
+// AgentSandboxAction is the one action the record of every agent
+// template's sandbox is a run of, on the template's entry (GRF-6010). An
+// admin gives it access once.
 func (p *Program) AgentSandboxAction() string {
 	return "graft_" + under(p.Name) + "_sandbox_agents"
 }
 
-// ScratchSandboxAction is the job action a Sprout seat's computer is a run
-// of (GRF-1004): on no catalog entry, from the starter's scratch template.
+// ScratchSandboxAction is the action the record of a Sprout seat's
+// computer is a run of (GRF-1004), on no catalog entry.
 func (p *Program) ScratchSandboxAction() string {
 	return "graft_" + under(p.Name) + "_sandbox_scratch"
 }
