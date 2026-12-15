@@ -1449,7 +1449,7 @@ delays a sandbox's record, and never its start.
   kind: Role
   metadata: { name: graft-sandboxes, namespace: graft-sandboxes }
   rules:
-  - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, delete] }
+  - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, patch, delete] }   # patch takes a spare (GRF-1008)
   - { apiGroups: [extensions.agents.x-k8s.io], resources: [sandboxtemplates], verbs: [get] }
   - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list] }   # a sandbox's peaks; leave out and a record carries none
   ```
