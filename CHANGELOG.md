@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.8.0](https://github.com/orchard-suite/graft/compare/v19.7.0...v19.8.0) (2026-12-15)
+
+### Features
+
+* **graft:** say which templates run hosted ([91470b9](https://github.com/orchard-suite/graft/commit/91470b97f57ec66807819f397aefd82131c773d4))
+
 ## [19.7.0](https://github.com/orchard-suite/graft/compare/v19.6.1...v19.7.0) (2026-12-15)
 
 ### Features
