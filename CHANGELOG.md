@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.5.0](https://github.com/orchard-suite/graft/compare/v19.4.2...v19.5.0) (2026-12-15)
+
+### Features
+
+* **graft:** run a shared conversation on a template ([62c4183](https://github.com/orchard-suite/graft/commit/62c4183f384234620c44c6abff06b6094f991987))
+
 ## [19.4.2](https://github.com/orchard-suite/graft/compare/v19.4.1...v19.4.2) (2026-12-15)
 
 ### Bug Fixes
