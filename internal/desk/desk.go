@@ -105,7 +105,10 @@ type Deps struct {
 	Annals    *annals.Client
 	// Seats is the engine Sprout's seats run on (ORC-0071); nil runs none.
 	Seats SeatEngine
-	Log   *slog.Logger
+	// Line is the hub's shared line, which the shared host holds where
+	// GRAFT_SHARED_TEMPLATE names its template (ORC-0077 point 4).
+	Line SharedLine
+	Log  *slog.Logger
 }
 
 type Desk struct {
@@ -153,6 +156,10 @@ type Desk struct {
 	// conversations are the sandboxes of the Sprout conversations whose
 	// turns run here, by conversation (ORC-0077).
 	conversations map[string]*conversation
+	// hosted are the conversations on the shared host whose sandboxes
+	// live now, by conversation; line is the hub's shared line.
+	hosted map[string]*hosted
+	line   SharedLine
 	// listened is when each waiting request's ticket was last read for
 	// comments.
 	listened map[string]time.Time
@@ -198,7 +205,7 @@ type Desk struct {
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, agents: deps.Agents, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
-		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, loose: map[string]bool{}, computers: map[string]*computer{}, conversations: map[string]*conversation{}, listened: map[string]time.Time{}, runs: map[string]*live{}, warming: map[string]bool{}, mcpVersions: map[string]string{},
+		inc: deps.Incidents, annals: deps.Annals, log: deps.Log, now: time.Now, files: map[string]*program.RepoFile{}, active: map[string]bool{}, jobs: map[string]bool{}, hints: make(chan struct{}, 1), open: map[string]*Box{}, secrets: map[string]string{}, loose: map[string]bool{}, computers: map[string]*computer{}, conversations: map[string]*conversation{}, hosted: map[string]*hosted{}, line: deps.Line, listened: map[string]time.Time{}, runs: map[string]*live{}, warming: map[string]bool{}, mcpVersions: map[string]string{},
 		kinds: map[string]vantage.Kind{}, work: map[string]string{}, claimed: map[string]time.Time{}, metered: map[string]time.Time{}, refused: map[string]map[string]string{}, askWent: map[string]int64{}, unasked: map[string]time.Time{},
 		seats: deps.Seats, seatSlots: make(chan struct{}, max(cfg.SeatSlots, 1))}
 }

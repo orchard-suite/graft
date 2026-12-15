@@ -18,7 +18,7 @@ import (
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | seats | run | attach | seat | tell | extend | load | stop | health
+const engineUsage = `graft engine serve | seats | run | attach | seat | runner | tell | extend | load | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
@@ -33,6 +33,9 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
            byte of what it printed, to its report
   seat     run one Sprout turn on this sandbox's engine (ORC-0077): the
            launch is stdin's first line, the rest the process's input
+  runner   run one conversation's runner on this sandbox's engine, for
+           the shared host (ORC-0077): its start is stdin's first line,
+           the rest the host contract's commands
   tell     hand {"Key","Words"} from stdin to a running session
   extend   move the time limit of {"key","seconds"} from stdin's running
            prompt by that many seconds, and print its new end
@@ -149,6 +152,19 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 			os.Exit(max(code, 1))
 		}
 		return nil
+	case "runner":
+		// A conversation's runner on this sandbox's engine (ORC-0077): its
+		// start is the first line, the rest the contract's commands.
+		body := bufio.NewReaderSize(in, 64<<10)
+		head, err := body.ReadBytes('\n')
+		var s claude.RunnerStart
+		if err == nil {
+			err = json.Unmarshal(head, &s)
+		}
+		if err != nil {
+			return fmt.Errorf("engine runner: the first line is the runner's start: %w", err)
+		}
+		return c.Runner(ctx, s, body, out)
 	case "health":
 		return c.Health(ctx)
 	}

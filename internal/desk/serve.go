@@ -310,6 +310,13 @@ func (d *Desk) Serve(ctx context.Context) {
 	d.keepTemplatesAside(ctx)
 	d.WarmAll(ctx)
 	d.expire(ctx)
+	// The leader alone holds the hub's shared line: one line per hub.
+	shared := make(chan struct{})
+	go func() {
+		defer close(shared)
+		d.HostShared(ctx)
+	}()
+	defer func() { <-shared }()
 	// A worker's session shuts its sandbox as it ends: Serve returns only
 	// once each has (GRF-1004).
 	defer d.workers.Wait()

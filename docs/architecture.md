@@ -562,6 +562,38 @@ the suite every host passes.
   `suite_test.go` runs it with node against the runner as a command, so
   `make check` holds the runner to the contract.
 
+## The shared host
+
+With `GRAFT_SHARED_TEMPLATE` set, Graft is its hub's shared host
+(ORC-0077 point 4): the host every person's conversation runs on when
+no machine of theirs does. The leader holds one line to the hub, as the
+hub's own runtime: the hub's commands come down `GET
+/api/v1/shared-host/frames`, as server-sent events, and what the
+conversations say goes up `POST` to the same path, with a beat every 15
+seconds (`vantage/shared.go`). Its hello names no person, and goes once
+as the leader starts, so the hub takes every conversation it thought
+was open here as gone.
+
+- **One sandbox per conversation.** A start or a resume opens the
+  conversation's own sandbox from the template, through
+  `startConversation`, the path every run opens through
+  (`desk/shared.go`). Graft first reads the conversation back
+  (`GET /api/v1/sprout/shared/{id}`): it opens one only for the person
+  the hub names, while the hub still runs it here, with budget left. The
+  sandbox gets a secret of its own, held at the gate to what its person
+  may still spend; a sandbox that cannot open is the refusal `failed`.
+- **The runner inside.** The sandbox's engine runs the same runner a
+  person's machine runs (`runtime/claude/runner.go`, `POST /runner`),
+  through the workspace's `/pipe` and `graft engine runner`: the first
+  line names the person and the folder, the rest are the contract's
+  commands, and its frames come back as they go. The runner's own hello
+  stays here; the rest goes up the line as it is.
+- **The end.** When the session ends, by a stop, by going idle for
+  `GRAFT_SANDBOX_IDLE`, or by the agent's exit, Graft closes the
+  sandbox, its secret, and its budget. A sandbox that stops before its
+  runner said so ends its turn failed and its session `exited`. The stray
+  sweep counts each sandbox held while it lives.
+
 ## Sprout's seats
 
 A seat is one person's Sprout conversation (ORC-0071). With

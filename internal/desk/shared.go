@@ -1,0 +1,402 @@
+package desk
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+// The shared host (ORC-0077 point 4). Graft holds one line to its hub for
+// every person's conversation on the shared host, and runs each one in a
+// sandbox of its own, from the shared template (GRAFT_SHARED_TEMPLATE):
+// the same runner a person's machine runs, inside the sandbox's engine,
+// where Claude Code reaches the model only through the gate under the
+// conversation's own secret. A start or a resume opens the sandbox; the
+// session's end closes it, and with it everything the conversation kept.
+// Graft reads each conversation back from the hub before it opens one, so
+// the line never decides who it runs for or what it may spend.
+
+// SharedLine is the shared host's line to its hub: the hub's commands
+// down, and what the conversations said up.
+type SharedLine interface {
+	Commands(ctx context.Context, each func(frame string)) error
+	Say(ctx context.Context, lines []string) error
+}
+
+// ConversationRunner is a sandbox whose engine runs a conversation's
+// runner.
+type ConversationRunner interface {
+	Runner(ctx context.Context, s claude.RunnerStart, in io.Reader, out io.Writer) error
+}
+
+// sharedHello is the shared host's hello: it runs every person's
+// conversations, so it names none.
+const sharedHello = `{"hello":1,"agent":"claude-code","person":""}`
+
+// sharedBeat is how often the shared host says it is here when nothing
+// else goes up.
+const sharedBeat = 15 * time.Second
+
+// hosted is one conversation on the shared host while its sandbox lives.
+type hosted struct {
+	id  string
+	in  chan string
+	box *Box
+	// over says it took its last command: one that comes now is refused.
+	over bool
+}
+
+// command is the part of a command the shared host reads itself: the rest
+// is the runner's.
+type command struct {
+	ID           string `json:"id"`
+	Do           string `json:"do"`
+	Conversation string `json:"conversation"`
+	Person       string `json:"person"`
+}
+
+// HostShared holds the hub's shared line until ctx ends. Its hello goes
+// once, as it starts: the hub then takes every conversation it thought was
+// open here as gone, which it is.
+func (d *Desk) HostShared(ctx context.Context) {
+	if d.line == nil || d.cfg.SharedTemplate == "" {
+		return
+	}
+	up := make(chan string, 4096)
+	said := make(chan struct{})
+	go func() {
+		defer close(said)
+		d.sayUp(ctx, up)
+	}()
+	defer func() { <-said }()
+	send(ctx, up, sharedHello)
+	back := time.Second
+	for ctx.Err() == nil {
+		opened := d.now()
+		err := d.line.Commands(ctx, func(f string) { d.shared(ctx, f, up) })
+		if ctx.Err() != nil {
+			return
+		}
+		if d.now().Sub(opened) > time.Minute {
+			back = time.Second
+		}
+		d.log.Warn("the shared line dropped", "error", err, "again_in", back.String())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(back):
+		}
+		back = min(back*2, time.Minute)
+	}
+}
+
+// sayUp sends what the shared host says, in order, as it comes, and a beat
+// when nothing else went for a while. A send that fails is tried again
+// with what came since.
+func (d *Desk) sayUp(ctx context.Context, up <-chan string) {
+	beat := time.NewTicker(sharedBeat)
+	defer beat.Stop()
+	var held []string
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case l := <-up:
+			held = append(held, l)
+		drain:
+			for len(held) < 500 {
+				select {
+				case l := <-up:
+					held = append(held, l)
+				default:
+					break drain
+				}
+			}
+		case <-beat.C:
+		}
+		if err := d.line.Say(ctx, held); err != nil {
+			if ctx.Err() == nil {
+				d.log.Warn("the shared line did not take what was said", "lines", len(held), "error", err)
+			}
+			continue
+		}
+		held = held[:0]
+		beat.Reset(sharedBeat)
+	}
+}
+
+// shared takes one command off the line: to its conversation's runner, or,
+// where none runs, a start or a resume opens one.
+func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
+	var c command
+	if err := json.Unmarshal([]byte(frame), &c); err != nil || c.ID == "" || c.Conversation == "" {
+		send(ctx, up, refusal(c.ID, "bad-frame", "That frame is not a command of this contract."))
+		return
+	}
+	d.mu.Lock()
+	h := d.hosted[c.Conversation]
+	if h != nil && !h.over {
+		select {
+		case h.in <- frame:
+		default:
+			send(ctx, up, refusal(c.ID, "busy", "That conversation has more commands waiting than it takes."))
+		}
+		d.mu.Unlock()
+		return
+	}
+	if h == nil && (c.Do == "start" || c.Do == "resume") {
+		h = &hosted{id: c.Conversation, in: make(chan string, 256)}
+		h.in <- frame
+		d.hosted[c.Conversation] = h
+		d.mu.Unlock()
+		d.workers.Add(1)
+		go func() {
+			defer d.workers.Done()
+			d.runHosted(ctx, h, c, up)
+		}()
+		return
+	}
+	d.mu.Unlock()
+	send(ctx, up, unopened(c))
+}
+
+// unopened answers a command for a conversation no sandbox here holds.
+func unopened(c command) string {
+	if c.Do == "stop" {
+		return `{"re":` + jsonString(c.ID) + `,"ok":true}`
+	}
+	return refusal(c.ID, "no-conversation", "That conversation is not open on this host.")
+}
+
+// send puts one line on its way up, unless ctx ended.
+func send(ctx context.Context, up chan<- string, line string) {
+	select {
+	case up <- line:
+	case <-ctx.Done():
+	}
+}
+
+func refusal(id, why, says string) string {
+	return `{"re":` + jsonString(id) + `,"ok":false,"why":` + jsonString(why) + `,"says":` + jsonString(says) + `}`
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// runHosted opens a conversation's sandbox, runs its runner there until
+// its session ends, and closes it all.
+func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<- string) {
+	owner := "conversation:" + h.id
+	done := context.WithoutCancel(ctx)
+	defer func() {
+		d.mu.Lock()
+		h.over = true
+		if d.hosted[h.id] == h {
+			delete(d.hosted, h.id)
+		}
+		d.mu.Unlock()
+		for {
+			select {
+			case f := <-h.in:
+				var c command
+				_ = json.Unmarshal([]byte(f), &c)
+				send(ctx, up, unopened(c))
+			default:
+				return
+			}
+		}
+	}()
+	secret, err := d.openHosted(ctx, h, open, owner)
+	if err != nil {
+		d.log.Warn("a shared conversation did not open", "conversation", h.id, "error", err)
+		<-h.in
+		send(ctx, up, refusal(open.ID, "failed", "Its sandbox did not open: "+err.Error()))
+		return
+	}
+	defer func() {
+		h.box.Close(done)
+		_ = d.store.CloseSession(done, HashSecret(secret))
+		d.releaseBudget(done, owner)
+		if err := d.store.ForgetUsage(done, owner); err != nil {
+			d.log.Warn("a shared conversation's usage was not forgotten", "conversation", h.id, "error", err)
+		}
+		d.log.Info("shared conversation ended", "conversation", h.id, "run", h.box.Run)
+	}()
+	runner := h.box.RT.(ConversationRunner)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	ran := make(chan error, 1)
+	go func() {
+		err := runner.Runner(ctx, claude.RunnerStart{Person: open.Person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second)}, inR, outW)
+		_ = outW.CloseWithError(err)
+		ran <- err
+	}()
+	stop, fed := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(fed)
+		for {
+			select {
+			case <-stop:
+				return
+			case f := <-h.in:
+				if _, err := io.WriteString(inW, f+"\n"); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	ended := relay(ctx, h.id, outR, up, func() { _ = inW.Close() })
+	_ = inW.Close()
+	err = <-ran
+	close(stop)
+	<-fed
+	if !ended.over {
+		why := "its sandbox stopped"
+		if err != nil {
+			why += ": " + err.Error()
+		}
+		ended.close(ctx, up, why)
+	}
+}
+
+// openHosted reads the conversation back, and opens its sandbox, held to
+// its person's budget at the gate.
+func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner string) (string, error) {
+	t := d.prog.Template(d.cfg.SharedTemplate)
+	switch {
+	case t == nil:
+		return "", fmt.Errorf("the shared template %s is not in the program", d.cfg.SharedTemplate)
+	case t.Live() || t.Base:
+		return "", fmt.Errorf("the shared template %s has no agent of its own to run", d.cfg.SharedTemplate)
+	}
+	got, err := d.vantage.Shared(ctx, h.id)
+	switch {
+	case errors.Is(err, vantage.ErrNoShared):
+		return "", errors.New("the hub holds no such conversation on the shared host")
+	case err != nil:
+		return "", fmt.Errorf("read the conversation back: %w", err)
+	case !got.Open:
+		return "", errors.New("the hub runs that conversation elsewhere now")
+	case !strings.EqualFold(got.Person, c.Person):
+		return "", errors.New("the hub says that conversation is another person's")
+	case got.BudgetUSD <= 0:
+		return "", errors.New("its person has no budget left")
+	}
+	secret, err := d.openSession(ctx, owner)
+	if err != nil {
+		return "", err
+	}
+	box, err := d.openSandbox(ctx, h.id, got.Person, secret, t)
+	if err == nil {
+		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens)
+		if err != nil {
+			box.Close(context.WithoutCancel(ctx))
+		}
+	}
+	if err != nil {
+		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
+		return "", err
+	}
+	d.mu.Lock()
+	h.box = box
+	d.mu.Unlock()
+	d.log.Info("shared conversation started", "conversation", h.id, "template", t.Key(), "run", box.Run, "budget_usd", got.BudgetUSD)
+	return secret, nil
+}
+
+// openSandbox starts a conversation's sandbox under its session's secret,
+// bound to the sandbox's address, with an engine that runs the runner.
+func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, t *program.Template) (*Box, error) {
+	f := onTemplate(BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret}, t)
+	box, err := d.startConversation(ctx, f, t)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*Box, error) {
+		box.Close(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	if _, ok := box.RT.(ConversationRunner); !ok {
+		return fail(errors.New("this Graft's sandboxes cannot run a conversation's runner"))
+	}
+	if box.Address != "" {
+		if err := d.store.BindSession(ctx, HashSecret(secret), box.Address); err != nil {
+			return fail(err)
+		}
+	}
+	return box, nil
+}
+
+// session is what the shared host saw of a conversation's events on their
+// way up: their place, the turn under way, and whether the session ended.
+type session struct {
+	id   string
+	n    int
+	turn string
+	over bool
+}
+
+// relay sends a runner's frames up as they come, past its own hello, until
+// its output ends, and calls ended once its session ends.
+func relay(ctx context.Context, id string, out io.Reader, up chan<- string, ended func()) *session {
+	s := &session{id: id}
+	lines := bufio.NewScanner(out)
+	lines.Buffer(make([]byte, 64<<10), 64<<20)
+	for lines.Scan() {
+		line := strings.TrimSpace(lines.Text())
+		var f struct {
+			Hello        *int   `json:"hello"`
+			Conversation string `json:"conversation"`
+			N            int    `json:"n"`
+			Event        struct {
+				Kind string `json:"kind"`
+				Turn string `json:"turn"`
+			} `json:"event"`
+		}
+		if line == "" || json.Unmarshal([]byte(line), &f) != nil || f.Hello != nil {
+			continue
+		}
+		if f.Conversation == id && f.N > 0 {
+			s.n = f.N
+			switch f.Event.Kind {
+			case "turn.started":
+				s.turn = f.Event.Turn
+			case "turn.ended":
+				s.turn = ""
+			case "session.ended":
+				s.over = true
+			}
+		}
+		send(ctx, up, line)
+		if s.over {
+			ended()
+		}
+	}
+	return s
+}
+
+// close says the session ended, with the turn under way failed, where its
+// runner stopped before it said so.
+func (s *session) close(ctx context.Context, up chan<- string, why string) {
+	put := func(e map[string]any) {
+		s.n++
+		b, _ := json.Marshal(map[string]any{"conversation": s.id, "n": s.n, "event": e})
+		send(ctx, up, string(b))
+	}
+	if s.turn != "" {
+		put(map[string]any{"kind": "turn.ended", "turn": s.turn, "outcome": "failed", "model": "", "tokens": map[string]int{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "costUsd": 0, "ms": 0, "error": why})
+	}
+	put(map[string]any{"kind": "session.ended", "why": "exited", "error": why})
+	s.over = true
+}
