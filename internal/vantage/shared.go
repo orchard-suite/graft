@@ -31,6 +31,22 @@ type Shared struct {
 	// BudgetUSD is what its person may still spend on the model, in US
 	// dollars; 0 is none left.
 	BudgetUSD float64 `json:"budget_usd"`
+	// Job is the run of an install this conversation is, where the hub fired
+	// one (ORC-0077 point 1); nil for a person's own conversation. Its
+	// BudgetUSD is then what the install may still spend.
+	Job *SharedJob `json:"job,omitempty"`
+}
+
+// SharedJob is the install a job conversation runs for: its id, the run id
+// the hub gave the fire, the workspace it works in, its mode (personal or
+// workspace), how it may act, and who turned it on.
+type SharedJob struct {
+	Install   string `json:"install"`
+	Run       string `json:"run"`
+	Workspace string `json:"workspace"`
+	Mode      string `json:"mode"`
+	Acts      string `json:"acts,omitempty"`
+	By        string `json:"by,omitempty"`
 }
 
 // ErrNoShared is a conversation the hub does not hold, or does not show

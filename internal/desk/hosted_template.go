@@ -8,9 +8,12 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/host"
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 	kit "github.com/orchard-suite/platformkit/v3/annals"
 )
 
@@ -62,9 +65,10 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	d.mu.Lock()
 	h := d.hosted[conversation]
 	var t *program.Template
+	var job *store.Job
 	person := ""
 	if h != nil && h.box != nil && !h.over {
-		t, person = h.template, h.person
+		t, person, job = h.template, h.person, h.job
 	}
 	d.mu.Unlock()
 	if person == "" {
@@ -78,10 +82,57 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 		return nil, fmt.Errorf("%w: %s", ErrNotServed, id)
 	}
 	session := hostedSession + conversation
-	r := &store.Request{ID: session, Person: person, State: store.StateWorking, Doc: store.Doc{Template: &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline}}}
+	r := &store.Request{ID: session, Person: person, State: store.StateWorking, Doc: store.Doc{Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline}}}
 	step := annals.Step{Verb: "conversation.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
 		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "conversation": conversation, "served": "true"}}
 	lent, err := d.lend(ctx, r, t, tool, method, at, query)
 	d.annals.PostLive(ctx, session, person, "served", judged(step, err))
 	return lent, err
+}
+
+// jobOf is the install's run a conversation is, as the hub read it back;
+// nil for a person's own. A personal job acts for its person, a workspace
+// job for no one person in it (GRF-5010).
+func jobOf(got vantage.Shared) *store.Job {
+	j := got.Job
+	if j == nil || j.Install == "" {
+		return nil
+	}
+	job := &store.Job{Install: j.Install, Run: j.Run, Workspace: j.Workspace, Mode: j.Mode, Acts: j.Acts, By: j.By}
+	if j.Mode == vantage.ModePersonal {
+		job.Person = got.Person
+	}
+	return job
+}
+
+// showJobTurn writes a job conversation's turn that ended as its run's
+// entry in the catalog, where the hub meters it against its install
+// (ORC-0077 point 1). A turn the agent finished is done; any other failed.
+// The words stay in the conversation, which is its person's.
+func (d *Desk) showJobTurn(ctx context.Context, h *hosted, outcome string, costUSD float64) {
+	d.mu.Lock()
+	job, t := h.job, h.template
+	d.mu.Unlock()
+	if job == nil || t == nil {
+		return
+	}
+	state := store.StateFailed
+	if outcome == host.Done {
+		state = store.StateDone
+	}
+	owner := hostedSession + h.id
+	r := &store.Request{ID: owner, Person: h.person, State: state, Doc: store.Doc{Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline}}}
+	meter, sandboxRun, err := d.meterOf(ctx, r, store.Spend{TotalUSD: costUSD, Runs: 1})
+	if err != nil {
+		d.log.Warn("a job conversation's run not shown in the catalog: its counts were not read", "conversation", h.id, "error", err)
+		return
+	}
+	now := d.now()
+	run := hub.Run{ID: "conversation-" + h.id, Template: t.Name, Version: t.Version, State: state, Person: job.By, Model: t.Model,
+		Workspace: job.Workspace, Install: job.Install, JobPerson: job.Person, RunID: job.Run,
+		RequestedAt: now, UpdatedAt: now, EndedAt: now, Spend: hub.Spend{TotalUSD: costUSD, AgentRuns: 1}, SandboxRun: sandboxRun, Meter: meter, ObservedAt: now}
+	if err := d.hub.PutRun(ctx, run); err != nil {
+		d.log.Warn("a job conversation's run not shown in the catalog", "conversation", h.id, "error", err)
+	}
+	d.log.Info("job conversation turn ended", "conversation", h.id, "install", job.Install, "run", job.Run, "state", state, "cost_usd", costUSD)
 }
