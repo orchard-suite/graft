@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.4.0](https://github.com/orchard-suite/graft/compare/v19.3.0...v19.4.0) (2026-12-15)
+
+### Features
+
+* **graft:** keep a quiet conversation's files ([e8e0c14](https://github.com/orchard-suite/graft/commit/e8e0c14c9ed0f1066d47be466a7221cd9f4acd35))
+
 ## [19.3.0](https://github.com/orchard-suite/graft/compare/v19.2.5...v19.3.0) (2026-12-15)
 
 ### Features
