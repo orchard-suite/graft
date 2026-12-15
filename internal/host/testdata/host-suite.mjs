@@ -308,6 +308,20 @@ var CASES = [
     }
   ],
   [
+    "a send the host already took begins nothing when it comes again",
+    async (t) => {
+      const c = t.fresh();
+      await t.start(c);
+      const first = await t.turn(c, ASKS.reply("ONCE"));
+      const again = await t.bench.ask({ do: "send", conversation: c, turn: first.turn, message: `msg_${first.turn}`, words: ASKS.reply("ONCE") });
+      expect(again.ok, `the same send, sent again, was refused: ${again.ok ? "" : `${again.why}: ${again.says}`}`);
+      const next = await t.turn(c, ASKS.reply("NEXT"));
+      expect(next.outcome === "done" && next.said.includes("NEXT"), `the turn after ended ${next.outcome} and said "${next.said}"`);
+      const began = t.bench.heard(c).filter((f) => f.event.kind === "turn.started" && f.event.turn === first.turn).length;
+      expect(began === 1, `the turn began ${began} times, and it was sent as one turn`);
+    }
+  ],
+  [
     "a turn the agent begins itself is told as a turn of its own",
     async (t) => {
       const c = t.fresh();
