@@ -231,12 +231,14 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 				d.log.Warn("a shared conversation's files were not kept", "conversation", h.id, "error", err)
 			}
 		}
-		h.box.Close(done)
+		// Its secret and its hold on its person's spend end before its sandbox
+		// does: a quiet conversation holds neither.
 		_ = d.store.CloseSession(done, HashSecret(secret))
 		d.releaseBudget(done, owner)
 		if err := d.store.ForgetUsage(done, owner); err != nil {
 			d.log.Warn("a shared conversation's usage was not forgotten", "conversation", h.id, "error", err)
 		}
+		h.box.Close(done)
 		d.log.Info("shared conversation ended", "conversation", h.id, "run", h.box.Run)
 	}()
 	runner := h.box.RT.(ConversationRunner)

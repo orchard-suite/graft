@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +46,23 @@ func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader
 	}
 	h := &host.Host{Person: st.Person, Kept: &host.Kept{Dir: runner}, Agent: &host.Scripted{Dir: agent}}
 	return h.Serve(in, out)
+}
+
+// packed lists what the hub keeps of a conversation's files.
+func packed(t *testing.T, v *vantage.Fake, id string) []string {
+	t.Helper()
+	pack, err := v.KeptFiles(context.Background(), id)
+	if err != nil {
+		t.Fatalf("no files kept for %s: %v", id, err)
+	}
+	defer pack.Close()
+	cmd := exec.Command("tar", "--zstd", "-tf", "-")
+	cmd.Stdin = pack
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the kept pack does not list: %v", err)
+	}
+	return strings.Fields(string(out))
 }
 
 // sharedLine is the hub's end of the shared line.
@@ -165,6 +184,9 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	}
 	if owner, err := fx.d.Session(ctx, asked[0].Secret); err == nil {
 		t.Fatalf("the ended conversation's secret still opens the gate, for %s", owner)
+	}
+	if entries := packed(t, fx.vantage, "conv-a"); !slices.Contains(entries, "./notes.txt") || slices.Contains(entries, "./") || slices.Contains(entries, ".") {
+		t.Fatalf("the kept pack must hold what is in the work folder, never the folder itself, which a sandbox that does not own it cannot unpack: %q", entries)
 	}
 	if held, err := fx.st.Budget(ctx, "conversation:conv-a"); err != nil || held != nil {
 		t.Fatalf("a quiet conversation still holds its person's budget: %+v %v", held, err)
