@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -11,17 +12,14 @@ import (
 
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime"
-	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
 )
 
-// A box is the sandbox of one agent session: the screening call, one
-// investigation, or one build with its rounds. It holds the agent's clone,
-// runs the agent, and runs every command that reads what the agent wrote.
-// It holds no forge credential and no key that changes anything. A box is
-// opened when its session starts and shut when the session ends; nothing
-// in it is needed afterward, because the agent's commits cross to the
-// runner's clone as a bundle before it shuts.
+// A box is the sandbox of one agent session: a conversation, a seat's
+// turn, or a template's tests. It runs the agent and the commands the
+// session asks of its workspace. It holds no credential of any kind
+// (GRF-2009). A box is opened when its session starts and shut when the
+// session ends; what a conversation keeps of it, the hub keeps.
 
 // Box is one open sandbox.
 type Box struct {
@@ -48,12 +46,14 @@ type Box struct {
 
 // BoxFor names the session a box is for.
 type BoxFor struct {
+	// Request is the session's key in the store: a conversation, a seat,
+	// or a template's test.
 	Request string
-	// Stage is screen, investigate, or build.
+	// Stage is what the box is for: conversation, seat, scratch, or test.
 	Stage string
 	// Key is the agent session's key.
 	Key string
-	// Home is the request's directory inside the box.
+	// Home is the session's directory inside the box.
 	Home string
 	// Image is the image the agent's sandbox starts from, where its
 	// template names one (GRF-5009); empty for the estate's own. Template
@@ -61,7 +61,7 @@ type BoxFor struct {
 	Image    string
 	Template string
 	// For is who the session works for, and Entity the catalog entry it
-	// is about: the request's repository, or its template.
+	// is about: its template's.
 	For    string
 	Entity string
 	// Secret is the session's own secret, the one thing the sandbox
@@ -80,15 +80,7 @@ type BoxFor struct {
 	// (ORC-0077 point 15), set on the container its agent runs in; zero
 	// leaves the estate's own.
 	Ceiling program.Ceiling
-	// Warm is a repository's warm build (GRF-1006): a sandbox from the
-	// estate's warm template, the one that may write the warm archives.
-	// It runs no agent and holds no secret. A service that cannot start
-	// one refuses it.
-	Warm bool
 }
-
-// ErrNoWarm is a warm build's sandbox asked of a service that starts none.
-var ErrNoWarm = errors.New("this Graft's sandboxes cannot start a warm build: it needs GRAFT_SANDBOX=agent-sandbox and GRAFT_SANDBOX_WARM_TEMPLATE")
 
 // ErrNoScratch is a scratch sandbox asked of a service that starts none.
 var ErrNoScratch = errors.New("this Graft's sandboxes cannot start a scratch computer: it needs GRAFT_SANDBOX=agent-sandbox and GRAFT_SANDBOX_SCRATCH_TEMPLATE")
@@ -139,75 +131,9 @@ type Kills interface {
 	CeilingKilled(ctx context.Context, run string) (bool, error)
 }
 
-// Suspends is a sandbox service that can suspend a sandbox, keeping its
-// disk and memory, and resume the same one later (GRF-1002). What it keeps
-// to find the sandbox again is Held, which Graft keeps on the run, so any
-// copy of Graft resumes it. A service that cannot suspend leaves this
-// out, and a run that waits ends its session.
-type Suspends interface {
-	// Suspend suspends the box's sandbox until at most until: it uses no
-	// compute until resumed, and the service deletes it and its snapshot
-	// past until, should Graft not.
-	Suspend(ctx context.Context, held map[string]string, until time.Time) error
-	// Resume runs the same sandbox again, for a new session's secret, and
-	// answers its box.
-	Resume(ctx context.Context, f BoxFor, held map[string]string) (*Box, error)
-	// Drop deletes a suspended sandbox and its snapshot.
-	Drop(ctx context.Context, held map[string]string) error
-}
-
-// enter opens the box for a session of the request. A box left open by a
-// stage that was cut short is shut first.
-func (d *Desk) enter(ctx context.Context, r *store.Request, stage string) error {
-	return d.enterBox(ctx, r, stage, nil)
-}
-
 // sessionLives is the longest a session's secret is taken: past it, the
 // gate refuses the session whatever it says.
 const sessionLives = 24 * time.Hour
-
-// enterBox opens the request's box for one session, from a template's
-// image where one is given, with a secret of the session's own.
-func (d *Desk) enterBox(ctx context.Context, r *store.Request, stage string, t *program.Template) error {
-	d.shut(ctx, r)
-	// A run left going that this stage does not pick up ends here.
-	d.dropLetGo(ctx, r, "its stage starts again in a new sandbox")
-	secret, err := d.openSession(ctx, r.ID)
-	if err != nil {
-		return err
-	}
-	// The sandbox runs from when it is asked for, not from when it is ready.
-	asked := d.now().UTC()
-	box, err := d.startConversation(ctx, d.boxFor(r, stage, t, secret), t)
-	if err != nil {
-		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
-		return err
-	}
-	if err := d.install(ctx, r, box, secret); err != nil {
-		return err
-	}
-	if box.Timed {
-		d.sandboxEvent(ctx, r, store.SandboxStart, asked, box.Run)
-	}
-	return nil
-}
-
-// install takes an opened box as the request's, with its session's secret,
-// and binds the session to the sandbox's address where it has one.
-func (d *Desk) install(ctx context.Context, r *store.Request, box *Box, secret string) error {
-	if box.Address != "" {
-		if err := d.store.BindSession(ctx, HashSecret(secret), box.Address); err != nil {
-			box.Close(context.WithoutCancel(ctx))
-			_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
-			return err
-		}
-	}
-	d.mu.Lock()
-	d.open[r.ID] = box
-	d.secrets[r.ID] = secret
-	d.mu.Unlock()
-	return nil
-}
 
 // How a template's newest sandbox start went, as its mark keeps it: the
 // setup its entry lists reads it, so a piece the estate took away after
@@ -239,16 +165,6 @@ func (d *Desk) openBox(ctx context.Context, f BoxFor, t *program.Template) (*Box
 		d.log.Warn("how a template's sandbox started not kept", "template", t.Key(), "error", merr)
 	}
 	return box, err
-}
-
-// boxFor names one session's box: from a template's image where one is
-// given, with the session's secret.
-func (d *Desk) boxFor(r *store.Request, stage string, t *program.Template, secret string) BoxFor {
-	f := BoxFor{Request: r.ID, Stage: stage, Key: d.key(r, stage), Home: d.home(r), Secret: secret, For: r.Person}
-	if repo := d.prog.Repository(r.Repo); repo != nil {
-		f.Entity = repo.Entity
-	}
-	return onTemplate(f, t)
 }
 
 // onTemplate names a conversation's box from its template's image, reach,
@@ -292,79 +208,10 @@ func (d *Desk) Session(ctx context.Context, secret string) (string, error) {
 	return owner, err
 }
 
-// shut closes the request's box, if one is open. A box whose run a
-// stopping Graft left going is only let go: it, and its session, stay for
-// the next Graft (GRF-1005).
-func (d *Desk) shut(ctx context.Context, r *store.Request) {
-	d.mu.Lock()
-	box := d.open[r.ID]
-	secret := d.secrets[r.ID]
-	delete(d.open, r.ID)
-	delete(d.secrets, r.ID)
-	d.mu.Unlock()
-	if leaving(ctx, r) {
-		return
-	}
-	if box != nil {
-		box.Close(context.WithoutCancel(ctx))
-		if box.Timed {
-			d.sandboxEvent(ctx, r, store.SandboxEnd, d.now().UTC(), box.Run)
-		}
-	}
-	if secret != "" {
-		if err := d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret)); err != nil {
-			d.log.Warn("session not closed", "request", r.ID, "error", err)
-		}
-	}
-}
-
-// secret is the secret of the request's open session, or empty while none
-// is open.
-func (d *Desk) secret(r *store.Request) string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.secrets[r.ID]
-}
-
-// box is the request's open box. With none open, every call on it fails:
-// a stage that needs a sandbox must open one.
-func (d *Desk) box(r *store.Request) *Box {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if box := d.open[r.ID]; box != nil {
-		return box
-	}
-	return &Box{WS: noWorkspace{}, RT: noRuntime{}, Close: func(context.Context) {}}
-}
-
-var errNoBox = errors.New("no sandbox is open for this request")
-
-// noWorkspace and noRuntime answer every call with errNoBox.
-type noWorkspace struct{}
-
-func (noWorkspace) Run(context.Context, io.Writer, shell.Cmd) (shell.Result, error) {
-	return shell.Result{}, errNoBox
-}
-func (noWorkspace) Put(context.Context, string, io.Reader) error { return errNoBox }
-func (noWorkspace) Get(context.Context, string, io.Writer) error { return errNoBox }
-func (noWorkspace) Remove(context.Context, string) error         { return errNoBox }
-
-type noRuntime struct{}
-
-func (noRuntime) Name() string                               { return "none" }
-func (noRuntime) Stop(context.Context, string) error         { return nil }
-func (noRuntime) Tell(context.Context, string, string) error { return errNoBox }
-func (noRuntime) Run(context.Context, runtime.Session, io.Writer) (runtime.Usage, error) {
-	return runtime.Usage{}, errNoBox
-}
-func (noRuntime) Ask(context.Context, runtime.Session) (string, runtime.Usage, error) {
-	return "", runtime.Usage{}, errNoBox
-}
-
 // Shared is the sandbox of a Graft that runs its engine and its workspace
 // beside it in one pod: every session uses the same two, each in its own
 // directory. It fits an estate where everyone who may ask is trusted with
-// everything any request reads. Shutting a box stops its agent session and
+// everything any conversation reads. Shutting a box stops its agent session and
 // removes its directory.
 type Shared struct {
 	Workspace Workspace
@@ -401,9 +248,8 @@ func (l localDirs) Run(ctx context.Context, s runtime.Session, out io.Writer) (r
 	return l.Runtime.Run(ctx, s, out)
 }
 
-func (l localDirs) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
-	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
-		return "", runtime.Usage{}, err
-	}
-	return l.Runtime.Ask(ctx, s)
+// HashSecret is how a handle's secret is kept: never as itself.
+func HashSecret(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
 }

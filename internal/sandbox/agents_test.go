@@ -145,7 +145,7 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 		ws.Handler().ServeHTTP(w, r)
 	}))
 	t.Cleanup(pod.Close)
-	prog := &program.Program{Name: "acme", Agents: []*program.Template{{Name: "brief-writer", Discipline: "work", Image: "registry.example.com/briefs:3"}}}
+	prog := &program.Program{Name: "acme", Agents: []*program.Template{{Name: "brief-writer", Sandbox: "graft-work", Image: "registry.example.com/briefs:3"}}}
 	a := &AgentSandbox{Cluster: Cluster{API: api.URL, Token: func() (string, error) { return "cluster-token", nil }, HTTP: api.Client(), Namespace: "graft-sandboxes"},
 		Prog: prog, Template: "graft", Image: "registry.example.com/graft:19", Port: 8090, StartWait: 5 * time.Second, Lives: 24 * time.Hour, WorkDir: e.work,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), every: time.Millisecond, address: func(string, int) string { return pod.URL },
@@ -209,7 +209,7 @@ func TestGraftMakesASessionsSandboxItselfFromTheEstatesTemplate(t *testing.T) {
 	}
 }
 
-func TestAnAgentTemplatesSandboxStartsFromItsDisciplinesTemplateAndItsOwnImage(t *testing.T) {
+func TestAnAgentTemplatesSandboxStartsFromTheTemplateItNamesAndItsOwnImage(t *testing.T) {
 	a, e := newEstate(t)
 	box, err := a.Open(context.Background(), desk.BoxFor{Request: "r1", Stage: "work", Template: "brief-writer", Entity: "agent_template:brief-writer"})
 	if err != nil {
@@ -296,9 +296,6 @@ func TestASeatsComputerStartsFromTheScratchTemplateOnNoEntry(t *testing.T) {
 	if _, err := a.Open(ctx, desk.BoxFor{Scratch: true}); !errors.Is(err, desk.ErrNoScratch) {
 		t.Fatalf("with no scratch template: %v", err)
 	}
-	if _, err := a.Open(ctx, desk.BoxFor{Warm: true}); !errors.Is(err, desk.ErrNoWarm) {
-		t.Fatalf("with no warm template: %v", err)
-	}
 	a.Scratch, a.ScratchImage = "graft-scratch", "registry.example.com/graft-runtime:19"
 	for name, f := range map[string]desk.BoxFor{
 		"secret": {Scratch: true, Secret: "the-seats-own"},
@@ -321,7 +318,7 @@ func TestASeatsComputerStartsFromTheScratchTemplateOnNoEntry(t *testing.T) {
 	}
 }
 
-func TestSandboxesNoSessionHoldsAreListedEndedAndRejoined(t *testing.T) {
+func TestSandboxesNoSessionHoldsAreListedAndEnded(t *testing.T) {
 	a, e := newEstate(t)
 	ctx := context.Background()
 	box, err := a.Open(ctx, desk.BoxFor{Request: "r1", Stage: "build"})
@@ -332,24 +329,12 @@ func TestSandboxesNoSessionHoldsAreListedEndedAndRejoined(t *testing.T) {
 	if err != nil || len(standing) != 1 || standing[0].ID != box.Run || standing[0].Asked.IsZero() {
 		t.Fatalf("standing %+v %v", standing, err)
 	}
-	// The next Graft finds it by what the first held, with the token its
-	// workspace already took.
-	again, err := a.Rejoin(ctx, desk.BoxFor{Request: "r1", Stage: "build"}, box.Held)
-	if err != nil || again.Run != box.Run {
-		t.Fatalf("rejoin: %+v %v", again, err)
-	}
-	if res, err := again.WS.Run(ctx, io.Discard, shell.Cmd{Dir: e.work, Args: []string{"sh", "-c", "echo again"}}); err != nil || strings.TrimSpace(res.Output) != "again" {
-		t.Fatalf("run: %q %v", res.Output, err)
-	}
 	if err := a.EndStray(ctx, box.Run, "nothing held it"); err != nil || len(e.deleted) != 1 {
 		t.Fatalf("end: %v, deleted %v", err, e.deleted)
 	}
-	// One already gone is ended, and one gone is not rejoined.
+	// One already gone is ended.
 	if err := a.EndStray(ctx, box.Run, "nothing held it"); err != nil {
 		t.Fatalf("end again: %v", err)
-	}
-	if _, err := a.Rejoin(ctx, desk.BoxFor{}, box.Held); err == nil {
-		t.Fatal("rejoined a sandbox that is gone")
 	}
 }
 

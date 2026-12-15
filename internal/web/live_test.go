@@ -167,10 +167,7 @@ func TestOnlyTheHubOpensALiveSessionOnTheEventsPortAndItsSecretOpensTheGate(t *t
 	if code := s.call(s.handle, "POST", "/tools/desk.nope/call", `{}`, secret, nil); code != http.StatusNotFound {
 		t.Fatalf("a tool the session does not hold: %d", code)
 	}
-	// A live session keeps no evidence and holds no model.
-	if code := s.call(s.handle, "POST", "/evidence", `{"ref":"a","note":"b"}`, secret, nil); code != http.StatusUnauthorized {
-		t.Fatalf("evidence under a live session's secret: %d", code)
-	}
+	// A live session holds no model.
 	if code := s.call(s.handle, "POST", "/model/v1/messages", `{}`, secret, nil); code == http.StatusOK {
 		t.Fatalf("the model's door opened to a live session's secret: %d", code)
 	}
@@ -210,13 +207,8 @@ func TestOnlyTheHubOpensALiveSessionOnTheEventsPortAndItsSecretOpensTheGate(t *t
 	}
 }
 
-func TestARequestsHandleStillOpensTheGateBesideLiveSessions(t *testing.T) {
+func TestASecretThatServesNothingIsRefusedAtTheHandle(t *testing.T) {
 	s := newSite(t)
-	s.desk.handles["run-secret"] = &store.Request{ID: "r1"}
-	var list desk.ToolList
-	if code := s.call(s.handle, "GET", "/tools", "", map[string]string{"Authorization": "Bearer run-secret"}, &list); code != http.StatusOK || list.Tools[0].ID != "queue-depth" {
-		t.Fatalf("a run's handle: %d %+v", code, list)
-	}
 	var refused map[string]string
 	if code := s.call(s.handle, "GET", "/tools", "", map[string]string{"Authorization": "Bearer nobody"}, &refused); code != http.StatusUnauthorized || !strings.Contains(refused["error"], "no live session") {
 		t.Fatalf("a secret that serves nothing: %d %v", code, refused)

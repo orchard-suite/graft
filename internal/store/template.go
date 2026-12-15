@@ -100,86 +100,11 @@ func (s *Store) PutTemplateTest(ctx context.Context, t TemplateTest) error {
 // agent runs under: no request is one.
 func TemplateRequest(name string) string { return "template:" + name }
 
-// TemplateSpend is what every run of a template spent since t, in US
-// dollars, as the runtime reported: its requests' agent runs and its
-// tests'.
+// TemplateSpend is what a template's tests spent since t, in US dollars,
+// as the runtime reported.
 func (s *Store) TemplateSpend(ctx context.Context, name string, since time.Time) (float64, error) {
 	var usd float64
-	err := s.queryRow(ctx, `SELECT coalesce(sum((a.doc->>'costUsd')::float8), 0) FROM agent_runs a
-		LEFT JOIN requests r ON r.id = a.request
-		WHERE a.at >= $2 AND (r.doc->'template'->>'name' = $1 OR a.request = $3)`, name, since.UTC(), TemplateRequest(name)).Scan(&usd)
+	err := s.queryRow(ctx, `SELECT coalesce(sum((doc->>'costUsd')::float8), 0) FROM agent_runs
+		WHERE at >= $1 AND request = $2`, since.UTC(), TemplateRequest(name)).Scan(&usd)
 	return usd, err
-}
-
-// InstallSpend is what every run an install fired spent since t, in US
-// dollars, as the runtime reported.
-func (s *Store) InstallSpend(ctx context.Context, install string, since time.Time) (float64, error) {
-	var usd float64
-	err := s.queryRow(ctx, `SELECT coalesce(sum((a.doc->>'costUsd')::float8), 0) FROM agent_runs a
-		JOIN requests r ON r.id = a.request
-		WHERE a.at >= $2 AND r.doc->'job'->>'install' = $1`, install, since.UTC()).Scan(&usd)
-	return usd, err
-}
-
-// RunsAhead counts a person's requests under a template that stand before
-// id under the template's cap: each at work, and each queued for its turn
-// before id was. A run that waits holds no sandbox, so it holds no place
-// under the cap; a queued run takes its place in line, oldest first.
-func (s *Store) RunsAhead(ctx context.Context, template, person, id string) (int, error) {
-	var n int
-	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE doc->'template'->>'name' = $1 AND lower(person) = lower($2) AND id <> $3
-		AND (state = ANY($4) OR (state = $5 AND (created_at, id) < (SELECT created_at, id FROM requests WHERE id = $3)))`,
-		template, person, id, WorkStates, StateQueued).Scan(&n)
-	return n, err
-}
-
-// SetConsent keeps whether a work run waits for its person's consent, and
-// changes nothing else of the request.
-func (s *Store) SetConsent(ctx context.Context, id string, waits bool) error {
-	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{work,consent}', to_jsonb($2::boolean)) WHERE id = $1 AND doc ? 'work'`, id, waits)
-	return err
-}
-
-// SetActs keeps a work run's acts, and changes nothing else of the
-// request, so a worker holding its own copy loses nothing.
-func (s *Store) SetActs(ctx context.Context, id string, acts []Act) error {
-	raw, err := json.Marshal(acts)
-	if err != nil {
-		return err
-	}
-	_, err = s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{work,acts}', $2::jsonb) WHERE id = $1 AND doc ? 'work'`, id, jsonText(raw))
-	return err
-}
-
-// KeptSandboxes names the sandbox runs that requests keep: suspended by a
-// waiting run (GRF-1002), or running a build that goes on without Graft
-// while its request still builds (GRF-1005), so nothing ends one as a
-// stray (GRF-1004).
-func (s *Store) KeptSandboxes(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.query(ctx, `SELECT doc->'work'->'suspended'->'held'->>'run' FROM requests WHERE doc->'work'->'suspended'->'held' ? 'run'
-UNION SELECT doc->'letGo'->'box'->>'run' FROM requests WHERE doc->'letGo'->'box' ? 'run' AND state = $1`, StateBuilding)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
-}
-
-// KeepRead moves how far Graft has read the run that goes on under key,
-// on its own, while the worker that holds the request saves the rest. It
-// only moves forward, so a save of the request read earlier sets it back
-// at most to a byte Graft read: the next Graft may read a little twice,
-// never skip any.
-func (s *Store) KeepRead(ctx context.Context, request, key string, read int64) error {
-	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{letGo,read}', to_jsonb(GREATEST((doc->'letGo'->>'read')::bigint, $3::bigint)))
-WHERE id = $1 AND doc->'letGo'->>'key' = $2`, request, key, read)
-	return err
 }

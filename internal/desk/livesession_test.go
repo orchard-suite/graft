@@ -18,7 +18,6 @@ import (
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
-	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -174,10 +173,6 @@ func TestTheHubOpensALiveSessionAndGraftReadsItBackBeforeItAnswersASecret(t *tes
 	if _, err := fx.d.LiveBySecret(ctx, out.Secret); !errors.Is(err, ErrNoLive) || again.Secret == out.Secret {
 		t.Fatalf("the secret before still works: %v", err)
 	}
-	// No request is kept for a live session.
-	if all, err := fx.st.List(ctx, store.Filter{}); err != nil || len(all) != 0 {
-		t.Fatalf("requests kept: %d %v", len(all), err)
-	}
 }
 
 func TestALiveSessionHoldsOnlyWhatAnInstallGivesItsPerson(t *testing.T) {
@@ -287,10 +282,7 @@ func TestALiveSessionsToolCallIsMadeAsThePersonWithinTheToolsReachAndItsShapeGoe
 	if lend := fx.hub.lends[0]; lend.Person != "user@example.com" || lend.Action != "graft_acme_agent_desk" || lend.Entity != "agent_template:desk" {
 		t.Errorf("the tool was lent as %+v", lend)
 	}
-	// Nothing of a call is kept, and Annals gets its shape alone.
-	if all, _ := fx.st.List(ctx, store.Filter{}); len(all) != 0 {
-		t.Errorf("requests kept: %d", len(all))
-	}
+	// Annals gets a call's shape alone.
 	all := strings.Join(log.events, "\n")
 	for _, want := range []string{`"verb":"live.opened"`, `"verb":"live.tool_called"`, `"on_behalf_of":"user@example.com"`, `"kind":"live_session"`, `"id":"desk/files"`, `"outcome":"refused"`, `"install":"ins_live"`} {
 		if !strings.Contains(all, want) {
@@ -486,9 +478,6 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	}
 	if len(fx.hub.templates) == 0 || !strings.Contains(fx.hub.templates[0], "desk") {
 		t.Fatalf("the catalog's entries: %v", fx.hub.templates)
-	}
-	if _, _, err := fx.d.Fire(ctx, Fired{Event: "e1", Install: "ins_live", Template: "desk", Workspace: "sales", Mode: vantage.ModePersonal, Person: "user@example.com", Run: "job-1"}); err == nil || !strings.Contains(err.Error(), "serves a live session") {
-		t.Fatalf("a live template fired as a job: %v", err)
 	}
 }
 

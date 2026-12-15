@@ -19,12 +19,10 @@ instructions: Globex's rules bind every run.
 image: registry.example.com/graft-engineering:18
 model: claude-sonnet-5-5
 budget: { run: 10, window: 400, per: 7d }
-runs_per_person: 3
 lives: 4h
-waits: 3d
 reach: [mirror.globex.example.com]
 tools:
-- { id: catalog, authority: person, product: https://catalog.example.com, scopes: [read, write], paths: [/api/v1], changes: true }
+- { id: catalog, authority: person, product: https://catalog.example.com, scopes: [read, write], paths: [/api/v1], changes: true, serve: { url: CATALOG_URL } }
 risks: { private: true, acts: true }
 identity: agent-globex
 `
@@ -34,7 +32,7 @@ base: true
 extends: globex
 version: 5
 owner: lead@example.com
-discipline: change
+repositories: [acme/api, acme/web]
 instructions: Write the test first.
 reach: [proxy.golang.org]
 `
@@ -47,9 +45,7 @@ instructions: The shop's repositories are Go.
 budget: { run: 6 }
 reach: [registry.npmjs.org]
 tools:
-- { id: catalog, authority: person, product: https://catalog.example.com, scopes: [read], paths: [/api/v1/items], changes: true }
-handed_by: [{ path: teams, values: [shop] }]
-offered: { kinds: [sw] }
+- { id: catalog, authority: person, product: https://catalog.example.com, scopes: [read], paths: [/api/v1/items], changes: true, serve: { url: CATALOG_URL } }
 tests:
 - { task: Say hello., expect: [hello] }
 `
@@ -84,11 +80,11 @@ func TestATemplateStacksItsChainOfBasesLowestFirst(t *testing.T) {
 	if !slices.Equal(b.Stack, []string{"globex@2", "engineering@5"}) {
 		t.Fatalf("stack %v", b.Stack)
 	}
-	if b.Key() != "shop-builder@1" || b.Discipline != DisciplineChange || b.Image != "registry.example.com/graft-engineering:18" || b.Identity != "agent-globex" {
-		t.Fatalf("template %+v: want its own name and its bases' discipline, image, and identity", b)
+	if b.Key() != "shop-builder@1" || !slices.Equal(b.Repositories, []string{"acme/api", "acme/web"}) || b.Image != "registry.example.com/graft-engineering:18" || b.Identity != "agent-globex" {
+		t.Fatalf("template %+v: want its own name and its bases' repositories, image, and identity", b)
 	}
-	if b.Budget.Run != 6 || b.Budget.Window != 400 || b.RunsPerPerson != 3 || !b.Risks.Private {
-		t.Fatalf("budget %+v, runs %d, risks %+v: want its own run budget under the base's window", b.Budget, b.RunsPerPerson, b.Risks)
+	if b.Budget.Run != 6 || b.Budget.Window != 400 || !b.Risks.Private {
+		t.Fatalf("budget %+v, risks %+v: want its own run budget under the base's window", b.Budget, b.Risks)
 	}
 	if c := b.Tool("catalog"); c == nil || !slices.Equal(c.Paths, []string{"/api/v1/items"}) || !slices.Equal(c.Scopes, []string{"read"}) {
 		t.Fatalf("catalog %+v: want the builder's narrower tool", c)
@@ -97,12 +93,12 @@ func TestATemplateStacksItsChainOfBasesLowestFirst(t *testing.T) {
 
 func TestATemplateNeverLoosensItsBase(t *testing.T) {
 	for name, change := range map[string][3]string{
-		"a wider path":           {"paths: [/api/v1/items]", "paths: [/admin]", "path /admin"},
-		"a scope the base lacks": {"scopes: [read]", "scopes: [read, delete]", "scope delete"},
-		"a tool moved elsewhere": {"product: https://catalog.example.com, scopes: [read]", "product: https://other.example.com, scopes: [read]", "never move it"},
-		"a raised budget":        {"budget: { run: 6 }", "budget: { run: 60 }", "budget.run 60"},
-		"a longer life":          {"budget: { run: 6 }", "budget: { run: 6 }\nlives: 9h", "lives"},
-		"another discipline":     {"budget: { run: 6 }", "budget: { run: 6 }\ndiscipline: work", "discipline work"},
+		"a wider path":               {"paths: [/api/v1/items]", "paths: [/admin]", "path /admin"},
+		"a scope the base lacks":     {"scopes: [read]", "scopes: [read, delete]", "scope delete"},
+		"a tool moved elsewhere":     {"product: https://catalog.example.com, scopes: [read]", "product: https://other.example.com, scopes: [read]", "never move it"},
+		"a raised budget":            {"budget: { run: 6 }", "budget: { run: 60 }", "budget.run 60"},
+		"a longer life":              {"budget: { run: 6 }", "budget: { run: 6 }\nlives: 9h", "lives"},
+		"a repository past its base": {"budget: { run: 6 }", "budget: { run: 6 }\nrepositories: [acme/billing]", "repositories acme/billing"},
 	} {
 		dir := folder(t, map[string]string{"globex": estateBase, "engineering": domainBase, "shop-builder": strings.Replace(builder, change[0], change[1], 1)})
 		ts, broken, err := LoadTemplates(dir)
@@ -117,10 +113,10 @@ func TestATemplateNeverLoosensItsBase(t *testing.T) {
 
 func TestABrokenChainSetsAsideWhatStandsOnIt(t *testing.T) {
 	for name, files := range map[string]map[string]string{
-		"a base that is missing": {"engineering": domainBase, "shop-builder": builder},
-		"a base that runs":       {"globex": estateBase, "engineering": strings.Replace(domainBase, "base: true\n", "", 1), "shop-builder": builder},
-		"a base that is handed":  {"globex": estateBase + "offered: { kinds: [sw] }\n", "engineering": domainBase, "shop-builder": builder},
-		"a chain back to itself": {"globex": strings.Replace(estateBase, "base: true\n", "base: true\nextends: engineering\n", 1), "engineering": domainBase, "shop-builder": builder},
+		"a base that is missing":       {"engineering": domainBase, "shop-builder": builder},
+		"a base that runs":             {"globex": estateBase, "engineering": strings.Replace(domainBase, "base: true\n", "", 1), "shop-builder": builder},
+		"a base that says how it runs": {"globex": estateBase + "runs: personal\n", "engineering": domainBase, "shop-builder": builder},
+		"a chain back to itself":       {"globex": strings.Replace(estateBase, "base: true\n", "base: true\nextends: engineering\n", 1), "engineering": domainBase, "shop-builder": builder},
 	} {
 		ts, broken, err := LoadTemplates(folder(t, files))
 		if err != nil {

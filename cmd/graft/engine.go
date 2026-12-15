@@ -13,12 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | seats | run | attach | seat | runner | tell | extend | load | stop | health
+const engineUsage = `graft engine serve | seats | run | seat | runner | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
@@ -27,19 +26,12 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
   seats    answer Sprout's seats on GRAFT_SEAT_LISTEN, to the token in
            GRAFT_SEAT_TOKEN_FILE alone, with no sandbox (ORC-0071)
   run      run the prompt read from stdin (a request as JSON), print what
-           the agent does, and end with the run's report; a keyed run
-           goes on if this command ends
-  attach   follow {"key","from"} from stdin: the key's run, from that
-           byte of what it printed, to its report
+           the agent does, and end with the run's report
   seat     run one Sprout turn on this sandbox's engine (ORC-0077): the
            launch is stdin's first line, the rest the process's input
   runner   run one conversation's runner on this sandbox's engine, for
            the shared host (ORC-0077): its start is stdin's first line,
            the rest the host contract's commands
-  tell     hand {"Key","Words"} from stdin to a running session
-  extend   move the time limit of {"key","seconds"} from stdin's running
-           prompt by that many seconds, and print its new end
-  load     print the engine's container's CPU used and memory held
   stop     stop {"Key"} from stdin and every command it started
   health   say whether the engine answers`
 
@@ -73,23 +65,13 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 		e := claude.NewEngine(filepath.Dir(socket))
 		e.Computer = true
 		return claude.Serve(ctx, l, e)
-	case "run", "attach":
+	case "run":
 		t := &lastWriter{}
-		var err error
-		if args[0] == "run" {
-			var r claude.Request
-			if err := json.NewDecoder(in).Decode(&r); err != nil {
-				return fmt.Errorf("engine run: the request: %w", err)
-			}
-			err = c.Stream(ctx, r, io.MultiWriter(out, t))
-		} else {
-			var a claude.Attach
-			if err := json.NewDecoder(in).Decode(&a); err != nil {
-				return fmt.Errorf("engine attach: %w", err)
-			}
-			err = c.Attach(ctx, a, io.MultiWriter(out, t))
+		var r claude.Request
+		if err := json.NewDecoder(in).Decode(&r); err != nil {
+			return fmt.Errorf("engine run: the request: %w", err)
 		}
-		if err != nil {
+		if err := c.Stream(ctx, r, io.MultiWriter(out, t)); err != nil {
 			return err
 		}
 		switch t.end() {
@@ -99,28 +81,6 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 			os.Exit(124)
 		}
 		os.Exit(1)
-	case "tell":
-		var t struct{ Key, Words string }
-		if err := json.NewDecoder(in).Decode(&t); err != nil {
-			return err
-		}
-		return c.Tell(ctx, t.Key, t.Words)
-	case "extend":
-		var x claude.Extend
-		if err := json.NewDecoder(in).Decode(&x); err != nil {
-			return fmt.Errorf("engine extend: %w", err)
-		}
-		until, err := c.Extend(ctx, x.Key, time.Duration(x.Seconds)*time.Second)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(out).Encode(claude.Extended{Until: until})
-	case "load":
-		l, err := c.Load(ctx)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(out).Encode(l)
 	case "stop":
 		var t struct{ Key string }
 		if err := json.NewDecoder(in).Decode(&t); err != nil {

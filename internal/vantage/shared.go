@@ -158,16 +158,6 @@ func (c *Client) Say(ctx context.Context, lines []string) error {
 	return c.do(ctx, http.MethodPost, "/shared-host/frames", map[string][]string{"lines": lines}, "", nil)
 }
 
-// PutShared keeps a conversation on the shared host on the fake.
-func (f *Fake) PutShared(s Shared) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.shared == nil {
-		f.shared = map[string]Shared{}
-	}
-	f.shared[s.ID] = s
-}
-
 func (f *Fake) Shared(_ context.Context, id string) (Shared, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

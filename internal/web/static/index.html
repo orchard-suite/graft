@@ -15,10 +15,6 @@
       <span class="name">Graft</span>
       <button type="button" class="program link" id="program" hidden></button>
     </div>
-    <nav class="views" id="views" aria-label="Views" hidden>
-      <button type="button" data-view="floor" aria-pressed="true">Floor</button>
-      <button type="button" data-view="map" aria-pressed="false">Map</button>
-    </nav>
     <div class="controls" id="controls" hidden>
       <label class="window">Window
         <select id="days">
@@ -29,7 +25,6 @@
       </label>
       <button type="button" class="theme" id="theme" aria-label="Theme"></button>
     </div>
-    <div class="gauges" id="gauges" aria-label="At work now"></div>
   </header>
 
   <main id="main">
@@ -44,29 +39,14 @@
         <figure class="chart" id="chart"></figure>
         <div class="keys" id="keys"></div>
       </div>
-      <h2>Lines</h2>
+      <h2>Agent templates</h2>
       <div class="lines" id="lines"></div>
-      <details class="idle" id="idle" hidden><summary></summary><div class="lines"></div></details>
     </section>
 
-    <section id="map" hidden>
-      <div class="mapbar">
-        <input type="search" id="find" placeholder="Find an app, a line, a tool, a model" aria-label="Find on the map">
-        <div class="zoom">
-          <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
-          <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
-          <button type="button" data-zoom="fit">Fit</button>
-        </div>
-      </div>
-      <div class="canvas" id="canvas"></div>
-      <div class="maplist" id="maplist"></div>
-      <p class="hint">Line width is how many runs or how much spend passed that way in the window. A dashed line is set up in the program file and carried nothing. Pick anything to see what it touches.</p>
-    </section>
 
     <section id="outside" hidden>
       <h1>Graft</h1>
-      <p>This page is for the people who run Graft's program. Graft takes its work from the apps and hubs that call it, not from here.</p>
-      <div id="own"></div>
+      <p>This page is for the people who run Graft's program. Graft hosts the conversations a hub starts; you reach yours there, not here.</p>
     </section>
   </main>
 

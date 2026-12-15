@@ -7,24 +7,22 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	kit "github.com/orchard-suite/platformkit/v3/annals"
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
-	"github.com/orchard-suite/graft/internal/store"
 )
 
 // The forge door lends git in a sandbox the forge, for every repository
 // its program names, as a laptop conversation reaches them: git fetches
 // and pushes through the gate, which adds the forge's token for that
-// repository to the one call and keeps it. A run on the desk is lent a
-// fetch alone, since its runner pushes from its own clone (GRF-2013). A
-// conversation on the shared host on a template that changes
-// repositories is lent the push too, and lands its own change the way
-// its repository says (ORC-0077 point 7); one on any other template is
-// lent nothing.
+// repository to the one call and keeps it. A conversation on a template
+// that changes repositories is lent fetch and push for those alone, and
+// lands its own change the way its repository says (ORC-0077 point 7); one
+// on any other template is lent nothing.
 
 // forgePath is where on the handle port the forge door is.
 const forgePath = "/forge/"
@@ -70,24 +68,7 @@ func (d *Desk) Forge(ctx context.Context, session, repo, method, at, query strin
 	if conversation, ok := strings.CutPrefix(session, hostedSession); ok {
 		return d.forgeHosted(ctx, conversation, repo, method, at, query)
 	}
-	r, err := d.store.Get(ctx, session)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, ErrNoHandle
-	}
-	if err != nil {
-		return nil, err
-	}
-	if r.State != store.StateInvestigating && r.State != store.StateBuilding && r.State != store.StateWorking {
-		return nil, ErrNoHandle
-	}
-	step := annals.Step{Verb: "request.forge_read", Items: []kit.Item{{System: "graft", Kind: "repository", ID: repo, Access: "read"}},
-		Labels: map[string]string{"repository": repo, "item": item(r), "stage": r.State}}
-	lent, err := d.forgeLend(ctx, repo, method, at, query, false)
-	if at != "/info/refs" {
-		// A fetch is two calls; Annals gets the one that carries its pack.
-		d.annals.Post(ctx, r, "forge", forgeJudged(step, err))
-	}
-	return lent, err
+	return nil, ErrNoHandle
 }
 
 // forgeHosted lends a shared conversation's git call the forge, when its
@@ -105,7 +86,12 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	session := hostedSession + conversation
 	step := annals.Step{Verb: "conversation.forge", Items: []kit.Item{{System: "graft", Kind: "repository", ID: repo, Access: access}},
 		Labels: map[string]string{"repository": repo, "template": t.Key(), "agent": t.Name, "conversation": conversation}}
-	lent, err := d.forgeLend(ctx, repo, method, at, query, true)
+	var lent *Lent
+	if slices.ContainsFunc(t.Repositories, func(r string) bool { return strings.EqualFold(r, strings.Trim(repo, "/")) }) {
+		lent, err = d.forgeLend(ctx, repo, method, at, query, true)
+	} else {
+		err = &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, changes %s alone; the gate lends it no other repository", t.Key(), strings.Join(t.Repositories, ", "))}
+	}
 	if at != "/info/refs" {
 		// A fetch or a push is two calls; Annals gets the one that carries its pack.
 		d.annals.PostLive(ctx, session, person, "forge", forgeJudged(step, err))
@@ -128,7 +114,7 @@ func (d *Desk) hostedChange(conversation string) (*program.Template, string, err
 	if person == "" {
 		return nil, "", ErrNoHandle
 	}
-	if t == nil || t.Discipline != program.DisciplineChange {
+	if t == nil || len(t.Repositories) == 0 {
 		name := sharedAgent
 		if t != nil {
 			name = t.Key()

@@ -243,6 +243,13 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	if r := line.heard(t, re("c1")); r["ok"] != false || r["why"] != "failed" || !strings.Contains(r["says"].(string), "no-such") {
 		t.Fatalf("a template this Graft does not run was not refused: %v", r)
 	}
+	// A version whose tests have not passed runs for its first group alone.
+	tmpl.Version = 3
+	line.down <- `{"id":"c1b","do":"start","conversation":"conv-t","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("c1b")); r["ok"] != false || !strings.Contains(r["says"].(string), "first group") {
+		t.Fatalf("an untested version ran for a person outside its first group: %v", r)
+	}
+	tmpl.Version = 2
 	line.down <- `{"id":"c2","do":"start","conversation":"conv-t","person":"ana@example.com","name":"","template":"brief-writer"}`
 	if r := line.heard(t, re("c2")); r["ok"] != true {
 		t.Fatalf("the start on a template was not taken: %v", r)
@@ -258,8 +265,8 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	if st.Model != tmpl.Model || !strings.Contains(st.Instructions, "Write briefs") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token {
 		t.Fatalf("the runner was not started as the template's agent: %+v", st)
 	}
-	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "send-mail", "GET", "/", ""); !errors.Is(err, ErrNotServed) {
-		t.Fatalf("a tool the template does not serve: %v", err)
+	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "nope", "GET", "/", ""); !errors.Is(err, ErrNotServed) {
+		t.Fatalf("a tool the template does not hold: %v", err)
 	}
 	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "lookup", "GET", "/", ""); errors.Is(err, ErrNoHandle) || errors.Is(err, ErrNotServed) {
 		t.Fatalf("the gate did not take the conversation's call to its served tool: %v", err)

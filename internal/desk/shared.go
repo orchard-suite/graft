@@ -283,7 +283,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 			}
 		}
 	}()
-	ended := relay(ctx, h.id, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.showJobTurn(done, h, outcome, costUSD) })
+	ended := relay(ctx, h.id, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD) })
 	_ = inW.Close()
 	err = <-ran
 	close(stop)
@@ -296,7 +296,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 			why += ": " + err.Error()
 		}
 		if ended.turn != "" {
-			d.showJobTurn(done, h, host.Failed, 0)
+			d.turnEnded(done, h, host.Failed, 0)
 		}
 		ended.close(ctx, up, why)
 	}
@@ -322,13 +322,25 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	case got.BudgetUSD <= 0:
 		return "", errors.New("its person has no budget left")
 	}
+	if t != nil {
+		// A template's version runs for its first group alone until its
+		// tests pass, and for nobody the catalog does not offer it to yet
+		// (GRF-5009, ORY-2005).
+		why, err := d.jobServes(ctx, t, got.Person)
+		if err != nil {
+			return "", fmt.Errorf("read whether %s serves its person: %w", t.Name, err)
+		}
+		if why != "" {
+			return "", errors.New(why)
+		}
+	}
 	secret, err := d.openSession(ctx, owner)
 	if err != nil {
 		return "", err
 	}
 	box, err := d.openSandbox(ctx, h.id, got.Person, secret, d.prog.Ceiling(t))
 	if err == nil {
-		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens)
+		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens)
 		if err != nil {
 			box.Close(context.WithoutCancel(ctx))
 		}

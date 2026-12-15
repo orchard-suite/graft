@@ -85,7 +85,7 @@ func ledgerFixture(t *testing.T) (*fixture, *ownBoxes, *clock) {
 	return fx, boxes, c
 }
 
-var build = BoxFor{Request: "r1", Stage: "build", For: "lead@example.com", Entity: "repository:acme-api"}
+var build = BoxFor{Request: "r1", Stage: "test", For: "lead@example.com", Entity: "agent_template:brief-writer", Template: "brief-writer"}
 
 func TestASandboxStartsAndEndsWithTheCatalogUnreachableAndItsRecordArrivesAfter(t *testing.T) {
 	fx, _, c := ledgerFixture(t)
@@ -115,7 +115,7 @@ func TestASandboxStartsAndEndsWithTheCatalogUnreachableAndItsRecordArrivesAfter(
 		t.Fatalf("asked %+v", fx.hub.sandboxAsks)
 	}
 	ask := fx.hub.sandboxAsks[0]
-	if ask.Action != fx.d.prog.SandboxAction() || ask.Entity != "repository:acme-api" || ask.Person != "lead@example.com" || ask.Inputs["request"] != "r1" || ask.Inputs["stage"] != "build" {
+	if ask.Action != fx.d.prog.AgentSandboxAction() || ask.Entity != "agent_template:brief-writer" || ask.Person != "lead@example.com" || ask.Inputs["request"] != "r1" || ask.Inputs["stage"] != "test" {
 		t.Fatalf("asked %+v", ask)
 	}
 	reports := fx.hub.reported[ask.Run]
@@ -158,8 +158,8 @@ func TestTheCatalogShowsASandboxWhileItRunsWithThePeaksGraftRead(t *testing.T) {
 		t.Fatalf("reports %+v", reports)
 	}
 	// The request's own run entry reads the same record.
-	if memory, cpu, of := fx.d.recordsOf(ctx, "r1"); memory != 768<<20 || cpu != 1750 || of != run {
-		t.Fatalf("peaks %d %d of run %q", memory, cpu, of)
+	if use := fx.d.recordsOf(ctx, "r1", fx.d.now()); use.memory != 768<<20 || use.cpu != 1750 || use.run != run || use.ran != time.Minute {
+		t.Fatalf("peaks and time %+v", use)
 	}
 }
 
@@ -169,11 +169,6 @@ func TestASandboxThatNeverStartedIsARecordThatFailed(t *testing.T) {
 	boxes.fail = errors.New("sandbox graft-1: the sandbox was not ready within 5m0s: Pod is pending")
 	if _, err := fx.d.newBox(ctx, build); err == nil {
 		t.Fatal("the sandbox opened")
-	}
-	// A sandbox this Graft starts none of was never asked for.
-	boxes.fail = ErrNoWarm
-	if _, err := fx.d.newBox(ctx, BoxFor{Request: "warm-1", Stage: "warm", Entity: "repository:acme-api", Warm: true}); !errors.Is(err, ErrNoWarm) {
-		t.Fatalf("got %v", err)
 	}
 	fx.d.KeepRecords(ctx)
 	if len(fx.hub.sandboxAsks) != 1 {
@@ -190,11 +185,9 @@ func TestEachKindOfSandboxIsARunOfItsOwnActionAndOneOnNoEntryIsNone(t *testing.T
 	ctx := context.Background()
 	for _, f := range []BoxFor{
 		build,
-		{Request: "warm-1", Stage: "warm", Entity: "repository:acme-api", Warm: true},
-		{Request: "r2", Stage: "work", Entity: "agent_template:brief-writer", Template: "brief-writer"},
 		{Request: "seat:seat-1", Stage: "scratch", For: "user@example.com", Scratch: true},
-		// A repository with no catalog entry: nothing to be a run on.
-		{Request: "r3", Stage: "build"},
+		// A conversation with no catalog entry: nothing to be a run on.
+		{Request: "conversation:c1", Stage: "conversation"},
 	} {
 		box, err := fx.d.newBox(ctx, f)
 		if err != nil {
@@ -204,7 +197,7 @@ func TestEachKindOfSandboxIsARunOfItsOwnActionAndOneOnNoEntryIsNone(t *testing.T
 	}
 	fx.d.KeepRecords(ctx)
 	p := fx.d.prog
-	want := []string{p.SandboxAction() + " repository:acme-api", p.WarmSandboxAction() + " repository:acme-api", p.AgentSandboxAction() + " agent_template:brief-writer", p.ScratchSandboxAction() + " "}
+	want := []string{p.AgentSandboxAction() + " agent_template:brief-writer", p.ScratchSandboxAction() + " "}
 	if len(fx.hub.sandboxAsks) != len(want) {
 		t.Fatalf("asked %+v", fx.hub.sandboxAsks)
 	}
@@ -218,7 +211,7 @@ func TestEachKindOfSandboxIsARunOfItsOwnActionAndOneOnNoEntryIsNone(t *testing.T
 func TestAnActionGraftMayNotAskHoldsItsRecordsAndIsAskedAgainLater(t *testing.T) {
 	fx, _, c := ledgerFixture(t)
 	ctx := context.Background()
-	fx.hub.sandboxErr = fmt.Errorf("%w: %s", hub.ErrMayNotAsk, fx.d.prog.SandboxAction())
+	fx.hub.sandboxErr = fmt.Errorf("%w: %s", hub.ErrMayNotAsk, fx.d.prog.AgentSandboxAction())
 	for range 2 {
 		box, err := fx.d.newBox(ctx, build)
 		if err != nil {
@@ -229,7 +222,7 @@ func TestAnActionGraftMayNotAskHoldsItsRecordsAndIsAskedAgainLater(t *testing.T)
 	fx.d.KeepRecords(ctx)
 	fx.d.KeepRecords(ctx)
 	// One ask found the access missing; nothing asks again at once.
-	went, err := fx.st.Mark(ctx, recordMark(fx.d.prog.SandboxAction()))
+	went, err := fx.st.Mark(ctx, recordMark(fx.d.prog.AgentSandboxAction()))
 	if err != nil || went != recordRefused || fx.hub.sandboxCalls != 1 {
 		t.Fatalf("mark %d after %d calls: %v", went, fx.hub.sandboxCalls, err)
 	}
@@ -237,7 +230,7 @@ func TestAnActionGraftMayNotAskHoldsItsRecordsAndIsAskedAgainLater(t *testing.T)
 	fx.hub.sandboxErr = nil
 	c.wait(askAgainAfter)
 	fx.d.KeepRecords(ctx)
-	went, _ = fx.st.Mark(ctx, recordMark(fx.d.prog.SandboxAction()))
+	went, _ = fx.st.Mark(ctx, recordMark(fx.d.prog.AgentSandboxAction()))
 	if n, _ := fx.st.CountUnsentSandboxRecords(ctx); went != recordTaken || n != 0 || len(fx.hub.sandboxAsks) != 2 {
 		t.Fatalf("mark %d, %d wait, asked %+v", went, n, fx.hub.sandboxAsks)
 	}
@@ -266,7 +259,7 @@ func TestARecordWhoseSandboxIsGoneOrEndedAsAStrayEndsWithWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stray, err := fx.d.newBox(ctx, BoxFor{Request: "r2", Stage: "build", For: "lead@example.com", Entity: "repository:acme-api"})
+	stray, err := fx.d.newBox(ctx, BoxFor{Request: "r2", Stage: "test", For: "lead@example.com", Entity: "agent_template:brief-writer", Template: "brief-writer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +297,7 @@ func TestARecordIsDroppedAMonthAfterItsSandboxEnded(t *testing.T) {
 	}
 	old.Close(ctx)
 	c.wait(recordKept + time.Hour)
-	if _, err := fx.d.newBox(ctx, BoxFor{Request: "r2", Stage: "build", Entity: "repository:acme-api"}); err != nil {
+	if _, err := fx.d.newBox(ctx, BoxFor{Request: "r2", Stage: "test", Entity: "agent_template:brief-writer", Template: "brief-writer"}); err != nil {
 		t.Fatal(err)
 	}
 	fx.d.dropOldRecords(ctx)

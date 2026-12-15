@@ -1,7 +1,6 @@
 // Package runtime is the crossing to whatever runs an agent. Graft asks a
-// runtime for four things: run a prompt in a directory under a model, a
-// turn limit, and a time limit; hand a person's words to the run a session
-// is working now; ask a model one question; and stop a session. Each run
+// runtime for two things: run a prompt in a directory under a model, a
+// turn limit, and a time limit; and stop a session. Each run
 // answers what the runtime says it consumed. A run's spend limit is held
 // by the gate, not the runtime (GRF-4001).
 package runtime
@@ -40,37 +39,6 @@ type Session struct {
 	// Env are variables the run's agent is given besides the engine's
 	// own: where each tool its template serves is on the gate.
 	Env map[string]string
-	// Private keeps the run's words out of its log: the log names each tool
-	// the agent called, never what the agent wrote or sent it (GRF-5014).
-	Private bool
-	// Events asks for the run's every event whole, as event lines of its
-	// output, for its kept conversation (GRF-6011).
-	Events bool
-	// Attach takes up the key's run already in flight, from byte From of
-	// what it printed, rather than starting a prompt (GRF-1005).
-	Attach bool
-	From   int64
-}
-
-// Extends is a runtime that gives a keyed session's running prompt more
-// time while it works (GRF-6011 point 5).
-type Extends interface {
-	// Extend moves the running prompt's time limit by more, and answers its
-	// new end.
-	Extend(ctx context.Context, key string, more time.Duration) (time.Time, error)
-}
-
-// Load is what an agent's computer uses: the CPU it has used in all, and the
-// memory it holds now, read at At.
-type Load struct {
-	At          time.Time `json:"at"`
-	CPUMicros   int64     `json:"cpuMicros"`
-	MemoryBytes int64     `json:"memoryBytes"`
-}
-
-// Loads is a runtime that reads its computer's load (GRF-6011 point 4).
-type Loads interface {
-	Load(ctx context.Context) (Load, error)
 }
 
 // FromRun says a run's spend is the runtime's own report of the run, as it
@@ -109,14 +77,6 @@ type Runtime interface {
 	// Run sends the prompt and streams the agent's output to out until the
 	// run is idle, and answers what the run consumed, however it ended.
 	Run(ctx context.Context, s Session, out io.Writer) (Usage, error)
-	// Ask runs one prompt with no session to keep and returns what the
-	// model wrote, and what the run consumed.
-	Ask(ctx context.Context, s Session) (string, Usage, error)
-	// Tell hands words to the run a keyed session is working now, which
-	// reads them at its next turn, inside the same run, its budget, and its
-	// turns. It is safe for a session that runs nothing: the words then
-	// reach nobody, and the caller keeps them for the next prompt.
-	Tell(ctx context.Context, key, words string) error
 	// Stop ends a keyed session and every command still running in it. A
 	// later prompt with the same key continues its conversation. It is safe
 	// for a session that is gone.

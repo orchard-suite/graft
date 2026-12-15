@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -71,14 +70,10 @@ type seatBox struct {
 	id string
 }
 
-func (s seatBox) Name() string                               { return "fake" }
-func (s seatBox) Stop(context.Context, string) error         { return nil }
-func (s seatBox) Tell(context.Context, string, string) error { return nil }
+func (s seatBox) Name() string                       { return "fake" }
+func (s seatBox) Stop(context.Context, string) error { return nil }
 func (s seatBox) Run(context.Context, runtime.Session, io.Writer) (runtime.Usage, error) {
 	return runtime.Usage{}, nil
-}
-func (s seatBox) Ask(context.Context, runtime.Session) (string, runtime.Usage, error) {
-	return "", runtime.Usage{}, nil
 }
 func (s seatBox) Seat(_ context.Context, l claude.Launch, in io.Reader, out io.Writer) (int, error) {
 	s.c.mu.Lock()
@@ -110,48 +105,6 @@ func turn(t *testing.T, fx *fixture, seat, words string) string {
 		t.Fatalf("%s: %d %v", seat, code, err)
 	}
 	return out.String()
-}
-
-// A Sprout chat and a run on an item start their sandboxes through the
-// same path: from their template's entry, and each start is kept as the
-// template's (ORC-0077 point 1).
-func TestAChatAndARunOnAnItemStartThroughOnePath(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
-	ctx := context.Background()
-	tmpl := fx.d.prog.Template("brief-writer")
-	_, r := fx.hand("lead@example.com")
-	if r == nil {
-		t.Fatal("the handed item made no request")
-	}
-	if err := fx.d.enterBox(ctx, r, "work", tmpl); err != nil {
-		t.Fatal(err)
-	}
-	fx.d.shut(ctx, r)
-	if err := fx.st.SetMark(ctx, startMark("brief-writer"), 0); err != nil {
-		t.Fatal(err)
-	}
-	turn(t, fx, "seat-one-1", "hello")
-	if went, _ := fx.st.Mark(ctx, startMark("brief-writer")); went != startedFine {
-		t.Fatalf("the chat's start was not kept as the template's: %d", went)
-	}
-	asked, _, _ := boxes.seen()
-	var run, chat *BoxFor
-	for i := range asked {
-		switch asked[i].Stage {
-		case "work":
-			run = &asked[i]
-		case "seat":
-			chat = &asked[i]
-		}
-	}
-	if run == nil || chat == nil {
-		t.Fatalf("a run and a chat each opened a sandbox: %+v", asked)
-	}
-	for _, f := range []*BoxFor{run, chat} {
-		if f.Template != "brief-writer" || f.Entity != program.TemplateEntity("brief-writer") || f.Image != tmpl.Image || f.For == "" {
-			t.Errorf("%s did not start from its template's entry: %+v", f.Stage, *f)
-		}
-	}
 }
 
 // A conversation keeps its own sandbox across its turns; another

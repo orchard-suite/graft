@@ -8,11 +8,12 @@ import (
 	"strings"
 )
 
-// An install puts a job template into one workspace (VAN-3106): the hub
-// holds it, its switches, and its settings, and fires each run of it onto
-// the estate's broker (ORC-0062). Graft takes the fired event as a hint,
-// and reads the install back from the hub before it runs anything
-// (GRF-5010), so the event's sender never decides who a job acts for.
+// An install puts a template into one workspace (VAN-3106): the hub holds
+// it, its switches, and its settings. A job's fire is a conversation the
+// hub starts on the shared host, and a live template's install is the
+// consent of the people it covers. Graft reads an install back from the
+// hub before it lends a tool by it (GRF-5010), so no caller's word decides
+// who a template acts for.
 
 // Modes of an install, as the hub names them: a workspace job, a personal
 // job, or a live template, whose tools the hub's own agent holds for each
@@ -86,17 +87,6 @@ func (c *Client) Install(ctx context.Context, id, person string) (Install, error
 		return Install{}, ErrNoInstall
 	}
 	return out, err
-}
-
-// PutInstall keeps an install on the fake, with the people it names and
-// whether each is on.
-func (f *Fake) PutInstall(in Install, people map[string]bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.installs == nil {
-		f.installs = map[string]fakeInstall{}
-	}
-	f.installs[in.ID] = fakeInstall{in: in, people: people}
 }
 
 type fakeInstall struct {

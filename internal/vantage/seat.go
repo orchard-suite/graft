@@ -48,16 +48,6 @@ func (c *Client) Seat(ctx context.Context, id string) (Seat, error) {
 	return out, err
 }
 
-// PutSeat keeps a seat on the fake.
-func (f *Fake) PutSeat(s Seat) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.seats == nil {
-		f.seats = map[string]Seat{}
-	}
-	f.seats[s.ID] = s
-}
-
 func (f *Fake) Seat(_ context.Context, id string) (Seat, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

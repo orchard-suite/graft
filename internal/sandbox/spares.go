@@ -35,7 +35,7 @@ func (a *AgentSandbox) spareMark() string {
 // spareFor says a start may take a spare: one of the estate's own
 // template and image, under the ceiling of a conversation on no template.
 func (a *AgentSandbox) spareFor(f desk.BoxFor) bool {
-	return a.Spares > 0 && f.Template == "" && !f.Scratch && !f.Warm && (f.Image == "" || f.Image == a.Image) && f.Ceiling == a.Prog.Ceiling(nil)
+	return a.Spares > 0 && f.Template == "" && !f.Scratch && (f.Image == "" || f.Image == a.Image) && f.Ceiling == a.Prog.Ceiling(nil)
 }
 
 // spareSelector picks this program's spares.

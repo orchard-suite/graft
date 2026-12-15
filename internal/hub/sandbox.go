@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/orrery"
@@ -64,37 +63,16 @@ func (h *Hub) DeclareSandbox(ctx context.Context, a SandboxAction) error {
 type Sandboxes struct {
 	// Lives is the longest one of Graft's own sessions' sandboxes lives.
 	Lives time.Duration
-	// Scratch says a Sprout seat's computer is one (GRF-1004), and Warm a
-	// repository's warm build (GRF-1006).
-	Scratch, Warm bool
+	// Scratch says a Sprout seat's computer is one (GRF-1004).
+	Scratch bool
 }
 
-// DeclareSandboxes puts each sandbox action on the hub: one for Graft's own
-// sessions on its repositories, one for every agent template's on the
-// template's entry (GRF-6010), and one each for a seat's computer and a
-// warm build where this Graft starts them.
+// DeclareSandboxes puts each sandbox action on the hub: one for every agent
+// template's on the template's entry (GRF-6010), and one for a seat's
+// computer where this Graft starts them.
 func (h *Hub) DeclareSandboxes(ctx context.Context, s Sandboxes) error {
-	var bps []string
-	seen := map[string]bool{}
-	for _, r := range h.prog.Repositories {
-		bp, _, _ := strings.Cut(r.Entity, ":")
-		if bp != "" && !seen[bp] {
-			seen[bp] = true
-			bps = append(bps, bp)
-		}
-	}
 	name := h.prog.Name
 	actions := []SandboxAction{}
-	if len(bps) > 0 {
-		actions = append(actions, SandboxAction{ID: h.prog.SandboxAction(), Title: fmt.Sprintf("Graft %s: an agent's sandbox", name),
-			Description: "One sandbox for one of Graft's agent sessions on a repository. Graft starts and ends it itself, and writes its run here. It holds no credential.",
-			Blueprints:  bps, Ceiling: s.Lives})
-		if s.Warm {
-			actions = append(actions, SandboxAction{ID: h.prog.WarmSandboxAction(), Title: fmt.Sprintf("Graft %s: a repository's warm build", name),
-				Description: "One sandbox that builds a repository's main and keeps what it leaves, so every run on the repository starts warm. Graft starts and ends it itself, and writes its run here. It runs no agent and holds no credential.",
-				Blueprints:  bps, Ceiling: s.Lives})
-		}
-	}
 	ceiling := s.Lives
 	for _, t := range h.prog.Agents {
 		ceiling = max(ceiling, t.RunLives()+time.Hour)
@@ -123,7 +101,7 @@ var ErrMayNotAsk = errors.New("the machine token of this Graft may not ask the s
 // an entity, or on none for a global action. A run the hub holds for an
 // approval is withdrawn: nobody approves a record.
 func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inputs map[string]any) (string, error) {
-	req := planAsk{RunRequest: orrery.RunRequest{Inputs: inputs}, RequestedFor: person}
+	req := runAsk{RunRequest: orrery.RunRequest{Inputs: inputs}, RequestedFor: person}
 	if entity != "" {
 		ref, err := orrery.ParseRef(entity)
 		if err != nil {

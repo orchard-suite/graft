@@ -5,8 +5,7 @@
 // it there through the socket, or through the sandbox's workspace, which
 // runs `graft engine run` beside it.
 //
-// Claude Code reads its prompt as stream-json, so words a person writes
-// to a running session reach it at its next turn; it writes stream-json,
+// Claude Code reads its prompt as stream-json, and writes stream-json,
 // which the engine reads for what it did and its result. Each keyed
 // session keeps Claude Code's own session id, which the engine names
 // itself, and a later prompt resumes it.
@@ -49,8 +48,6 @@ type Engine struct {
 
 	mu   sync.Mutex
 	live map[string]*session
-	// running are the keyed runs Start began, each closed as it ends.
-	running map[string]chan struct{}
 	// fetching is held while a version is fetched, so two turns never
 	// fetch one at once.
 	fetching sync.Mutex
@@ -70,7 +67,6 @@ type session struct {
 	pending int
 	closed  bool
 	stop    func()
-	limit   *limit
 }
 
 // send writes one user message to the run, unless its input is closed.
@@ -129,11 +125,6 @@ func (e *Engine) args(r Request, id string, resume bool, keyless bool) []string 
 		"--model", r.Model, "--permission-mode", "bypassPermissions"}
 	if r.MaxTurns > 0 {
 		a = append(a, "--max-turns", strconv.Itoa(r.MaxTurns))
-	}
-	if r.Events {
-		// The prompt and the words a person sends come back as events, so
-		// the kept conversation holds both sides (GRF-6011).
-		a = append(a, "--replay-user-messages")
 	}
 	switch {
 	case id == "":
@@ -208,8 +199,6 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 	}
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	// The time limit is a timer, so a person may give the run more time
-	// while it works (GRF-6011 point 5).
 	lim := &limit{}
 	if r.Timeout > 0 {
 		lim.start(r.Timeout, stop)
@@ -232,7 +221,7 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 	}
 	stderr := &tail{}
 	cmd.Stderr = stderr
-	s := &session{stdin: stdin, stop: stop, limit: lim}
+	s := &session{stdin: stdin, stop: stop}
 	if r.Key != "" {
 		e.mu.Lock()
 		if e.live[r.Key] != nil {
@@ -268,7 +257,7 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		}
 	}()
 	var last result
-	read := newReader(out, r.Private, &rep, func(res result) {
+	read := newReader(out, &rep, func(res result) {
 		last = res
 		if id != "" && !resume && res.SessionID == id {
 			// The session exists once Claude Code answered in it.
@@ -279,7 +268,6 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		}
 		s.answered()
 	})
-	read.events = r.Events
 	if _, err := s.send(r.Prompt); err != nil {
 		rep.Error = err.Error()
 	}
@@ -309,36 +297,6 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		rep.End, rep.Error = EndDone, ""
 	}
 	return finish()
-}
-
-// Tell hands words to the key's running prompt, which reads them at its
-// next turn. A session that runs nothing, or whose run is ending, drops
-// them.
-func (e *Engine) Tell(key, words string) error {
-	e.mu.Lock()
-	s := e.live[key]
-	e.mu.Unlock()
-	if s == nil {
-		return nil
-	}
-	_, err := s.send(words)
-	return err
-}
-
-// ErrNoLimit is more time asked for a run with no time limit, or none
-// running under the key.
-var ErrNoLimit = errors.New("no run with a time limit works under this key")
-
-// Extend moves the time limit of the key's running prompt by more, and
-// answers the new end.
-func (e *Engine) Extend(key string, more time.Duration) (time.Time, error) {
-	e.mu.Lock()
-	s := e.live[key]
-	e.mu.Unlock()
-	if s == nil {
-		return time.Time{}, ErrNoLimit
-	}
-	return s.limit.extend(more)
 }
 
 // Stop ends the key's running prompt and every command it started. It is
@@ -434,19 +392,14 @@ func lastLine(s string) string {
 // says and does to out, adds each result's usage to the report, and hands
 // each result on.
 type reader struct {
-	out io.Writer
-	// private writes only the tools called, never the agent's words or a
-	// tool's inputs (GRF-5014).
-	private bool
-	// events writes every event whole as an event line (GRF-6011).
-	events bool
+	out    io.Writer
 	rep    *Report
 	result func(result)
 	models map[string]int
 }
 
-func newReader(out io.Writer, private bool, rep *Report, onResult func(result)) *reader {
-	return &reader{out: out, private: private, rep: rep, result: onResult, models: map[string]int{}}
+func newReader(out io.Writer, rep *Report, onResult func(result)) *reader {
+	return &reader{out: out, rep: rep, result: onResult, models: map[string]int{}}
 }
 
 // result is the part of Claude Code's result event the engine reads.
@@ -493,7 +446,6 @@ func (rd *reader) all(r io.Reader) {
 }
 
 func (rd *reader) line(b []byte) {
-	rd.keep(b)
 	var ev event
 	if json.Unmarshal(b, &ev) != nil {
 		return
@@ -506,15 +458,11 @@ func (rd *reader) line(b []byte) {
 		for _, c := range ev.Message.Content {
 			switch c.Type {
 			case "text":
-				if t := strings.TrimSpace(c.Text); t != "" && !rd.private {
+				if t := strings.TrimSpace(c.Text); t != "" {
 					fmt.Fprintln(rd.out, t)
 				}
 			case "tool_use":
-				if rd.private {
-					fmt.Fprintf(rd.out, "» %s\n", c.Name)
-				} else {
-					fmt.Fprintf(rd.out, "» %s %s\n", c.Name, clip(string(c.Input), 200))
-				}
+				fmt.Fprintf(rd.out, "» %s %s\n", c.Name, clip(string(c.Input), 200))
 			}
 		}
 	case "result":
@@ -542,11 +490,7 @@ func (rd *reader) line(b []byte) {
 			}
 		}
 		if res.IsError {
-			if rd.private {
-				fmt.Fprintf(rd.out, "the run's turn ended in an error (%s)\n", res.Subtype)
-			} else {
-				fmt.Fprintf(rd.out, "the run's turn ended in an error: %s\n", clip(firstLine(res.Result), 300))
-			}
+			fmt.Fprintf(rd.out, "the run's turn ended in an error: %s\n", clip(firstLine(res.Result), 300))
 		}
 		rd.result(res)
 	}

@@ -47,9 +47,8 @@ type AgentSandbox struct {
 	// leaves the SandboxTemplate's own.
 	Image string
 	// Scratch is the SandboxTemplate a Sprout seat's computer starts from
-	// (GRF-1004), and ScratchImage its image; Warm the one a repository's
-	// warm build starts from (GRF-1006). An empty name starts none.
-	Scratch, ScratchImage, Warm string
+	// (GRF-1004), and ScratchImage its image. An empty name starts none.
+	Scratch, ScratchImage string
 	// Port is the workspace's port in the sandbox.
 	Port int
 	// StartWait is how long a sandbox may take to be ready, and Lives the
@@ -72,7 +71,6 @@ type AgentSandbox struct {
 
 var (
 	_ desk.Strays   = (*AgentSandbox)(nil)
-	_ desk.Rejoins  = (*AgentSandbox)(nil)
 	_ desk.Measures = (*AgentSandbox)(nil)
 	_ desk.Kills    = (*AgentSandbox)(nil)
 )
@@ -92,8 +90,6 @@ func (a *AgentSandbox) from(f desk.BoxFor) (template, image string, lives time.D
 	switch {
 	case f.Scratch:
 		return a.Scratch, cmp.Or(a.ScratchImage, a.Image), a.Lives, nil
-	case f.Warm:
-		return a.Warm, a.Image, a.Lives, nil
 	case f.Template == "":
 		return a.Template, cmp.Or(f.Image, a.Image), a.Lives, nil
 	}
@@ -314,8 +310,6 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 	switch {
 	case f.Scratch && a.Scratch == "":
 		return nil, desk.ErrNoScratch
-	case f.Warm && a.Warm == "":
-		return nil, desk.ErrNoWarm
 	case f.Scratch && (f.Entity != "" || f.Secret != "" || len(f.Reach) > 0):
 		// A seat's computer is on no entry and holds nothing of the seat's.
 		return nil, errors.New("a scratch sandbox is on no entity, and is handed no secret and no reach")
@@ -375,25 +369,6 @@ func lacks(code int, err error) error {
 		return &desk.Unready{Lacks: desk.LacksSandbox, Err: err}
 	}
 	return err
-}
-
-// Rejoin answers the box of a Sandbox that still stands, as a stopping
-// Graft left it (GRF-1005), with the token its workspace already holds.
-func (a *AgentSandbox) Rejoin(ctx context.Context, f desk.BoxFor, held map[string]string) (*desk.Box, error) {
-	id, token := held["run"], held["token"]
-	if id == "" || token == "" {
-		return nil, errors.New("no sandbox to rejoin")
-	}
-	ip, err := a.await(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	box, err := a.box(ctx, id, ip, token)
-	if err != nil {
-		return nil, err
-	}
-	a.Log.Info("sandbox rejoined", "sandbox", id, "stage", f.Stage)
-	return box, nil
 }
 
 // Standing lists the Sandboxes of this Graft's program that still stand

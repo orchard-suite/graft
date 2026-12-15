@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/store"
 )
 
 // servedFixture is the gate fixture whose files tool is served, with the
@@ -27,55 +28,44 @@ func servedFixture(t *testing.T) (*fixture, *product) {
 	return fx, p
 }
 
-func TestARunIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(t *testing.T) {
+// hostOn holds a conversation for lead@example.com on the brief writer,
+// as the shared host does once its start was taken, and answers its session.
+func hostOn(fx *fixture, id string, job *store.Job) string {
+	fx.d.hosted[id] = &hosted{id: id, person: "lead@example.com", template: fx.d.prog.Agents[0], job: job, box: &Box{}}
+	return hostedSession + id
+}
+
+func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(t *testing.T) {
 	fx, p := servedFixture(t)
 	ctx := context.Background()
-	var lent *Lent
-	var refused, other error
-	var id string
-	fx.rt.work = func(dir, prompt string) error {
-		lent, _ = fx.d.Lend(ctx, id, "files", "GET", "/v1.0/me/drive/root", "top=2")
-		_, refused = fx.d.Lend(ctx, id, "files", "GET", "/v1.0/me/mail", "")
-		_, other = fx.d.Lend(ctx, id, "lookup", "GET", "/", "")
-		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"more"}})
-		return nil
+	if env := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret"); env["FILES_URL"] != ServedURL(fx.d.cfg.HandleURL, "files") || env["FILES_TOKEN"] != "s3cret" {
+		t.Fatalf("the agent was told %v", env)
 	}
-	_, r := fx.hand("lead@example.com")
-	id = r.ID
-	fx.work(r)
-	env := fx.rt.env
-	if env["FILES_URL"] != ServedURL(fx.d.cfg.HandleURL, "files") || env["FILES_TOKEN"] == "" {
-		t.Fatalf("the run was told %v", env)
+	session := hostOn(fx, "c1", nil)
+	lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", "top=2")
+	if err != nil || lent.Target.String() != p.url+"/v1.0/me/drive/root?top=2" || !strings.HasPrefix(lent.Header.Get("Authorization"), "Bearer ") {
+		t.Fatalf("lent %+v %v", lent, err)
 	}
-	if lent == nil || lent.Target.String() != p.url+"/v1.0/me/drive/root?top=2" || !strings.HasPrefix(lent.Header.Get("Authorization"), "Bearer ") {
-		t.Fatalf("lent %+v", lent)
-	}
+	_, refused := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/mail", "")
 	var f *Refusal
 	if !errors.As(refused, &f) || f.Status != http.StatusForbidden {
 		t.Fatalf("a path outside the tool's paths: %v", refused)
 	}
-	if !errors.Is(other, ErrNotServed) {
-		t.Fatalf("a tool the template does not serve: %v", other)
+	if _, other := fx.d.Lend(ctx, session, "nope", "GET", "/", ""); !errors.Is(other, ErrNotServed) {
+		t.Fatalf("a tool the template does not hold: %v", other)
+	}
+	if _, err := fx.d.Lend(ctx, "r1", "files", "GET", "/v1.0/me/drive/root", ""); !errors.Is(err, ErrNoHandle) {
+		t.Fatalf("a session no conversation holds: %v", err)
 	}
 }
 
-func TestOnlyAWorkspaceJobsRunIsLentItsAgentAtTheHub(t *testing.T) {
+func TestOnlyAJobsConversationIsLentItsAgentAtTheHub(t *testing.T) {
 	fx, _ := servedFixture(t)
 	tool := fx.d.prog.Agents[0].Tool("files")
 	tool.Authority, tool.Product, tool.Scopes, tool.Paths = program.AsHub, "", nil, []string{"/items"}
-	ctx := context.Background()
-	var refused error
-	var id string
-	fx.rt.work = func(dir, prompt string) error {
-		_, refused = fx.d.Lend(ctx, id, "files", "GET", "/api/v1/items", "")
-		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"more"}})
-		return nil
-	}
-	_, r := fx.hand("lead@example.com")
-	id = r.ID
-	fx.work(r)
+	_, refused := fx.d.Lend(context.Background(), hostOn(fx, "c1", nil), "files", "GET", "/api/v1/items", "")
 	var f *Refusal
 	if !errors.As(refused, &f) || !strings.Contains(f.Why, "workspace job") {
-		t.Fatalf("an item run lent the template's agent: %v", refused)
+		t.Fatalf("a person's own conversation lent the template's agent: %v", refused)
 	}
 }

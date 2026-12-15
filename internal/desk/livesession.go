@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -294,4 +295,22 @@ func (d *Desk) EndLive(ctx context.Context, session string) (bool, error) {
 	d.log.Info("live session ended", "session", session, "scheduled", ls.Scheduled)
 	d.annals.PostLive(ctx, session, ls.Person, d.liveStep(), annals.Step{Verb: "live.closed"})
 	return true, nil
+}
+
+// runIDPattern is a run id as the hub gives one.
+var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
+
+// jobServes says why the template's version does not run for who, or
+// nothing when it does: the catalog shows them its entry, so a version
+// held for vetting runs only for its vetting audience (ORY-2005), and its
+// version serves them (GRF-5009). The install stands in for handed_by.
+func (d *Desk) jobServes(ctx context.Context, t *program.Template, who string) (string, error) {
+	sees, err := d.hub.Sees(ctx, who, program.TemplateEntity(t.Name))
+	if err != nil {
+		return "", err
+	}
+	if !sees {
+		return fmt.Sprintf("the catalog does not offer %s to %s yet: a new template, or a new version of one, waits until a person who vets it releases it", t.Name, who), nil
+	}
+	return d.serves(ctx, t, who)
 }

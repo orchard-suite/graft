@@ -12,8 +12,6 @@ import (
 	"time"
 
 	kit "github.com/orchard-suite/platformkit/v3/annals"
-
-	"github.com/orchard-suite/graft/internal/store"
 )
 
 // source is the Annals source Graft's token is issued for.
@@ -64,22 +62,6 @@ type Step struct {
 	// called, by name and never by what it answered.
 	Items  []kit.Item
 	Labels map[string]string
-}
-
-// Post records one step of the request and returns the event's key, which
-// the next step names as its cause. n tells the request's steps apart. A nil client returns the request's last
-// key unchanged.
-func (c *Client) Post(ctx context.Context, r *store.Request, n string, s Step) string {
-	if c == nil {
-		return r.AnnalsKey
-	}
-	key := fmt.Sprintf("request:%s:%s:%s", r.ID, n, s.Verb)
-	labels := map[string]string{"lane": r.Lane, "app": r.App}
-	if r.Environment != "" {
-		labels["environment"] = r.Environment
-	}
-	c.send(ctx, key, r.AnnalsKey, r.Person, kit.Target{System: "graft", Kind: "request", ID: r.ID, Title: r.Repo}, labels, s)
-	return key
 }
 
 // PostLive records one step of a live session, under Graft on behalf of

@@ -36,16 +36,13 @@ func TestALiveTemplateNamesToolsAndNothingAnAgentOfItsOwnWouldNeed(t *testing.T)
 		t.Error("only the tool it holds waits")
 	}
 	for name, c := range map[string]struct{ add, want string }{
-		"an image":         {"image: registry.example.com/agents/desk:1.0.0\n", "no discipline, image, model, or instructions"},
-		"a model":          {"model: claude-sonnet-5-5\n", "no discipline, image, model, or instructions"},
-		"instructions":     {"instructions: Help.\n", "no discipline, image, model, or instructions"},
-		"a discipline":     {"discipline: work\n", "no discipline, image, model, or instructions"},
-		"a budget":         {"budget: { run: 1, window: 5, per: 7d }\n", "no budget, runs_per_person, lives, or waits"},
-		"a lifetime":       {"lives: 1h\n", "no budget, runs_per_person, lives, or waits"},
+		"an image":         {"image: registry.example.com/agents/desk:1.0.0\n", "no image, model, or instructions"},
+		"a model":          {"model: claude-sonnet-5-5\n", "no image, model, or instructions"},
+		"instructions":     {"instructions: Help.\n", "no image, model, or instructions"},
+		"repositories":     {"repositories: [acme/api]\n", "no repositories"},
+		"a budget":         {"budget: { run: 1, window: 5, per: 7d }\n", "no budget or lives"},
+		"a lifetime":       {"lives: 1h\n", "no budget or lives"},
 		"a sandbox reach":  {"reach: [registry.npmjs.org]\n", "no sandbox"},
-		"who hands it":     {"handed_by: [{ path: teams, values: [relations] }]\n", "nobody hands it an item"},
-		"kinds":            {"offered: { kinds: [cr] }\n", "nobody hands it an item"},
-		"proof":            {"proof: [file]\n", "nobody hands it an item"},
 		"tests":            {"tests: [{ task: Say hello., expect: [hello] }]\n", "no agent to test"},
 		"a release group":  {"release: [{ path: teams, values: [relations] }]\n", "no agent to test"},
 		"a job's settings": {"settings: [{ name: tone, choices: [plain] }]\n", "are a job's"},

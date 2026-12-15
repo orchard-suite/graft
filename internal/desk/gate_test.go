@@ -18,7 +18,6 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
-	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -83,7 +82,7 @@ func gateFixture(t *testing.T) (*fixture, *signin.Fake, *product) {
 	srv := httptest.NewTLSServer(p)
 	t.Cleanup(srv.Close)
 	p.url = srv.URL
-	src := strings.Replace(briefWriter, "tools:\n", "identity: agent-writer\ntools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }\n", 1)
+	src := strings.Replace(briefWriter, "tools:\n", "tools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files., serve: { url: FILES_URL } }\n", 1)
 	tmpl, err := program.ParseTemplate([]byte(src))
 	if err != nil {
 		t.Fatal(err)
@@ -102,23 +101,20 @@ func gateFixture(t *testing.T) (*fixture, *signin.Fake, *product) {
 	return fx, provider, p
 }
 
+// asLead calls the files tool as lead@example.com, as a conversation's or
+// a live session's agent does.
+func asLead(fx *fixture, inputs map[string]any) (*ToolResult, error) {
+	tmpl := fx.d.prog.Agents[0]
+	res, _, err := fx.d.callProduct(context.Background(), "lead@example.com", tmpl, tmpl.Tool("files"), inputs, func(*http.Request) {})
+	return res, err
+}
+
 func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *testing.T) {
 	fx, provider, p := gateFixture(t)
 	ctx := context.Background()
-	var answers []*ToolResult
-	fx.rt.work = func(dir, prompt string) error {
-		answers = append(answers, fx.agentCalls(dir, "files", map[string]any{"path": "/v1.0/me/drive/root/children"}))
-		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"more"}})
-		return nil
-	}
-	key, r := fx.hand("lead@example.com")
-	r = fx.work(r)
-	if answers[0].State != "waiting" || !r.Work.Consent || len(p.calls) != 0 {
-		t.Fatalf("before consent: %+v consent %v product calls %v", answers[0], r.Work.Consent, p.calls)
-	}
-	asked := fx.vantage.Item(key).Asked
-	if !strings.Contains(asked[len(asked)-1], "next time you open the hub") || strings.Contains(asked[len(asked)-1], "graft.example.com") {
-		t.Fatalf("the item asks %q", asked)
+	children := map[string]any{"path": "/v1.0/me/drive/root/children"}
+	if _, err := asLead(fx, children); !errors.Is(err, consentNeeded) || len(p.calls) != 0 {
+		t.Fatalf("before consent: %v, product calls %v", err, p.calls)
 	}
 	// Somebody else cannot answer the pass asked for the person.
 	u, err := fx.d.ConsentURL(ctx, Ask{Person: "lead@example.com", Template: "brief-writer", Back: ""})
@@ -147,14 +143,10 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 	if err != nil || sealed == nil || strings.Contains(sealed.Data+sealed.Wrap, "refresh") {
 		t.Fatalf("the grant is not kept sealed: %+v %v", sealed, err)
 	}
-	if r = fx.reread(r); r.State != store.StateWorking || r.Work.Consent {
-		t.Fatalf("after consent the run is %s, consent %v", r.State, r.Work.Consent)
-	}
-	r = fx.work(r)
-	last := answers[len(answers)-1]
-	if last.State != "succeeded" || !strings.Contains(last.Text, "plan.docx") || len(p.calls) != 1 || !strings.Contains(p.calls[0], " Bearer pass-") ||
+	last, err := asLead(fx, children)
+	if err != nil || last.State != "succeeded" || !strings.Contains(last.Text, "plan.docx") || len(p.calls) != 1 || !strings.Contains(p.calls[0], " Bearer pass-") ||
 		!strings.HasPrefix(p.calls[0], "GET /v1.0/me/drive/root/children") {
-		t.Fatalf("the call as the person: %+v %v", last, p.calls)
+		t.Fatalf("the call as the person: %+v %v %v", last, err, p.calls)
 	}
 	if want := "agent-writer|lead@example.com|"; len(provider.Passes) != 1 || !strings.HasPrefix(provider.Passes[0], want) || !strings.HasSuffix(provider.Passes[0], "|Files.Read.All") {
 		t.Fatalf("passes %v", provider.Passes)
@@ -237,16 +229,8 @@ func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider.Revoke("lead@example.com")
-	var got *ToolResult
-	fx.rt.work = func(dir, prompt string) error {
-		got = fx.agentCalls(dir, "files", map[string]any{"path": "/v1.0/me/drive/"})
-		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"waits"}})
-		return nil
-	}
-	_, r := fx.hand("lead@example.com")
-	r = fx.work(r)
-	if got.State != "waiting" || !r.Work.Consent {
-		t.Fatalf("%+v consent %v", got, r.Work.Consent)
+	if _, err := asLead(fx, map[string]any{"path": "/v1.0/me/drive/"}); !errors.Is(err, consentNeeded) {
+		t.Fatalf("a grant taken back: %v", err)
 	}
 	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g != nil {
 		t.Fatal("a grant taken back is still kept")
@@ -262,16 +246,9 @@ func TestAnAgentTheOrganizationHasNotGrantedKeepsThePersonsGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider.Withheld = map[string]bool{"agent-writer": true}
-	var got *ToolResult
-	fx.rt.work = func(dir, prompt string) error {
-		got = fx.agentCalls(dir, "files", map[string]any{"path": "/v1.0/me/drive/"})
-		writeEvidence(t, dir, workOut{Lines: []workLine{{Line: 1, Kind: "yes"}}, Left: []string{"refused"}})
-		return nil
-	}
-	_, r := fx.hand("lead@example.com")
-	r = fx.work(r)
-	if got.State != "refused" || !strings.Contains(got.Text, "An admin grants them") || r.Work.Consent {
-		t.Fatalf("%+v consent %v", got, r.Work.Consent)
+	got, err := asLead(fx, map[string]any{"path": "/v1.0/me/drive/"})
+	if err != nil || got.State != "refused" || !strings.Contains(got.Text, "An admin grants them") {
+		t.Fatalf("%+v %v", got, err)
 	}
 	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g == nil {
 		t.Fatal("the person's grant was dropped for the agent's missing scopes")
@@ -306,7 +283,7 @@ func personCalls(t *testing.T, speaks string, calls ...map[string]any) ([]*ToolR
 	tool.Changes = true
 	var out []*ToolResult
 	for _, inputs := range calls {
-		res, why, err := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, inputs)
+		res, why, err := fx.d.callProduct(ctx, "lead@example.com", tmpl, tool, inputs, func(*http.Request) {})
 		if err != nil || why != "" {
 			t.Fatalf("call: %v %s", err, why)
 		}
@@ -351,8 +328,8 @@ func TestTheGateAsksAgainAfterAServerRefusesItsVersion(t *testing.T) {
 	tool := tmpl.Tool("files")
 	tool.Changes = true
 	list := map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp", "body": `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`}
-	first, _, _ := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, list)
-	second, _, _ := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tool, list)
+	first, _, _ := fx.d.callProduct(ctx, "lead@example.com", tmpl, tool, list, func(*http.Request) {})
+	second, _, _ := fx.d.callProduct(ctx, "lead@example.com", tmpl, tool, list, func(*http.Request) {})
 	if first.State != "failed" || second.State != "succeeded" || p.inits != 1 {
 		t.Errorf("first %s, second %s, asked %d times", first.State, second.State, p.inits)
 	}

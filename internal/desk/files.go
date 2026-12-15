@@ -94,7 +94,7 @@ func (f personFile) labelChange(ctx context.Context, target string, send func(*h
 	if resp.StatusCode >= 300 {
 		return fmt.Sprintf("the file could not be read to check its label: %d %s", resp.StatusCode, http.StatusText(resp.StatusCode)), nil
 	}
-	now, _ := io.ReadAll(io.LimitReader(resp.Body, maxWorkFile+1))
+	now, _ := io.ReadAll(io.LimitReader(resp.Body, MaxToolFile+1))
 	was, isOffice := officeLabels(now)
 	if !isOffice || slices.Equal(was, next) {
 		return "", nil
@@ -169,7 +169,7 @@ func refusedFile(status int) (string, bool) {
 // keep: the agent reads its size and type, never its bytes.
 func answerFile(res *ToolResult, status int, kind string, raw []byte, truncated bool) {
 	if truncated {
-		res.State, res.Text, res.Truncated = "failed", fmt.Sprintf("the answer is larger than %d MB, so it was not taken", maxWorkFile>>20), false
+		res.State, res.Text, res.Truncated = "failed", fmt.Sprintf("the answer is larger than %d MB, so it was not taken", MaxToolFile>>20), false
 		return
 	}
 	res.File = &ToolFile{Type: kind, Data: base64.StdEncoding.EncodeToString(raw)}
