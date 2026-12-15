@@ -1,5 +1,11 @@
 # Changelog
 
+## [18.16.1](https://github.com/orchard-suite/graft/compare/v18.16.0...v18.16.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** take a repeated send once ([d098a7c](https://github.com/orchard-suite/graft/commit/d098a7c66cb621fb40dab79d20219108e8a091d6))
+
 ## [18.16.0](https://github.com/orchard-suite/graft/compare/v18.15.1...v18.16.0) (2026-12-14)
 
 ### Features
