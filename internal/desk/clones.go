@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
 )
@@ -24,7 +25,17 @@ const agentRef = "refs/graft/agent"
 
 // home is the request's directory in the workspace. It holds the agent's
 // clone and, beside it and never inside it, the handle file.
+//
+// A sandbox that holds one request puts it at one fixed path, the same for
+// every run and for the warm build of its repository. Build tools write a
+// checkout's own path into what they keep (a Rust crate's manifest
+// directory, a fixture's path, a cache's key), so a warm build made at
+// another path is built again from nothing. Only the shared sandbox, which
+// holds every request at once, gives each its own path.
 func (d *Desk) home(r *store.Request) string {
+	if d.cfg.Sandbox != config.SandboxShared {
+		return filepath.Join(d.cfg.WorkDir, "run")
+	}
 	return filepath.Join(d.cfg.WorkDir, "requests", r.ID)
 }
 

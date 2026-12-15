@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/store"
 )
 
@@ -111,6 +112,13 @@ func TestARunStartsFromTheWarmBuildOfItsBaseAndRebuildsOnlyWhatChanged(t *testin
 	}
 	if fi, _ := os.Stat(filepath.Join(dir, "Makefile")); fi.ModTime().Year() != 2000 {
 		t.Errorf("an unchanged file dated %v", fi.ModTime())
+	}
+
+	// In a sandbox of its own, a run sits where the warm build sat: build
+	// tools keep the checkout's path, and a new one rebuilds from nothing.
+	fx.d.cfg.Sandbox = config.SandboxAgent
+	if w, run := fx.d.dir(fx.d.warmRequest(repo)), fx.d.dir(&store.Request{ID: "own"}); w != run {
+		t.Errorf("the warm build sat at %s and a run at %s", w, run)
 	}
 }
 

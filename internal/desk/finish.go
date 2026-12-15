@@ -337,13 +337,13 @@ What is not proven yet:
 		}
 		fmt.Fprintf(&b, `
 
-Take a screenshot of each screen after the change, with the repository's own end-to-end tooling (its Playwright setup or its dev server) and its test fixtures or demo data, in this sandbox. Never point the app at production or any live environment, and never sign in to one. A before screenshot is welcome where it is cheap: run the base commit %s in a worktree beside this clone (`+"`git worktree add ../before %s`"+`), never in it. Keep each a PNG under 5 MB, at most 12 in all. Then say what data they show:
+Take a screenshot of each screen after the change, with the repository's own end-to-end tooling (its Playwright setup or its dev server) and its test fixtures or demo data, in this sandbox. Never point the app at production or any live environment, and never sign in to one. Take none before the change: those are the builder's, from this clone's warm build, and the base commit built in a second tree builds from nothing. Keep each a PNG under 5 MB, at most 12 in all. Then say what data they show:
 
     graft report shot form-after.png --screen "Request form" --after "A unit picked beside the quantity"
     graft report data "the e2e fixture requests from e2e/fixtures/requests.json"
 
 A shot is a file you save in %s; `+"`graft report shot`"+` copies it there from anywhere else. A change people see lands only with a screenshot after it.
-`, shortSHA(r.Base), shortSHA(r.Base), filepath.Join(d.reportDir(r), ShotsDir))
+`, filepath.Join(d.reportDir(r), ShotsDir))
 	}
 	b.WriteString(browsersBrief)
 	return b.String()

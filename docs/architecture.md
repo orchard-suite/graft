@@ -12,7 +12,7 @@ the forge's hook ─secret─▶└───────────────
                               │      │        │
                  git, REST    │      │        └─socket─▶ agents' engine (graft engine serve → claude)
                               ▼      ▼ bundles, gate            │
-                           forge   graft workspace ──▶ <work>/requests/<id>/repo
+                           forge   graft workspace ──▶ <work>/run/repo
                               ▲
                  <repos>/requests/<id>  (the runner's clone)
 ```
@@ -304,7 +304,10 @@ it; its own clones are on a volume only it mounts, and its database is
 Postgres.
 
 Each request has two clones. The agent works in its own, in its sandbox at
-`<work>/requests/<id>/repo`. The runner clones, pushes, and lands from its
+`<work>/run/repo`, the path the warm build of its repository used, because
+build tools keep a checkout's path in what they build. The shared sandbox,
+which holds every request at once, puts each at `<work>/requests/<id>/repo`
+instead. The runner clones, pushes, and lands from its
 own, at `<repos>/requests/<id>`. Commits cross between the two as git
 bundles. A bundle is data, so no hook, git config, or Makefile an agent
 wrote ever runs beside the forge credential. The investigator and the
