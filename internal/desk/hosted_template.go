@@ -24,9 +24,10 @@ import (
 const hostedSession = "conversation:"
 
 // hostedTemplate is the template a start or a resume names, or nil for
-// none; one this Graft does not run is refused.
+// none: no name, or the agent the shared host's hello names. One this
+// Graft does not run is refused.
 func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
-	if name == "" {
+	if name == "" || name == sharedAgent {
 		return nil, nil
 	}
 	t := d.prog.Template(name)
