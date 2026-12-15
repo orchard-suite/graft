@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,22 +61,34 @@ type scriptedSession struct {
 	turn string
 	stop chan struct{}
 	own  int
-	quit chan struct{}
-	wg   sync.WaitGroup
+	// steers wait for the turn's next step, as a real agent reads one
+	// between its steps.
+	steers []scriptedSteer
+	quit   chan struct{}
+	wg     sync.WaitGroup
+}
+
+type scriptedSteer struct{ message, words string }
+
+// remember keeps what the session was told, so a resumed one recalls it.
+// The caller holds mu.
+func (s *scriptedSession) remember(words string) error {
+	s.said = append(s.said, words)
+	b, _ := json.Marshal(s.said)
+	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(s.file, b, 0o600)
 }
 
 func (s *scriptedSession) Send(turn, message, words string) error {
 	s.mu.Lock()
 	earlier := append([]string{}, s.said...)
-	s.said = append(s.said, words)
-	b, _ := json.Marshal(s.said)
 	stop := make(chan struct{})
-	s.turn, s.stop = turn, stop
+	s.turn, s.stop, s.steers = turn, stop, nil
+	err := s.remember(words)
 	s.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(s.file, b, 0o600); err != nil {
+	if err != nil {
 		return err
 	}
 	s.wg.Add(1)
@@ -87,11 +100,37 @@ func (s *scriptedSession) Send(turn, message, words string) error {
 	return nil
 }
 
+// Steer keeps a message for the turn's next step.
+func (s *scriptedSession) Steer(turn, message, words string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turn != turn {
+		return errors.New("that turn is not running")
+	}
+	s.steers = append(s.steers, scriptedSteer{message, words})
+	return nil
+}
+
+// steered takes the oldest steer that waits in the turn, as the agent
+// reads it now.
+func (s *scriptedSession) steered(turn string) (scriptedSteer, []string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turn != turn || len(s.steers) == 0 {
+		return scriptedSteer{}, nil, false
+	}
+	st := s.steers[0]
+	s.steers = s.steers[1:]
+	earlier := append([]string{}, s.said...)
+	_ = s.remember(st.words)
+	return st, earlier, true
+}
+
 // finish ends a turn, and leaves none under way.
 func (s *scriptedSession) finish(turn, outcome string) {
 	s.mu.Lock()
 	if s.turn == turn {
-		s.turn, s.stop = "", nil
+		s.turn, s.stop, s.steers = "", nil, nil
 	}
 	s.mu.Unlock()
 	s.st.Emit(TurnEnded{Turn: turn, Outcome: outcome, Model: "scripted"})
@@ -122,8 +161,20 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 		s.st.Emit(ToolStarted{Turn: turn, Call: "call_" + turn, Name: "Bash", Input: b})
 		s.st.Emit(ToolEnded{Call: "call_" + turn, Output: output})
 	}
+	// A steer read between two steps: the turn goes on as its ask.
+	next := func() (string, bool) {
+		st, said, ok := s.steered(turn)
+		if !ok {
+			return "", false
+		}
+		s.st.Emit(Steered{Message: st.message, Taken: true})
+		return s.answer(turn, st.words, said, stop), true
+	}
 	if !s.pause(s.a.Tick, stop) {
 		return Stopped
+	}
+	if outcome, ok := next(); ok {
+		return outcome
 	}
 	if m := askReply.FindStringSubmatch(words); m != nil {
 		say(m[1])
@@ -135,6 +186,9 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 			say(strconv.Itoa(i) + "\n")
 			if !s.pause(s.a.Tick, stop) {
 				return Stopped
+			}
+			if outcome, ok := next(); ok {
+				return outcome
 			}
 		}
 		return Done

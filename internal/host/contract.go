@@ -30,6 +30,10 @@ const (
 	NoSession      Refusal = "no-session"
 	Busy           Refusal = "busy"
 	BadFrame       Refusal = "bad-frame"
+	// NoTurn refuses a steer whose turn is not running: it ended first.
+	NoTurn Refusal = "no-turn"
+	// Cannot refuses a verb the agent has no way to do.
+	Cannot Refusal = "cannot"
 )
 
 // Command is one command off the wire, whole: the fields its verb needs
@@ -88,7 +92,7 @@ func parseCommand(line []byte) (Command, string, bool) {
 		c.Person, c.Name = filled("person"), text("name")
 	case "resume":
 		c.Person, c.Name, c.Session = filled("person"), text("name"), filled("session")
-	case "send":
+	case "send", "steer":
 		c.Turn, c.Message, c.Words = filled("turn"), filled("message"), text("words")
 	case "stream":
 		var after *int
@@ -205,6 +209,13 @@ type (
 		Ms      int64
 		Error   string
 	}
+	// Steered tells a steer's message: the agent read it in the turn
+	// (Taken), or the turn ended before it did, and the hub sends it as the
+	// next turn. Each steer is told once, before its turn ends.
+	Steered struct {
+		Message string
+		Taken   bool
+	}
 	// SessionEnded says the session's process is gone.
 	SessionEnded struct {
 		Why   string
@@ -219,6 +230,7 @@ func (ToolStarted) kind() string  { return "tool.started" }
 func (ToolEnded) kind() string    { return "tool.ended" }
 func (Todos) kind() string        { return "todos" }
 func (TurnEnded) kind() string    { return "turn.ended" }
+func (Steered) kind() string      { return "steered" }
 func (SessionEnded) kind() string { return "session.ended" }
 
 // wire is an event as the contract writes it.
@@ -249,6 +261,8 @@ func wire(e Event) map[string]any {
 		if e.Error != "" {
 			m["error"] = e.Error
 		}
+	case Steered:
+		m["message"], m["taken"] = e.Message, e.Taken
 	case SessionEnded:
 		m["why"] = e.Why
 		if e.Error != "" {

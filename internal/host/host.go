@@ -46,6 +46,14 @@ type Session interface {
 	Close()
 }
 
+// A Steerer is a session that takes a message of its person's into the
+// turn under way, which the agent reads between its steps (ORC-0077
+// point 12). It tells each steer it read with a Steered that is Taken; the
+// runner tells the rest as not taken when the turn ends.
+type Steerer interface {
+	Steer(turn, message, words string) error
+}
+
 // Host runs one person's conversations.
 type Host struct {
 	// Person is who the runner runs for, by sign-in address.
@@ -86,6 +94,10 @@ type conversation struct {
 	// took holds the turns sent since the conversation was opened: one sent
 	// again begins nothing.
 	took map[string]bool
+	// steered holds the steers taken since the conversation was opened: one
+	// sent again is answered as taken. untold are those whose Steered is
+	// not said yet.
+	steered, untold map[string]bool
 	// done says a turn ended in this process: the session is the agent's to
 	// resume.
 	done bool
@@ -166,6 +178,8 @@ func (h *Host) handle(line []byte) {
 	switch c.Do {
 	case "send":
 		at.send(c)
+	case "steer":
+		at.steer(c)
 	case "interrupt":
 		at.interrupt(c)
 	case "stream":
@@ -258,7 +272,13 @@ func (c *conversation) emit(e Event) {
 		}
 		c.running, c.began = e.Turn, time.Now()
 		c.resting(false)
+	case Steered:
+		if !c.untold[e.Message] {
+			return
+		}
+		delete(c.untold, e.Message)
 	case TurnEnded:
+		c.tellUntold()
 		if c.running == e.Turn {
 			c.running = ""
 		}
@@ -273,6 +293,15 @@ func (c *conversation) emit(e Event) {
 		defer c.rest()
 	}
 	c.put(e)
+}
+
+// tellUntold says every steer the agent did not read: the hub sends each
+// as the next turn. The caller holds mu.
+func (c *conversation) tellUntold() {
+	for message := range c.untold {
+		c.put(Steered{Message: message})
+	}
+	c.untold = nil
 }
 
 // busy says a turn runs, or was sent and has not started. The caller
@@ -321,6 +350,44 @@ func (c *conversation) send(cmd Command) {
 	c.mu.Unlock()
 	if err := s.Send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
 		c.end(ending{why: WhyExited, err: "the agent took no message: " + err.Error(), outcome: Failed})
+	}
+}
+
+func (c *conversation) steer(cmd Command) {
+	c.mu.Lock()
+	if c.over {
+		c.mu.Unlock()
+		c.h.refuse(cmd.ID, NoConversation, "That conversation is not open on this host.")
+		return
+	}
+	if c.steered[cmd.Message] {
+		c.mu.Unlock()
+		c.h.write(reply{Re: cmd.ID, OK: true})
+		return
+	}
+	s, can := c.s.(Steerer)
+	if !can {
+		c.mu.Unlock()
+		c.h.refuse(cmd.ID, Cannot, "This agent cannot take a message into a turn under way.")
+		return
+	}
+	if c.running == "" || c.running != cmd.Turn {
+		c.mu.Unlock()
+		c.h.refuse(cmd.ID, NoTurn, "That turn is not running.")
+		return
+	}
+	if c.steered == nil {
+		c.steered = map[string]bool{}
+	}
+	if c.untold == nil {
+		c.untold = map[string]bool{}
+	}
+	c.steered[cmd.Message], c.untold[cmd.Message] = true, true
+	c.h.write(reply{Re: cmd.ID, OK: true})
+	c.mu.Unlock()
+	if s.Steer(cmd.Turn, cmd.Message, cmd.Words) != nil {
+		// The agent never had it: the hub sends it as the next turn.
+		c.emit(Steered{Message: cmd.Message})
 	}
 }
 
@@ -410,6 +477,7 @@ func (c *conversation) end(e ending) bool {
 	if e.outcome == Failed {
 		turn.Error = e.err
 	}
+	c.tellUntold()
 	if c.sent != "" {
 		c.put(TurnStarted{Turn: c.sent, Message: c.sentMessage})
 		turn.Turn, turn.Ms = c.sent, 0

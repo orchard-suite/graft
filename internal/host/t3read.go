@@ -102,6 +102,16 @@ type t3Turn struct {
 // begin says which turn the next message's run is.
 func (r *t3Reader) begin(turn, message, id string) { r.sent = &t3Sent{turn, message, id} }
 
+// runOf is the run under way that is the turn, if one is.
+func (r *t3Reader) runOf(turn string) string {
+	for id, run := range r.runs {
+		if run.turn == turn && run.started {
+			return id
+		}
+	}
+	return ""
+}
+
 // under is every run that has not ended.
 func (r *t3Reader) under() []string {
 	ids := make([]string, 0, len(r.runs))

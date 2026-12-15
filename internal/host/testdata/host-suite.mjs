@@ -1,8 +1,8 @@
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/contract.ts
+// ../vantage/packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
-var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "cannot", "bad-frame"];
+var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
-var OPTIONAL = ["interrupt", "stream"];
+var OPTIONAL = ["interrupt", "steer", "stream"];
 var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (o, k) => typeof o[k] === "string";
 var filled = (o, k) => typeof o[k] === "string" && o[k] !== "";
@@ -34,6 +34,8 @@ function eventFits(o) {
       return filled(o, "turn") && Array.isArray(o["todos"]) && o["todos"].every(isTodo);
     case "turn.ended":
       return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error");
+    case "steered":
+      return filled(o, "message") && typeof o["taken"] === "boolean";
     case "session.ended":
       return ["stopped", "idle", "exited"].includes(String(o["why"])) && optStr(o, "error");
     default:
@@ -53,7 +55,7 @@ function parseFromHost(line) {
   if (!o)
     return;
   if ("hello" in o)
-    return count(o, "hello") && filled(o, "agent") && filled(o, "person") && lacksFit(o["cannot"]) ? o : undefined;
+    return count(o, "hello") && filled(o, "agent") && str(o, "person") && lacksFit(o["cannot"]) ? o : undefined;
   if ("re" in o)
     return replyFits(o) ? o : undefined;
   if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject(o["event"]) || !eventFits(o["event"]))
@@ -65,7 +67,7 @@ var isReply = (f) => ("re" in f);
 var isEvent = (f) => ("n" in f);
 var encode = (f) => JSON.stringify(f);
 
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/bench.ts
+// ../vantage/packages/host/src/bench.ts
 class Failed extends Error {
 }
 function expect(holds, why) {
@@ -159,7 +161,7 @@ class Bench {
   }
 }
 
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/test-agent.ts
+// ../vantage/packages/host/src/test-agent.ts
 var LONG_COUNT = 2000;
 var LATER_SECONDS = 3;
 var ASKS = {
@@ -171,7 +173,7 @@ var ASKS = {
 Then reply STARTED and end your turn. When the command finishes, reply with its output and nothing else.`
 };
 
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/suite.ts
+// ../vantage/packages/host/src/suite.ts
 var STRANGER = "stranger@example.invalid";
 
 class Run {
@@ -305,6 +307,31 @@ var CASES = [
       expect(end.outcome === wanted, `the turn ended ${end.outcome}, and ${wanted} was expected`);
       const after = await t.turn(c, ASKS.reply("AFTER"));
       expect(after.outcome === "done" && after.said.includes("AFTER"), `the turn after ended ${after.outcome} and said "${after.said}"`);
+    }
+  ],
+  [
+    "a steer reaches the turn under way as an instruction, and one with no turn running is refused",
+    async (t) => {
+      const c = t.fresh();
+      await t.start(c);
+      const long = await t.send(c, ASKS.long);
+      await t.bench.event(c, "text", (e) => e.turn === long);
+      const steer = { do: "steer", conversation: c, turn: long, message: `msg_steer_${long}`, words: ASKS.reply("PEAR") };
+      const r = await t.bench.ask(steer);
+      if (t.cannot("steer")) {
+        refused(r, "cannot", "a steer on a host that said it cannot");
+        await t.bench.ask({ do: "interrupt", conversation: c });
+        await t.ended(c, long);
+        return;
+      }
+      expect(r.ok, `the steer was refused: ${r.ok ? "" : `${r.why}: ${r.says}`}`);
+      const read = await t.bench.event(c, "steered", (e) => e.message === steer.message);
+      expect(read.event.taken, "the agent let the steer go unread while its turn ran");
+      const end = await t.ended(c, long);
+      expect(end.outcome === "done" && end.said.includes("PEAR"), `the steered turn ended ${end.outcome} and said "${end.said.slice(-200)}"`);
+      const began = t.bench.heard(c).filter((f) => f.event.kind === "turn.started").length;
+      expect(began === 1, `the steer began ${began - 1} turns of its own, and it joins the turn under way`);
+      refused(await t.bench.ask({ ...steer, message: "msg_steer_late" }), "no-turn", "a steer into a turn that ended");
     }
   ],
   [
@@ -483,7 +510,7 @@ async function runSuite(o) {
   return { passed, failed };
 }
 
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/wire.ts
+// ../vantage/packages/host/src/wire.ts
 import { spawn } from "node:child_process";
 
 class Lines {
@@ -564,7 +591,7 @@ function commandWire(argv, env = process.env) {
   };
 }
 
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/check.ts
+// ../vantage/packages/host/src/check.ts
 var CHECK_HELP = `host check --person <address> [--wait <seconds>] [--only <words>] -- <command> [arguments]
                   Hold a host to the host contract (ORC-0077): start <command>, speak the contract on its input and
                   output as the hub would, and say which of the suite's cases passed. --person is who the host was
@@ -591,5 +618,5 @@ async function checkCommand(argv, log = console.log) {
   return report.failed.length || ran === 0 ? 1 : 0;
 }
 
-// ../../../.t3/worktrees/vantage/t3-ffda82e4-cf7737672bbc4c1c/packages/host/src/check-main.ts
+// ../vantage/packages/host/src/check-main.ts
 process.exit(await checkCommand(process.argv.slice(2)));

@@ -521,7 +521,7 @@ person's own machine. The contract's own repository holds it in words and
 the suite every host passes.
 
 - **The wire.** One JSON frame to a line. The hub's commands (start,
-  send, interrupt, stream, resume, stop) come in on the runner's input;
+  send, steer, interrupt, stream, resume, stop) come in on the runner's input;
   its replies and each conversation's numbered events go out on its
   output (`contract.go`). The runner opens no port and dials nothing:
   whatever started it carries the lines.
@@ -530,7 +530,12 @@ the suite every host passes.
 - **A session a conversation.** Each open conversation holds one agent
   session, which lives across its turns (`host.go`). One turn runs at a
   time: a send while one runs is refused as busy, and the hub keeps the
-  line of waiting messages. An interrupt stops the turn and leaves the
+  line of waiting messages. A steer hands the turn under way one more
+  message of its person's, which the agent reads between its steps
+  (ORC-0077 point 12); a session whose agent cannot steer refuses it as
+  `cannot`, one whose turn ended first as `no-turn`, and each steer is
+  told as `steered`, taken or not, before its turn ends (the runner tells
+  any the agent did not as not taken). An interrupt stops the turn and leaves the
   session open; a turn that does not stop within `Halt` is ended with its
   session. A session no turn ran in for `--idle` is ended, and the hub
   resumes it for the next message. When the runner's input ends, every
@@ -549,13 +554,17 @@ the suite every host passes.
   is read back as the contract's events (`translate.go`). A turn begins
   where Claude Code says the hub's message back. What the agent does with
   no turn under way, as when work it left running ends and wakes it, is a
-  turn of its own, with an id that starts `own_`. `T3Code` (`t3code.go`)
+  turn of its own, with an id that starts `own_`. A steer is written with
+  `priority: next`, as Claude Code takes a message typed while it works:
+  it says when it takes one up or lets one go, and a result a steer cut
+  off, or one that came while a steer still waited, does not end the
+  turn. `T3Code` (`t3code.go`)
   runs each session as a thread of T3 Code, the agent app its person uses
   on the machine (ORC-0077 point 5), named as the hub named the
   conversation, so its person finds it among their own and may type into
   it there. The runner keeps no process for it: it holds one socket to T3
   Code's server on the machine (`t3line.go`), signed in with a session
-  the `t3` command mints, sends each message and interrupt as T3 Code's
+  the `t3` command mints, sends each message, steer, and interrupt as T3 Code's
   own commands, and reads the thread's live events back as the
   contract's (`t3read.go`). A run the hub did not send, such as one its
   person typed at the app or one that work left running began, is a turn
