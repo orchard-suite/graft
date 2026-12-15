@@ -1,5 +1,12 @@
 # Changelog
 
+## [19.4.1](https://github.com/orchard-suite/graft/compare/v19.4.0...v19.4.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** keep a build going from its start ([e929991](https://github.com/orchard-suite/graft/commit/e929991bec3731c949bce6d8c7d1bad89a4c1666))
+* **graft:** key a warm build by where runs sit ([623ac73](https://github.com/orchard-suite/graft/commit/623ac732a154e3aad7005f827e6326187416666c))
+
 ## [19.4.0](https://github.com/orchard-suite/graft/compare/v19.3.0...v19.4.0) (2026-12-15)
 
 ### Features
