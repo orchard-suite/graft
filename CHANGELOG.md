@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.2.1](https://github.com/orchard-suite/graft/compare/v19.2.0...v19.2.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** box shared chats on the estate image ([a0da843](https://github.com/orchard-suite/graft/commit/a0da8437d07b2d8237a6516e51d7646c8d14c47d))
+
 ## [19.2.0](https://github.com/orchard-suite/graft/compare/v19.1.3...v19.2.0) (2026-12-15)
 
 ### Features
