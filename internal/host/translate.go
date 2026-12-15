@@ -163,6 +163,11 @@ func outputText(raw json.RawMessage) string {
 		}
 		text = strings.Join(lines, "\n")
 	}
+	return cutOutput(text)
+}
+
+// cutOutput cuts a tool's output at outputLimit, and says so.
+func cutOutput(text string) string {
 	if r := []rune(text); len(r) > outputLimit {
 		return string(r[:outputLimit]) + "\n[cut at " + strconv.Itoa(outputLimit) + " characters]"
 	}

@@ -1385,8 +1385,12 @@ Graft alone and lets out only the gate, DNS, and the npm registry.
 `graft-runner` is the runner alone (ORC-0077), one file a platform. A
 release publishes it as the signed artifact
 `ghcr.io/orchard-suite/graft-runner:cli-<version>` and among the release's
-files. It needs the `claude` command on the machine's path, signed in as
-the person, or `GRAFT_CLAUDE` naming one.
+files. Where T3 Code is on the machine (the `t3` command on the path or
+in `~/.t3/bin`, or `GRAFT_T3` naming one), each conversation is a thread
+of T3 Code, named for what it is, and T3 Code must be open when one
+starts. Elsewhere it needs the `claude` command on the machine's path,
+signed in as the person, or `GRAFT_CLAUDE` naming one. `--agent t3-code`
+or `--agent claude-code` picks one; `auto` is the default.
 
 ```sh
 graft-runner --person ada@example.com
@@ -1394,9 +1398,10 @@ graft-runner --person ada@example.com
 
 It reads the hub's commands on its input and writes its replies and events
 on its output, so it is started by whatever holds the line to the hub, and
-never by hand. `--dir` is the folder the sessions work in (the person's
-home), `--state` where it keeps each conversation's session
-(`~/.config/graft/runner`), `--model` the model to ask Claude Code for,
+never by hand. `--dir` is the folder Claude Code's sessions work in (the
+person's home; a T3 Code thread works in T3 Code's own place for threads
+with no project), `--state` where it keeps each conversation's session
+(`~/.config/graft/runner`), `--model` the model to ask for,
 and `--idle` how long a session may rest before it is ended (15m; 0
 never). `--agent scripted` runs the contract's scripted agent in place of
 Claude Code, for the contract's suite.
