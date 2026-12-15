@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.2.5](https://github.com/orchard-suite/graft/compare/v19.2.4...v19.2.5) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** take an item handed over in vantage ([b60ada3](https://github.com/orchard-suite/graft/commit/b60ada31171a3d3641e8bb6bc3b73ddfc896fc3e))
+
 ## [19.2.4](https://github.com/orchard-suite/graft/compare/v19.2.3...v19.2.4) (2026-12-15)
 
 ### Bug Fixes
