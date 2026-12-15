@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,16 +19,30 @@ import (
 // Runner runs the contract's runner in the fake sandbox, on the scripted
 // agent, as a sandbox's engine does. With no secret its agent could not
 // reach the model, so it refuses, as Claude Code does.
-func (s seatBox) Runner(_ context.Context, st claude.RunnerStart, in io.Reader, out io.Writer) error {
+func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader, out io.Writer) error {
 	if st.Token == "" {
 		return errors.New("not logged in: the runner was given no secret for the gate")
 	}
-	dir, err := os.MkdirTemp("", "runner-")
-	if err != nil {
-		return err
+	if c, ok := in.(io.Closer); ok {
+		stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+		defer stop()
 	}
-	defer os.RemoveAll(dir)
-	h := &host.Host{Person: st.Person, Kept: &host.Kept{Dir: dir}, Agent: &host.Scripted{Dir: dir}}
+	dir := st.State
+	if dir == "" {
+		tmp, err := os.MkdirTemp("", "runner-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		dir = tmp
+	}
+	runner, agent := filepath.Join(dir, "runner"), filepath.Join(dir, "agent")
+	for _, d := range []string{runner, agent} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	h := &host.Host{Person: st.Person, Kept: &host.Kept{Dir: runner}, Agent: &host.Scripted{Dir: agent}}
 	return h.Serve(in, out)
 }
 
@@ -89,11 +104,14 @@ func eventOf(conversation, kind string) func(map[string]any) bool {
 // The shared host runs each conversation's runner in a sandbox of its own,
 // opened under a secret of its own for the person the hub reads back, and
 // closes it when its session ends; it opens none for a conversation the
-// hub says is another person's (ORC-0077 point 4).
+// hub says is another person's (ORC-0077 point 4). A sandbox is throwaway:
+// the conversation's files and session go to the hub when it ends, and
+// the next sandbox takes them back and goes on (ORC-0077 point 9).
 func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *testing.T) {
 	fx, boxes := sandboxSeatFixture(t)
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
-	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, "/work"
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2})
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-b", Person: "ben@example.com", Open: true, BudgetUSD: 2})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -108,13 +126,17 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 		t.Fatalf("the shared host's hello names a person: %v", hello)
 	}
 	line.down <- `{"id":"c1","do":"start","conversation":"conv-a","person":"ana@example.com","name":""}`
-	if r := line.heard(t, re("c1")); r["ok"] != true || r["session"] == "" {
-		t.Fatalf("the start was not taken: %v", r)
+	started := line.heard(t, re("c1"))
+	if started["ok"] != true || started["session"] == "" {
+		t.Fatalf("the start was not taken: %v", started)
 	}
 	line.down <- `{"id":"c2","do":"send","conversation":"conv-a","turn":"t1","message":"m1","words":"Reply with exactly this one word and nothing else: FIG"}`
 	line.heard(t, re("c2"))
 	if e := line.heard(t, eventOf("conv-a", "turn.ended")); e["event"].(map[string]any)["outcome"] != "done" {
 		t.Fatalf("the turn did not end done: %v", e)
+	}
+	if err := os.WriteFile(filepath.Join(boxes.work, "notes.txt"), []byte("kept"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	line.down <- `{"id":"c3","do":"start","conversation":"conv-b","person":"ana@example.com","name":""}`
 	if r := line.heard(t, re("c3")); r["ok"] != false || r["why"] != "failed" {
@@ -144,4 +166,26 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	if owner, err := fx.d.Session(ctx, asked[0].Secret); err == nil {
 		t.Fatalf("the ended conversation's secret still opens the gate, for %s", owner)
 	}
+	if held, err := fx.st.Budget(ctx, "conversation:conv-a"); err != nil || held != nil {
+		t.Fatalf("a quiet conversation still holds its person's budget: %+v %v", held, err)
+	}
+
+	resume, _ := json.Marshal(map[string]any{"id": "c6", "do": "resume", "conversation": "conv-a", "person": "ana@example.com", "name": "", "session": started["session"]})
+	line.down <- string(resume)
+	if r := line.heard(t, re("c6")); r["ok"] != true || r["session"] != started["session"] {
+		t.Fatalf("a new sandbox did not go on with the conversation's session: %v", r)
+	}
+	if b, err := os.ReadFile(filepath.Join(boxes.work, "notes.txt")); err != nil || string(b) != "kept" {
+		t.Fatalf("a file the conversation wrote did not come back: %q %v", b, err)
+	}
+	line.down <- `{"id":"c7","do":"send","conversation":"conv-a","turn":"t2","message":"m2","words":"What was the one word I first asked you to reply with in this conversation? Reply with exactly that word and nothing else."}`
+	line.heard(t, re("c7"))
+	if e := line.heard(t, eventOf("conv-a", "text")); e["event"].(map[string]any)["delta"] != "FIG" {
+		t.Fatalf("the conversation came back without what was said: %v", e)
+	}
+	if asked, _, _ := boxes.seen(); len(asked) != 2 {
+		t.Fatalf("the conversation that came back did not get a sandbox of its own: %+v", asked)
+	}
+	line.down <- `{"id":"c8","do":"stop","conversation":"conv-a"}`
+	line.heard(t, eventOf("conv-a", "session.ended"))
 }

@@ -33,6 +33,8 @@ type Fake struct {
 	seats map[string]Seat
 	// shared are the conversations on the shared host it holds.
 	shared map[string]Shared
+	// kept is each conversation's kept files.
+	kept map[string][]byte
 	// Down says the hub takes nothing.
 	Down bool
 	// Roles are the roles the fake judges Graft holds on every item, as

@@ -600,10 +600,22 @@ was open here as gone.
   commands, and its frames come back as they go. The runner's own hello
   stays here; the rest goes up the line as it is.
 - **The end.** When the session ends, by a stop, by going idle for
-  `GRAFT_SANDBOX_IDLE`, or by the agent's exit, Graft closes the
-  sandbox, its secret, and its budget. A sandbox that stops before its
-  runner said so ends its turn failed and its session `exited`. The stray
-  sweep counts each sandbox held while it lives.
+  `GRAFT_SANDBOX_IDLE`, or by the agent's exit, Graft keeps its files
+  (below), then closes the sandbox, its secret, and its budget. A quiet
+  conversation holds no sandbox and no place in its person's spend. A
+  sandbox that stops before its runner said so ends its turn failed and
+  its session `exited`, and keeps nothing. The stray sweep counts each
+  sandbox held while it lives.
+- **Files kept.** A sandbox is throwaway (ORC-0077 point 9, GRF-1009).
+  The runner keeps its sessions, and Claude Code its own
+  (`CLAUDE_CONFIG_DIR`), under `<work>/.conversation`, so the work
+  folder is the whole conversation but its words. As a session ends,
+  Graft packs the folder in the sandbox as one zstd tar and sends it to
+  the hub (`PUT /api/v1/sprout/shared/{id}/files`, `desk/kept.go`),
+  which keeps it in place of the last. A start or a resume unpacks it
+  into the new sandbox before the runner starts, so the resume finds its
+  session and the agent its files. A conversation the hub kept nothing
+  for starts empty.
 
 ## Sprout's seats
 

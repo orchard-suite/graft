@@ -105,6 +105,11 @@ type Tracker interface {
 	// Shared reads a conversation on the shared host back from the hub:
 	// who it runs for, and what its person may still spend (ORC-0077).
 	Shared(ctx context.Context, id string) (Shared, error)
+	// KeepFiles keeps a quiet conversation's files in the hub, one zstd
+	// tar of its sandbox's work folder, and KeptFiles reads them back;
+	// ErrNoKept where none were kept (ORC-0077 point 9).
+	KeepFiles(ctx context.Context, id string, pack io.Reader) error
+	KeptFiles(ctx context.Context, id string) (io.ReadCloser, error)
 }
 
 // MaxOptions is the most answers a question offers.

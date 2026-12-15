@@ -37,6 +37,11 @@ type RunnerStart struct {
 	// Token is the conversation's secret: Claude Code presents it to the
 	// gate, at the address the engine was given.
 	Token string `json:"token,omitempty"`
+	// State is where the runner keeps its sessions and Claude Code its
+	// own, so a pack of the sandbox's folder carries the conversation to
+	// the next sandbox (ORC-0077 point 9); empty keeps them in the
+	// engine's own folder.
+	State string `json:"state,omitempty"`
 }
 
 // Runner runs a conversation's runner on this engine, with the contract's
@@ -46,9 +51,14 @@ func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.W
 		return ErrLaunch("a runner names its person, its folder, and its secret")
 	}
 	vars, _ := env(Request{Token: s.Token})
+	kept := filepath.Join(e.Dir, "runner")
+	if s.State != "" {
+		kept = filepath.Join(s.State, "runner")
+		vars = append(vars, "CLAUDE_CONFIG_DIR="+filepath.Join(s.State, "claude"))
+	}
 	h := &host.Host{
 		Person: s.Person,
-		Kept:   &host.Kept{Dir: filepath.Join(e.Dir, "runner")},
+		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
 		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars},
 	}
