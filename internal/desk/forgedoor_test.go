@@ -9,55 +9,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
-	"github.com/orchard-suite/graft/internal/store"
 )
-
-func TestAWorkingRunFetchesItsProgramsRepositoriesAndNeverPushes(t *testing.T) {
-	fx := newFixture(t)
-	ctx := context.Background()
-	r := &store.Request{ID: store.NewID(), Person: "lead@example.com", Repo: "acme/api"}
-	if err := fx.st.Create(ctx, r); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fx.d.Forge(ctx, r.ID, "acme/api", "POST", "/git-upload-pack", ""); !errors.Is(err, ErrNoHandle) {
-		t.Fatalf("a request no agent works: %v", err)
-	}
-	r.State = store.StateBuilding
-	if err := fx.st.Save(ctx, r); err != nil {
-		t.Fatal(err)
-	}
-	lent, err := fx.d.Forge(ctx, r.ID, "acme/api", "GET", "/info/refs", "service=git-upload-pack")
-	if err != nil || lent.Target.String() != fx.remote+"/info/refs?service=git-upload-pack" || !strings.HasPrefix(lent.Header.Get("Authorization"), "Basic ") {
-		t.Fatalf("a fetch: %+v, %v", lent, err)
-	}
-	for name, c := range map[string][3]string{
-		"a push's refs":                 {"GET", "/info/refs", "service=git-receive-pack"},
-		"a push":                        {"POST", "/git-receive-pack", ""},
-		"a repository it does not name": {"POST", "/git-upload-pack", "other"},
-	} {
-		repo := "acme/api"
-		if c[2] == "other" {
-			repo, c[2] = "acme/other", ""
-		}
-		_, err := fx.d.Forge(ctx, r.ID, repo, c[0], c[1], c[2])
-		var f *Refusal
-		if !errors.As(err, &f) || (f.Status != http.StatusForbidden && f.Status != http.StatusNotFound) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
 
 func TestARunsGitIsToldToFetchTheForgeThroughTheGate(t *testing.T) {
 	fx := newFixture(t)
-	r := &store.Request{ID: "r1"}
-	fx.d.secrets[r.ID] = "s3cret"
-	env := fx.d.forgeEnv(fx.d.secret(r), map[string]string{"FILES_URL": "x"})
+	env := fx.d.forgeEnv("s3cret", map[string]string{"FILES_URL": "x"})
 	door := "http://127.0.0.1:1/forge/"
 	if env["FILES_URL"] != "x" || env["GIT_CONFIG_COUNT"] != "2" || env["GIT_CONFIG_KEY_0"] != "url."+door+".insteadOf" || env["GIT_CONFIG_VALUE_0"] != fx.d.forgeBase() ||
 		env["GIT_CONFIG_KEY_1"] != "http."+door+".extraHeader" || env["GIT_CONFIG_VALUE_1"] != "Authorization: Bearer s3cret" {
@@ -65,13 +29,21 @@ func TestARunsGitIsToldToFetchTheForgeThroughTheGate(t *testing.T) {
 	}
 }
 
+// twoRepositories is the test program with a second repository, which no
+// template here changes.
+var twoRepositories = strings.Replace(testProgram, "- path: acme/api\n", "- path: acme/api\n- path: acme/web\n", 1)
+
+// A conversation on a template that names repositories is lent a fetch, a
+// push, and a landing on those alone; one on a template that names none,
+// a session no conversation holds, and a repository its template does not
+// name are lent nothing (ORC-0077 point 7).
 func TestAConversationOnAChangeTemplateFetchesPushesAndLandsWithAProofAndNoOtherDoes(t *testing.T) {
-	fx := newFixture(t)
+	fx := newFixtureOf(t, twoRepositories)
 	ctx := context.Background()
 	realReleaseDamnit(t, fx)
 	key, allowed := landingKey(t)
 	fx.d.cfg.SigningKeyFile = key
-	change, err := program.ParseTemplate([]byte(strings.NewReplacer("name: brief-writer", "name: fixer", "discipline: work", "discipline: change").Replace(briefWriter)))
+	change, err := program.ParseTemplate([]byte(strings.NewReplacer("name: brief-writer", "name: fixer", "model:", "repositories: [acme/api]\nmodel:").Replace(briefWriter)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +54,18 @@ func TestAConversationOnAChangeTemplateFetchesPushesAndLandsWithAProofAndNoOther
 	fx.d.hosted["c-change"] = &hosted{id: "c-change", person: "ana@example.com", template: change, box: &Box{}}
 	fx.d.hosted["c-work"] = &hosted{id: "c-work", person: "ana@example.com", template: work, box: &Box{}}
 
+	if _, err := fx.d.Forge(ctx, "r1", "acme/api", "POST", "/git-upload-pack", ""); !errors.Is(err, ErrNoHandle) {
+		t.Fatalf("a session no conversation holds: %v", err)
+	}
+	if _, err := fx.d.Forge(ctx, hostedSession+"c-gone", "acme/api", "POST", "/git-upload-pack", ""); !errors.Is(err, ErrNoHandle) {
+		t.Fatalf("a conversation nothing hosts: %v", err)
+	}
 	for _, c := range [][3]string{{"GET", "/info/refs", "service=git-receive-pack"}, {"POST", "/git-receive-pack", ""}, {"POST", "/git-upload-pack", ""}} {
+		_, err := fx.d.Forge(ctx, hostedSession+"c-change", "acme/web", c[0], c[1], c[2])
+		var other *Refusal
+		if !errors.As(err, &other) || other.Status != http.StatusForbidden || !strings.Contains(other.Why, "changes acme/api alone") {
+			t.Fatalf("a repository the template does not name, %s %s: %v", c[0], c[1], err)
+		}
 		lent, err := fx.d.Forge(ctx, hostedSession+"c-change", "acme/api", c[0], c[1], c[2])
 		if err != nil || !strings.HasPrefix(lent.Header.Get("Authorization"), "Basic ") {
 			t.Fatalf("a change conversation's %s %s: %v", c[0], c[1], err)
@@ -146,4 +129,70 @@ func TestAConversationOnAChangeTemplateFetchesPushesAndLandsWithAProofAndNoOther
 	if _, err := fx.d.signProof(signFor{Data: []byte("SSHSIG\x00\x00\x00\x03git")}); err == nil {
 		t.Fatal("the gate signed something other than a landing proof")
 	}
+}
+
+var (
+	realOnce sync.Once
+	realBin  string
+	realErr  error
+)
+
+// realReleaseDamnit puts on the PATH the release-damnit the image bundles,
+// at the version the Dockerfile pins, and makes the fixture's repository
+// one that releases with it, with a check that also writes where it ran
+// to the returned file.
+func realReleaseDamnit(t *testing.T, fx *fixture) (runs string) {
+	t.Helper()
+	realOnce.Do(func() {
+		var data []byte
+		if data, realErr = os.ReadFile("../../Dockerfile"); realErr != nil {
+			return
+		}
+		m := regexp.MustCompile(`(?m)^ARG RELEASE_DAMNIT_VERSION=(\S+)$`).FindSubmatch(data)
+		if m == nil {
+			realErr = os.ErrNotExist
+			return
+		}
+		var dir string
+		if dir, realErr = os.MkdirTemp("", "graft-release-damnit-"); realErr != nil {
+			return
+		}
+		cmd := exec.Command("go", "install", "github.com/dsswift/release-damnit/cmd/release-damnit@v"+string(m[1]))
+		cmd.Env = append(os.Environ(), "GOBIN="+dir)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			realErr = err
+			t.Logf("%s", out)
+			return
+		}
+		realBin = dir
+	})
+	if realErr != nil {
+		t.Fatalf("install the Dockerfile's release-damnit: %v", realErr)
+	}
+	t.Setenv("PATH", realBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	runs = filepath.Join(t.TempDir(), "runs")
+	run(t, fx.seed, "git", "pull", "-q", "origin", "main")
+	write(t, fx.seed, "release-please-config.json", `{"check": "pwd >> `+runs+` && make check", "packages": {".": {"component": "app"}}}`)
+	write(t, fx.seed, "release-please-manifest.json", `{".": "1.0.0"}`)
+	run(t, fx.seed, "git", "add", "-A")
+	run(t, fx.seed, "git", "commit", "-q", "-m", "chore: release with release-damnit")
+	run(t, fx.seed, "git", "push", "-q", "origin", "HEAD:main")
+	return runs
+}
+
+// landingKey makes an SSH key for the runner and returns its private key
+// file and an allowed signers file that lists it.
+func landingKey(t *testing.T) (key, allowed string) {
+	t.Helper()
+	dir := t.TempDir()
+	key = filepath.Join(dir, "landing")
+	run(t, "", "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "graft", "-f", key)
+	fp := strings.Fields(run(t, "", "ssh-keygen", "-l", "-E", "sha256", "-f", key))[1]
+	pub, err := os.ReadFile(key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed = filepath.Join(dir, "allowed_signers")
+	write(t, dir, "allowed_signers", fp+` namespaces="release-damnit-landing" `+strings.TrimSpace(string(pub))+"\n")
+	return key, allowed
 }

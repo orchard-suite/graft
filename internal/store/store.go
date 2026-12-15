@@ -1,6 +1,7 @@
-// Package store keeps Graft's data in Postgres (ORC-3002): each request,
-// its numbered evidence, its events, its runs, its files and its log, and
-// the few things Graft remembers per repository. Every copy of Graft opens
+// Package store keeps Graft's data in Postgres (ORC-3002): the sessions
+// and grants of the people its agents act for, what the gate counted, the
+// live sessions, the sandbox records, the template tests, and how far each
+// sweep has read. Every copy of Graft opens
 // the same database, so any copy answers a port, and only the copy that
 // holds the lead runs background work (Lead).
 package store
@@ -10,14 +11,12 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -26,10 +25,6 @@ type Store struct {
 }
 
 var ErrNotFound = errors.New("not found")
-
-// ErrConflict is a conditional save of a request no longer in the state it
-// was read in.
-var ErrConflict = errors.New("the request moved on")
 
 // Options say where the database is and how Graft signs in to it.
 type Options struct {
@@ -326,6 +321,9 @@ CREATE INDEX sandbox_records_request ON sandbox_records (request);`,
   bundle BYTEA NOT NULL,
   kept_at TIMESTAMPTZ NOT NULL
 );`,
+	// Graft hosts, and that is all (ORC-0077 point 7): the desk's requests
+	// and everything kept beside them go.
+	`DROP TABLE IF EXISTS requests, evidence, request_events, switches, releases, tools, runs, files, request_logs, request_commits, warm_builds, moves, sandbox_events, run_events;`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.
@@ -379,10 +377,6 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// stamp is now as Postgres keeps it, to the microsecond, so a request held
-// in memory carries the times a read of it gives.
-func stamp() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
-
 // Postgres keeps no NUL character in a text, nor a \u0000 in JSONB. None
 // of Graft's texts means anything by one, so the store drops it.
 func text(s string) string { return strings.ReplaceAll(s, "\x00", "") }
@@ -430,321 +424,6 @@ func (s *Store) queryRow(ctx context.Context, q string, args ...any) *sql.Row {
 	return s.db.QueryRowContext(ctx, q, texts(args)...)
 }
 
-// unique says err is a duplicate key.
-func unique(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "23505"
-}
-
-func (r *Request) doc() (string, error) {
-	b, err := json.Marshal(stored{Doc: r.Doc, Feedback: r.Feedback, HandleHash: r.HandleHash, AnnalsKey: r.AnnalsKey, Seq: r.Seq})
-	return jsonText(b), err
-}
-
-// Create keeps a new request, in the received state. A request with no id
-// gets a new one.
-func (s *Store) Create(ctx context.Context, r *Request) error {
-	return s.create(ctx, r, StateReceived)
-}
-
-// create keeps a new request in the state it starts in, in one write, so
-// no reader finds it in any other.
-func (s *Store) create(ctx context.Context, r *Request, state string) error {
-	if r.ID == "" {
-		r.ID = newID()
-	}
-	r.State = state
-	r.CreatedAt = stamp()
-	r.UpdatedAt = r.CreatedAt
-	doc, err := r.doc()
-	if err != nil {
-		return err
-	}
-	_, err = s.exec(ctx, `INSERT INTO requests (id, created_at, updated_at, state, person, repo, app, doc) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		r.ID, r.CreatedAt, r.UpdatedAt, r.State, r.Person, r.Repo, r.App, doc)
-	return err
-}
-
-func (s *Store) Save(ctx context.Context, r *Request) error { return s.save(ctx, r, "") }
-
-// SaveIf saves the request only while the stored one is still in state
-// from, and answers ErrConflict otherwise: of a worker and a person moving
-// the same request at once, the first one wins.
-func (s *Store) SaveIf(ctx context.Context, r *Request, from string) error {
-	return s.save(ctx, r, from)
-}
-
-func (s *Store) save(ctx context.Context, r *Request, from string) error {
-	doc, err := r.doc()
-	if err != nil {
-		return err
-	}
-	r.UpdatedAt = stamp()
-	query, args := `UPDATE requests SET state=$1, updated_at=$2, doc=$3 WHERE id=$4`, []any{r.State, r.UpdatedAt, doc, r.ID}
-	if from != "" {
-		query += ` AND state=$5`
-		args = append(args, from)
-	}
-	res, err := s.exec(ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		if from != "" {
-			if _, err := s.Get(ctx, r.ID); err == nil {
-				return ErrConflict
-			}
-		}
-		return ErrNotFound
-	}
-	return nil
-}
-
-const cols = `id, created_at, updated_at, state, person, repo, app, doc`
-
-type scanner interface {
-	Scan(dest ...any) error
-}
-
-func scan(row scanner) (*Request, error) {
-	var r Request
-	var doc []byte
-	if err := row.Scan(&r.ID, &r.CreatedAt, &r.UpdatedAt, &r.State, &r.Person, &r.Repo, &r.App, &doc); err != nil {
-		return nil, err
-	}
-	var st stored
-	if err := json.Unmarshal(doc, &st); err != nil {
-		return nil, fmt.Errorf("request %s: %w", r.ID, err)
-	}
-	r.Doc = st.Doc
-	r.Feedback, r.HandleHash, r.AnnalsKey, r.Seq = st.Feedback, st.HandleHash, st.AnnalsKey, st.Seq
-	r.CreatedAt, r.UpdatedAt = r.CreatedAt.UTC(), r.UpdatedAt.UTC()
-	return &r, nil
-}
-
-func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
-	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE id=$1`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return r, err
-}
-
-// Filter picks requests. Empty fields pick everything.
-type Filter struct {
-	Person string
-	Repos  []string
-	States []string
-	// Changes keeps only requests that change a repository.
-	Changes bool
-	// Since keeps requests made at or after it.
-	Since time.Time
-	Limit int
-}
-
-// List returns the requests a filter picks, newest first. With both a
-// person and repositories, it returns that person's and those repositories'.
-func (s *Store) List(ctx context.Context, f Filter) ([]*Request, error) {
-	var where []string
-	var args []any
-	arg := func(v any) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args))
-	}
-	var who []string
-	if f.Person != "" {
-		who = append(who, `lower(person) = lower(`+arg(f.Person)+`)`)
-	}
-	if len(f.Repos) > 0 {
-		who = append(who, `repo = ANY(`+arg(f.Repos)+`)`)
-	}
-	if len(who) > 0 {
-		where = append(where, `(`+strings.Join(who, ` OR `)+`)`)
-	}
-	if len(f.States) > 0 {
-		where = append(where, `state = ANY(`+arg(f.States)+`)`)
-	}
-	if f.Changes {
-		where = append(where, `repo <> ''`)
-	}
-	if !f.Since.IsZero() {
-		where = append(where, `created_at >= `+arg(f.Since.UTC()))
-	}
-	q := `SELECT ` + cols + ` FROM requests`
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, ` AND `)
-	}
-	q += ` ORDER BY created_at DESC`
-	if f.Limit > 0 {
-		q += fmt.Sprintf(` LIMIT %d`, f.Limit)
-	}
-	rows, err := s.query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*Request
-	for rows.Next() {
-		r, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// CountSince counts the requests a person made at or after t.
-func (s *Store) CountSince(ctx context.Context, person string, t time.Time) (int, error) {
-	var n int
-	err := s.queryRow(ctx, `SELECT count(*) FROM requests WHERE lower(person) = lower($1) AND created_at >= $2`, person, t.UTC()).Scan(&n)
-	return n, err
-}
-
-// ByHandle returns the request whose handle secret hashes to hash.
-func (s *Store) ByHandle(ctx context.Context, hash string) (*Request, error) {
-	if hash == "" {
-		return nil, ErrNotFound
-	}
-	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc->>'handleHash' = $1`, hash))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return r, err
-}
-
-// KeepSeen records how far Graft has read a request's ticket. It changes
-// that one field alone and leaves the request's updated time, so reading
-// a ticket never makes a request look newer than it is.
-func (s *Store) KeepSeen(ctx context.Context, id string, seen int64) error {
-	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{seen}', to_jsonb($2::bigint)) WHERE id = $1`, id, seen)
-	return err
-}
-
-// MarkReadProduction records that a tool read production for the request.
-// It changes that one field alone, so a worker holding its own copy of the
-// request loses nothing.
-func (s *Store) MarkReadProduction(ctx context.Context, id string) error {
-	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{readProduction}', 'true') WHERE id = $1`, id)
-	return err
-}
-
-// present is SQL for a document field that holds something other than null.
-func present(field string) string {
-	return `coalesce(jsonb_typeof(doc->'` + field + `'), 'null') <> 'null'`
-}
-
-// ExpireContext drops the captured context of every request made before t,
-// and says how many it dropped.
-func (s *Store) ExpireContext(ctx context.Context, t time.Time) (int64, error) {
-	res, err := s.exec(ctx, `UPDATE requests SET doc = doc - 'context' WHERE created_at < $1 AND `+present("context"), t.UTC())
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-// Attached lists the requests made before t that still name files.
-func (s *Store) Attached(ctx context.Context, t time.Time) ([]string, error) {
-	rows, err := s.query(ctx, `SELECT id FROM requests WHERE created_at < $1 AND (`+present("attachments")+` OR `+present("incoming")+`)`, t.UTC())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-// ForgetAttachments takes the files off a request, once they are gone. It
-// changes that one field alone.
-func (s *Store) ForgetAttachments(ctx context.Context, id string) error {
-	_, err := s.exec(ctx, `UPDATE requests SET doc = doc - 'attachments' - 'incoming' WHERE id = $1`, id)
-	return err
-}
-
-// AddEvidence keeps one thing an investigation read and returns its number.
-// Two copies numbering at once each take the next free number.
-func (s *Store) AddEvidence(ctx context.Context, request, kind, title, body string) (int, error) {
-	var n int
-	var err error
-	for range 10 {
-		err = s.queryRow(ctx, `INSERT INTO evidence (request, n, kind, title, body, at)
-		VALUES ($1, (SELECT coalesce(max(n), 0) + 1 FROM evidence WHERE request = $1), $2, $3, $4, $5) RETURNING n`,
-			request, kind, title, body, time.Now().UTC()).Scan(&n)
-		if !unique(err) {
-			break
-		}
-	}
-	return n, err
-}
-
-func (s *Store) Evidence(ctx context.Context, request string) ([]Evidence, error) {
-	rows, err := s.query(ctx, `SELECT n, kind, title, body, at FROM evidence WHERE request=$1 ORDER BY n`, request)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Evidence
-	for rows.Next() {
-		var e Evidence
-		if err := rows.Scan(&e.N, &e.Kind, &e.Title, &e.Body, &e.At); err != nil {
-			return nil, err
-		}
-		e.At = e.At.UTC()
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) AddEvent(ctx context.Context, request, stage, message string) error {
-	_, err := s.exec(ctx, `INSERT INTO request_events (request, at, stage, message) VALUES ($1,$2,$3,$4)`, request, time.Now().UTC(), stage, message)
-	return err
-}
-
-func (s *Store) Events(ctx context.Context, request string) ([]Event, error) {
-	rows, err := s.query(ctx, `SELECT at, stage, message FROM request_events WHERE request=$1 ORDER BY id`, request)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Event
-	for rows.Next() {
-		var e Event
-		if err := rows.Scan(&e.At, &e.Stage, &e.Message); err != nil {
-			return nil, err
-		}
-		e.At = e.At.UTC()
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-// Switch is the repository's stop switch; a repository never stopped is on.
-func (s *Store) Switch(ctx context.Context, repo string) (Switch, error) {
-	sw := Switch{Repo: repo}
-	err := s.queryRow(ctx, `SELECT stopped, reason, by, at FROM switches WHERE repo=$1`, repo).Scan(&sw.Stopped, &sw.Reason, &sw.By, &sw.At)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sw, nil
-	}
-	sw.At = sw.At.UTC()
-	return sw, err
-}
-
-// SetSwitch stops or starts a repository.
-func (s *Store) SetSwitch(ctx context.Context, sw Switch) error {
-	_, err := s.exec(ctx, `INSERT INTO switches (repo, stopped, reason, by, at) VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (repo) DO UPDATE SET stopped=excluded.stopped, reason=excluded.reason, by=excluded.by, at=excluded.at`,
-		sw.Repo, sw.Stopped, sw.Reason, sw.By, time.Now().UTC())
-	return err
-}
-
 // Mark is how far the sweep called name has read its feed; 0 when it
 // never has.
 func (s *Store) Mark(ctx context.Context, name string) (int64, error) {
@@ -760,139 +439,4 @@ func (s *Store) Mark(ctx context.Context, name string) (int64, error) {
 func (s *Store) SetMark(ctx context.Context, name string, position int64) error {
 	_, err := s.exec(ctx, `INSERT INTO marks (name, position) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET position=excluded.position`, name, position)
 	return err
-}
-
-// ByItem returns the request whose ticket is the Vantage item key.
-// ErrDuplicate is a request that is already kept: a job run whose fire
-// was heard before.
-var ErrDuplicate = errors.New("already kept")
-
-// CreateJob keeps a new request for a run an install fired, already
-// working: a job's run is never a received message, which a worker screens
-// as a person's. It answers ErrDuplicate when its run is kept already.
-func (s *Store) CreateJob(ctx context.Context, r *Request) error {
-	err := s.create(ctx, r, StateWorking)
-	if unique(err) {
-		return ErrDuplicate
-	}
-	return err
-}
-
-// ByJobRun is the request of the run an install fired under run, the
-// hub's run id.
-func (s *Store) ByJobRun(ctx context.Context, run string) (*Request, error) {
-	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc ? 'job' AND doc->'job'->>'run' = $1`, run))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return r, err
-}
-
-// QueuedJobRuns are the runs install fired for person that still wait their
-// turn, oldest first, leaving out the request except.
-func (s *Store) QueuedJobRuns(ctx context.Context, install, person, except string) ([]*Request, error) {
-	rows, err := s.query(ctx, `SELECT `+cols+` FROM requests WHERE doc ? 'job' AND doc->'job'->>'install' = $1
-		AND lower(coalesce(doc->'job'->>'person', '')) = lower($2) AND state = $3 AND id <> $4 ORDER BY created_at, id`, install, person, StateQueued, except)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*Request
-	for rows.Next() {
-		r, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// Ready is a request a worker may take now: its id, and whether an
-// install fired it.
-type Ready struct {
-	ID  string
-	Job bool
-}
-
-// ReadyNow lists the requests in a work state that no timer holds off at
-// now, oldest first, without reading their documents.
-func (s *Store) ReadyNow(ctx context.Context, now time.Time) ([]Ready, error) {
-	rows, err := s.query(ctx, `SELECT id, doc ? 'job' FROM requests WHERE state = ANY($1)
-		AND (doc->>'notBefore' IS NULL OR (doc->>'notBefore')::timestamptz <= $2) ORDER BY created_at`, WorkStates, now.UTC())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Ready
-	for rows.Next() {
-		var r Ready
-		if err := rows.Scan(&r.ID, &r.Job); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) ByItem(ctx context.Context, key string) (*Request, error) {
-	r, err := scan(s.queryRow(ctx, `SELECT `+cols+` FROM requests WHERE doc->'ticket'->>'item' = $1 ORDER BY created_at DESC LIMIT 1`, key))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return r, err
-}
-
-// AddRelease records that a request's change shipped to a repository.
-func (s *Store) AddRelease(ctx context.Context, repo, request, sha string) error {
-	_, err := s.exec(ctx, `INSERT INTO releases (repo, request, commit_sha, at) VALUES ($1,$2,$3,$4)`, repo, request, sha, time.Now().UTC())
-	return err
-}
-
-// LastRelease is when Graft last shipped to a repository, and for which
-// request; the zero time when it never has.
-func (s *Store) LastRelease(ctx context.Context, repo string) (time.Time, string, error) {
-	var at time.Time
-	var request string
-	err := s.queryRow(ctx, `SELECT at, request FROM releases WHERE repo=$1 ORDER BY at DESC LIMIT 1`, repo).Scan(&at, &request)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, "", nil
-	}
-	return at.UTC(), request, err
-}
-
-// DeclaredTools are the hub actions Graft declared for a repository.
-func (s *Store) DeclaredTools(ctx context.Context, repo string) ([]string, error) {
-	rows, err := s.query(ctx, `SELECT action FROM tools WHERE repo=$1 ORDER BY action`, repo)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var a string
-		if err := rows.Scan(&a); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
-}
-
-// SetDeclaredTools replaces the hub actions kept for a repository.
-func (s *Store) SetDeclaredTools(ctx context.Context, repo string, actions []string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM tools WHERE repo=$1`, text(repo)); err != nil {
-		return err
-	}
-	for _, a := range actions {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO tools (repo, action) VALUES ($1,$2)`, text(repo), text(a)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }

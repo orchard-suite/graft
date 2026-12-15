@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -146,28 +145,6 @@ func TestAPromptStreamsWhatTheAgentDoesAndEndsWithWhatItSpent(t *testing.T) {
 	}
 }
 
-func TestAPrivateRunsLogNamesOnlyTheToolsItCalled(t *testing.T) {
-	e, _ := engine(t)
-	l := &Local{Engine: e}
-	var out strings.Builder
-	use, err := l.Run(context.Background(), runtime.Session{Dir: t.TempDir(), Key: "graft-r1-work", Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "find the bug", Private: true}, &out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if use.Reason != "success" {
-		t.Errorf("a private run's usage was not read: %+v", use)
-	}
-	got := out.String()
-	if !strings.Contains(got, "» Bash\n") {
-		t.Errorf("the log does not name the tool called:\n%s", got)
-	}
-	for _, w := range []string{"Reading: find the bug", "go test"} {
-		if strings.Contains(got, w) {
-			t.Errorf("a private run's log holds %q:\n%s", w, got)
-		}
-	}
-}
-
 func TestALaterPromptResumesTheSessionByTheIdGraftKept(t *testing.T) {
 	e, file := engine(t)
 	l := &Local{Engine: e}
@@ -195,48 +172,6 @@ func TestALaterPromptResumesTheSessionByTheIdGraftKept(t *testing.T) {
 	}
 	if !strings.Contains(second, "--resume "+id) || strings.Contains(second, "--session-id") {
 		t.Fatalf("the second prompt did not resume %s: %q", id, second)
-	}
-	// An Ask keeps no session.
-	if _, _, err := l.Ask(context.Background(), runtime.Session{Dir: t.TempDir(), Model: "claude-haiku-5-5", Timeout: time.Minute, Prompt: "sort it"}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(read(t, file), "--no-session-persistence") {
-		t.Error("an Ask kept a session")
-	}
-}
-
-func TestWordsToldReachTheRunningSessionAtItsNextTurn(t *testing.T) {
-	e, file := engine(t)
-	l := &Local{Engine: e}
-	ctx := context.Background()
-	key := "graft-r1-work"
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for !strings.Contains(readSoft(file), "read: SLOW work") {
-			time.Sleep(10 * time.Millisecond)
-		}
-		if err := l.Tell(ctx, key, "the person says: shorter, please"); err != nil {
-			t.Error(err)
-		}
-	}()
-	var out strings.Builder
-	use, err := l.Run(ctx, runtime.Session{Dir: t.TempDir(), Key: key, Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "SLOW work"}, &out)
-	wg.Wait()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(read(t, file), "read: the person says: shorter, please") || !strings.Contains(out.String(), "Reading: the person says: shorter, please") {
-		t.Fatalf("the words never reached the run:\n%s", out.String())
-	}
-	// Both turns' usage is the run's, read from each result once.
-	if use.Turns != 4 || use.InputTokens != 200 || use.CostUSD != 0.5 {
-		t.Errorf("usage %+v: want two results' worth", use)
-	}
-	// Words for a session that runs nothing reach nobody, safely.
-	if err := l.Tell(ctx, key, "too late"); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -297,8 +232,8 @@ func TestAStopEndsTheRunningPrompt(t *testing.T) {
 	}
 }
 
-func TestTheEnginesSocketServesARunTellAndStop(t *testing.T) {
-	e, file := engine(t)
+func TestTheEnginesSocketServesARunAndAStop(t *testing.T) {
+	e, _ := engine(t)
 	socket := filepath.Join(os.TempDir(), fmt.Sprintf("graft-engine-%d.sock", os.Getpid()))
 	t.Cleanup(func() { os.Remove(socket) })
 	l, err := net.Listen("unix", socket)
@@ -312,20 +247,10 @@ func TestTheEnginesSocketServesARunTellAndStop(t *testing.T) {
 	if err := c.Health(ctx); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		for !strings.Contains(readSoft(file), "read: SLOW") {
-			time.Sleep(10 * time.Millisecond)
-		}
-		_ = c.Tell(ctx, "k", "more")
-	}()
 	var out strings.Builder
-	use, err := c.Run(ctx, runtime.Session{Dir: t.TempDir(), Key: "k", Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "SLOW"}, &out)
-	if err != nil || use.Turns != 4 || !strings.Contains(out.String(), "Reading: more") {
+	use, err := c.Run(ctx, runtime.Session{Dir: t.TempDir(), Key: "k", Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "build"}, &out)
+	if err != nil || use.Turns == 0 {
 		t.Fatalf("over the socket: %+v %v\n%s", use, err, out.String())
-	}
-	answer, _, err := c.Ask(ctx, runtime.Session{Dir: t.TempDir(), Model: "claude-haiku-5-5", Timeout: time.Minute, Prompt: "sort it"})
-	if err != nil || answer != "Answered: sort it" {
-		t.Fatalf("ask: %q %v", answer, err)
 	}
 	if err := c.Stop(ctx, "nobody"); err != nil {
 		t.Fatal(err)

@@ -16,21 +16,16 @@ const tmpl = `
 name: brief-writer
 version: 4
 owner: lead@example.com
-discipline: work
 image: registry.example.com/agents/brief-writer:1
 model: claude-sonnet-5-5
 instructions: Write briefs.
 budget: { run: 2, window: 10, per: 7d }
-runs_per_person: 1
 lives: 1h
-waits: 1d
 reach: [registry.npmjs.org]
+identity: agent-writer
 tools:
-- { id: send-mail, authority: machine, action: acme_send, changes: true, sends_out: true }
+- { id: send-mail, authority: person, product: https://mail.example.com, scopes: [Mail.Send], paths: [/send], changes: true, sends_out: true, serve: { url: MAIL_URL } }
 risks: { acts: true }
-waits_for: [send-mail]
-handed_by: [{ values: [lead@example.com] }]
-offered: { kinds: [CR] }
 tests: [{ task: Say hi., expect: [hi] }]
 `
 
@@ -47,7 +42,7 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
 	fields, _ := put["fields"].(map[string]any)
 	if put["vet"] != true || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
-		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet run" || fields["runs"] != "item" || fields["hosted"] != false {
+		fields["tools"] != "send-mail: person" || fields["tested"] != "not yet run" || fields["runs"] != "" || fields["hosted"] != true {
 		t.Fatalf("the entry: %v", put)
 	}
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
@@ -145,15 +140,13 @@ func TestTheTemplateAndRunBlueprintsAreOfferedInTheHubsOwnShape(t *testing.T) {
 	}
 }
 
-func TestARunsRecordCarriesItsCostsTokensTasksAndLinks(t *testing.T) {
+func TestARunsRecordCarriesItsCostsTokensAndSandbox(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	seconds, model, sandbox := 1234.4, 10.804, 0.2049
 	posted := time.Date(2030, 1, 2, 10, 0, 0, 0, time.UTC)
-	r := Run{ID: "r1", Template: "brief-writer", Version: 2, State: "accepted", Person: "lead@example.com", Item: "https://vantage.example.com/i/CR-1", RequestedAt: posted,
-		URL: "https://graft.example.com/#r1", Summary: "Wrote the brief.", LogURL: "https://graft.example.com/api/requests/r1/log",
-		OutputURL: "https://vantage.example.com/f/brief.md", SandboxRun: "https://hub.example.com/actions/runs/sbx-1",
-		Tasks: []Task{{Text: "A brief is in a file", Proven: true}, {Text: "The customer is\nlooked up"}},
-		Spend: Spend{TotalUSD: 9.991, AgentRuns: 2},
+	r := Run{ID: "r1", Template: "brief-writer", Version: 2, State: "done", Person: "lead@example.com", RequestedAt: posted,
+		SandboxRun: "https://hub.example.com/actions/runs/sbx-1",
+		Spend:      Spend{TotalUSD: 9.991, AgentRuns: 2},
 		Meter: Meter{Calls: 3, UnknownCalls: 0, Input: 2000, Output: 300, CacheRead: 1000, CacheWrite: 400, RuntimeTokens: 4000,
 			SandboxSeconds: &seconds, ModelUSD: &model, SandboxUSD: &sandbox,
 			StartedAt: posted.Add(42 * time.Second), PeakMemoryBytes: 805306368, PeakCPUMillicores: 1754}}
@@ -165,9 +158,8 @@ func TestARunsRecordCarriesItsCostsTokensTasksAndLinks(t *testing.T) {
 		"sandbox_seconds": float64(1234), "cost_sandbox_usd": 0.2, "cost_model_usd": 10.8, "cost_usd": 11.0, "cost_runtime_usd": 9.99,
 		"tokens_input": float64(2000), "tokens_output": float64(300), "tokens_cache_read": float64(1000), "tokens_cache_write": float64(400),
 		"model_calls": float64(3), "model_calls_unknown": float64(0), "tokens_unseen": true, "agent_runs": float64(2),
-		"tasks":   "- proven: A brief is in a file\n- not proven: The customer is looked up\n",
-		"summary": "Wrote the brief.", "log_url": r.LogURL, "output_url": r.OutputURL, "sandbox_run": r.SandboxRun,
-		"requested_at": "2030-01-02T10:00:00Z", "started_at": "2030-01-02T10:00:42Z", "queued_seconds": float64(42),
+		"sandbox_run":  r.SandboxRun,
+		"requested_at": "2030-01-02T10:00:00Z", "started_at": "2030-01-02T10:00:42Z",
 		"peak_memory_mib": float64(768), "peak_cpu_cores": 1.75,
 	}
 	for k, v := range want {
@@ -368,13 +360,13 @@ func countCalls(fk *fakeHub, key string) int {
 func TestAJobsRunNamesItsWorkspaceInstallPersonAndModel(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	run := Run{ID: "r2", Template: "goals", Version: 1, State: "done", Person: "user@example.com", Workspace: "sales", Install: "ins_1",
-		JobPerson: "user@example.com", RunID: "job-ins_1-01", Trigger: "journal saved", Model: "claude-haiku-5-5"}
+		JobPerson: "user@example.com", RunID: "job-ins_1-01", Model: "claude-haiku-5-5"}
 	if err := h.PutRun(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r2"]
 	fields := put["fields"].(map[string]any)
-	for k, v := range map[string]string{"workspace": "sales", "install": "ins_1", "person": "user@example.com", "run_id": "job-ins_1-01", "trigger": "journal saved", "model": "claude-haiku-5-5", "requested_by": "user@example.com"} {
+	for k, v := range map[string]string{"workspace": "sales", "install": "ins_1", "person": "user@example.com", "run_id": "job-ins_1-01", "model": "claude-haiku-5-5", "requested_by": "user@example.com"} {
 		if fields[k] != v {
 			t.Errorf("%s: %v, want %s", k, fields[k], v)
 		}
@@ -393,7 +385,7 @@ func TestAJobsRunNamesItsWorkspaceInstallPersonAndModel(t *testing.T) {
 
 func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 	h, fk, _ := setup(t, nil)
-	src := strings.NewReplacer("handed_by: [{ values: [lead@example.com] }]\n", "", "offered: { kinds: [CR] }\n", "runs: personal\nfits: [personal]\nsettings: [{ name: times, choices: [morning 07:00, end of day 17:00] }]\nwork: each\nfence: own\n").Replace(tmpl)
+	src := strings.NewReplacer("lives: 1h\n", "lives: 1h\nruns: personal\nfits: [personal]\nsettings: [{ name: times, choices: [morning 07:00, end of day 17:00] }]\nwork: each\nfence: own\n").Replace(tmpl)
 	tm, err := program.ParseTemplate([]byte(src))
 	if err != nil {
 		t.Fatal(err)
@@ -429,26 +421,6 @@ func TestATemplateSetAsideSaysWhyOnItsEntryAndANewOneIsVetted(t *testing.T) {
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/fresh"]
 	if fields, _ := put["fields"].(map[string]any); put["vet"] != true || put["title"] != "fresh" || !strings.Contains(fields["problem"].(string), "snake_case") {
 		t.Fatalf("the new entry: %v", put)
-	}
-}
-
-func TestARunsEntryListsTheCallsThatWereRefusedAndWhy(t *testing.T) {
-	h, fk, _ := setup(t, nil)
-	r := Run{ID: "r1", Template: "brief-writer", Person: "lead@example.com",
-		Refused: []string{"hub: POST /v1/items/PEW-1/notes is not among the calls this tool names", "send-mail: this request does not hold the tier this tool needs"}}
-	if err := h.PutRun(context.Background(), r); err != nil {
-		t.Fatal(err)
-	}
-	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r1"]["fields"].(map[string]any)
-	want := "- hub: POST /v1/items/PEW-1/notes is not among the calls this tool names\n- send-mail: this request does not hold the tier this tool needs\n"
-	if fields["refused"] != want {
-		t.Fatalf("refused: %q", fields["refused"])
-	}
-	if err := h.PutRun(context.Background(), Run{ID: "r2", Template: "brief-writer", Person: "lead@example.com"}); err != nil {
-		t.Fatal(err)
-	}
-	if fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_run/acme-r2"]["fields"].(map[string]any); fields["refused"] != nil {
-		t.Fatalf("a run with nothing refused lists %v", fields["refused"])
 	}
 }
 

@@ -37,32 +37,11 @@ type Local struct{ Engine *Engine }
 func (l *Local) Name() string { return Name }
 
 func (l *Local) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
-	if s.Attach {
-		// The engine in Graft's own process ends with it: no run outlives it.
-		return runtime.Usage{}, ErrNoRun
-	}
 	t := &tail{}
 	start := time.Now()
 	l.Engine.Run(ctx, requestOf(s), io.MultiWriter(out, t))
 	return outcome(t.String(), time.Since(start))
 }
-
-func (l *Local) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
-	s.Key = ""
-	t := &tail{}
-	start := time.Now()
-	rep := l.Engine.Run(ctx, requestOf(s), t)
-	use, err := outcome(t.String(), time.Since(start))
-	return rep.Answer, use, err
-}
-
-func (l *Local) Tell(_ context.Context, key, words string) error { return l.Engine.Tell(key, words) }
-
-func (l *Local) Extend(_ context.Context, key string, more time.Duration) (time.Time, error) {
-	return l.Engine.Extend(key, more)
-}
-
-func (l *Local) Load(context.Context) (runtime.Load, error) { return readLoad() }
 
 func (l *Local) Stop(_ context.Context, key string) error {
 	l.Engine.Stop(key)
@@ -70,7 +49,7 @@ func (l *Local) Stop(_ context.Context, key string) error {
 }
 
 // Serve answers the engine's socket: a prompt's run, streamed, ending
-// with its report; words for a running session; a stop; and its health.
+// with its report; a stop; and its health.
 func Serve(ctx context.Context, l net.Listener, e *Engine) error {
 	return ServeWith(ctx, l, e, "")
 }
@@ -88,31 +67,7 @@ func ServeWith(ctx context.Context, l net.Listener, e *Engine, token string) err
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		if req.Key == "" {
-			e.Run(r.Context(), req, flusher{w})
-			return
-		}
-		// A keyed run goes on when its caller goes (GRF-1005).
-		_ = e.startAndFollow(r.Context(), req, flusher{w})
-	})
-	mux.HandleFunc("POST /attach", func(w http.ResponseWriter, r *http.Request) {
-		var a Attach
-		if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_ = e.attach(r.Context(), a.Key, a.From, flusher{w})
-	})
-	mux.HandleFunc("POST /tell", func(w http.ResponseWriter, r *http.Request) {
-		var t struct{ Key, Words string }
-		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if err := e.Tell(t.Key, t.Words); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		e.Run(r.Context(), req, flusher{w})
 	})
 	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
 		var t struct{ Key string }
@@ -121,29 +76,6 @@ func ServeWith(ctx context.Context, l net.Listener, e *Engine, token string) err
 			return
 		}
 		e.Stop(t.Key)
-	})
-	mux.HandleFunc("POST /extend", func(w http.ResponseWriter, r *http.Request) {
-		var t Extend
-		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		until, err := e.Extend(t.Key, time.Duration(t.Seconds)*time.Second)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(Extended{Until: until.UTC()})
-	})
-	mux.HandleFunc("GET /load", func(w http.ResponseWriter, _ *http.Request) {
-		l, err := readLoad()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotImplemented)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(l)
 	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	var h http.Handler = mux
@@ -234,12 +166,6 @@ func (c *Client) Stream(ctx context.Context, r Request, out io.Writer) error {
 	return c.stream(ctx, "/run", r, out)
 }
 
-// Attach copies the key's run to out from byte from, ending with the
-// run's report.
-func (c *Client) Attach(ctx context.Context, a Attach, out io.Writer) error {
-	return c.stream(ctx, "/attach", a, out)
-}
-
 func (c *Client) stream(ctx context.Context, route string, body any, out io.Writer) error {
 	resp, err := c.post(ctx, route, body)
 	if err != nil {
@@ -253,11 +179,7 @@ func (c *Client) stream(ctx context.Context, route string, body any, out io.Writ
 func (c *Client) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
 	t := &tail{}
 	start := time.Now()
-	send := func() error { return c.Stream(ctx, requestOf(s), io.MultiWriter(out, t)) }
-	if s.Attach {
-		send = func() error { return c.Attach(ctx, Attach{Key: s.Key, From: s.From}, io.MultiWriter(out, t)) }
-	}
-	if err := send(); err != nil {
+	if err := c.Stream(ctx, requestOf(s), io.MultiWriter(out, t)); err != nil {
 		if use, done := outcome(t.String(), time.Since(start)); use.Reported() {
 			return use, done
 		}
@@ -266,68 +188,12 @@ func (c *Client) Run(ctx context.Context, s runtime.Session, out io.Writer) (run
 	return outcome(t.String(), time.Since(start))
 }
 
-func (c *Client) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
-	s.Key = ""
-	t := &tail{}
-	start := time.Now()
-	if err := c.Stream(ctx, requestOf(s), t); err != nil {
-		return "", runtime.Usage{Duration: time.Since(start)}, err
-	}
-	rep, _ := ReportOf(t.String())
-	use, err := outcome(t.String(), time.Since(start))
-	return rep.Answer, use, err
-}
-
-func (c *Client) Tell(ctx context.Context, key, words string) error {
-	resp, err := c.post(ctx, "/tell", map[string]string{"Key": key, "Words": words})
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
-}
-
 func (c *Client) Stop(ctx context.Context, key string) error {
 	resp, err := c.post(ctx, "/stop", map[string]string{"Key": key})
 	if err != nil {
 		return err
 	}
 	return resp.Body.Close()
-}
-
-// Extend moves the time limit of the key's running prompt by more.
-func (c *Client) Extend(ctx context.Context, key string, more time.Duration) (time.Time, error) {
-	resp, err := c.post(ctx, "/extend", Extend{Key: key, Seconds: int64(more / time.Second)})
-	if err != nil {
-		return time.Time{}, err
-	}
-	defer resp.Body.Close()
-	var x Extended
-	if err := json.NewDecoder(resp.Body).Decode(&x); err != nil {
-		return time.Time{}, fmt.Errorf("engine extend: %w", err)
-	}
-	return x.Until, nil
-}
-
-// Load reads the engine's container's CPU and memory.
-func (c *Client) Load(ctx context.Context) (runtime.Load, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/load", nil)
-	if err != nil {
-		return runtime.Load{}, err
-	}
-	c.authorize(req)
-	resp, err := c.http().Do(req)
-	if err != nil {
-		return runtime.Load{}, fmt.Errorf("claude code: no engine at %s: %w", c.Socket, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return runtime.Load{}, ErrNoLoad
-	}
-	var l runtime.Load
-	if err := json.NewDecoder(resp.Body).Decode(&l); err != nil {
-		return runtime.Load{}, fmt.Errorf("engine load: %w", err)
-	}
-	return l, nil
 }
 
 // Health says whether the engine answers at its socket.
@@ -384,61 +250,12 @@ func (c *Remote) engine(ctx context.Context, out io.Writer, dir string, body any
 
 func (c *Remote) Run(ctx context.Context, s runtime.Session, out io.Writer) (runtime.Usage, error) {
 	start := time.Now()
-	var body any = requestOf(s)
-	verb := "run"
-	if s.Attach {
-		body, verb = Attach{Key: s.Key, From: s.From}, "attach"
-	}
-	res, err := c.engine(ctx, out, s.Dir, body, verb)
+	res, err := c.engine(ctx, out, s.Dir, requestOf(s), "run")
 	use, ended := outcome(shell.Tail(res.Output, tailMax), time.Since(start))
 	if _, ok := ReportOf(res.Output); !ok && err != nil {
 		return use, err
 	}
 	return use, ended
-}
-
-func (c *Remote) Ask(ctx context.Context, s runtime.Session) (string, runtime.Usage, error) {
-	s.Key = ""
-	var b strings.Builder
-	start := time.Now()
-	res, err := c.engine(ctx, &b, s.Dir, requestOf(s), "run")
-	rep, ok := ReportOf(res.Output)
-	use, ended := outcome(shell.Tail(res.Output, tailMax), time.Since(start))
-	if !ok && err != nil {
-		return "", use, err
-	}
-	return rep.Answer, use, ended
-}
-
-func (c *Remote) Tell(ctx context.Context, key, words string) error {
-	if _, err := c.engine(ctx, io.Discard, c.Scratch, map[string]string{"Key": key, "Words": words}, "tell"); err != nil {
-		return fmt.Errorf("claude code tell: %w", err)
-	}
-	return nil
-}
-
-func (c *Remote) Extend(ctx context.Context, key string, more time.Duration) (time.Time, error) {
-	var out strings.Builder
-	if _, err := c.engine(ctx, &out, c.Scratch, Extend{Key: key, Seconds: int64(more / time.Second)}, "extend"); err != nil {
-		return time.Time{}, fmt.Errorf("claude code extend: %w", err)
-	}
-	var x Extended
-	if err := json.Unmarshal([]byte(lastLine(strings.TrimSpace(out.String()))), &x); err != nil {
-		return time.Time{}, fmt.Errorf("claude code extend: %w", err)
-	}
-	return x.Until, nil
-}
-
-func (c *Remote) Load(ctx context.Context) (runtime.Load, error) {
-	var out strings.Builder
-	if _, err := c.engine(ctx, &out, c.Scratch, struct{}{}, "load"); err != nil {
-		return runtime.Load{}, fmt.Errorf("claude code load: %w", err)
-	}
-	var l runtime.Load
-	if err := json.Unmarshal([]byte(lastLine(strings.TrimSpace(out.String()))), &l); err != nil {
-		return runtime.Load{}, fmt.Errorf("claude code load: %w", err)
-	}
-	return l, nil
 }
 
 func (c *Remote) Stop(ctx context.Context, key string) error {

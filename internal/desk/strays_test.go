@@ -5,8 +5,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/orchard-suite/graft/internal/store"
 )
 
 // standingBoxes is a sandbox service that lists what stands and ends a
@@ -47,20 +45,13 @@ func TestASandboxNothingHoldsEndsPastTheIdleLimitAndAHeldOneStays(t *testing.T) 
 		{ID: "stray", Asked: old},
 		{ID: "session", Asked: old},
 		{ID: "test", Asked: old},
-		{ID: "suspended", Asked: old},
 		{ID: "starting", Asked: now.Add(-time.Minute)},
 	}}
 	fx.d.boxes = boxes
 
-	// A request's session holds one; a template's tests hold another.
-	fx.d.open["req"] = &Box{Run: "session", Close: func(context.Context) {}}
+	// A hosted conversation holds one; a template's tests hold another.
+	fx.d.hosted["c1"] = &hosted{id: "c1", box: &Box{Run: "session", Close: func(context.Context) {}}}
 	fx.d.holdLoose("test")
-	// A run that waits for its person keeps its sandbox suspended (GRF-1002).
-	r := &store.Request{Person: "lead@example.com", Repo: "acme/api", Doc: store.Doc{Text: "Write a brief",
-		Work: &store.Work{Suspended: &store.Suspended{Held: map[string]string{"run": "suspended"}, At: old, Until: now.Add(time.Hour)}}}}
-	if err := fx.st.Create(ctx, r); err != nil {
-		t.Fatal(err)
-	}
 
 	if n := fx.d.EndStrays(ctx); n != 1 {
 		t.Fatalf("ended %d, want 1: %v", n, boxes.ended)
@@ -70,15 +61,13 @@ func TestASandboxNothingHoldsEndsPastTheIdleLimitAndAHeldOneStays(t *testing.T) 
 	}
 
 	// Once its session lets go, a held sandbox past the limit is a stray too.
-	delete(fx.d.open, "req")
+	delete(fx.d.hosted, "c1")
 	fx.d.letGoLoose("test")
 	if n := fx.d.EndStrays(ctx); n != 2 {
 		t.Fatalf("ended %d after the sessions let go, want 2: %v", n, boxes.ended)
 	}
-	for _, kept := range []string{"suspended", "starting"} {
-		if _, gone := boxes.ended[kept]; gone {
-			t.Errorf("%s was ended, and something keeps it", kept)
-		}
+	if _, gone := boxes.ended["starting"]; gone {
+		t.Error("a sandbox younger than the idle limit was ended")
 	}
 
 	// One still starting ends once it stands past the limit with nothing

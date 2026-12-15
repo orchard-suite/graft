@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/orrery"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/orchard-suite/graft/internal/hub"
@@ -40,7 +41,7 @@ const (
 // recordMark names the mark of how the newest ask of a sandbox action went.
 func recordMark(action string) string { return "sandbox-record:" + action }
 
-var recordsWaiting, _ = meter.Int64ObservableGauge("graft.sandbox.records.waiting",
+var recordsWaiting, _ = otel.Meter("graft").Int64ObservableGauge("graft.sandbox.records.waiting",
 	metric.WithDescription("Records of ended sandboxes the catalog has not taken yet."))
 
 // countRecords reports the records gauge.
@@ -60,14 +61,10 @@ func (d *Desk) recordAs(f BoxFor) (string, bool) {
 	switch {
 	case f.Scratch:
 		return d.prog.ScratchSandboxAction(), true
-	case f.Entity == "":
-		return "", false
-	case f.Warm:
-		return d.prog.WarmSandboxAction(), true
-	case f.Template != "":
+	case f.Template != "" && f.Entity != "":
 		return d.prog.AgentSandboxAction(), true
 	}
-	return d.prog.SandboxAction(), true
+	return "", false
 }
 
 // newBox opens a session's box and keeps its record. Nothing here calls
@@ -81,7 +78,7 @@ func (d *Desk) newBox(ctx context.Context, f BoxFor) (*Box, error) {
 	}
 	rec := store.SandboxRecord{Action: action, Entity: f.Entity, Person: f.For, Request: f.Request, Stage: f.Stage, Asked: asked}
 	if err != nil {
-		if errors.Is(err, ErrNoScratch) || errors.Is(err, ErrNoWarm) || errors.Is(err, ErrOneImage) {
+		if errors.Is(err, ErrNoScratch) || errors.Is(err, ErrOneImage) {
 			// This Graft starts no such sandbox: nothing was asked for.
 			return nil, err
 		}
@@ -303,19 +300,40 @@ func (d *Desk) dropOldRecords(ctx context.Context) {
 	}
 }
 
-// recordsOf is what a request's sandbox records hold together: the most
-// any of its sandboxes used, and the newest run of one in the catalog.
-func (d *Desk) recordsOf(ctx context.Context, request string) (memory, cpu int64, run string) {
+// sandboxUse is what a run's sandboxes used, by their records: the
+// highest memory and processor peaks, the time they ran, when the
+// first was asked for, and the sandbox run the last one names.
+type sandboxUse struct {
+	memory, cpu int64
+	ran         time.Duration
+	first       time.Time
+	run         string
+}
+
+// recordsOf reads a run's sandbox records into what they used, counting a
+// sandbox that has not ended until until.
+func (d *Desk) recordsOf(ctx context.Context, request string, until time.Time) sandboxUse {
+	var u sandboxUse
 	recs, err := d.store.SandboxRecordsOf(ctx, request)
 	if err != nil {
-		d.log.Debug("sandbox records not read for a run's peaks", "request", request, "error", err)
-		return 0, 0, ""
+		d.log.Debug("sandbox records not read for a run's use", "request", request, "error", err)
+		return u
 	}
 	for _, rec := range recs {
-		memory, cpu = max(memory, rec.PeakMemoryBytes), max(cpu, rec.PeakCPUMillicores)
+		u.memory, u.cpu = max(u.memory, rec.PeakMemoryBytes), max(u.cpu, rec.PeakCPUMillicores)
 		if rec.Run != "" {
-			run = rec.Run
+			u.run = rec.Run
+		}
+		end := rec.Ended
+		if end.IsZero() {
+			end = until
+		}
+		if end.After(rec.Asked) {
+			u.ran += end.Sub(rec.Asked)
+		}
+		if u.first.IsZero() || rec.Asked.Before(u.first) {
+			u.first = rec.Asked
 		}
 	}
-	return memory, cpu, run
+	return u
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
-	"sync"
 	"time"
 )
 
@@ -65,25 +64,4 @@ func (s *Store) tryLead(ctx context.Context) (*sql.Conn, bool) {
 		return nil, false
 	}
 	return conn, true
-}
-
-// Hold takes the lock called name across every copy, waiting for it, and
-// answers what lets it go. Two hands on one request, the sweep's and a
-// person's on the page, take turns whichever copy each is on.
-func (s *Store) Hold(ctx context.Context, name string) (func(), error) {
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, text(name)); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, text(name))
-			conn.Close()
-		})
-	}, nil
 }

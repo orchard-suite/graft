@@ -1,6 +1,7 @@
 package desk
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,9 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	kit "github.com/orchard-suite/platformkit/v3/annals"
-
-	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
@@ -26,8 +24,7 @@ import (
 
 // serves says why a template's version does not serve the person yet, or
 // nothing when it does (GRF-5009): a released version serves its first
-// group alone until its test tasks pass, and then everyone it lets hand it
-// work.
+// group alone until its test tasks pass, and then everyone it lets use it.
 func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (string, error) {
 	if t.Live() {
 		// A live template has no agent of its own, so no tests to pass:
@@ -377,7 +374,7 @@ func testPrompt(t *program.Template, task string) string {
 	b.WriteString(strings.TrimSpace(t.Instructions))
 	b.WriteString("\n\n## Test task\n\nThis is a test of your template. It acts for nobody, so it lends you no tool")
 	if tools := templateTools(t).Tools; len(tools) > 0 {
-		b.WriteString(": do not call `graft tool`, and do not try to reach any of them another way. Your runs have these tools:\n\n")
+		b.WriteString(": do not try to reach any of them. Your runs have these tools:\n\n")
 		for _, tool := range tools {
 			fmt.Fprintf(&b, "- `%s`: %s\n", tool.ID, tool.Description)
 		}
@@ -479,24 +476,6 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 	return res, nil
 }
 
-// modelFor is the model a change run uses: its template's, or Graft's own
-// for the stage.
-func (d *Desk) modelFor(r *store.Request, own string) string {
-	if t := d.prog.Template(templateOf(r)); t != nil {
-		return t.Model
-	}
-	return own
-}
-
-// instructionsFor are what a change run's template tells its agent first,
-// or nothing for Graft's own agent.
-func (d *Desk) instructionsFor(r *store.Request) string {
-	if t := d.prog.Template(templateOf(r)); t != nil {
-		return templateInstructions(t)
-	}
-	return ""
-}
-
 // templateTools are the tools a template's run may call, for the agent.
 func templateTools(t *program.Template) ToolList {
 	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
@@ -535,134 +514,34 @@ func shapeOf(tool string, inputs map[string]any) (string, string) {
 	return hex.EncodeToString(sum[:]), clip(string(raw), 1000)
 }
 
-// callTemplateTool calls one of a template's tools for a work run (GRF-5009,
-// GRF-2009). An act that cannot be undone, that sends something out, or
-// that the template holds, waits for the person: the call is kept as an act
-// and answers that it waits, until the person allows that act, which lets
-// exactly that call through once. A tool that acts as a machine identity
-// goes through the hub's tool door, lent to the person and judged on the
-// template's action; the hub checks the tier on every call.
-func (d *Desk) callTemplateTool(ctx context.Context, r *store.Request, t *program.Template, id string, inputs map[string]any) (*ToolResult, error) {
-	tool := t.Tool(id)
-	if tool == nil || tool.HubOnly {
-		// A tool whose answer is the hub's alone is no run's to call.
-		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
-	}
-	// Annals gets the call's shape: the tool, how it got its authority, the
-	// agent, the item, and how it ended, under the person. Never its inputs
-	// or its answer.
-	step := annals.Step{Verb: "request.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
-		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "item": item(r), "stage": r.State}}
-	if t.ActWaits(tool) && r.Job != nil {
-		// A job has nobody to ask, so an act that waits for a person is
-		// refused, never held (GRF-5010).
-		why := "this act waits for a person: " + actHeld + " A job has nobody to ask, so it may not take it."
-		step.Outcome, step.Reason = annals.Refused, "the act waits for a person, and a job has nobody to ask"
-		n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence("refused"), id+": refused", why)
-		if err != nil {
-			return nil, err
-		}
-		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
-		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
-	}
-	if t.ActWaits(tool) {
-		res, held, err := d.heldAct(ctx, r, t, tool, inputs)
-		if err != nil || held {
-			if held {
-				step.Outcome, step.Reason = annals.Refused, "the act waits for a person"
-				d.annals.Post(ctx, r, "act", step)
-			}
-			return res, err
-		}
-	}
-	if tool.Authority == program.AsPerson || tool.Authority == program.AsHub {
-		call, answers := d.callAsPerson, "product"
-		if tool.Authority == program.AsHub {
-			call, answers = d.callAsHub, "hub"
-		}
-		res, why, err := call(ctx, r, t, tool, inputs)
-		if err != nil {
-			return nil, err
-		}
-		if res.State == "waiting" {
-			step.Outcome, step.Reason = annals.Refused, why
-			d.annals.Post(ctx, r, "consent", step)
-			return res, nil
-		}
-		title := id + ": " + res.State
-		if why != "" {
-			step.Outcome, step.Reason = annals.Refused, why
-		} else if res.State != "succeeded" {
-			step.Outcome, step.Reason = annals.Failed, "the "+answers+" answered with a failure"
-		}
-		n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence(res.State), title, d.kept(r, res.Text))
-		if err != nil {
-			return nil, err
-		}
-		res.Evidence = n
-		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
-		return res, nil
-	}
-	answer, err := d.hub.CallTool(ctx, tool.Action, inputs, hub.Lend{Person: r.Person, Action: d.prog.TemplateAction(t.Name), Entity: program.TemplateEntity(t.Name)})
-	if err != nil {
-		why := hub.Refused(err)
-		if why == "" {
-			return nil, err
-		}
-		step.Outcome, step.Reason = annals.Refused, why
-		n, _ := d.store.AddEvidence(ctx, r.ID, toolEvidence("refused"), id+": refused", d.kept(r, why))
-		d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
-		return &ToolResult{Evidence: n, State: "refused", Text: why}, nil
-	}
-	n, err := d.store.AddEvidence(ctx, r.ID, toolEvidence(answer.State), id+": "+answer.State, d.kept(r, answer.Text))
-	if err != nil {
-		return nil, err
-	}
-	if answer.State != "succeeded" {
-		step.Outcome, step.Reason = annals.Failed, "the tool's run ended "+answer.State
-	}
-	d.annals.Post(ctx, r, fmt.Sprintf("e%d", n), step)
-	return &ToolResult{Evidence: n, State: answer.State, Text: answer.Text, Truncated: answer.Truncated}, nil
+// outDir is where, inside its clone, the investigator writes its verdict
+// and its plan. The investigator's clone is never built from or landed.
+const outDir = ".graft-out"
+
+func cmdMkdir(root, dir string) shell.Cmd {
+	return shell.Cmd{Dir: root, Args: []string{"mkdir", "-p", dir}}
 }
 
-// heldAct holds an act that waits for a person. An act the person allowed
-// for exactly these inputs goes ahead once; any other is kept, once, and
-// answers that it waits.
-func (d *Desk) heldAct(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool, inputs map[string]any) (*ToolResult, bool, error) {
-	release, err := d.lockRequest(ctx, "acts:"+r.ID)
-	if err != nil {
-		return nil, false, err
-	}
-	defer release()
-	cur, err := d.store.Get(ctx, r.ID)
-	if err != nil || cur.Work == nil {
-		return nil, false, fmt.Errorf("the run's acts: %v", err)
-	}
-	shape, shown := shapeOf(tool.ID, inputs)
-	acts := cur.Work.Acts
-	for i := range acts {
-		a := &acts[i]
-		if a.Shape != shape || a.Used {
-			continue
-		}
-		if a.Allowed != "" {
-			a.Used = true
-			return nil, false, d.store.SetActs(ctx, r.ID, acts)
-		}
-		return waiting(*a), true, nil
-	}
-	why := actHeld
-	a := store.Act{N: len(acts) + 1, Tool: tool.ID, Shape: shape, Inputs: shown, Why: why, At: d.now().UTC()}
-	if err := d.store.SetActs(ctx, r.ID, append(acts, a)); err != nil {
-		return nil, false, err
-	}
-	return waiting(a), true, nil
+// workTurns are the model turns one work run may take.
+const workTurns = 400
+
+// capWriter keeps at most max bytes and says when more came.
+type capWriter struct {
+	buf  bytes.Buffer
+	max  int
+	over bool
 }
 
-func waiting(a store.Act) *ToolResult {
-	return &ToolResult{State: "waiting", Text: fmt.Sprintf("Act %d waits for the person: %s Graft asks them on the item when this run ends. Do not try it another way; say in what is left that it waits.", a.N, a.Why)}
-}
+// maxOut is the most Graft reads of a verdict or a plan.
+const maxOut = 64 << 10
 
-// actHeld is why an act waits for a person: its template names the tool
-// in waits_for, the one hold there is (GRF-2010).
-const actHeld = "its template holds every act of this tool for a person."
+func (w *capWriter) Write(p []byte) (int, error) {
+	if room := w.max - w.buf.Len(); room < len(p) {
+		w.over = true
+		if room > 0 {
+			w.buf.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	return w.buf.Write(p)
+}

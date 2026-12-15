@@ -8,13 +8,13 @@ import (
 
 // A template builds on another (ORC-0075): it names the base it extends,
 // and the load stacks the chain, lowest first. A base is a template only
-// built on: it is never offered, handed, tested, or run, and says only
+// built on: it is never tested or run, and says only
 // what every template on it shares, such as an estate's or a domain's
 // instructions, its image, its reach, and its tools. What a template adds
 // on top never loosens what a base below it set.
 
-// baseOnly are the fields a base leaves to the templates on it: who may
-// hand work, what it is offered, how it runs, and its tests.
+// baseOnly are the fields a base leaves to the templates on it: how it
+// runs, its release group, and its tests.
 func (t *Template) baseOnly() error {
 	switch {
 	case !slug.MatchString(t.Name):
@@ -25,12 +25,10 @@ func (t *Template) baseOnly() error {
 		return fmt.Errorf("owner: the sign-in address of who answers for it")
 	case t.Runs != "" || t.Covers != "":
 		return fmt.Errorf("runs: a base is never run; the template on it says how it runs")
-	case len(t.HandedBy) > 0 || len(t.Offered.Kinds) > 0 || len(t.Release) > 0:
-		return fmt.Errorf("handed_by, offered, and release: a base is never handed work; the template on it says who hands it what")
+	case len(t.Release) > 0:
+		return fmt.Errorf("release: a base is never run; the template on it names its release group")
 	case len(t.Tests) > 0 || len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "":
 		return fmt.Errorf("tests, fits, settings, work, and fence belong to the template that runs, not its base")
-	case t.Discipline != "" && t.Discipline != DisciplineChange && t.Discipline != DisciplineWork:
-		return fmt.Errorf("discipline %q: want %s or %s", t.Discipline, DisciplineChange, DisciplineWork)
 	case t.Model != "" && ClaudeModel(t.Model) != nil:
 		return fmt.Errorf("model: %w", ClaudeModel(t.Model))
 	}
@@ -109,18 +107,12 @@ func stack(t *Template, byName map[string]*Template) (*Template, error) {
 // left out; and it never loosens what they set.
 func (w *Template) add(upper *Template) error {
 	switch {
-	case upper.Discipline != "" && w.Discipline != "" && upper.Discipline != w.Discipline:
-		return fmt.Errorf("discipline %s: its base %s works under %s", upper.Discipline, w.Name, w.Discipline)
 	case w.Budget.Run > 0 && upper.Budget.Run > w.Budget.Run:
 		return fmt.Errorf("budget.run %g: raises its base's %g", upper.Budget.Run, w.Budget.Run)
 	case w.Budget.Window > 0 && upper.Budget.Window > w.Budget.Window:
 		return fmt.Errorf("budget.window %g: raises its base's %g", upper.Budget.Window, w.Budget.Window)
-	case w.RunsPerPerson > 0 && upper.RunsPerPerson > w.RunsPerPerson:
-		return fmt.Errorf("runs_per_person %d: raises its base's %d", upper.RunsPerPerson, w.RunsPerPerson)
 	case w.Lives > 0 && upper.Lives > w.Lives:
 		return fmt.Errorf("lives: longer than its base's")
-	case w.Waits > 0 && upper.Waits > w.Waits:
-		return fmt.Errorf("waits: longer than its base's")
 	}
 	if err := w.Ceiling.loosens(upper.Ceiling); err != nil {
 		return err
@@ -131,10 +123,13 @@ func (w *Template) add(upper *Template) error {
 	if upper.Ceiling.CPU != "" {
 		w.Ceiling.CPU = upper.Ceiling.CPU
 	}
-	for _, p := range upper.Proof {
-		if len(w.Proof) > 0 && !slices.Contains(w.Proof, p) {
-			return fmt.Errorf("proof %s: its base takes only %s", p, strings.Join(w.Proof, ", "))
+	for _, r := range upper.Repositories {
+		if len(w.Repositories) > 0 && !slices.Contains(w.Repositories, r) {
+			return fmt.Errorf("repositories %s: its base changes only %s", r, strings.Join(w.Repositories, ", "))
 		}
+	}
+	if len(upper.Repositories) > 0 {
+		w.Repositories = upper.Repositories
 	}
 	tools := w.Tools
 	for _, tool := range upper.Tools {
@@ -166,7 +161,6 @@ func (w *Template) add(upper *Template) error {
 			*dst = v
 		}
 	}
-	set(&w.Discipline, upper.Discipline)
 	set(&w.Identity, upper.Identity)
 	set(&w.Image, upper.Image)
 	set(&w.Model, upper.Model)
@@ -184,19 +178,10 @@ func (w *Template) add(upper *Template) error {
 	if upper.Budget.Per > 0 {
 		w.Budget.Per = upper.Budget.Per
 	}
-	if upper.RunsPerPerson > 0 {
-		w.RunsPerPerson = upper.RunsPerPerson
-	}
 	if upper.Lives > 0 {
 		w.Lives = upper.Lives
 	}
-	if upper.Waits > 0 {
-		w.Waits = upper.Waits
-	}
-	if len(upper.Proof) > 0 {
-		w.Proof = upper.Proof
-	}
-	w.HandedBy, w.Offered, w.Release, w.Tests, w.Fits, w.Settings = upper.HandedBy, upper.Offered, upper.Release, upper.Tests, upper.Fits, upper.Settings
+	w.Release, w.Tests, w.Fits, w.Settings = upper.Release, upper.Tests, upper.Fits, upper.Settings
 	w.Name = upper.Name
 	return nil
 }

@@ -9,13 +9,12 @@ import (
 	"github.com/orchard-suite/graft/internal/store"
 )
 
-// The gate holds each agent run to its budget (GRF-4001). Before a prompt
-// runs, the desk holds the request's run to the prompt's budget, from what
-// the gate has counted of the request so far; the gate asks Admit before
-// each model call, and refuses the call once the run's priced spend
-// reaches its budget, or its tokens of models with no price reach the
-// program's ceiling. The run then ends at the refusal, stopped at its
-// budget.
+// The gate holds each session to its budget (GRF-4001). As a session
+// opens, the desk holds it to the budget the hub gave it, from what the
+// gate has counted of it so far; the gate asks Admit before each model
+// call, and refuses the call once the session's priced spend reaches its
+// budget, or its tokens of models with no price reach the program's
+// ceiling. The turn then ends at the refusal, stopped at its budget.
 
 // ErrSpent is a model call the gate refuses: the run's budget is spent.
 type ErrSpent struct{ Why string }
@@ -28,7 +27,7 @@ func (d *Desk) holdBudget(ctx context.Context, request string, usd float64) erro
 	if usd <= 0 {
 		return nil
 	}
-	return d.store.HoldBudget(ctx, request, usd, d.prog.Limits.Budget.Tokens)
+	return d.store.HoldBudget(ctx, request, usd, d.prog.Limits.Tokens)
 }
 
 // releaseBudget stops holding the request's run, and says why the gate

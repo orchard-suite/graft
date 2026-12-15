@@ -23,44 +23,17 @@ func (s *site) events() http.Handler {
 	return prog.Events(auth.Apps(dir, discard))
 }
 
-const firedEvent = `{"specversion":"1.0","id":"evt-1","source":"https://vantage.example.com","type":"vantage.job.fired","subject":"installs/ins_1",
-"data":{"install":"ins_1","template":"goals","workspace":"sales","mode":"personal","person":"user@example.com","run":"job-ins_1-01","trigger":{"on":"journal"}}}`
-
-func TestTheBrokerFiresAJobOnTheEventsPortAndNothingElseGetsIn(t *testing.T) {
+// The hub hosts each conversation and fires nothing at Graft: the events
+// port takes no event (ORC-0077 point 7).
+func TestTheEventsPortTakesNoFiredJob(t *testing.T) {
 	s := newSite(t)
 	h := s.events()
-	bearer := map[string]string{"Authorization": "Bearer broker-token", "Content-Type": "application/cloudevents+json"}
-	if code := s.call(h, "POST", "/v1/events", firedEvent, map[string]string{"Authorization": "Bearer web-token"}, nil); code != http.StatusUnauthorized {
-		t.Fatalf("an intake app's token on the events port: %d", code)
+	fired := `{"specversion":"1.0","id":"evt-1","source":"https://vantage.example.com","type":"vantage.job.fired","data":{"install":"ins_1"}}`
+	if code := s.call(h, "POST", "/v1/events", fired, map[string]string{"Authorization": "Bearer stranger-token"}, nil); code != http.StatusUnauthorized {
+		t.Fatalf("a token the port does not know: %d", code)
 	}
-	var out map[string]string
-	if code := s.call(h, "POST", "/v1/events", firedEvent, bearer, &out); code != http.StatusAccepted || out["request"] != "j1" || out["run"] != "job-ins_1-01" {
-		t.Fatalf("a fired job: %d %v", code, out)
-	}
-	f := s.desk.fired[0]
-	if f.Event != "evt-1" || f.Install != "ins_1" || f.Template != "goals" || f.Workspace != "sales" || f.Mode != "personal" || f.Person != "user@example.com" || f.Trigger != `{"on":"journal"}` {
-		t.Fatalf("the desk was handed %+v", f)
-	}
-	if code := s.call(h, "POST", "/v1/events", firedEvent, bearer, nil); code != http.StatusOK {
-		t.Fatalf("the same fire again: %d", code)
-	}
-	other := strings.Replace(firedEvent, `"install":"ins_1"`, `"install":"ins_9"`, 1)
-	if code := s.call(h, "POST", "/v1/events", other, bearer, &out); code != http.StatusForbidden || !strings.Contains(out["error"], "no install ins_9") {
-		t.Fatalf("an install the hub does not hold: %d %v", code, out)
-	}
-	for body, want := range map[string]int{
-		`{"specversion":"1.0","id":"e2","source":"hub","type":"vantage.routine.fired","data":{}}`:    http.StatusAccepted,
-		`{"specversion":"1.0","id":"e3","source":"hub","type":"vantage.item.delegated","data":{}}`:   http.StatusAccepted,
-		`{"specversion":"1.0","id":"e4","source":"hub","type":"vantage.status.published","data":{}}`: http.StatusNoContent,
-		`{"id":"e5","type":"vantage.job.fired"}`:                                                     http.StatusBadRequest,
-		`{"specversion":"1.0","id":"e6","source":"hub","type":"vantage.job.fired","data":"x"}`:       http.StatusBadRequest,
-	} {
-		if code := s.call(h, "POST", "/v1/events", body, bearer, nil); code != want {
-			t.Errorf("%s: %d, want %d", body, code, want)
-		}
-	}
-	if s.desk.hints != 2 {
-		t.Errorf("hints: %d, want 2", s.desk.hints)
+	if code := s.call(h, "POST", "/v1/events", fired, map[string]string{"Authorization": "Bearer broker-token"}, nil); code != http.StatusNotFound {
+		t.Fatalf("a fired job: %d", code)
 	}
 }
 

@@ -2,27 +2,16 @@ package desk
 
 import (
 	"context"
-	"fmt"
-	"strings"
-	"time"
-
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/metric"
 
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/store"
 )
 
-// Graft counts what a run costs where it can see it (GRF-6007): the gate
-// counts each model call's tokens against the session's request, and the
-// desk keeps each start, suspend, resume, and end of the request's
-// sandbox. The run's catalog record prices the tokens from each model's
-// catalog entry and the time from the program's sheet.
-
-var sandboxSeconds, _ = otel.Meter("graft").Float64Counter("graft.sandbox.seconds",
-	metric.WithDescription("Seconds agent sandboxes ran, counted as each span ends at a suspend or an end, by program and template."),
-	metric.WithUnit("s"))
+// Graft counts what a session costs where it can see it (GRF-6007): the
+// gate counts each model call's tokens against the session, and each of
+// its sandboxes has a record from its ask to its end. A run's catalog
+// entry prices the tokens from each model's catalog entry and the time
+// from the program's sheet.
 
 // ModelCall is one model call the gate passed, and the usage its answer
 // carried. Known false is a call whose usage could not be read: it counts
@@ -33,76 +22,9 @@ type ModelCall struct {
 	Known  bool
 }
 
-// CountCall keeps a model call the gate passed for a request's session, and
-// writes the run's record again, at most every editEvery while the calls
-// come; the stage's own save writes the last of them.
+// CountCall keeps a model call the gate passed for a session's request.
 func (d *Desk) CountCall(ctx context.Context, request string, c ModelCall) error {
-	if err := d.store.CountCall(ctx, request, c.Model, c.Tokens, c.Known); err != nil {
-		return err
-	}
-	now := d.now()
-	d.mu.Lock()
-	due := now.Sub(d.metered[request]) >= editEvery
-	if due {
-		d.metered[request] = now
-	}
-	d.mu.Unlock()
-	if !due {
-		return nil
-	}
-	r, err := d.store.Get(ctx, request)
-	if err != nil || r.Template == nil {
-		// A template's test task, or a request's own session: no run entry.
-		return nil
-	}
-	spend, err := d.store.Spend(ctx, r.ID)
-	if err != nil {
-		return err
-	}
-	d.showRun(ctx, r, spend)
-	return nil
-}
-
-// sandboxEvent keeps one thing that happened to the request's sandbox, at
-// at, and writes the run's record again. A box that is no sandbox of its
-// own, the one engine beside Graft, keeps no time.
-func (d *Desk) sandboxEvent(ctx context.Context, r *store.Request, event string, at time.Time, run string) {
-	ctx = context.WithoutCancel(ctx)
-	if event == store.SandboxSuspend || event == store.SandboxEnd {
-		d.countSandboxSpan(ctx, r, at)
-	}
-	if event == store.SandboxEnd {
-		// A sandbox that ended while no box of it was open: one dropped
-		// while it was suspended.
-		d.endRecord(ctx, run, false, "the session ended")
-	}
-	if err := d.store.AddSandboxEvent(ctx, r.ID, store.SandboxEvent{At: at, Event: event, Run: run}); err != nil {
-		d.log.Warn("sandbox event not kept", "request", r.ID, "event", event, "error", err)
-		return
-	}
-	if r.Template == nil {
-		return
-	}
-	if spend, err := d.store.Spend(ctx, r.ID); err == nil {
-		d.showRun(ctx, r, spend)
-	}
-}
-
-// countSandboxSpan adds the span that ends at at to the metric.
-func (d *Desk) countSandboxSpan(ctx context.Context, r *store.Request, at time.Time) {
-	events, err := d.store.SandboxEvents(ctx, r.ID)
-	if err != nil || len(events) == 0 {
-		return
-	}
-	last := events[len(events)-1]
-	if last.Event != store.SandboxStart && last.Event != store.SandboxResume {
-		return
-	}
-	template := "none"
-	if r.Template != nil {
-		template = r.Template.Name
-	}
-	sandboxSeconds.Add(ctx, at.Sub(last.At).Seconds(), metric.WithAttributes(attribute.String("program", d.prog.Name), attribute.String("template", template)))
+	return d.store.CountCall(ctx, request, c.Model, c.Tokens, c.Known)
 }
 
 // meterOf is what Graft counted of a request, priced: the gate's calls and
@@ -110,7 +32,7 @@ func (d *Desk) countSandboxSpan(ctx context.Context, r *store.Request, at time.T
 // until now at the program's sheet, and each cost where every part of it
 // has a price. A model whose entry is missing, unpriced, or not read leaves
 // the model cost unknown; the hub logs which.
-func (d *Desk) meterOf(ctx context.Context, r *store.Request, spend store.Spend) (hub.Meter, string, error) {
+func (d *Desk) meterOf(ctx context.Context, r *store.Run, spend store.Spend) (hub.Meter, string, error) {
 	var m hub.Meter
 	for _, a := range spend.AgentRuns {
 		m.RuntimeTokens += int64(a.InputTokens + a.OutputTokens + a.CacheReadTokens + a.CacheCreationTokens)
@@ -131,113 +53,21 @@ func (d *Desk) meterOf(ctx context.Context, r *store.Request, spend store.Spend)
 	if m.Calls > 0 && priced {
 		m.ModelUSD = &model
 	}
-	events, err := d.store.SandboxEvents(ctx, r.ID)
-	if err != nil {
-		return m, "", err
-	}
-	if len(events) > 0 {
-		until := d.now()
-		if store.Ended(r.State) && r.UpdatedAt.Before(until) {
-			until = r.UpdatedAt
-		}
-		ran := store.SandboxTime(events, until)
-		seconds := ran.Seconds()
+	// The time, the peaks, and the run are its sandboxes' records'
+	// (GRF-1007): a sandbox runs from when it is asked for until it ends.
+	use := d.recordsOf(ctx, r.ID, d.now())
+	m.PeakMemoryBytes, m.PeakCPUMillicores = use.memory, use.cpu
+	if !use.first.IsZero() {
+		seconds := use.ran.Seconds()
 		m.SandboxSeconds = &seconds
 		template := ""
 		if r.Template != nil {
 			template = r.Template.Name
 		}
-		if usd, ok := d.prog.Prices.SandboxCost(template, ran); ok {
+		if usd, ok := d.prog.Prices.SandboxCost(template, use.ran); ok {
 			m.SandboxUSD = &usd
 		}
-		m.StartedAt = store.FirstStart(events)
+		m.StartedAt = use.first
 	}
-	// The peaks and the run are its sandboxes' records' (GRF-1007).
-	memory, cpu, run := d.recordsOf(ctx, r.ID)
-	m.PeakMemoryBytes, m.PeakCPUMillicores = memory, cpu
-	return m, d.hub.RunURL(run), nil
-}
-
-// showRun writes a template's run as its catalog entry (ORC-0060,
-// GRF-6007). The entry is a view: a hub that refuses it is logged.
-func (d *Desk) showRun(ctx context.Context, r *store.Request, spend store.Spend) {
-	ctx = context.WithoutCancel(ctx)
-	// What this entry shows is the run as it stands now; a write of an
-	// older reading that lands later loses to it.
-	seen := d.now()
-	meter, sandboxRun, err := d.meterOf(ctx, r, spend)
-	if err != nil {
-		// A record without its counts would show less than it did.
-		d.log.Warn("run not shown in the catalog: its counts were not read", "request", r.ID, "error", err)
-		return
-	}
-	run := hub.Run{ID: r.ID, Template: r.Template.Name, Version: r.Template.Version, State: r.State, Person: r.Person, URL: d.requestURL(r),
-		RequestedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Spend: hub.Spend{TotalUSD: spend.TotalUSD, AgentRuns: spend.Runs},
-		LogURL: d.logURL(r), SandboxRun: sandboxRun, Meter: meter, Refused: d.refusals(ctx, r), ObservedAt: seen}
-	if r.State == store.StateQueued {
-		run.Held = r.Held
-	}
-	if r.Ticket != nil {
-		run.Item = r.Ticket.URL
-		run.Workspace = d.tracker(r).Workspace()
-	}
-	if t := d.prog.Template(r.Template.Name); t != nil {
-		run.Model = d.modelOf(r, t)
-	}
-	if j := r.Job; j != nil {
-		run.Workspace, run.Install, run.JobPerson, run.RunID, run.Trigger = j.Workspace, j.Install, j.Person, j.Run, j.Trigger
-	}
-	if store.Ended(r.State) {
-		run.EndedAt = r.UpdatedAt
-	}
-	if w := r.Work; w != nil {
-		for _, l := range w.Lines {
-			run.Tasks = append(run.Tasks, hub.Task{Text: l.Text, Proven: l.Evidence != nil})
-		}
-		run.Summary = w.Summary
-		if len(w.Review) > 0 {
-			var b strings.Builder
-			b.WriteString(w.Summary)
-			b.WriteString("\n\n### For you to look at\n\n")
-			for _, l := range w.Review {
-				fmt.Fprintf(&b, "- %s\n", l)
-			}
-			run.Summary = strings.TrimSpace(b.String())
-		}
-		if n := len(w.Files); n > 0 {
-			run.OutputURL = w.Files[n-1].URL
-		}
-	}
-	if err := d.hub.PutRun(ctx, run); err != nil {
-		d.log.Debug("run not shown in the catalog", "request", r.ID, "error", err)
-	}
-}
-
-// logURL is where a reader of the request opens its log, or empty when
-// Graft was not told where people open it.
-// refusals are the run's tool calls that Graft or the hub refused, each as
-// its tool and the first line of why, so whoever reads the run's entry
-// sees why without its log.
-func (d *Desk) refusals(ctx context.Context, r *store.Request) []string {
-	evidence, err := d.store.Evidence(ctx, r.ID)
-	if err != nil {
-		d.log.Warn("run's refusals not read", "request", r.ID, "error", err)
-		return nil
-	}
-	var out []string
-	for _, e := range evidence {
-		tool, ok := strings.CutSuffix(e.Title, ": refused")
-		if e.Kind != evidenceToolFailed || !ok {
-			continue
-		}
-		out = append(out, tool+": "+clip(firstLine(e.Body), 300))
-	}
-	return out
-}
-
-func (d *Desk) logURL(r *store.Request) string {
-	if d.cfg.PublicURL == "" {
-		return ""
-	}
-	return d.cfg.PublicURL + "/api/requests/" + r.ID + "/log"
+	return m, d.hub.RunURL(use.run), nil
 }

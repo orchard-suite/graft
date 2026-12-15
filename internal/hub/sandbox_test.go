@@ -43,19 +43,18 @@ func TestEverySandboxActionIsDeclaredForTheSandboxesThisGraftStarts(t *testing.T
 	if err := h.DeclareSandboxes(ctx, Sandboxes{Lives: 24 * time.Hour}); err != nil {
 		t.Fatal(err)
 	}
-	own, agents := "PUT /v1/actions/"+prog.SandboxAction(), "PUT /v1/actions/"+prog.AgentSandboxAction()
-	scratch, warm := "PUT /v1/actions/"+prog.ScratchSandboxAction(), "PUT /v1/actions/"+prog.WarmSandboxAction()
-	if fk.bodies[own] == nil || fk.bodies[agents] == nil || fk.bodies[scratch] != nil || fk.bodies[warm] != nil {
+	agents, scratch := "PUT /v1/actions/"+prog.AgentSandboxAction(), "PUT /v1/actions/"+prog.ScratchSandboxAction()
+	if fk.bodies[agents] == nil || fk.bodies[scratch] != nil || len(fk.bodies) != 1 {
 		t.Fatalf("declared %v", fk.calls)
 	}
 	if bps, _ := fk.bodies[agents]["blueprint"].([]any); len(bps) != 1 || bps[0] != "agent_template" {
 		t.Errorf("an agent template's sandbox is on %v", fk.bodies[agents]["blueprint"])
 	}
-	if err := h.DeclareSandboxes(ctx, Sandboxes{Lives: 24 * time.Hour, Scratch: true, Warm: true}); err != nil {
+	if err := h.DeclareSandboxes(ctx, Sandboxes{Lives: 24 * time.Hour, Scratch: true}); err != nil {
 		t.Fatal(err)
 	}
 	// A seat's computer is on no entry.
-	if fk.bodies[scratch] == nil || fk.bodies[scratch]["blueprint"] != nil || fk.bodies[warm] == nil {
+	if fk.bodies[scratch] == nil || fk.bodies[scratch]["blueprint"] != nil {
 		t.Fatalf("declared %v", fk.calls)
 	}
 }

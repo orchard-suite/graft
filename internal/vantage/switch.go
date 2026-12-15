@@ -45,17 +45,6 @@ func (c *Client) Switch(ctx context.Context, template, person string) (Switch, e
 	return out, err
 }
 
-// PutSwitch keeps an organization's switch on the fake. It covers every
-// person but those named outside.
-func (f *Fake) PutSwitch(sw Switch, outside ...string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.switches == nil {
-		f.switches = map[string]fakeSwitch{}
-	}
-	f.switches[sw.Template] = fakeSwitch{sw: sw, outside: outside}
-}
-
 type fakeSwitch struct {
 	sw      Switch
 	outside []string

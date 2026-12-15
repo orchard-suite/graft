@@ -120,22 +120,6 @@ func (s *Store) AgentRuns(ctx context.Context, request string) ([]AgentRun, erro
 	return all[request], err
 }
 
-// ChangeSpend is the spend of every request that changes a repository, by
-// request; a request with no agent run is not in it. A job's run is no
-// request of a repository, so the count read at each start stays the
-// desk's, not every job's (GRF-5010).
-func (s *Store) ChangeSpend(ctx context.Context) (map[string]Spend, error) {
-	all, err := s.agentRuns(ctx, `WHERE request IN (SELECT id FROM requests WHERE repo <> '')`)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]Spend, len(all))
-	for id, runs := range all {
-		out[id] = SpendOf(runs)
-	}
-	return out, nil
-}
-
 // Spend is a request's spend, read from its agent runs.
 func (s *Store) Spend(ctx context.Context, request string) (Spend, error) {
 	runs, err := s.AgentRuns(ctx, request)
@@ -223,13 +207,4 @@ func SpendOf(runs []AgentRun) Spend {
 	}
 	s.AgentRuns = runs
 	return s
-}
-
-// ByStage is the spend of each stage, all rounds together.
-func (s Spend) ByStage() map[string]float64 {
-	out := map[string]float64{}
-	for _, p := range s.Parts {
-		out[p.Stage] += p.USD
-	}
-	return out
 }

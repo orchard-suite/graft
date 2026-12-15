@@ -52,7 +52,7 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	var signing [][2]string
 	if t != nil {
 		s.Model, s.Instructions, s.Env = t.Model, s.Instructions+templateInstructions(t), d.servedOn(t, secret)
-		if t.Discipline == program.DisciplineChange {
+		if len(t.Repositories) > 0 {
 			s.Instructions += landsItsOwn
 			signing, s.Signer = d.lentSigning()
 			signing = append(signing, [2]string{"user.name", d.prog.Committer.Name}, [2]string{"user.email", d.prog.Committer.Email})
@@ -101,7 +101,7 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 		return nil, fmt.Errorf("%w: %s", ErrNotServed, id)
 	}
 	session := hostedSession + conversation
-	r := &store.Request{ID: session, Person: person, State: store.StateWorking, Doc: store.Doc{Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline}}}
+	r := &store.Run{ID: session, Person: person, State: store.StateWorking, Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version}}
 	step := annals.Step{Verb: "conversation.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
 		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "conversation": conversation, "served": "true"}}
 	lent, err := d.lend(ctx, r, t, tool, method, at, query)
@@ -124,6 +124,20 @@ func jobOf(got vantage.Shared) *store.Job {
 	return job
 }
 
+// turnEnded counts a hosted conversation's turn that ended, and writes a
+// job's as its run's entry in the catalog.
+func (d *Desk) turnEnded(ctx context.Context, h *hosted, outcome string, costUSD float64) {
+	d.mu.Lock()
+	t := h.template
+	d.mu.Unlock()
+	name := ""
+	if t != nil {
+		name = t.Name
+	}
+	d.countTurn(ctx, name, outcome, costUSD)
+	d.showJobTurn(ctx, h, outcome, costUSD)
+}
+
 // showJobTurn writes a job conversation's turn that ended as its run's
 // entry in the catalog, where the hub meters it against its install
 // (ORC-0077 point 1). A turn the agent finished is done; any other failed.
@@ -140,7 +154,7 @@ func (d *Desk) showJobTurn(ctx context.Context, h *hosted, outcome string, costU
 		state = store.StateDone
 	}
 	owner := hostedSession + h.id
-	r := &store.Request{ID: owner, Person: h.person, State: state, Doc: store.Doc{Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version, Discipline: t.Discipline}}}
+	r := &store.Run{ID: owner, Person: h.person, State: state, Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version}}
 	meter, sandboxRun, err := d.meterOf(ctx, r, store.Spend{TotalUSD: costUSD, Runs: 1})
 	if err != nil {
 		d.log.Warn("a job conversation's run not shown in the catalog: its counts were not read", "conversation", h.id, "error", err)

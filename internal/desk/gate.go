@@ -15,23 +15,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/store"
-	"github.com/orchard-suite/graft/internal/vantage"
 )
 
-// The gate gives each tool call its authority (GRF-2009). It is the
-// handle, grown: it runs in the runner, and no credential of any kind is
-// in a sandbox. A tool that acts as the person gets a pass the estate's
+// The gate gives each tool call its authority (GRF-2009). It runs in
+// Graft's own container, and no credential of any kind is in a sandbox.
+// A tool that acts as the person gets a pass the estate's
 // sign-in provider trades for the person's consent, which names the
 // template's agent and the person, for one product, for minutes; the gate
 // makes the call with it and hands back the answer. Reach is the smallest
 // of three: what the person may do (the pass is theirs), what the template
-// allows (its scopes, its paths, and its methods), and the item the run is
-// working (the handle names one run, live only while it works).
+// allows (its scopes, its paths, and its methods), and the session (the
+// secret names one conversation or live session, only while it is open).
 
 // consentWithin is how long a consent asked waits for its answer.
 const consentWithin = 30 * time.Minute
@@ -127,33 +125,6 @@ func (d *Desk) keepGrant(ctx context.Context, person string, g signin.Grant) err
 	return d.store.PutGrant(ctx, person, sealed)
 }
 
-// callAsPerson calls one of a template's tools that acts as the person,
-// for a run. A person who has not consented is asked on the item, and the
-// call answers that it waits.
-func (d *Desk) callAsPerson(ctx context.Context, r *store.Request, t *program.Template, tool *program.TemplateTool, inputs map[string]any) (*ToolResult, string, error) {
-	res, why, err := d.callProduct(ctx, r.Person, t, tool, inputs, func(req *http.Request) {
-		if r.Job != nil && r.Job.Run != "" {
-			// The pass says who; these say which run of which install calls.
-			req.Header.Set(vantage.RunHeader, r.Job.Run)
-			req.Header.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
-		}
-	})
-	if errors.Is(err, consentNeeded) && r.Job != nil {
-		// A job has nobody to ask: the person passes through the sign-in
-		// provider when they turn the job on, from the hub (GRF-5010).
-		why := fmt.Sprintf("%s has no grant for Graft to act for them: it is taken when they turn the job on, and theirs no longer stands. They turn the job off and on again.", r.Person)
-		return &ToolResult{State: "refused", Text: why}, "the person holds no grant", nil
-	}
-	if errors.Is(err, consentNeeded) {
-		if err := d.store.SetConsent(ctx, r.ID, true); err != nil {
-			return nil, "", err
-		}
-		why := fmt.Sprintf("%s has not let %s act for them yet. Graft asks them on the item when this run ends; stop here and say so in what is left.", r.Person, t.Name)
-		return &ToolResult{State: "waiting", Text: why}, "the person has not consented", nil
-	}
-	return res, why, err
-}
-
 // callProduct calls one of a template's tools as a person: with a pass for
 // them, at a path the tool reaches, with a method it may use. stamp adds
 // what says which run calls. A person Graft holds no grant for answers
@@ -245,7 +216,7 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	}
 	limit := int64(maxAnswer)
 	if file.save {
-		limit = maxWorkFile
+		limit = MaxToolFile
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	cut := int64(len(raw)) > limit
@@ -323,7 +294,7 @@ func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at str
 }
 
 // queryOf is a call's query: a map from a tool's JSON inputs, or the text
-// `a=b&c=d` that `graft tool call <id> query=...` passes.
+// `a=b&c=d`.
 func queryOf(q any) (url.Values, string) {
 	values := url.Values{}
 	switch q := q.(type) {
@@ -376,8 +347,8 @@ func queryShape(q string) string {
 	return "query is name=value pairs joined by &; send " + values.Encode()
 }
 
-// bodyOf is a call's JSON body: a value from a tool's JSON inputs, or the
-// JSON text that `graft tool call <id> body=...` passes, sent as it is.
+// bodyOf is a call's JSON body: a value from a tool's JSON inputs, or JSON
+// text, sent as it is.
 func bodyOf(b any) ([]byte, string) {
 	if text, ok := b.(string); ok {
 		if !json.Valid([]byte(text)) {
@@ -538,21 +509,5 @@ func (d *Desk) Consented(ctx context.Context, state, code string) (Consent, erro
 	}
 	d.mu.Unlock()
 	d.log.Info("a person passed through the sign-in provider", "template", asked.Template, "provider", d.signin.Name(), "back", done.Back != "")
-	open, err := d.store.List(ctx, store.Filter{Person: person, States: []string{store.StateAwaitingAcceptance}})
-	if err != nil {
-		return done, err
-	}
-	for _, r := range open {
-		// One grant serves every template the person handed an item to.
-		if r.Template == nil || r.Work == nil || !r.Work.Consent {
-			continue
-		}
-		r.Work.Consent = false
-		r.State = store.StateWorking
-		if err := d.saveIf(ctx, r, store.StateAwaitingAcceptance); err != nil {
-			return done, err
-		}
-		d.record(ctx, r, "the person consented; the run goes on", annals.Step{Verb: "request.consented", Labels: map[string]string{"template": r.Template.Name}})
-	}
 	return done, nil
 }

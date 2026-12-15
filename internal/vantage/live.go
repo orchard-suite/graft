@@ -80,16 +80,6 @@ func (c *Client) Live(ctx context.Context, id string) (Live, error) {
 	return out, err
 }
 
-// PutLive keeps a live session on the fake.
-func (f *Fake) PutLive(l Live) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.lives == nil {
-		f.lives = map[string]Live{}
-	}
-	f.lives[l.ID] = l
-}
-
 func (f *Fake) Live(_ context.Context, id string) (Live, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

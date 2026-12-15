@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// limit is a run's time limit: it stops the run when it passes, and a
-// person may move it while the run works.
+// limit is a run's time limit: it stops the run when it passes.
 type limit struct {
 	mu    sync.Mutex
 	timer *time.Timer
@@ -39,16 +38,4 @@ func (l *limit) passed() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.hit
-}
-
-// extend moves the limit by more, unless it has passed already.
-func (l *limit) extend(more time.Duration) (time.Time, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.timer == nil || l.hit {
-		return time.Time{}, ErrNoLimit
-	}
-	l.until = l.until.Add(more)
-	l.timer.Reset(time.Until(l.until))
-	return l.until, nil
 }

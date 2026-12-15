@@ -7,93 +7,8 @@ import (
 )
 
 // What Graft's admins read of the whole program on its page (GRF-2011):
-// the requests of a window, what each spent, which overran a budget, the
-// spend of each hour by line, the live sessions opened, and the template
-// tests an admin asked to run again.
-
-// LineOf is the line a request runs on: its template's, else its
-// repository's change line. A template's own test runs keep their agent
-// runs under TemplateRequest, which is the template's line too.
-func LineOf(r *Request) string {
-	if r.Template != nil && r.Template.Name != "" {
-		return TemplateRequest(r.Template.Name)
-	}
-	return RepoLine(r.Repo)
-}
-
-// RepoLine is a repository's change line.
-func RepoLine(repo string) string { return "repo:" + repo }
-
-// Window is every request made at or after since, and every older one that
-// has not ended, newest first.
-func (s *Store) Window(ctx context.Context, since time.Time) ([]*Request, error) {
-	rows, err := s.query(ctx, `SELECT `+cols+` FROM requests WHERE created_at >= $1 OR NOT (state = ANY($2)) ORDER BY created_at DESC`, since.UTC(), EndStates)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*Request
-	for rows.Next() {
-		r, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// RequestSpend is what one request's agent runs spent, as the runtime
-// reported: the dollars, how many prompts, and how many reported nothing.
-type RequestSpend struct {
-	USD     float64
-	Prompts int
-	Unknown int
-}
-
-// RequestSpends is the spend of each of the requests named; one with no
-// agent run is not in it.
-func (s *Store) RequestSpends(ctx context.Context, ids []string) (map[string]RequestSpend, error) {
-	rows, err := s.query(ctx, `SELECT request, coalesce(sum((doc->>'costUsd')::float8), 0), count(*), count(*) FILTER (WHERE doc->>'cost' = $2)
-		FROM agent_runs WHERE request = ANY($1) GROUP BY request`, ids, CostUnknown)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]RequestSpend{}
-	for rows.Next() {
-		var id string
-		var sp RequestSpend
-		if err := rows.Scan(&id, &sp.USD, &sp.Prompts, &sp.Unknown); err != nil {
-			return nil, err
-		}
-		out[id] = sp
-	}
-	return out, rows.Err()
-}
-
-// Overruns names the requests named one of whose agent runs spent more
-// than its run's budget for one prompt: the gate refuses the call after
-// the budget is spent, so a single call can still pass it (GRF-4001).
-func (s *Store) Overruns(ctx context.Context, ids []string) (map[string]bool, error) {
-	rows, err := s.query(ctx, `SELECT DISTINCT a.request FROM agent_runs a
-		JOIN runs u ON u.request = a.request AND u.n = (a.doc->>'run')::int
-		WHERE a.request = ANY($1) AND (u.doc->>'budget')::float8 > 0
-		AND (a.doc->>'costUsd')::float8 > (u.doc->>'budget')::float8`, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
-}
+// the spend of each hour by template, the live sessions opened, and the
+// template tests an admin asked to run again.
 
 // HourSpend is what one line's agents spent on one model in one hour.
 type HourSpend struct {
@@ -105,16 +20,12 @@ type HourSpend struct {
 }
 
 // SpendHours is what every line's agents spent each hour since, by model,
-// oldest first: its requests' agent runs and its template's tests.
+// oldest first: its template's tests.
 func (s *Store) SpendHours(ctx context.Context, since time.Time) ([]HourSpend, error) {
-	rows, err := s.query(ctx, `SELECT date_trunc('hour', a.at) AS h,
-		CASE WHEN a.request LIKE 'template:%' THEN a.request
-			WHEN r.doc->'template'->>'name' IS NOT NULL THEN 'template:' || (r.doc->'template'->>'name')
-			ELSE 'repo:' || coalesce(r.repo, '') END AS line,
-		coalesce(a.doc->>'model', '') AS model,
-		coalesce(sum((a.doc->>'costUsd')::float8), 0), count(*)
-		FROM agent_runs a LEFT JOIN requests r ON r.id = a.request
-		WHERE a.at >= $1 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, since.UTC())
+	rows, err := s.query(ctx, `SELECT date_trunc('hour', at) AS h, request AS line,
+		coalesce(doc->>'model', '') AS model,
+		coalesce(sum((doc->>'costUsd')::float8), 0), count(*)
+		FROM agent_runs WHERE at >= $1 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, since.UTC())
 	if err != nil {
 		return nil, err
 	}

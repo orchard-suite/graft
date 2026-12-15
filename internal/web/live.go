@@ -98,24 +98,15 @@ func (s *Server) liveActCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"act": r.PathValue("act"), "state": "cancelled"})
 }
 
-// gated finds what a secret serves on the gate before a handler runs: the
-// request an agent works under it, or the live session it opened.
-func (s *Server) gated(run func(http.ResponseWriter, *http.Request, *store.Request), live func(http.ResponseWriter, *http.Request, *store.LiveSession)) http.HandlerFunc {
+// liveGated finds the live session a secret names before the handler
+// runs (ORC-0063).
+func (s *Server) liveGated(live func(http.ResponseWriter, *http.Request, *store.LiveSession)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		req, err := s.desk.ByHandle(r.Context(), secret)
-		if err == nil {
-			run(w, r, req)
-			return
-		}
-		if !errors.Is(err, desk.ErrNoHandle) {
-			s.fail(w, r, err)
-			return
-		}
 		ls, err := s.desk.LiveBySecret(r.Context(), secret)
 		if errors.Is(err, desk.ErrNoLive) {
 			s.log.WarnContext(r.Context(), "handle refused", "route", r.Pattern)
-			writeError(w, http.StatusUnauthorized, "no request is being worked, and no live session is open, under this secret")
+			writeError(w, http.StatusUnauthorized, "no live session is open under this secret")
 			return
 		}
 		if err != nil {

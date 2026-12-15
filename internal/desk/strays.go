@@ -8,8 +8,8 @@ import (
 // A sandbox outlives its session only when the Graft that held it stopped
 // before the session did: a rollout, a crash, a lost lead. Nothing then
 // hands it work, and only the end of its life would end it. The leading
-// Graft ends each one that no session of its own holds and no waiting run
-// keeps, once it has stood past the idle limit (GRF-1004).
+// Graft ends each one that no session of its own holds, once it has stood
+// past the idle limit (GRF-1004).
 
 // Standing is a sandbox Graft asked for that still stands: its id at the
 // sandbox service, and when it was asked for.
@@ -43,17 +43,12 @@ func (d *Desk) keepSpares(ctx context.Context) {
 const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
 
 // held are the sandboxes this Graft's sessions hold now, by their id at the
-// sandbox service: each request's open box, a template test's, and each
-// seat's computer.
+// sandbox service: a template test's, each seat's computer, and each
+// conversation's.
 func (d *Desk) held() map[string]bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := map[string]bool{}
-	for _, box := range d.open {
-		if box.Run != "" {
-			out[box.Run] = true
-		}
-	}
 	for id := range d.loose {
 		out[id] = true
 	}
@@ -80,8 +75,7 @@ func (d *Desk) letGoLoose(id string) {
 }
 
 // EndStrays ends every sandbox Graft asked for that nothing holds: no
-// session of this Graft, and no waiting run that keeps it suspended
-// (GRF-1002). One younger than the idle limit is left, since a session may
+// conversation, seat, or template test of this Graft. One younger than the idle limit is left, since a session may
 // still be opening it. It answers how many it ended.
 func (d *Desk) EndStrays(ctx context.Context) int {
 	s, ok := d.boxes.(Strays)
@@ -105,16 +99,11 @@ func (d *Desk) EndStrays(ctx context.Context) int {
 	if len(standing) == 0 {
 		return 0
 	}
-	kept, err := d.store.KeptSandboxes(ctx)
-	if err != nil {
-		d.log.Warn("kept sandboxes not read; ending none this pass", "error", err)
-		return 0
-	}
 	held := d.held()
 	before := d.now().Add(-d.cfg.SandboxIdle)
 	ended := 0
 	for _, sb := range standing {
-		if held[sb.ID] || kept[sb.ID] || sb.Asked.After(before) {
+		if held[sb.ID] || sb.Asked.After(before) {
 			continue
 		}
 		if err := s.EndStray(ctx, sb.ID, strayWhy); err != nil {

@@ -16,7 +16,7 @@ import (
 )
 
 // Every agent conversation is one kind of thing (ORC-0077 points 1 and 2):
-// a run on an item, a job, and a Sprout chat each start from a template,
+// a person's conversation, a job, and a Sprout chat each start from a template,
 // in a sandbox of their own, through startConversation. The agent runs
 // inside it with a shell and files; no two conversations share a process
 // or a disk.

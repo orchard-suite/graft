@@ -72,7 +72,7 @@ func (d *Desk) RunSeat(ctx context.Context, seat string, l claude.Launch, in io.
 			d.log.Warn("a seat's usage was not forgotten", "seat", seat, "error", err)
 		}
 	}()
-	if err := d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens); err != nil {
+	if err := d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens); err != nil {
 		return -1, err
 	}
 	// Graft holds the process to the seat's budget: its money at the gate,

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -45,22 +44,18 @@ type Config struct {
 	// Program is the program file, read once at start.
 	Program *program.Program
 
-	// Listen is the page's port, behind the front door. APIListen is the
-	// token port, for intake apps. HandleListen is the loopback port the
-	// agent's CLI calls, and HandleURL is how the CLI reaches it.
+	// Listen is the page's port, behind the front door. HandleListen is
+	// the port a sandbox's calls reach the gate on, and HandleURL is how
+	// they reach it.
 	Listen       string
-	APIListen    string
 	HandleListen string
 	HandleURL    string
 	// AuthMode says how the page's person is known.
 	AuthMode auth.Mode
-	// IntakeTokenDir holds one file per intake app, named for the app,
-	// whose content is the app's token. Empty serves no token port.
-	IntakeTokenDir string
-	// EventsListen is the events port, where the estate's broker delivers
-	// the events Graft hears (GRF-5010). EventsTokenDir holds one file per
-	// sender, named for it, whose content is the bearer token it sends.
-	// Empty serves no events port.
+	// EventsListen is the events port, where the Vantage hub asks whether
+	// Graft holds a person's grant and opens live sessions. EventsTokenDir
+	// holds one file per sender, named for it, whose content is the bearer
+	// token it sends. Empty serves no events port.
 	EventsListen   string
 	EventsTokenDir string
 	// LiveSender names the one sender on the events port that may open,
@@ -99,12 +94,9 @@ type Config struct {
 	DatabaseURL  string
 	DatabaseAuth string
 
-	// DataDir is where a Graft before Postgres kept its SQLite file, its
-	// files, and its logs; the mover reads it once. RepoDir holds the runner's
-	// own clones, the only place it runs git. WorkDir is the agent's: the
-	// runner reaches it only through the workspace at WorkspaceURL.
+	// DataDir holds the shared engine's own files. WorkDir is the agent's:
+	// the runner reaches it only through the workspace at WorkspaceURL.
 	DataDir string
-	RepoDir string
 	// EngineSocket is where the agents' engine answers, in the shared
 	// kind: its container's socket. Unset, as on a laptop, the engine runs
 	// in Graft's own process.
@@ -145,16 +137,6 @@ type Config struct {
 	// SandboxScratchImage is the image a seat's computer starts from, such
 	// as Graft's lean runtime base (ORC-0075); empty is SandboxImage.
 	SandboxScratchImage string
-	// SandboxWarmTemplate is the SandboxTemplate a repository's warm
-	// build runs in: the one sandbox that mounts the warm archives to
-	// write (GRF-1006).
-	SandboxWarmTemplate string
-	// WarmDir is where the warm archives sit inside every sandbox; empty
-	// makes no warm build. WarmKeep is how many each repository keeps, and
-	// WarmLimit how long one warm build may run.
-	WarmDir   string
-	WarmKeep  int
-	WarmLimit time.Duration
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -188,24 +170,6 @@ type Config struct {
 	SealKeyFile string
 	SealKeyURL  string
 
-	ScreenModel        string
-	InvestigateModel   string
-	BuildModel         string
-	InvestigateTurns   int
-	BuildTurns         int
-	InvestigateTimeout time.Duration
-	BuildTimeout       time.Duration
-	// RunCeiling is the longest a person may give one agent run, all its
-	// time added up (GRF-6011 point 5).
-	RunCeiling time.Duration
-	// QuietAfter is how long a run may go with no event and almost no CPU
-	// before it is quiet (GRF-6011 point 4).
-	QuietAfter time.Duration
-	// BuildRounds is how many times a build may go back to its agent.
-	BuildRounds int
-	// PipelineWait is how long a landed commit's pipeline may take.
-	PipelineWait time.Duration
-
 	// OrreryURL is the catalog hub's machine port. OrreryToken is a machine
 	// access token that asks, lends, reports, and reads targets.
 	// OrreryPushToken is a source token that declares actions and writes
@@ -221,15 +185,13 @@ type Config struct {
 	// (GRF-5007).
 	VantageURL   string
 	VantageToken string
-	// AgentTokenDir holds one file for each agent template run on items,
-	// and for each workspace job with a hub tool, named for it, holding an
-	// automation token that signs in the template's own agent: pinned to
-	// its workspace for a template run on items (GRF-5009), made with
-	// `workspace: installs` for a job (GRF-5012). Required when the program
-	// names such a template.
+	// AgentTokenDir holds one file for each job with a hub tool, named for
+	// it, holding an automation token made with `workspace: installs` that
+	// signs in the template's own agent (GRF-5012). Required when the
+	// program names such a job.
 	AgentTokenDir string
 	// DispatchURL is the incident desk's API port and DispatchToken a token
-	// it issued. Either empty, Graft checks no incident and tells nobody.
+	// it issued, for Graft's heartbeat there. Either empty, it beats none.
 	DispatchURL   string
 	DispatchToken string
 
@@ -237,11 +199,6 @@ type Config struct {
 	// Graft. Either empty, no event is posted.
 	AnnalsURL   string
 	AnnalsToken string
-
-	// OTLPEndpoint is the OTLP/HTTP receiver the requests' metrics go to;
-	// empty sends none. MetricsEvery is how often.
-	OTLPEndpoint string
-	MetricsEvery time.Duration
 
 	// FaroURL and FaroKey are where the page's browser telemetry is
 	// relayed, and its key; either empty, each batch is taken and dropped.
@@ -252,14 +209,28 @@ type Config struct {
 	PublicURL string
 }
 
+// gone are the settings of the request desk Graft no longer runs
+// (ORC-0077 point 7). One still set is refused, so an estate drops it.
+var gone = []string{
+	"GRAFT_API_LISTEN", "GRAFT_INTAKE_TOKEN_DIR",
+	"GRAFT_SCREEN_MODEL", "GRAFT_INVESTIGATE_MODEL", "GRAFT_BUILD_MODEL",
+	"GRAFT_INVESTIGATE_TURNS", "GRAFT_BUILD_TURNS", "GRAFT_INVESTIGATE_TIMEOUT", "GRAFT_BUILD_TIMEOUT", "GRAFT_BUILD_ROUNDS",
+	"GRAFT_RUN_CEILING", "GRAFT_QUIET_AFTER", "GRAFT_PIPELINE_WAIT",
+	"GRAFT_REPO_DIR", "GRAFT_WARM_DIR", "GRAFT_WARM_KEEP", "GRAFT_WARM_LIMIT", "GRAFT_SANDBOX_WARM_TEMPLATE",
+	"GRAFT_OTLP_ENDPOINT", "GRAFT_METRICS_EVERY",
+}
+
 // FromEnv reads every setting and the program file. It fails on anything
 // Graft cannot work without, so a half-configured Graft never starts.
 func FromEnv() (Config, error) {
+	for _, name := range gone {
+		if os.Getenv(name) != "" {
+			return Config{}, fmt.Errorf("%s is gone: Graft hosts conversations and runs no request desk (ORC-0077 point 7); drop it", name)
+		}
+	}
 	c := Config{
 		Listen:                 env("GRAFT_LISTEN", ":8080"),
-		APIListen:              env("GRAFT_API_LISTEN", ":8081"),
 		HandleListen:           env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
-		IntakeTokenDir:         os.Getenv("GRAFT_INTAKE_TOKEN_DIR"),
 		EventsListen:           env("GRAFT_EVENTS_LISTEN", ":8083"),
 		EventsTokenDir:         os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
 		LiveSender:             os.Getenv("GRAFT_LIVE_SENDER"),
@@ -272,7 +243,6 @@ func FromEnv() (Config, error) {
 		DatabaseAuth:           env("GRAFT_DATABASE_AUTH", DatabasePassword),
 		DataDir:                env("GRAFT_DATA_DIR", "data"),
 		EngineSocket:           os.Getenv("GRAFT_ENGINE_SOCKET"),
-		RepoDir:                env("GRAFT_REPO_DIR", "repos"),
 		WorkDir:                env("GRAFT_WORK_DIR", "work"),
 		WorkspaceURL:           env("GRAFT_WORKSPACE_URL", "http://127.0.0.1:8090"),
 		Sandbox:                env("GRAFT_SANDBOX", SandboxShared),
@@ -282,8 +252,6 @@ func FromEnv() (Config, error) {
 		SandboxImage:           os.Getenv("GRAFT_SANDBOX_IMAGE"),
 		SandboxScratchTemplate: os.Getenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE"),
 		SandboxScratchImage:    os.Getenv("GRAFT_SANDBOX_SCRATCH_IMAGE"),
-		SandboxWarmTemplate:    os.Getenv("GRAFT_SANDBOX_WARM_TEMPLATE"),
-		WarmDir:                os.Getenv("GRAFT_WARM_DIR"),
 		GitHubAppID:            os.Getenv("GRAFT_GITHUB_APP_ID"),
 		GitHubAppKeyFile:       os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
 		ForgeTokenFile:         os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
@@ -300,9 +268,6 @@ func FromEnv() (Config, error) {
 		Seal:                   os.Getenv("GRAFT_SEAL"),
 		SealKeyFile:            os.Getenv("GRAFT_SEAL_KEY_FILE"),
 		SealKeyURL:             os.Getenv("GRAFT_SEAL_KEY_URL"),
-		ScreenModel:            env("GRAFT_SCREEN_MODEL", "claude-haiku-5-5"),
-		InvestigateModel:       env("GRAFT_INVESTIGATE_MODEL", "claude-sonnet-5-5"),
-		BuildModel:             env("GRAFT_BUILD_MODEL", "claude-sonnet-5-5"),
 		OrreryURL:              strings.TrimRight(os.Getenv("GRAFT_ORRERY_URL"), "/"),
 		OrreryToken:            os.Getenv("GRAFT_ORRERY_TOKEN"),
 		OrreryPushToken:        os.Getenv("ORRERY_PUSH_TOKEN"),
@@ -314,7 +279,6 @@ func FromEnv() (Config, error) {
 		DispatchToken:          os.Getenv("GRAFT_DISPATCH_TOKEN"),
 		AnnalsURL:              os.Getenv("GRAFT_ANNALS_URL"),
 		AnnalsToken:            os.Getenv("GRAFT_ANNALS_TOKEN"),
-		OTLPEndpoint:           os.Getenv("GRAFT_OTLP_ENDPOINT"),
 		FaroURL:                os.Getenv("FARO_URL"),
 		FaroKey:                os.Getenv("FARO_API_KEY"),
 		PublicURL:              strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
@@ -323,39 +287,6 @@ func FromEnv() (Config, error) {
 	c.ConsentReturn = origins(os.Getenv("GRAFT_CONSENT_RETURN"), c.VantageURL)
 	var err error
 	if c.AuthMode, err = auth.ParseMode(os.Getenv("GRAFT_AUTH_MODE")); err != nil {
-		return c, err
-	}
-	if c.InvestigateTimeout, err = durationEnv("GRAFT_INVESTIGATE_TIMEOUT", 45*time.Minute); err != nil {
-		return c, err
-	}
-	if c.BuildTimeout, err = durationEnv("GRAFT_BUILD_TIMEOUT", 2*time.Hour); err != nil {
-		return c, err
-	}
-	if c.RunCeiling, err = durationEnv("GRAFT_RUN_CEILING", 4*time.Hour); err != nil {
-		return c, err
-	}
-	if c.QuietAfter, err = durationEnv("GRAFT_QUIET_AFTER", 10*time.Minute); err != nil {
-		return c, err
-	}
-	if c.WarmKeep, err = intEnv("GRAFT_WARM_KEEP", 3); err != nil {
-		return c, err
-	}
-	if c.WarmLimit, err = durationEnv("GRAFT_WARM_LIMIT", 90*time.Minute); err != nil {
-		return c, err
-	}
-	if c.PipelineWait, err = durationEnv("GRAFT_PIPELINE_WAIT", 30*time.Minute); err != nil {
-		return c, err
-	}
-	if c.MetricsEvery, err = durationEnv("GRAFT_METRICS_EVERY", 30*time.Second); err != nil {
-		return c, err
-	}
-	if c.InvestigateTurns, err = intEnv("GRAFT_INVESTIGATE_TURNS", 150); err != nil {
-		return c, err
-	}
-	if c.BuildTurns, err = intEnv("GRAFT_BUILD_TURNS", 400); err != nil {
-		return c, err
-	}
-	if c.BuildRounds, err = intEnv("GRAFT_BUILD_ROUNDS", 3); err != nil {
 		return c, err
 	}
 	if c.SeatSlots, err = intEnv("GRAFT_SEAT_SLOTS", 4); err != nil {
@@ -404,11 +335,6 @@ func (c Config) check() error {
 		return fmt.Errorf("GRAFT_DATABASE_AUTH %q: want %s or %s", c.DatabaseAuth, DatabasePassword, DatabaseAzure)
 	}
 	need("GRAFT_MODEL_KEY_FILE", c.ModelKeyFile)
-	for name, model := range map[string]string{"GRAFT_SCREEN_MODEL": c.ScreenModel, "GRAFT_INVESTIGATE_MODEL": c.InvestigateModel, "GRAFT_BUILD_MODEL": c.BuildModel} {
-		if err := program.ClaudeModel(model); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-	}
 	if c.ModelKeyHeader != "x-api-key" && c.ModelKeyHeader != "authorization" {
 		return fmt.Errorf("GRAFT_MODEL_KEY_HEADER %q: want x-api-key or authorization", c.ModelKeyHeader)
 	}
@@ -441,20 +367,21 @@ func (c Config) check() error {
 	need("ORRERY_PUSH_TOKEN", c.OrreryPushToken)
 	need("GRAFT_VANTAGE_URL", c.VantageURL)
 	need("GRAFT_VANTAGE_TOKEN", c.VantageToken)
-	items, jobs, lives := false, false, false
+	doors, jobs, lives := false, false, false
 	for _, t := range c.Program.Agents {
 		if t.Live() {
 			lives = true
 			continue
 		}
-		// A workspace job that calls the hub signs in as its own agent too.
-		items, jobs = items || !t.Job() || t.HubTools(), jobs || t.Job()
+		// A job that calls the hub signs in as its own agent.
+		doors, jobs = doors || (t.Job() && t.HubTools()), jobs || t.Job()
 	}
-	if items {
+	if doors {
 		need("GRAFT_VANTAGE_AGENT_TOKEN_DIR", c.AgentTokenDir)
 	}
 	if jobs {
-		// A job runs only when the broker's fired event reaches Graft.
+		// The hub asks on the events port whether Graft holds a job's
+		// person's grant (GRF-5013).
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
 	}
 	if c.SeatTemplate != "" {
@@ -492,26 +419,11 @@ func (c Config) check() error {
 	case !app && c.ForgeTokenFile == "":
 		missing = append(missing, "GRAFT_FORGE_TOKEN_FILE (or GRAFT_GITHUB_APP_ID and GRAFT_GITHUB_APP_KEY_FILE)")
 	}
-	if c.Program.Hours.Schedule != "" && (c.DispatchURL == "" || c.DispatchToken == "") {
-		return fmt.Errorf("hours.schedule names an on-call schedule, so GRAFT_DISPATCH_URL and GRAFT_DISPATCH_TOKEN are required")
-	}
 	if c.SandboxScratchTemplate != "" && (c.Sandbox != SandboxAgent || c.SeatEngine == "") {
 		return fmt.Errorf("GRAFT_SANDBOX_SCRATCH_TEMPLATE gives Sprout's seats a computer: it needs GRAFT_SANDBOX=%s and GRAFT_SEAT_ENGINE", SandboxAgent)
 	}
 	if c.SandboxSpares < 0 || (c.SandboxSpares > 0 && c.Sandbox != SandboxAgent) {
 		return fmt.Errorf("GRAFT_SANDBOX_SPARES %d keeps sandboxes ready: it needs GRAFT_SANDBOX=%s and a number from 0", c.SandboxSpares, SandboxAgent)
-	}
-	if c.WarmDir != "" && !path.IsAbs(c.WarmDir) {
-		return fmt.Errorf("GRAFT_WARM_DIR %q: want an absolute path", c.WarmDir)
-	}
-	if c.WarmDir != "" && c.WarmKeep < 1 {
-		return fmt.Errorf("GRAFT_WARM_KEEP %d: keep at least one warm build", c.WarmKeep)
-	}
-	if c.WarmDir != "" && c.Sandbox == SandboxKubernetes {
-		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds, which need GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxShared)
-	}
-	if c.WarmDir != "" && c.Sandbox == SandboxAgent && c.SandboxWarmTemplate == "" {
-		return fmt.Errorf("GRAFT_WARM_DIR makes warm builds: GRAFT_SANDBOX_WARM_TEMPLATE names the one template that may write them")
 	}
 	switch c.Sandbox {
 	case SandboxShared:

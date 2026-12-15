@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +19,6 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
-	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -110,7 +108,7 @@ func driveCall(t *testing.T, d *drive) func(inputs map[string]any) (*ToolResult,
 	fx, _ := workFixture(t, true)
 	srv := httptest.NewTLSServer(d)
 	t.Cleanup(srv.Close)
-	src := strings.Replace(briefWriter, "tools:\n", "identity: agent-writer\ntools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [PUT /v1.0/me/drive/items/*/content], description: Your files. }\n", 1)
+	src := strings.Replace(briefWriter, "tools:\n", "tools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [PUT /v1.0/me/drive/items/*/content], description: Your files., serve: { url: FILES_URL } }\n", 1)
 	tmpl, err := program.ParseTemplate([]byte(src))
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +131,7 @@ func driveCall(t *testing.T, d *drive) func(inputs map[string]any) (*ToolResult,
 	}
 	return func(inputs map[string]any) (*ToolResult, string) {
 		t.Helper()
-		res, why, err := fx.d.callAsPerson(ctx, &store.Request{ID: "r1", Person: "lead@example.com"}, tmpl, tmpl.Tool("files"), inputs)
+		res, why, err := fx.d.callProduct(ctx, "lead@example.com", tmpl, tmpl.Tool("files"), inputs, func(*http.Request) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,9 +265,5 @@ func TestAToolWhoseAnswerIsTheHubsAloneIsOfferedToNoAgentAndTheHubCallsIt(t *tes
 	res := fx.calls(out.Secret, "files.preview", map[string]any{"method": "POST", "path": "/v1.0/me/drive/items/F1/preview"})
 	if res.State != "succeeded" || len(p.calls) != 1 || !strings.HasPrefix(p.calls[0], "POST /v1.0/me/drive/items/F1/preview") {
 		t.Fatalf("the hub's call: %+v %v", res, p.calls)
-	}
-	// No run's agent may call it either.
-	if _, err := fx.d.callTemplateTool(context.Background(), &store.Request{ID: "r1", Person: "user@example.com"}, tmpl, "preview", nil); !errors.Is(err, ErrNoTool) {
-		t.Fatalf("a run's call: %v", err)
 	}
 }
