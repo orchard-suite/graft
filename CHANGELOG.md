@@ -1,5 +1,15 @@
 # Changelog
 
+## [19.0.0](https://github.com/orchard-suite/graft/compare/v18.16.1...v19.0.0) (2026-12-15)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** start sandboxes without the catalog ([a1ba0df](https://github.com/orchard-suite/graft/commit/a1ba0dfd6ba4f8c7935383a9e3856669ba2315af))
+
+### Features
+
+* **graft:** start sandboxes without the catalog ([a1ba0df](https://github.com/orchard-suite/graft/commit/a1ba0dfd6ba4f8c7935383a9e3856669ba2315af))
+
 ## [18.16.1](https://github.com/orchard-suite/graft/compare/v18.16.0...v18.16.1) (2026-12-15)
 
 ### Bug Fixes
