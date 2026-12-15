@@ -1277,6 +1277,7 @@ approvers let in (GRF-2008).
 | `GRAFT_SANDBOX_TEMPLATE` | `graft` | With `agent-sandbox`: the estate's SandboxTemplate Graft's own sessions start from; an agent template's is `<this>-<discipline>`, or the one it names in `sandbox` (GRF-6010) |
 | `GRAFT_SANDBOX_IMAGE` | | With `agent-sandbox`: the image Graft's own sessions' engine starts from. Unset, the SandboxTemplate's own |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `agent-sandbox`: the longest one of Graft's own sessions' sandboxes may live; the cluster deletes it then |
+| `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes of the estate's own template and image the leader keeps standing ready (GRF-1008). A start of that template, such as a shared host's conversation, takes one with no pod start, and a new one is made in its place. Each spare holds its pod's requests all the time |
 | `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `agent-sandbox` and `GRAFT_SEAT_ENGINE`: the SandboxTemplate a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
 | `GRAFT_SANDBOX_SCRATCH_IMAGE` | `GRAFT_SANDBOX_IMAGE` | With a scratch template: the image a seat's computer starts from, such as Graft's lean runtime base, `ghcr.io/orchard-suite/graft-runtime` (ORC-0075) |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |

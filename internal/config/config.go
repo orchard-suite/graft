@@ -135,6 +135,9 @@ type Config struct {
 	SandboxTemplate string
 	SandboxImage    string
 	SandboxLives    time.Duration
+	// SandboxSpares is how many sandboxes of the estate's own template and
+	// image wait ready for a start to take (GRF-1008); zero keeps none.
+	SandboxSpares int
 	// SandboxScratchTemplate is the SandboxTemplate a Sprout seat's
 	// computer starts from: no network, no engine, no secret (GRF-1004).
 	// Empty gives seats no computer.
@@ -364,6 +367,9 @@ func FromEnv() (Config, error) {
 	if c.SandboxStartWait, err = durationEnv("GRAFT_SANDBOX_START_WAIT", 5*time.Minute); err != nil {
 		return c, err
 	}
+	if c.SandboxSpares, err = intEnv("GRAFT_SANDBOX_SPARES", 0); err != nil {
+		return c, err
+	}
 	if c.SandboxLives, err = durationEnv("GRAFT_SANDBOX_LIVES", 24*time.Hour); err != nil {
 		return c, err
 	}
@@ -491,6 +497,9 @@ func (c Config) check() error {
 	}
 	if c.SandboxScratchTemplate != "" && (c.Sandbox != SandboxAgent || c.SeatEngine == "") {
 		return fmt.Errorf("GRAFT_SANDBOX_SCRATCH_TEMPLATE gives Sprout's seats a computer: it needs GRAFT_SANDBOX=%s and GRAFT_SEAT_ENGINE", SandboxAgent)
+	}
+	if c.SandboxSpares < 0 || (c.SandboxSpares > 0 && c.Sandbox != SandboxAgent) {
+		return fmt.Errorf("GRAFT_SANDBOX_SPARES %d keeps sandboxes ready: it needs GRAFT_SANDBOX=%s and a number from 0", c.SandboxSpares, SandboxAgent)
 	}
 	if c.WarmDir != "" && !path.IsAbs(c.WarmDir) {
 		return fmt.Errorf("GRAFT_WARM_DIR %q: want an absolute path", c.WarmDir)

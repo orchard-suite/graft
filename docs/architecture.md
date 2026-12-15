@@ -582,6 +582,14 @@ was open here as gone.
   the hub names, while the hub still runs it here, with budget left. The
   sandbox gets a secret of its own, held at the gate to what its person
   may still spend; a sandbox that cannot open is the refusal `failed`.
+- **Spares.** With `GRAFT_SANDBOX_SPARES`, the leader keeps that many
+  sandboxes of the estate's own template and image standing ready
+  (GRF-1008, `sandbox/spares.go`), marked as spares on the Sandbox
+  itself. A start takes a ready one in one change that names its
+  version, so two starts never take the same one, and makes a spare in
+  its place. A spare holds no token and no secret until it is taken, the
+  stray sweep passes over it, and one made with an older image is ended
+  and made again.
 - **The runner inside.** The image is the estate's own, never a
   template's, so the engine is always the same Graft as the line: a
   template's image can lag behind, and its engine would not run the

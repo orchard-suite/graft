@@ -242,7 +242,7 @@ func serve(log *slog.Logger) error {
 			return err
 		}
 		boxes = &sandbox.AgentSandbox{Cluster: cluster, Prog: prog, Template: cfg.SandboxTemplate, Image: cfg.SandboxImage, Scratch: cfg.SandboxScratchTemplate, ScratchImage: cfg.SandboxScratchImage, Warm: cfg.SandboxWarmTemplate,
-			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Log: log}
+			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Spares: cfg.SandboxSpares, Log: log}
 	}
 	provider, sealer, err := gate(cfg)
 	if err != nil {
