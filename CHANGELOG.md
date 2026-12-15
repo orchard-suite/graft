@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.0.1](https://github.com/orchard-suite/graft/compare/v20.0.0...v20.0.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** drop the desk's last words ([ed37952](https://github.com/orchard-suite/graft/commit/ed37952a89814b39e5fb2a1708cf3fa504048558))
+
 ## [20.0.0](https://github.com/orchard-suite/graft/compare/v19.10.0...v20.0.0) (2026-12-15)
 
 ### ⚠ BREAKING CHANGES
