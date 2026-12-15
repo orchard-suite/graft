@@ -564,7 +564,7 @@ the suite every host passes.
 
 ## The shared host
 
-With `GRAFT_SHARED_TEMPLATE` set, Graft is its hub's shared host
+With `GRAFT_SHARED_HOST=true`, Graft is its hub's shared host
 (ORC-0077 point 4): the host every person's conversation runs on when
 no machine of theirs does. The leader holds one line to the hub, as the
 hub's own runtime: the hub's commands come down `GET
@@ -575,14 +575,17 @@ as the leader starts, so the hub takes every conversation it thought
 was open here as gone.
 
 - **One sandbox per conversation.** A start or a resume opens the
-  conversation's own sandbox from the template, through
+  conversation's own sandbox, on the estate's own sandbox image, through
   `startConversation`, the path every run opens through
   (`desk/shared.go`). Graft first reads the conversation back
   (`GET /api/v1/sprout/shared/{id}`): it opens one only for the person
   the hub names, while the hub still runs it here, with budget left. The
   sandbox gets a secret of its own, held at the gate to what its person
   may still spend; a sandbox that cannot open is the refusal `failed`.
-- **The runner inside.** The sandbox's engine runs the same runner a
+- **The runner inside.** The image is the estate's own, never a
+  template's, so the engine is always the same Graft as the line: a
+  template's image can lag behind, and its engine would not run the
+  runner Graft asks for. The sandbox's engine runs the same runner a
   person's machine runs (`runtime/claude/runner.go`, `POST /runner`),
   through the workspace's `/pipe` and `graft engine runner`: the first
   line names the person and the folder, the rest are the contract's

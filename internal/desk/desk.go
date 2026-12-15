@@ -106,7 +106,7 @@ type Deps struct {
 	// Seats is the engine Sprout's seats run on (ORC-0071); nil runs none.
 	Seats SeatEngine
 	// Line is the hub's shared line, which the shared host holds where
-	// GRAFT_SHARED_TEMPLATE names its template (ORC-0077 point 4).
+	// GRAFT_SHARED_HOST is set (ORC-0077 point 4).
 	Line SharedLine
 	Log  *slog.Logger
 }

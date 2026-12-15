@@ -10,15 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // The shared host (ORC-0077 point 4). Graft holds one line to its hub for
 // every person's conversation on the shared host, and runs each one in a
-// sandbox of its own, from the shared template (GRAFT_SHARED_TEMPLATE):
-// the same runner a person's machine runs, inside the sandbox's engine,
+// sandbox of its own (GRAFT_SHARED_HOST), on the estate's own sandbox
+// image, so the engine that runs it is always this Graft's: the same runner a person's machine runs, inside the sandbox's engine,
 // where Claude Code reaches the model only through the gate under the
 // conversation's own secret. A start or a resume opens the sandbox; the
 // session's end closes it, and with it everything the conversation kept.
@@ -68,7 +67,7 @@ type command struct {
 // once, as it starts: the hub then takes every conversation it thought was
 // open here as gone, which it is.
 func (d *Desk) HostShared(ctx context.Context) {
-	if d.line == nil || d.cfg.SharedTemplate == "" {
+	if d.line == nil || !d.cfg.SharedHost {
 		return
 	}
 	up := make(chan string, 4096)
@@ -273,13 +272,6 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 // openHosted reads the conversation back, and opens its sandbox, held to
 // its person's budget at the gate.
 func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner string) (string, error) {
-	t := d.prog.Template(d.cfg.SharedTemplate)
-	switch {
-	case t == nil:
-		return "", fmt.Errorf("the shared template %s is not in the program", d.cfg.SharedTemplate)
-	case t.Live() || t.Base:
-		return "", fmt.Errorf("the shared template %s has no agent of its own to run", d.cfg.SharedTemplate)
-	}
 	got, err := d.vantage.Shared(ctx, h.id)
 	switch {
 	case errors.Is(err, vantage.ErrNoShared):
@@ -297,7 +289,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
-	box, err := d.openSandbox(ctx, h.id, got.Person, secret, t)
+	box, err := d.openSandbox(ctx, h.id, got.Person, secret)
 	if err == nil {
 		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Budget.Tokens)
 		if err != nil {
@@ -311,15 +303,15 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	d.mu.Lock()
 	h.box = box
 	d.mu.Unlock()
-	d.log.Info("shared conversation started", "conversation", h.id, "template", t.Key(), "run", box.Run, "budget_usd", got.BudgetUSD)
+	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD)
 	return secret, nil
 }
 
 // openSandbox starts a conversation's sandbox under its session's secret,
 // bound to the sandbox's address, with an engine that runs the runner.
-func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, t *program.Template) (*Box, error) {
-	f := onTemplate(BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret}, t)
-	box, err := d.startConversation(ctx, f, t)
+func (d *Desk) openSandbox(ctx context.Context, id, person, secret string) (*Box, error) {
+	f := BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret}
+	box, err := d.startConversation(ctx, f, nil)
 	if err != nil {
 		return nil, err
 	}
