@@ -293,3 +293,38 @@ func TestTheRunnerNeedsItsPerson(t *testing.T) {
 		t.Fatal("a runner with no person started")
 	}
 }
+
+func TestASendTakenAgainBeginsNothing(t *testing.T) {
+	h, _ := scripted(t)
+	b := serve(t, h)
+	b.start("cnv_twice")
+	first := map[string]any{"do": "send", "conversation": "cnv_twice", "turn": "trn_1", "message": "msg_trn_1", "words": "Write the whole numbers from 1 to 400 in order, one on each line, and nothing else."}
+	if r := b.ask(first); r["ok"] != true {
+		t.Fatalf("the send was refused: %v", r)
+	}
+	b.event("cnv_twice", "turn.started", nil)
+	// The hub did not hear the answer and sends it again while the turn runs: taken, not busy.
+	if r := b.ask(first); r["ok"] != true {
+		t.Fatalf("the same send, while its turn runs, answered %v", r)
+	}
+	b.event("cnv_twice", "turn.ended", nil)
+	// And again after the turn ended.
+	if r := b.ask(first); r["ok"] != true {
+		t.Fatalf("the same send, after its turn ended, answered %v", r)
+	}
+	if r := b.send("cnv_twice", "trn_2", "Reply with exactly this one word and nothing else: ONCE"); r["ok"] != true {
+		t.Fatalf("the next send was refused: %v", r)
+	}
+	b.event("cnv_twice", "turn.ended", func(e map[string]any) bool { return e["turn"] == "trn_2" })
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	began := 0
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && e["kind"] == "turn.started" && e["turn"] == "trn_1" {
+			began++
+		}
+	}
+	if began != 1 {
+		t.Fatalf("the turn began %d times, want once", began)
+	}
+}

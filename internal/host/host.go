@@ -83,6 +83,9 @@ type conversation struct {
 	// running is the turn under way.
 	sent, sentMessage string
 	running           string
+	// took holds the turns sent since the conversation was opened: one sent
+	// again begins nothing.
+	took map[string]bool
 	// done says a turn ended in this process: the session is the agent's to
 	// resume.
 	done bool
@@ -297,11 +300,20 @@ func (c *conversation) send(cmd Command) {
 		c.h.refuse(cmd.ID, NoConversation, "That conversation is not open on this host.")
 		return
 	}
+	if c.took[cmd.Turn] {
+		c.mu.Unlock()
+		c.h.write(reply{Re: cmd.ID, OK: true})
+		return
+	}
 	if c.busy() {
 		c.mu.Unlock()
 		c.h.refuse(cmd.ID, Busy, "A turn of this conversation runs already.")
 		return
 	}
+	if c.took == nil {
+		c.took = map[string]bool{}
+	}
+	c.took[cmd.Turn] = true
 	c.sent, c.sentMessage = cmd.Turn, cmd.Message
 	c.resting(false)
 	c.h.write(reply{Re: cmd.ID, OK: true})
