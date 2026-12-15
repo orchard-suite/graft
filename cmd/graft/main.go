@@ -260,7 +260,7 @@ func serve(log *slog.Logger) error {
 		log.Info("no seats' engine: Sprout runs no turn here", "reason", "GRAFT_SEAT_ENGINE unset")
 	}
 	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Agents: agents, Doors: doors, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h, Incidents: incidents,
-		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Seats: seats, Log: log})
+		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Seats: seats, Line: vt, Log: log})
 
 	if cfg.OTLPEndpoint == "" {
 		log.Info("request metrics off", "reason", "GRAFT_OTLP_ENDPOINT unset")

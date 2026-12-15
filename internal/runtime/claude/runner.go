@@ -1,0 +1,132 @@
+package claude
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/orchard-suite/graft/internal/host"
+	"github.com/orchard-suite/graft/internal/shell"
+)
+
+// On the shared host each conversation runs the runner a person's machine
+// runs (ORC-0077 point 3), in a sandbox of its own. The engine runs it
+// here, where Claude Code and the gate's address are, for as long as the
+// conversation is open: the first line names who it runs for, the rest is
+// the host contract's commands, and what comes back is the runner's
+// replies and events as they come. Claude Code reaches the model only
+// through the gate, under the sandbox's own secret.
+
+// RunnerStart names a conversation's runner.
+type RunnerStart struct {
+	// Person is who the conversation runs for, by sign-in address: the
+	// runner refuses any other.
+	Person string `json:"person"`
+	// Dir is the folder the agent works in: the sandbox's workspace.
+	Dir string `json:"dir"`
+	// IdleSeconds ends a session no turn ran in for this long; 0 never.
+	IdleSeconds int `json:"idleSeconds,omitempty"`
+}
+
+// Runner runs a conversation's runner on this engine, with the contract's
+// commands from in and its frames to out, until in ends.
+func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
+	if s.Person == "" || s.Dir == "" {
+		return ErrLaunch("a runner names its person and its folder")
+	}
+	h := &host.Host{
+		Person: s.Person,
+		Kept:   &host.Kept{Dir: filepath.Join(e.Dir, "runner")},
+		Idle:   time.Duration(s.IdleSeconds) * time.Second,
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir},
+	}
+	return h.Serve(in, out)
+}
+
+// runnerError is the trailer a runner's response ends with when the
+// runner stopped on an error.
+const runnerError = "Runner-Error"
+
+// serveRunner runs a conversation's runner: the request's first line is
+// its start, the rest of its body the contract's commands; the response is
+// its frames as they come.
+func serveRunner(w http.ResponseWriter, r *http.Request, e *Engine) {
+	rc := http.NewResponseController(w)
+	_ = rc.EnableFullDuplex()
+	body := bufio.NewReaderSize(r.Body, 64<<10)
+	head, err := body.ReadBytes('\n')
+	var s RunnerStart
+	if err == nil {
+		err = json.Unmarshal(head, &s)
+	}
+	if err != nil {
+		http.Error(w, "the first line is the runner's start", http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Trailer", runnerError)
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	_ = rc.Flush()
+	if err := e.Runner(r.Context(), s, body, flusher{w}); err != nil {
+		w.Header().Set(runnerError, firstLine(err.Error()))
+	}
+}
+
+// Runner runs a conversation's runner on the engine: in carries the
+// contract's commands and out takes its frames as they come.
+func (c *Client) Runner(ctx context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
+	head, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://engine/runner", io.MultiReader(bytes.NewReader(append(head, '\n')), in))
+	if err != nil {
+		return err
+	}
+	c.authorize(req)
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return fmt.Errorf("claude code: no engine for the runner: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return fmt.Errorf("claude code engine /runner: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+	}
+	if _, err := io.Copy(out, resp.Body); err != nil {
+		return err
+	}
+	if why := resp.Trailer.Get(runnerError); why != "" {
+		return errors.New(why)
+	}
+	return nil
+}
+
+// Runner runs a conversation's runner in this process's engine.
+func (l *Local) Runner(ctx context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
+	return l.Engine.Runner(ctx, s, in, out)
+}
+
+// Runner runs a conversation's runner on the sandbox's own engine, through
+// `graft engine runner`: the start is the first line of its input, the
+// rest the contract's commands, and its frames come back as they go.
+func (c *Remote) Runner(ctx context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
+	p, ok := c.In.(Pipes)
+	if !ok {
+		return errors.New("claude code: this sandbox's workspace cannot pipe a runner")
+	}
+	head, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	_, err = p.Pipe(ctx, shell.Cmd{Dir: c.Scratch, Args: []string{"graft", "engine", "runner"}}, io.MultiReader(bytes.NewReader(append(head, '\n')), in), out)
+	return err
+}

@@ -152,13 +152,19 @@ func (d *Desk) endConversation(c *conversation, box *Box, why string) {
 	d.log.Info("conversation sandbox ended", "conversation", c.id, "why", why, "run", box.Run)
 }
 
-// heldConversations are the sandboxes Sprout conversations hold now, by
+// heldConversations are the sandboxes Sprout conversations hold now, on
+// a seat or on the shared host, by
 // their id at the sandbox service, for the stray sweep. The caller holds
 // d.mu.
 func (d *Desk) heldConversations(out map[string]bool) {
 	for _, c := range d.conversations {
 		if c.box != nil && c.box.Run != "" {
 			out[c.box.Run] = true
+		}
+	}
+	for _, h := range d.hosted {
+		if h.box != nil && h.box.Run != "" {
+			out[h.box.Run] = true
 		}
 	}
 }

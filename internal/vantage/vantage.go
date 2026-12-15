@@ -102,6 +102,9 @@ type Tracker interface {
 	// Seat reads a Sprout seat back from the hub: who it acts for, and
 	// whether a turn of it runs now (ORC-0071).
 	Seat(ctx context.Context, id string) (Seat, error)
+	// Shared reads a conversation on the shared host back from the hub:
+	// who it runs for, and what its person may still spend (ORC-0077).
+	Shared(ctx context.Context, id string) (Shared, error)
 }
 
 // MaxOptions is the most answers a question offers.
