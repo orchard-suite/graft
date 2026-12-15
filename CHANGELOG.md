@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.7.0](https://github.com/orchard-suite/graft/compare/v19.6.1...v19.7.0) (2026-12-15)
+
+### Features
+
+* **graft:** run a job as a shared conversation A conversation the hub fired for an install's run now reads back the job it is. The gate lends its tools that job's authority, and each turn that ends is the run's entry in the catalog, where the hub meters the install. ([006c557](https://github.com/orchard-suite/graft/commit/006c557f63acc7df3b5ee01df68ddf4fc017f6e8))
+
 ## [19.6.1](https://github.com/orchard-suite/graft/compare/v19.6.0...v19.6.1) (2026-12-15)
 
 ### Bug Fixes
