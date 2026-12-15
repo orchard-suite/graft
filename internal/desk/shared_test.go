@@ -332,6 +332,13 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 			if got.Install != "ins-1" || got.RunID != "run-1" || got.JobPerson != "ana@example.com" || got.State != store.StateDone || got.Spend.AgentRuns != 1 {
 				t.Fatalf("the turn's catalog entry is not the job's run: %+v", got)
 			}
+			// A job never waits on a person: its sandbox rests soon after its turn, not after a chat's idle.
+			boxes.mu.Lock()
+			idle := boxes.runners[len(boxes.runners)-1].IdleSeconds
+			boxes.mu.Unlock()
+			if idle != int(jobRest/time.Second) || fx.d.cfg.SandboxIdle <= jobRest {
+				t.Fatalf("a job's sandbox rests after %ds with a chat's idle of %s; want %s", idle, fx.d.cfg.SandboxIdle, jobRest)
+			}
 			return
 		}
 		if time.Now().After(deadline) {

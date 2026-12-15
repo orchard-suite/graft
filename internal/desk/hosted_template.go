@@ -43,12 +43,22 @@ func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
 	return t, nil
 }
 
+// jobRest is how long a job's conversation stands with no turn before its
+// sandbox ends. A job never waits on a person (ORC-0077 point 12), so it
+// rests soon after its turn: long enough for the brief that follows its
+// start, and a message after it opens a fresh sandbox (point 9).
+const jobRest = time.Minute
+
 // runnerStart is what a shared conversation's runner starts with: its
 // person, its folder and state, its secret, and its template's model,
 // instructions, and served tools, after what its agent must hear of its
-// last sandbox.
-func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template) claude.RunnerStart {
-	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation)}
+// last sandbox. A job's rests after jobRest, a chat's after SandboxIdle.
+func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, job bool) claude.RunnerStart {
+	idle := d.cfg.SandboxIdle
+	if job {
+		idle = min(idle, jobRest)
+	}
+	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation)}
 	var signing [][2]string
 	if t != nil {
 		s.Model, s.Instructions, s.Env = t.Model, s.Instructions+templateInstructions(t), d.servedOn(t, secret)

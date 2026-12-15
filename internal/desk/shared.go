@@ -261,11 +261,15 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 		d.log.Info("shared conversation ended", "conversation", h.id, "run", h.box.Run)
 	}()
 	runner := h.box.RT.(ConversationRunner)
+	d.mu.Lock()
+	job := h.job != nil
+	d.mu.Unlock()
+	start := d.runnerStart(h.id, open.Person, secret, h.template, job)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
 	go func() {
-		err := runner.Runner(ctx, d.runnerStart(h.id, open.Person, secret, h.template), inR, outW)
+		err := runner.Runner(ctx, start, inR, outW)
 		_ = outW.CloseWithError(err)
 		ran <- err
 	}()
