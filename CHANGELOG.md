@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.0.2](https://github.com/orchard-suite/graft/compare/v20.0.1...v20.0.2) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** keep vetting when only the reach form moved ([9508449](https://github.com/orchard-suite/graft/commit/9508449e54e8a2f4165738d2f451d5b5c93eb164))
+
 ## [20.0.1](https://github.com/orchard-suite/graft/compare/v20.0.0...v20.0.1) (2026-12-15)
 
 ### Bug Fixes
