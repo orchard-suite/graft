@@ -280,3 +280,30 @@ func TestALongStepFitsTheHub(t *testing.T) {
 		}
 	}
 }
+
+// A run that ended while the hub was down reaches its item later: the hub
+// takes a run's events only while it is the item's newest, and without its
+// end the item shows it working for ever.
+func TestARunsEndTheHubMissedReachesItsItemLater(t *testing.T) {
+	fx := newFixtureOf(t, testProgram)
+	fx.rt.investigate = func(string, string) error { return errors.New("the engine went away") }
+	r := fx.work(fx.submit("user", "please add a second line to the orders file"))
+	ctx := context.Background()
+	key, n := fx.item(r).Key, len(r.Runs)+1
+	// The run started on its item, and the hub was down as it ended.
+	if err := fx.vantage.Report(ctx, key, runID(r.ID, n)+":started", vantage.RunEvent{Event: vantage.RunStarted, Run: runID(r.ID, n), Runtime: runtimeName}); err != nil {
+		t.Fatal(err)
+	}
+	at := fx.d.now().UTC()
+	if err := fx.st.PutRun(ctx, r.ID, &store.Run{N: n, Kind: store.RunInvestigate, Started: at, Ended: at, Outcome: store.RunDone, On: key,
+		Steps: []store.Step{{At: at, By: store.ByGraft, Kind: store.StepDid, Text: "Cloned main."}}}); err != nil {
+		t.Fatal(err)
+	}
+	fx.d.CatchUpRuns(ctx)
+	if end := endOf(t, fx, r, n); end.Outcome != vantage.OutcomeDone {
+		t.Fatalf("the run ends %+v", end)
+	}
+	if text := vantage.RunText(fx.vantage.RunsOf(key, runID(r.ID, n))); !strings.Contains(text, "Cloned main.") {
+		t.Errorf("the run's step did not reach its item:\n%s", text)
+	}
+}

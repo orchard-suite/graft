@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,6 +37,11 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 	tr := d.trackerOf(lv.template)
 	id := runID(lv.request, lv.run.N)
 	if lv.run.On == "" {
+		// The hub takes a run's events only while it is the item's newest:
+		// an earlier run's end goes first, or it never can.
+		if r, err := d.store.Get(ctx, lv.request); err != nil || !d.catchUp(ctx, r, lv.run.N) {
+			return false
+		}
 		if err := tr.Report(ctx, key, id+":started", d.startOf(lv)); err != nil {
 			d.log.Warn("run's start not reported on its item", "request", lv.request, "run", lv.run.N, "item", key, "error", err)
 			return false
@@ -71,12 +77,59 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 	return true
 }
 
-// refused says the hub turned an event down for its shape: sent again as it
-// is, it is turned down again, so it must not hold back the run's later
-// events.
+// refused says the hub turned an event down for its shape, or for a run
+// that is no longer the item's newest: sent again as it is, it is turned
+// down again, so it must not hold back the run's later events.
 func refused(err error) bool {
 	var e *vantage.Error
-	return errors.As(err, &e) && (e.Status == http.StatusBadRequest || e.Status == http.StatusUnprocessableEntity)
+	return errors.As(err, &e) && (e.Status == http.StatusBadRequest || e.Status == http.StatusConflict || e.Status == http.StatusUnprocessableEntity)
+}
+
+// owedFor is how far back Graft looks for a run whose end never reached
+// its item.
+const owedFor = 7 * 24 * time.Hour
+
+// CatchUpRuns sends each item the end of a run that ended without it: the
+// hub was down as it ended, or Graft stopped. Without it the item shows the
+// run working for ever.
+func (d *Desk) CatchUpRuns(ctx context.Context) {
+	ids, err := d.store.RunsOwed(ctx, d.now().Add(-owedFor))
+	if err != nil {
+		d.log.Warn("runs owed to their items not read", "error", err)
+		return
+	}
+	for _, id := range ids {
+		if r, err := d.store.Get(ctx, id); err != nil {
+			d.log.Warn("request of a run owed to its item not read", "request", id, "error", err)
+		} else {
+			d.catchUp(ctx, r, math.MaxInt)
+		}
+	}
+}
+
+// catchUp sends the item of each ended run numbered under before what it
+// lacks of it, oldest first, and says whether every one is there now.
+func (d *Desk) catchUp(ctx context.Context, r *store.Request, before int) bool {
+	runs, err := d.store.Runs(ctx, r.ID)
+	if err != nil {
+		d.log.Warn("runs owed to their item not read", "request", r.ID, "error", err)
+		return false
+	}
+	for _, run := range runs {
+		if run.N >= before || !run.Owed() {
+			continue
+		}
+		lv := &live{request: r.ID, repo: r.Repo, template: templateOf(r), lane: r.Lane, run: run, ticket: &store.Ticket{Item: run.On}}
+		d.runEnd(r, lv)
+		lv.mu.Lock()
+		ok := d.reportLive(ctx, lv)
+		d.keepRun(ctx, lv)
+		lv.mu.Unlock()
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // fitEnd keeps a run's end within what the hub takes: a summary longer than

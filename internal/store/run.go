@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -234,6 +235,34 @@ func (r *Run) Link() RunLink {
 
 // Open says the run has not ended.
 func (r *Run) Open() bool { return r.Ended.IsZero() }
+
+// Owed says the run ended on an item that does not hold its end yet.
+func (r *Run) Owed() bool { return r.On != "" && !r.Open() && !r.Reported }
+
+// RunsOwed names the requests changed since then that hold a run owed to
+// its item, oldest change first.
+func (s *Store) RunsOwed(ctx context.Context, since time.Time) ([]string, error) {
+	rows, err := s.query(ctx, `SELECT r.request, r.doc FROM runs r JOIN requests q ON q.id = r.request WHERE q.updated_at >= $1 ORDER BY q.updated_at, r.request, r.n`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var request, raw string
+		if err := rows.Scan(&request, &raw); err != nil {
+			return nil, err
+		}
+		var r Run
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			return nil, err
+		}
+		if r.Owed() && !slices.Contains(out, request) {
+			out = append(out, request)
+		}
+	}
+	return out, rows.Err()
+}
 
 // PutRun keeps a run as it stands now.
 func (s *Store) PutRun(ctx context.Context, request string, r *Run) error {
