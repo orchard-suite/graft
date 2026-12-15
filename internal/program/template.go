@@ -270,6 +270,13 @@ func reserved(name string) bool {
 	return false
 }
 
+// Hosted says the shared host runs the template's job as a conversation
+// (ORC-0077 point 1): it has an agent, and every tool it has is served,
+// since a conversation reaches its tools only as served ones.
+func (t *Template) Hosted() bool {
+	return !t.Live() && len(t.Served()) == len(t.Tools)
+}
+
 // Served are the template's tools a plain client in the sandbox reaches.
 func (t *Template) Served() []TemplateTool {
 	var out []TemplateTool

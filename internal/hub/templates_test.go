@@ -47,7 +47,7 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
 	fields, _ := put["fields"].(map[string]any)
 	if put["vet"] != true || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
-		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet run" || fields["runs"] != "item" {
+		fields["tools"] != "send-mail: machine, every act waits for a person" || fields["tested"] != "not yet run" || fields["runs"] != "item" || fields["hosted"] != false {
 		t.Fatalf("the entry: %v", put)
 	}
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
