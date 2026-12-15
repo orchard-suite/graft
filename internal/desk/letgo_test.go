@@ -67,16 +67,23 @@ func (s *rejoining) box(ctx context.Context, f BoxFor, held map[string]string) (
 // Graft finds its sandbox, reads it on from where the last one stopped,
 // and the build ends done with each line of the run kept once (GRF-1005).
 func TestABuildKeepsRunningWhileGraftStopsAndStartsAgain(t *testing.T) {
-	stopMidBuild(t, false)
+	stopMidBuild(t, false, false)
+}
+
+// A Graft that dies or hangs before it lets go still leaves the round to
+// the next: the round was kept as going from its start, and the next
+// Graft reads it on from the last mark.
+func TestABuildOutlivesAGraftThatDiesBeforeItLetsGo(t *testing.T) {
+	stopMidBuild(t, false, true)
 }
 
 // A round whose sandbox is gone when the next Graft looks starts again,
 // in a new sandbox, from the work kept.
 func TestARoundWhoseSandboxIsGoneStartsAgainFromTheWorkKept(t *testing.T) {
-	stopMidBuild(t, true)
+	stopMidBuild(t, true, false)
 }
 
-func stopMidBuild(t *testing.T, gone bool) {
+func stopMidBuild(t *testing.T, gone, dies bool) {
 	fx := newFixtureOf(t, testProgram)
 	boxes := &rejoining{Sandboxes: fx.d.boxes}
 	fx.d.boxes = boxes
@@ -99,9 +106,16 @@ func stopMidBuild(t *testing.T, gone bool) {
 		return "the first half of the round\n"
 	}
 	builds := 0
+	var atStart *store.LetGo
 	fx.rt.build = func(dir, _ string) error {
 		builds++
 		if builds == 1 {
+			// What a Graft that dies now leaves on the request.
+			got, err := fx.st.Get(context.Background(), r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			atStart = got.LetGo
 			// Graft stops while the builder works; the run goes on.
 			stop()
 			return context.Canceled
@@ -110,8 +124,24 @@ func stopMidBuild(t *testing.T, gone bool) {
 	}
 	closedBefore, openedBefore := boxes.closed, boxes.opened
 	fx.d.Run(graft, r.ID)
+	if atStart == nil || atStart.Box["run"] == "" {
+		t.Fatalf("the round was not kept as going from its start: %+v", atStart)
+	}
 	r = fx.reread(r)
-	if r.LetGo == nil || r.LetGo.Read != int64(len("the first half of the round\n")) || r.LetGo.Box["run"] == "" || boxes.closed != closedBefore {
+	if dies {
+		// It never let go: the request holds only what the round's start kept.
+		r.LetGo = atStart
+		if err := fx.st.Save(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The mark moved as Graft read, so even the Graft that died is read
+	// on from where it was.
+	want := int64(len("the first half of the round\n"))
+	if atStart.Read != want {
+		t.Fatalf("the round's mark did not move as Graft read: %d", atStart.Read)
+	}
+	if r.LetGo == nil || r.LetGo.Read != want || r.LetGo.Box["run"] == "" || boxes.closed != closedBefore {
 		t.Fatalf("the run left going: %+v, sandboxes closed %d", r.LetGo, boxes.closed)
 	}
 	kept, err := fx.st.KeptSandboxes(context.Background())
@@ -139,7 +169,7 @@ func stopMidBuild(t *testing.T, gone bool) {
 		return
 	}
 	// The one sandbox the build opened, found again.
-	if boxes.opened != openedBefore+1 || len(boxes.rejoined) != 1 || len(fx.rt.attaches) != 1 || fx.rt.attaches[0] != int64(len("the first half of the round\n")) {
+	if boxes.opened != openedBefore+1 || len(boxes.rejoined) != 1 || len(fx.rt.attaches) != 1 || fx.rt.attaches[0] != want {
 		t.Fatalf("opened %d, rejoined %v, attached from %v", boxes.opened, boxes.rejoined, fx.rt.attaches)
 	}
 	if r.Rounds != 1 {

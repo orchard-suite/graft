@@ -63,6 +63,15 @@ func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runt
 			return fmt.Errorf("the run's budget could not be held at the gate: %w", err)
 		}
 	}
+	// A round that may go on without Graft is kept on the request from its
+	// start, so a Graft that dies with it leaves it to the next.
+	going := d.mayLetGo(r, s.Key)
+	if going && !attach {
+		if err := d.keepGoing(ctx, r, s.Key, s.From); err != nil {
+			d.log.Warn("the round was not kept as going; a Graft that dies with it starts its stage again", "request", r.ID, "error", err)
+			going = false
+		}
+	}
 	sg := &signs{began: d.now().UTC()}
 	if s.Timeout > 0 {
 		sg.limit, sg.until = s.Timeout, sg.began.Add(s.Timeout)
@@ -77,6 +86,13 @@ func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runt
 	s.Events = true
 	out, kept := d.keepEvents(ctx, r, p, s.Key, log, sg)
 	read := &countWriter{w: out}
+	if going || attach {
+		read.mark = func(n int64) {
+			if err := d.store.KeepRead(context.WithoutCancel(ctx), r.ID, s.Key, s.From+n); err != nil {
+				d.log.Warn("the round's read mark not moved", "request", r.ID, "error", err)
+			}
+		}
+	}
 	use, err := rt.Run(ctx, s, read)
 	kept()
 	if by := sg.stoppedBy(); by != nil {
@@ -92,7 +108,7 @@ func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runt
 		d.letGo(ctx, r, s.Key, s.From+read.n)
 		return ctx.Err()
 	}
-	if attach {
+	if going || attach {
 		d.attached(ctx, r)
 	}
 	if spent := d.releaseBudget(ctx, r.ID); spent != "" {

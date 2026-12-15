@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -379,7 +380,11 @@ func serve(log *slog.Logger) error {
 	select {
 	case <-led:
 	case <-time.After(letGoWithin):
-		log.Warn("the lead did not let go in time; its sandboxes end when the next Graft leads", "within", letGoWithin)
+		// What still held the lead, so a slow stop says why.
+		stacks := make([]byte, 1<<20)
+		stacks = stacks[:goruntime.Stack(stacks, true)]
+		log.Warn("the lead did not let go in time; a build kept as going is read on by the next Graft, and every other sandbox ends when it leads",
+			"within", letGoWithin, "stacks", string(stacks))
 	}
 	return err
 }

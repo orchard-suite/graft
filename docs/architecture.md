@@ -207,15 +207,21 @@ record after (GRF-1007).
   labelled `graft.request`. When a Graft takes the lead, and every five minutes
   after, `EndStrays` (`strays.go`) ends each one that no session of its
   own holds (an open box, or a template's tests) and no request keeps
-  (suspended by a waiting run, or a build left going), once it has stood
+  (suspended by a waiting run, or a building request's round kept as
+  going), once it has stood
   past `GRAFT_SANDBOX_IDLE`. A stopping Graft waits for its workers, so
   their sessions shut their sandboxes first, but a builder round's.
 - **A release never stops a build** (GRF-1005, `letgo.go`). The engine
   runs a keyed prompt to its end with no caller connected, and keeps all
   it prints in the key's run log beside its socket; `graft engine attach`
-  reads it on from any byte. A Graft that stops while a builder round
-  works lets go: it keeps on the request (`LetGo`) the sandbox, the
-  session, and the bytes it had read, and ends neither. The next Graft's
+  reads it on from any byte. As a builder round starts, Graft keeps on
+  the request (`LetGo`) the sandbox, the session, and the bytes it has
+  read, and moves that mark every 15 seconds as it reads (`KeepRead`). A
+  round that ends clears it. A Graft that stops while the round works
+  writes the exact mark and ends neither the sandbox nor the session; one
+  that crashes, or hangs past its grace, leaves the last mark, and its
+  successor reads at most those seconds twice. A stop that hangs logs
+  every goroutine's stack. The next Graft's
   build finds the sandbox again (`desk.Rejoins`; the agent sandbox adapter
   reads the Sandbox and its address), gives it a session of its own, and reads the round on
   from that byte, so each line is kept once. A sandbox that is gone, or a

@@ -152,11 +152,12 @@ func (s *Store) SetActs(ctx context.Context, id string, acts []Act) error {
 }
 
 // KeptSandboxes names the sandbox runs that requests keep: suspended by a
-// waiting run (GRF-1002), or running a build a stopping Graft let go of
-// (GRF-1005), so nothing ends one as a stray (GRF-1004).
+// waiting run (GRF-1002), or running a build that goes on without Graft
+// while its request still builds (GRF-1005), so nothing ends one as a
+// stray (GRF-1004).
 func (s *Store) KeptSandboxes(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.query(ctx, `SELECT doc->'work'->'suspended'->'held'->>'run' FROM requests WHERE doc->'work'->'suspended'->'held' ? 'run'
-UNION SELECT doc->'letGo'->'box'->>'run' FROM requests WHERE doc->'letGo'->'box' ? 'run'`)
+UNION SELECT doc->'letGo'->'box'->>'run' FROM requests WHERE doc->'letGo'->'box' ? 'run' AND state = $1`, StateBuilding)
 	if err != nil {
 		return nil, err
 	}
@@ -170,4 +171,15 @@ UNION SELECT doc->'letGo'->'box'->>'run' FROM requests WHERE doc->'letGo'->'box'
 		out[id] = true
 	}
 	return out, rows.Err()
+}
+
+// KeepRead moves how far Graft has read the run that goes on under key,
+// on its own, while the worker that holds the request saves the rest. It
+// only moves forward, so a save of the request read earlier sets it back
+// at most to a byte Graft read: the next Graft may read a little twice,
+// never skip any.
+func (s *Store) KeepRead(ctx context.Context, request, key string, read int64) error {
+	_, err := s.exec(ctx, `UPDATE requests SET doc = jsonb_set(doc, '{letGo,read}', to_jsonb(GREATEST((doc->'letGo'->>'read')::bigint, $3::bigint)))
+WHERE id = $1 AND doc->'letGo'->>'key' = $2`, request, key, read)
+	return err
 }
