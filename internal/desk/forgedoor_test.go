@@ -65,18 +65,11 @@ func TestARunsGitIsToldToFetchTheForgeThroughTheGate(t *testing.T) {
 	}
 }
 
-func TestAConversationOnAChangeTemplateFetchesPushesAndSignsItsProofAndNoOtherDoes(t *testing.T) {
-	keygen, err := exec.LookPath("ssh-keygen")
-	if err != nil {
-		t.Skip("no ssh-keygen")
-	}
+func TestAConversationOnAChangeTemplateFetchesPushesAndLandsWithAProofAndNoOtherDoes(t *testing.T) {
 	fx := newFixture(t)
 	ctx := context.Background()
-	keyDir := t.TempDir()
-	key := filepath.Join(keyDir, "landing")
-	if out, err := exec.Command(keygen, "-q", "-t", "ed25519", "-N", "", "-C", "graft", "-f", key).CombinedOutput(); err != nil {
-		t.Fatalf("ssh-keygen: %v\n%s", err, out)
-	}
+	realReleaseDamnit(t, fx)
+	key, allowed := landingKey(t)
 	fx.d.cfg.SigningKeyFile = key
 	change, err := program.ParseTemplate([]byte(strings.NewReplacer("name: brief-writer", "name: fixer", "discipline: work", "discipline: change").Replace(briefWriter)))
 	if err != nil {
@@ -101,11 +94,12 @@ func TestAConversationOnAChangeTemplateFetchesPushesAndSignsItsProofAndNoOtherDo
 		}
 	}
 
-	// ssh-keygen signs through the engine's agent, which asks the gate.
+	// release-damnit land signs its proof through the engine's agent, which
+	// asks the gate; the sandbox holds the key's public half alone.
 	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		flags, _ := strconv.ParseUint(r.URL.Query().Get("flags"), 10, 32)
-		sig, err := fx.d.Sign(r.Context(), r.Header.Get("Authorization")[len("Bearer "):], data, uint32(flags))
+		sig, err := fx.d.Sign(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), data, uint32(flags))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
@@ -113,45 +107,43 @@ func TestAConversationOnAChangeTemplateFetchesPushesAndSignsItsProofAndNoOtherDo
 		_, _ = w.Write(sig)
 	}))
 	defer gate.Close()
-	_, signer := fx.d.lentSigning()
+	pairs, signer := fx.d.lentSigning()
 	sockDir, err := os.MkdirTemp("/tmp", "gs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(sockDir)
-	pub := filepath.Join(keyDir, "lent.pub")
-	if err := os.WriteFile(pub, []byte(signer.Key+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sign := func(session, namespace string) (string, error) {
-		sock, stop, err := claude.ServeSigner(filepath.Join(sockDir, session), session, &claude.Signer{URL: gate.URL, Key: signer.Key})
+	land := func(session, line string) (string, error) {
+		sock, stop, err := claude.ServeSigner(filepath.Join(sockDir, strings.TrimPrefix(session, hostedSession)), session, &claude.Signer{URL: gate.URL, Key: signer.Key})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer stop()
-		cmd := exec.Command(keygen, "-Y", "sign", "-f", pub, "-n", namespace)
+		clone := filepath.Join(t.TempDir(), "clone")
+		run(t, "", "git", "clone", "-q", fx.remote, clone)
+		for _, kv := range append(pairs, [2]string{"user.name", "Graft"}, [2]string{"user.email", "graft@example.com"}) {
+			run(t, clone, "git", "config", kv[0], kv[1])
+		}
+		write(t, clone, "a.txt", "one\n"+line+"\n")
+		run(t, clone, "git", "commit", "-q", "-am", "fix: say "+line)
+		cmd := exec.Command("release-damnit", "land")
+		cmd.Dir = clone
 		cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK="+sock)
-		cmd.Stdin = strings.NewReader("release-damnit landing proof v1\n")
-		out, err := cmd.Output()
+		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	sig, err := sign(hostedSession+"c-change", proofNamespace)
-	if err != nil {
-		t.Fatalf("a change conversation's proof was not signed: %v", err)
+	if out, err := land(hostedSession+"c-work", "two"); err == nil {
+		t.Fatalf("a conversation whose template grants no forge landed with the gate's signature:\n%s", out)
 	}
-	signers := filepath.Join(keyDir, "allowed")
-	sigFile := filepath.Join(keyDir, "proof.sig")
-	_ = os.WriteFile(signers, []byte("graft namespaces=\""+proofNamespace+"\" "+signer.Key+"\n"), 0o600)
-	_ = os.WriteFile(sigFile, []byte(sig), 0o600)
-	verify := exec.Command(keygen, "-Y", "verify", "-f", signers, "-I", "graft", "-n", proofNamespace, "-s", sigFile)
-	verify.Stdin = strings.NewReader("release-damnit landing proof v1\n")
-	if out, err := verify.CombinedOutput(); err != nil {
-		t.Fatalf("the lent signature does not verify: %v\n%s", err, out)
+	if out, err := land(hostedSession+"c-change", "three"); err != nil {
+		t.Fatalf("a change conversation did not land: %v\n%s", err, out)
 	}
-	if _, err := sign(hostedSession+"c-change", "git"); err == nil {
+	ci := filepath.Join(t.TempDir(), "ci")
+	run(t, "", "git", "clone", "-q", fx.remote, ci)
+	if out := run(t, ci, "release-damnit", "verify", "--allowed-signers", allowed); !strings.Contains(out, "passed") {
+		t.Fatalf("verify: %s", out)
+	}
+	if _, err := fx.d.signProof(signFor{Data: []byte("SSHSIG\x00\x00\x00\x03git")}); err == nil {
 		t.Fatal("the gate signed something other than a landing proof")
-	}
-	if _, err := sign(hostedSession+"c-work", proofNamespace); err == nil {
-		t.Fatal("the gate signed for a conversation whose template grants no forge")
 	}
 }
