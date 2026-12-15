@@ -88,7 +88,7 @@ func eventOf(conversation, kind string) func(map[string]any) bool {
 func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *testing.T) {
 	fx, boxes := sandboxSeatFixture(t)
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
-	fx.d.line, fx.d.cfg.SharedTemplate, fx.d.cfg.WorkDir = line, "brief-writer", "/work"
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, "/work"
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2})
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-b", Person: "ben@example.com", Open: true, BudgetUSD: 2})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -133,8 +133,8 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 		time.Sleep(5 * time.Millisecond)
 	}
 	asked, _, _ := boxes.seen()
-	if len(asked) != 1 || asked[0].Secret == "" || asked[0].For != "ana@example.com" || asked[0].Template != "brief-writer" || !strings.HasPrefix(asked[0].Request, "conversation:conv-a") {
-		t.Fatalf("one sandbox, for its person, under a secret of its own, from the shared template: %+v", asked)
+	if len(asked) != 1 || asked[0].Secret == "" || asked[0].For != "ana@example.com" || asked[0].Template != "" || asked[0].Image != "" || !strings.HasPrefix(asked[0].Request, "conversation:conv-a") {
+		t.Fatalf("one sandbox, for its person, under a secret of its own, on the estate's own image: %+v", asked)
 	}
 	if owner, err := fx.d.Session(ctx, asked[0].Secret); err == nil {
 		t.Fatalf("the ended conversation's secret still opens the gate, for %s", owner)

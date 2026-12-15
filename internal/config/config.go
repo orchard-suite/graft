@@ -79,14 +79,14 @@ type Config struct {
 	// conversation in a sandbox of its own (ORC-0077); it takes the place
 	// of SeatEngine. Empty runs seats on SeatEngine, where one is set.
 	SeatTemplate string
-	// SharedTemplate is the agent template the shared host runs each of a
-	// hub's conversations on, in a sandbox of its own (ORC-0077 point 4):
-	// Graft holds the hub's shared line and runs the runner there. Empty
-	// holds no line.
-	SharedTemplate string
-	SeatTokenFile  string
-	SeatGate       string
-	SeatSlots      int
+	// SharedHost makes this Graft its hub's shared host (ORC-0077 point
+	// 4): the leader holds the hub's shared line and runs each person's
+	// conversation in a sandbox of its own, on the estate's own sandbox
+	// image, whose engine is always this Graft's.
+	SharedHost    bool
+	SeatTokenFile string
+	SeatGate      string
+	SeatSlots     int
 	// ConsentReturn are the origins Graft may send a person back to after
 	// their pass through the sign-in provider: the Vantage hub's, unless
 	// GRAFT_CONSENT_RETURN names others.
@@ -262,7 +262,7 @@ func FromEnv() (Config, error) {
 		LiveSender:             os.Getenv("GRAFT_LIVE_SENDER"),
 		SeatEngine:             os.Getenv("GRAFT_SEAT_ENGINE"),
 		SeatTemplate:           os.Getenv("GRAFT_SEAT_TEMPLATE"),
-		SharedTemplate:         os.Getenv("GRAFT_SHARED_TEMPLATE"),
+		SharedHost:             os.Getenv("GRAFT_SHARED_HOST") == "true",
 		SeatTokenFile:          os.Getenv("GRAFT_SEAT_TOKEN_FILE"),
 		SeatGate:               os.Getenv("GRAFT_SEAT_GATE"),
 		DatabaseURL:            os.Getenv("GRAFT_DATABASE_URL"),
@@ -460,8 +460,8 @@ func (c Config) check() error {
 			return fmt.Errorf("GRAFT_SEAT_TEMPLATE runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxKubernetes)
 		}
 	}
-	if c.SharedTemplate != "" && c.Sandbox == SandboxShared {
-		return fmt.Errorf("GRAFT_SHARED_TEMPLATE runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxKubernetes)
+	if c.SharedHost && c.Sandbox == SandboxShared {
+		return fmt.Errorf("GRAFT_SHARED_HOST runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxKubernetes)
 	}
 	if c.SeatEngine != "" && c.SeatTemplate == "" {
 		// A seat's turn opens only on the hub's call, and reaches the
