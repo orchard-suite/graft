@@ -2,8 +2,8 @@
 // signs the person in, and a door gate reads who they are; Graft trusts
 // the door's headers because only the front door can reach that port. In
 // none mode every request is one fixed local user. Both leave the caller as
-// a door.Person, read with door.From. An intake app presents its own bearer
-// token on a port of its own, and is read with App.
+// a door.Person, read with door.From. A sender on the events port presents
+// its own bearer token, and is read with App.
 package auth
 
 import (
@@ -71,15 +71,15 @@ func as(email string) func(http.Handler) http.Handler {
 
 type appKey struct{}
 
-// App is the intake app whose token a request on the token port carried.
+// App is the sender whose token a request on the events port carried.
 func App(ctx context.Context) string {
 	app, _ := ctx.Value(appKey{}).(string)
 	return app
 }
 
-// Apps admits only requests carrying an intake app's token as
-// `Authorization: Bearer <token>`, and leaves the app's name on the
-// request. dir holds one file per app, named for the app, whose content is
+// Apps admits only requests carrying a sender's token as
+// `Authorization: Bearer <token>`, and leaves the sender's name on the
+// request. dir holds one file per sender, named for it, whose content is
 // its token; it is read on every request, so a rotated token works at once.
 // It never reads the front door's headers.
 func Apps(dir string, log *slog.Logger) func(http.Handler) http.Handler {

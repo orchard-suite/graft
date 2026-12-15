@@ -74,7 +74,7 @@ knows an item, a stage, an approver, or a landing rule.
   for one repository. `forge/github` and `forge/gitlab` are the adapters.
 - `internal/ghapp`: signs in to GitHub as a GitHub App and mints one
   short token per repository.
-- `internal/vantage`: the Vantage crossing (GRF-5007): the shared host's
+- `internal/vantage`: the Vantage crossing (ORC-0077): the shared host's
   line, a conversation, a seat, a live session, an install, and a switch
   read back, a workspace job's agent, and a conversation's kept files.
   `Fake` is a hub in memory for tests.

@@ -1,7 +1,7 @@
 // Package config reads Graft's settings from the environment: where it
 // listens, where it keeps things, and the addresses and credentials of what
-// it talks to. How it works (repositories, lanes, limits) is the program
-// file's, not the environment's.
+// it talks to. What it hosts (repositories, templates, limits) is the
+// program file's, not the environment's.
 package config
 
 import (
@@ -179,10 +179,9 @@ type Config struct {
 	OrreryPushToken string
 	OrreryPublicURL string
 
-	// VantageURL is the Vantage hub where a request's ticket is kept as
-	// an item; VantageToken is Graft's own automation token there, pinned
-	// to the workspace its work kinds live in, signing in Graft's agent
-	// (GRF-5007).
+	// VantageURL is the Vantage hub whose shared host line Graft holds;
+	// VantageToken is Graft's own automation token there, signing in
+	// Graft's agent.
 	VantageURL   string
 	VantageToken string
 	// AgentTokenDir holds one file for each job with a hub tool, named for

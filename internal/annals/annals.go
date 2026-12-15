@@ -1,7 +1,7 @@
-// Package annals posts each step of a request to Annals, the audit log, one
-// event each, under Graft on behalf of the person who asked. Each event
-// names the one before it as its cause, so a request reads as one chain.
-// A post never blocks a request: a failure is logged and dropped, and a
+// Package annals posts each step of a session to Annals, the audit log, one
+// event each, under Graft on behalf of the session's person. Each event
+// names the one before it as its cause, so a session reads as one chain.
+// A post never blocks a session: a failure is logged and dropped, and a
 // refused event is never retried, because it would be refused again.
 package annals
 

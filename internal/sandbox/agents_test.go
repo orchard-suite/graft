@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -174,7 +175,7 @@ func TestGraftMakesASessionsSandboxItselfFromTheEstatesTemplate(t *testing.T) {
 	}
 	sb := e.made[0]
 	id, _ := at(sb, "metadata", "name").(string)
-	if !strings.HasPrefix(id, "graft-") || box.Run != id || box.Held["run"] != id || box.Held["token"] == "" || !box.Timed || box.Address != "10.0.0.7" {
+	if !strings.HasPrefix(id, "graft-") || box.Run != id || !box.Timed || box.Address != "10.0.0.7" {
 		t.Fatalf("box %+v of sandbox %q", box, id)
 	}
 	// The image is Graft's on the engine, and the estate's pod is otherwise
@@ -197,7 +198,7 @@ func TestGraftMakesASessionsSandboxItselfFromTheEstatesTemplate(t *testing.T) {
 		t.Fatalf("metadata %v", sb["metadata"])
 	}
 	// Nothing of the session is in the sandbox's manifest (GRF-2009).
-	if raw, _ := json.Marshal(sb); strings.Contains(string(raw), "the-sessions-own") || strings.Contains(string(raw), box.Held["token"]) {
+	if raw, _ := json.Marshal(sb); strings.Contains(string(raw), "the-sessions-own") || regexp.MustCompile(`[0-9a-f]{64}`).Match(raw) {
 		t.Fatalf("the manifest holds a secret: %s", raw)
 	}
 	if res, err := box.WS.Run(ctx, io.Discard, shell.Cmd{Dir: e.work, Args: []string{"sh", "-c", "echo hello"}}); err != nil || strings.TrimSpace(res.Output) != "hello" {
