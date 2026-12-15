@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.9.1](https://github.com/orchard-suite/graft/compare/v19.9.0...v19.9.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** sign under release-damnit's namespace ([1256415](https://github.com/orchard-suite/graft/commit/1256415f371b48f76932c48578196ee0e71fc40a))
+
 ## [19.9.0](https://github.com/orchard-suite/graft/compare/v19.8.0...v19.9.0) (2026-12-15)
 
 ### Features
