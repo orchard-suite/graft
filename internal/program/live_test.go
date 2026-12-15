@@ -248,10 +248,11 @@ func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
 }
 
 // The runbook's files template saves, changes cells, and restores a
-// version, each by the calls it names, and its preview is the hub's alone.
+// version, each by the calls it names, and its preview and share are the
+// hub's alone.
 func TestTheRunbooksFilesTemplateLoads(t *testing.T) {
 	tmpl := runbookTemplate(t, "files")
-	if !tmpl.LivePersonal() || len(tmpl.Tools) != 5 || len(tmpl.WaitsFor) != 0 {
+	if !tmpl.LivePersonal() || len(tmpl.Tools) != 6 || len(tmpl.WaitsFor) != 0 {
 		t.Fatalf("parsed: %+v", tmpl)
 	}
 	read, save, cells, restore, preview := tmpl.Tool("read"), tmpl.Tool("save"), tmpl.Tool("cells"), tmpl.Tool("restore"), tmpl.Tool("preview")
@@ -269,6 +270,9 @@ func TestTheRunbooksFilesTemplateLoads(t *testing.T) {
 	}
 	if !preview.HubOnly || preview.Changes || !preview.NamesCall("POST", "/v1.0/me/drive/items/F1/preview") {
 		t.Error("the preview is the hub's alone, and changes nothing")
+	}
+	if share := tmpl.Tool("share"); !share.HubOnly || !share.Changes || !share.NamesCall("POST", "/v1.0/me/drive/items/F1/createLink") || share.NamesCall("POST", "/v1.0/me/drive/items/F1/invite") {
+		t.Error("share is the hub's alone, and makes a link, never an invitation")
 	}
 }
 

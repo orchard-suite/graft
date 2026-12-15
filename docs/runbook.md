@@ -439,6 +439,9 @@ every template on it (GRF-5016).
   file that changed since it was read, and a 423 one open somewhere.
   The preview is `hub_only`: its link opens the file in the person's
   browser and is a key, so the hub calls it, and no agent is offered it.
+  `share` is `hub_only` too: the hub shares only a file it made to show
+  colleagues, a deck made into PowerPoint, with a view link scoped to the
+  person's organization; no agent widens who reads a file.
 
   ```yaml
   name: files
@@ -491,6 +494,15 @@ every template on it (GRF-5016).
     calls: [POST /v1.0/me/drive/items/*/preview]
     hub_only: true
     description: A link that shows a file in the person's browser, fresh each time.
+  - id: share
+    authority: person
+    product: https://graph.microsoft.com
+    scopes: [Files.ReadWrite]
+    paths: [/v1.0/me/drive/items]
+    changes: true
+    calls: [POST /v1.0/me/drive/items/*/createLink]
+    hub_only: true
+    description: A view link anyone in the person's organization opens a file with, for a file the hub made to share.
   risks: { strangers: true, private: true, acts: true }
   ```
 
