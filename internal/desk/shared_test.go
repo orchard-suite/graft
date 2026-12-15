@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/host"
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
@@ -25,6 +26,9 @@ func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader
 	if st.Token == "" {
 		return errors.New("not logged in: the runner was given no secret for the gate")
 	}
+	s.c.mu.Lock()
+	s.c.runners = append(s.c.runners, st)
+	s.c.mu.Unlock()
 	if c, ok := in.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 		defer stop()
@@ -210,4 +214,63 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	}
 	line.down <- `{"id":"c8","do":"stop","conversation":"conv-a"}`
 	line.heard(t, eventOf("conv-a", "session.ended"))
+}
+
+// A conversation started on an agent template runs as that template's
+// agent (ORC-0077 point 10): Claude Code on its model and instructions,
+// and the gate lends it the tools the template serves, for its person, in
+// a sandbox on the estate's own image. A template this Graft does not run is
+// refused.
+func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
+	fx, boxes := sandboxSeatFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	tmpl := fx.d.prog.Template("brief-writer")
+	tmpl.Tool("lookup").Serve = &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-t", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+
+	line.down <- `{"id":"c1","do":"start","conversation":"conv-t","person":"ana@example.com","name":"","template":"no-such"}`
+	if r := line.heard(t, re("c1")); r["ok"] != false || r["why"] != "failed" || !strings.Contains(r["says"].(string), "no-such") {
+		t.Fatalf("a template this Graft does not run was not refused: %v", r)
+	}
+	line.down <- `{"id":"c2","do":"start","conversation":"conv-t","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("c2")); r["ok"] != true {
+		t.Fatalf("the start on a template was not taken: %v", r)
+	}
+	asked, _, _ := boxes.seen()
+	last := asked[len(asked)-1]
+	if last.Image != "" {
+		t.Fatalf("a template's conversation left the estate's own image, whose engine runs the runner: %+v", last)
+	}
+	boxes.mu.Lock()
+	st := boxes.runners[len(boxes.runners)-1]
+	boxes.mu.Unlock()
+	if st.Model != tmpl.Model || !strings.Contains(st.Instructions, "Write briefs") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token {
+		t.Fatalf("the runner was not started as the template's agent: %+v", st)
+	}
+	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "send-mail", "GET", "/", ""); !errors.Is(err, ErrNotServed) {
+		t.Fatalf("a tool the template does not serve: %v", err)
+	}
+	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "lookup", "GET", "/", ""); errors.Is(err, ErrNoHandle) || errors.Is(err, ErrNotServed) {
+		t.Fatalf("the gate did not take the conversation's call to its served tool: %v", err)
+	}
+	line.down <- `{"id":"c3","do":"stop","conversation":"conv-t"}`
+	line.heard(t, eventOf("conv-t", "session.ended"))
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "lookup", "GET", "/", ""); errors.Is(err, ErrNoHandle) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an ended conversation is still lent its template's tools")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }

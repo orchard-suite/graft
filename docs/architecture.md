@@ -589,6 +589,16 @@ was open here as gone.
   the hub names, while the hub still runs it here, with budget left. The
   sandbox gets a secret of its own, held at the gate to what its person
   may still spend; a sandbox that cannot open is the refusal `failed`.
+- **On a template.** A start or a resume may name the agent template
+  its person picked (ORC-0077 point 10), which the hub held to one they
+  may use. Graft refuses one it does not run, or one with no agent of
+  its own, as `failed`. Claude Code runs on the template's model with
+  its instructions added to its own, and the gate lends the conversation
+  the tools the template serves, for its person, as it lends a run on an
+  item (`desk/hosted_template.go`). The sandbox stays on the estate's
+  own image (below), so a template's own image and reach do not apply
+  to a conversation. A tool that acts as the person needs their leave,
+  which the refusal links. With no template it runs as Graft's own agent.
 - **Spares.** With `GRAFT_SANDBOX_SPARES`, the leader keeps that many
   sandboxes of the estate's own template and image standing ready
   (GRF-1008, `sandbox/spares.go`), marked as spares on the Sandbox

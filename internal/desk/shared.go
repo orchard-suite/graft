@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
@@ -50,6 +51,10 @@ type hosted struct {
 	id  string
 	in  chan string
 	box *Box
+	// person is who it runs for, and template the agent template it runs
+	// on, nil for none: the gate lends its tools to them alone.
+	person   string
+	template *program.Template
 	// over says it took its last command: one that comes now is refused.
 	over bool
 }
@@ -61,6 +66,9 @@ type command struct {
 	Do           string `json:"do"`
 	Conversation string `json:"conversation"`
 	Person       string `json:"person"`
+	// Template is the agent template the conversation runs on, which the
+	// hub held to one its person may use; empty for none.
+	Template string `json:"template"`
 }
 
 // HostShared holds the hub's shared line until ctx ends. Its hello goes
@@ -246,7 +254,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
 	go func() {
-		err := runner.Runner(ctx, claude.RunnerStart{Person: open.Person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret, State: d.conversationState()}, inR, outW)
+		err := runner.Runner(ctx, d.runnerStart(open.Person, secret, h.template), inR, outW)
 		_ = outW.CloseWithError(err)
 		ran <- err
 	}()
@@ -281,6 +289,10 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 // openHosted reads the conversation back, and opens its sandbox, held to
 // its person's budget at the gate.
 func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner string) (string, error) {
+	t, err := d.hostedTemplate(c.Template)
+	if err != nil {
+		return "", err
+	}
 	got, err := d.vantage.Shared(ctx, h.id)
 	switch {
 	case errors.Is(err, vantage.ErrNoShared):
@@ -310,9 +322,9 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box = box
+	h.box, h.person, h.template = box, got.Person, t
 	d.mu.Unlock()
-	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD)
+	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil
 }
 

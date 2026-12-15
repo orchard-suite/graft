@@ -29,6 +29,8 @@ type conversationBoxes struct {
 	asked  []BoxFor
 	ran    []string
 	closed []string
+	// runners are the starts each runner was given.
+	runners []claude.RunnerStart
 }
 
 func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {

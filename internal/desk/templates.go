@@ -492,7 +492,7 @@ func (d *Desk) modelFor(r *store.Request, own string) string {
 // or nothing for Graft's own agent.
 func (d *Desk) instructionsFor(r *store.Request) string {
 	if t := d.prog.Template(templateOf(r)); t != nil {
-		return "## From your template, " + t.Key() + "\n\n" + strings.TrimSpace(t.Instructions) + "\n\n"
+		return templateInstructions(t)
 	}
 	return ""
 }
