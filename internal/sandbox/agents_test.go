@@ -33,6 +33,10 @@ type estate struct {
 	// status what a read of one answers, when set.
 	refuse int
 	status string
+	// stall makes every read of a Sandbox after the first hang until its
+	// caller gives up, as a cluster that stops answering does.
+	stall bool
+	reads int
 	// metrics is what the cluster's pod metrics answer; empty is a cluster
 	// that serves none.
 	metrics string
@@ -90,6 +94,10 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		case r.Method == http.MethodGet && e.sandboxes[name] != nil && e.status != "":
+			if e.reads++; e.stall && e.reads > 1 {
+				<-r.Context().Done()
+				return
+			}
 			_, _ = w.Write([]byte(e.status))
 		case r.Method == http.MethodGet && e.sandboxes[name] != nil:
 			_, _ = w.Write([]byte(`{"status":{"podIPs":["10.0.0.7"],"conditions":[{"type":"Ready","status":"True"}]}}`))
@@ -233,7 +241,10 @@ func TestASandboxTemplateThatHoldsACredentialIsRefused(t *testing.T) {
 func TestASandboxThatNeverGetsReadyIsDeletedAndSaysWhy(t *testing.T) {
 	a, e := newEstate(t)
 	e.status = `{"status":{"conditions":[{"type":"Ready","status":"False","reason":"DependenciesNotReady","message":"Pod is pending"}]}}`
-	a.StartWait = 30 * time.Millisecond
+	// The wait runs out in the middle of a read: what the cluster last said
+	// is still why.
+	e.stall = true
+	a.StartWait = 500 * time.Millisecond
 	_, err := a.Open(context.Background(), desk.BoxFor{Request: "r1", Stage: "build"})
 	if err == nil || !strings.Contains(err.Error(), "DependenciesNotReady: Pod is pending") {
 		t.Fatalf("open: %v", err)

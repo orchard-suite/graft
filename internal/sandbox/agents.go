@@ -192,10 +192,15 @@ func (a *AgentSandbox) await(ctx context.Context, id string) (string, error) {
 	every := cmp.Or(a.every, 2*time.Second)
 	wait, cancel := context.WithTimeout(ctx, a.StartWait)
 	defer cancel()
+	// st is the last the cluster said of it: a read the wait cut short
+	// must not lose why it was not ready.
 	var st standing
 	for {
-		st = standing{}
-		code, err := a.call(wait, http.MethodGet, a.sandboxes()+"/"+id, nil, &st)
+		var now standing
+		code, err := a.call(wait, http.MethodGet, a.sandboxes()+"/"+id, nil, &now)
+		if err == nil {
+			st = now
+		}
 		switch {
 		case code == http.StatusNotFound:
 			return "", errors.New("the sandbox is gone")
