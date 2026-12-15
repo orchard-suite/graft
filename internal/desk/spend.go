@@ -53,7 +53,7 @@ type agentPart struct {
 func (d *Desk) prompt(ctx context.Context, r *store.Request, p agentPart, s runtime.Session, log io.Writer) error {
 	s.Prompt += d.toldNow(r) + sessionEnds
 	s.Token = d.secret(r)
-	s.Env = d.forgeEnv(r, d.servedEnv(r))
+	s.Env = d.forgeEnv(d.secret(r), d.servedEnv(r))
 	rt := d.box(r).RT
 	// A run a stopping Graft left going is read on, and its budget is still
 	// held from when it started.

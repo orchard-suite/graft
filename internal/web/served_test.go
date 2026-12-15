@@ -137,7 +137,7 @@ func TestTheForgeDoorLendsTheForgesAuthorityToAProgramRepository(t *testing.T) {
 	}
 }
 
-func TestGitClonesAProgramRepositoryThroughTheGate(t *testing.T) {
+func TestGitClonesAndPushesThroughTheGateAndARefusedPushSaysWhy(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git")
@@ -150,6 +150,7 @@ func TestGitClonesAProgramRepositoryThroughTheGate(t *testing.T) {
 		{"-C", seed, "init", "-q", "-b", "main"},
 		{"-C", seed, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "seed"},
 		{"-C", seed, "push", "-q", bare, "main"},
+		{"-C", bare, "config", "http.receivepack", "true"},
 	} {
 		if out, err := exec.Command(git, args...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -165,9 +166,26 @@ func TestGitClonesAProgramRepositoryThroughTheGate(t *testing.T) {
 	if out, err := exec.Command(git, "-C", clone, "log", "--format=%s").Output(); err != nil || strings.TrimSpace(string(out)) != "seed" {
 		t.Fatalf("the clone holds %q, %v", out, err)
 	}
+	commit := func() ([]byte, error) {
+		return exec.Command(git, "-C", clone, "-c", "user.name=a", "-c", "user.email=a@example.com",
+			"commit", "-q", "--allow-empty", "-m", "change", "--amend").CombinedOutput()
+	}
+	if out, err := commit(); err != nil {
+		t.Fatalf("commit: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(git, "-C", clone, "-c", "http.extraHeader=Authorization: Bearer live-secret", "push", "-q", "-f", "origin", "main").CombinedOutput(); err != nil {
+		t.Fatalf("push through the gate: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(git, "-C", bare, "log", "--format=%s", "main").Output(); err != nil || strings.TrimSpace(string(out)) != "change" {
+		t.Fatalf("the forge holds %q after the push, %v", out, err)
+	}
 	for _, r := range *got {
 		if r.Header.Get("Authorization") != "Basic Zm9yZ2U=" {
 			t.Fatalf("the forge got %s %s with %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
 		}
+	}
+	out, err := exec.Command(git, "-C", clone, "-c", "http.extraHeader=Authorization: Bearer seat-secret", "push", "-q", "origin", "main").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "this template grants no forge") {
+		t.Fatalf("a push the gate refuses: %v\n%s", err, out)
 	}
 }

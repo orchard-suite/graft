@@ -72,7 +72,10 @@ never restate it.
   runner signs it with `release-damnit attest` and the key in
   `GRAFT_SIGNING_KEY_FILE`, and lands with `release-damnit land --proven`,
   which runs no check. Never let the runner run `release-damnit land`
-  without `--proven` (GRF-2007).
+  without `--proven` (GRF-2007). A conversation on the shared host lands
+  its own change, in its sandbox, with the forge and the proof's
+  signature lent by the gate for each call; the key stays in Graft's
+  container.
 - No credential of any kind is in a sandbox: no model key, no cloud key,
   no token for a person (GRF-2009). Every tool call and every model call
   leaves through the gate, Graft's handle port, which adds its authority
