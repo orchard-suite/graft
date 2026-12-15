@@ -55,9 +55,22 @@ func catalogMark(template string) string { return "catalog:" + template }
 func reachMark(template string) string   { return "catalog-reach:" + template }
 
 // reachSum is a template's reach as a mark's number.
-func reachSum(t *program.Template) int64 {
+func reachSum(t *program.Template) int64 { return sumOf(t.Reaches()) }
+
+// handedReachSum is the reach a template had when its reach also named who
+// handed it work and what offered it, for one that named neither and names
+// no repositories: the same reach, written in the longer form, so such a
+// template is not vetted again for the form alone.
+func handedReachSum(t *program.Template) int64 {
+	if len(t.Repositories) > 0 {
+		return -1
+	}
+	return sumOf(strings.Replace(t.Reaches(), `,"Risks":`, `,"HandedBy":null,"Offered":{"Kinds":null},"Risks":`, 1))
+}
+
+func sumOf(text string) int64 {
 	h := fnv.New64a()
-	h.Write([]byte(t.Reaches()))
+	h.Write([]byte(text))
 	return int64(h.Sum64() >> 1)
 }
 
@@ -84,7 +97,7 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		sum := reachSum(t)
 		// A version written before Graft kept its reach is vetted again
 		// only when its version moved.
-		vet := was == 0 || (reach != 0 && reach != sum) || (reach == 0 && was != int64(t.Version))
+		vet := was == 0 || (reach != 0 && reach != sum && reach != handedReachSum(t)) || (reach == 0 && was != int64(t.Version))
 		started, err := d.store.Mark(ctx, startMark(t.Name))
 		if err != nil {
 			return err
