@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,11 +16,15 @@ import (
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
+	"github.com/orchard-suite/graft/internal/workspace"
 )
 
 // conversationBoxes opens a sandbox of its own for each conversation, and
 // keeps what each was asked for, which ran a turn, and which were shut.
 type conversationBoxes struct {
+	// work, when set, is every sandbox's work folder, served as its
+	// workspace and empty at each open, as a new sandbox's is.
+	work   string
 	mu     sync.Mutex
 	asked  []BoxFor
 	ran    []string
@@ -30,7 +36,20 @@ func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
 	defer c.mu.Unlock()
 	c.asked = append(c.asked, f)
 	id := fmt.Sprintf("box-%d", len(c.asked))
-	return &Box{WS: noWorkspace{}, RT: seatBox{c, id}, Run: id, Close: func(context.Context) {
+	var ws Workspace = noWorkspace{}
+	closeWS := func() {}
+	if c.work != "" {
+		if err := os.RemoveAll(c.work); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(c.work, 0o755); err != nil {
+			return nil, err
+		}
+		srv := httptest.NewServer((&workspace.Server{Root: c.work}).Handler())
+		ws, closeWS = workspace.NewClient(srv.URL), srv.Close
+	}
+	return &Box{WS: ws, RT: seatBox{c, id}, Run: id, Close: func(context.Context) {
+		closeWS()
 		c.mu.Lock()
 		c.closed = append(c.closed, id)
 		c.mu.Unlock()

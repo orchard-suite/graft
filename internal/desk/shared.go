@@ -224,6 +224,13 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 		return
 	}
 	defer func() {
+		// The sandbox ends; the conversation's files go to the hub first, for
+		// the next one (ORC-0077 point 9).
+		if h.box.Lost == nil || !h.box.Lost() {
+			if err := d.keepFiles(done, h.id, h.box.WS); err != nil {
+				d.log.Warn("a shared conversation's files were not kept", "conversation", h.id, "error", err)
+			}
+		}
 		h.box.Close(done)
 		_ = d.store.CloseSession(done, HashSecret(secret))
 		d.releaseBudget(done, owner)
@@ -237,7 +244,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
 	go func() {
-		err := runner.Runner(ctx, claude.RunnerStart{Person: open.Person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret}, inR, outW)
+		err := runner.Runner(ctx, claude.RunnerStart{Person: open.Person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret, State: d.conversationState()}, inR, outW)
 		_ = outW.CloseWithError(err)
 		ran <- err
 	}()
@@ -326,6 +333,9 @@ func (d *Desk) openSandbox(ctx context.Context, id, person, secret string) (*Box
 		if err := d.store.BindSession(ctx, HashSecret(secret), box.Address); err != nil {
 			return fail(err)
 		}
+	}
+	if err := d.restoreFiles(ctx, id, box.WS); err != nil {
+		return fail(err)
 	}
 	return box, nil
 }

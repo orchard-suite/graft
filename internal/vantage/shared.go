@@ -2,6 +2,7 @@ package vantage
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -46,6 +47,47 @@ func (c *Client) Shared(ctx context.Context, id string) (Shared, error) {
 		return Shared{}, ErrNoShared
 	}
 	return out, err
+}
+
+// ErrNoKept is a conversation whose files the hub does not keep.
+var ErrNoKept = errors.New("vantage: no files kept for that conversation")
+
+// KeepFiles keeps a quiet conversation's files: `PUT
+// /sprout/shared/{id}/files`, streamed, with no time limit but ctx's.
+func (c *Client) KeepFiles(ctx context.Context, id string, pack io.Reader) error {
+	path := "/sprout/shared/" + url.PathEscape(id) + "/files"
+	req, err := c.request(ctx, http.MethodPut, path, pack, "")
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/zstd")
+	_, err = (&Client{base: c.base, token: c.token, http: &http.Client{Transport: c.http.Transport}}).send(req, path, 1<<20)
+	return err
+}
+
+// KeptFiles reads a conversation's kept files back: `GET
+// /sprout/shared/{id}/files`. The caller closes what it answers.
+func (c *Client) KeptFiles(ctx context.Context, id string) (io.ReadCloser, error) {
+	path := "/sprout/shared/" + url.PathEscape(id) + "/files"
+	req, err := c.request(ctx, http.MethodGet, path, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/zstd")
+	res, err := (&http.Client{Transport: c.http.Transport}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode == http.StatusNotFound {
+		res.Body.Close()
+		return nil, ErrNoKept
+	}
+	if res.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 500))
+		res.Body.Close()
+		return nil, &Error{Method: req.Method, Path: path, Status: res.StatusCode, Body: strings.TrimSpace(string(raw))}
+	}
+	return res.Body, nil
 }
 
 // Commands opens the shared host's line down: each command the hub sends,
@@ -121,4 +163,35 @@ func (f *Fake) Shared(_ context.Context, id string) (Shared, error) {
 		return Shared{}, ErrNoShared
 	}
 	return s, nil
+}
+
+// KeepFiles keeps a conversation's files on the fake.
+func (f *Fake) KeepFiles(_ context.Context, id string, pack io.Reader) error {
+	b, err := io.ReadAll(pack)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Down {
+		return errDown
+	}
+	if f.kept == nil {
+		f.kept = map[string][]byte{}
+	}
+	f.kept[id] = b
+	return nil
+}
+
+func (f *Fake) KeptFiles(_ context.Context, id string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Down {
+		return nil, errDown
+	}
+	b, ok := f.kept[id]
+	if !ok {
+		return nil, ErrNoKept
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
 }
