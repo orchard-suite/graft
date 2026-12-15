@@ -375,8 +375,10 @@ func (k Kind) toGo(want func(State) bool) map[string]int {
 }
 
 // Change is one thing that happened on an item, as the hub's feed says
-// it. Actor is the sign-in of the person who did it; Agent names the agent
-// that did it for them, and ActorKind is person, agent, or app.
+// it. Kind is the kind's address in the hub (`acme/work`), never its
+// prefix: Prefix reads that from the item's key. Actor is the sign-in of
+// the person who did it; Agent names the agent that did it for them, and
+// ActorKind is person, agent, or app.
 type Change struct {
 	Position  int64  `json:"position"`
 	Item      string `json:"item"`
@@ -522,6 +524,15 @@ func (c Change) Delegated() (string, bool) {
 		return "", false
 	}
 	return to.AgentID, true
+}
+
+// Prefix is the item's kind as a program file and a template name it:
+// the prefix of its key, VANW for VANW-12.
+func (c Change) Prefix() string {
+	if i := strings.LastIndexByte(c.Item, '-'); i > 0 {
+		return c.Item[:i]
+	}
+	return ""
 }
 
 // Person says a person did it themselves: no agent and no app.

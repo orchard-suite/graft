@@ -253,7 +253,8 @@ func (f *Fake) add(c Change) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c.Position = int64(len(f.feed) + 1)
-	c.Kind = f.kind.Prefix
+	// The hub names a kind by its address, never its prefix.
+	c.Kind = "acme/" + strings.ToLower(f.kind.Prefix)
 	if c.At == "" {
 		c.At = fmt.Sprintf("2026-01-02T03:04:%02dZ", c.Position%60)
 	}
@@ -697,7 +698,8 @@ func (f *Fake) Changes(_ context.Context, after int64, kinds []string) ([]Change
 	}
 	var out []Change
 	for _, c := range f.feed {
-		if c.Position > after && (len(kinds) == 0 || kinds[0] == c.Kind) {
+		// The hub takes a kind by its address or its prefix.
+		if c.Position > after && (len(kinds) == 0 || slices.Contains(kinds, c.Kind) || slices.Contains(kinds, c.Prefix())) {
 			out = append(out, c)
 			if len(out) == pageSize {
 				break

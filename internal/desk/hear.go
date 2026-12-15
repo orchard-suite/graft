@@ -31,7 +31,7 @@ func (d *Desk) Hear(ctx context.Context, template string, changes []vantage.Chan
 	for _, c := range changes {
 		if agent, ok := c.Delegated(); ok {
 			if agent == tr.Agent() {
-				handed = append(handed, Handoff{Item: c.Item, Kind: c.Kind, By: c.Actor, Position: c.Position, Template: template})
+				handed = append(handed, Handoff{Item: c.Item, Kind: c.Prefix(), By: c.Actor, Position: c.Position, Template: template})
 			}
 			continue
 		}
