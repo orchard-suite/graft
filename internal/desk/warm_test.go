@@ -120,6 +120,20 @@ func TestARunStartsFromTheWarmBuildOfItsBaseAndRebuildsOnlyWhatChanged(t *testin
 	if w, run := fx.d.dir(fx.d.warmRequest(repo)), fx.d.dir(&store.Request{ID: "own"}); w != run {
 		t.Errorf("the warm build sat at %s and a run at %s", w, run)
 	}
+	// Runs now sit where no warm build was made: none starts from one made
+	// elsewhere, whose built files name that other path, and the release is
+	// built warm again where they sit.
+	fx.d.cfg.Sandbox = config.SandboxShared
+	if _, said := fx.seeded(ctx, "moved"); !strings.Contains(said, "No warm build") {
+		t.Fatalf("a run started from a warm build made at another path: %q", said)
+	}
+	fx.d.workers.Wait()
+	if err := fx.d.Warm(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, said := fx.seeded(ctx, "moved-again"); !strings.Contains(said, "Started from the warm build") {
+		t.Fatalf("the release was not built warm again where runs sit: %q", said)
+	}
 }
 
 func TestANewReleaseIsBuiltWarmFromTheLastAndTheOldestArchiveGoes(t *testing.T) {

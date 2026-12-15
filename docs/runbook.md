@@ -1005,7 +1005,9 @@ it has none). For one with no warm build yet, it clones that commit in a
 sandbox of the warm template, the only one that may write the warm
 volume, runs `run` at the clone's root, and keeps the `keep` paths that
 exist as one archive per commit and toolchain. The toolchain is the
-sandbox's compilers and runtimes, so a new image starts new archives.
+sandbox's compilers and runtimes and the path runs' clones sit at, so a
+new image, or a change to where runs sit, starts new archives: build
+tools write a checkout's path into what they keep.
 Each warm build starts from the one before it, so it builds only what
 changed. Graft keeps `GRAFT_WARM_KEEP` archives per repository and
 deletes the rest.

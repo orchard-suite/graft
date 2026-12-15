@@ -2,6 +2,8 @@ package desk
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -106,14 +108,31 @@ func (d *Desk) warmFile(ctx context.Context, repo *program.Repository) *program.
 	return d.repoFile(ctx, repo).Warm
 }
 
-// toolchain names the toolchain of the request's open sandbox.
+// toolchain names what a warm build's outputs depend on in the request's
+// open sandbox: its compilers and runtimes, and the path its clone sits
+// at, which build tools write into what they build. A build made at
+// another path is never started from.
 func (d *Desk) toolchain(ctx context.Context, r *store.Request) (string, error) {
 	res, err := d.box(r).WS.Run(ctx, io.Discard, shell.Cmd{Dir: d.cfg.WorkDir, Args: []string{"sh", "-c", toolchainScript}})
 	tc := strings.TrimSpace(res.Output)
 	if err == nil && tc == "" {
 		err = fmt.Errorf("the sandbox named no toolchain: %q", tc)
 	}
-	return tc, err
+	return d.atPlace(tc), err
+}
+
+// atPlace names a toolchain's compilers at the path every run's clone
+// sits at: one path where a sandbox holds one request, and the pattern of
+// them in the shared sandbox, which gives each request its own.
+func (d *Desk) atPlace(compilers string) string {
+	sum := sha256.Sum256([]byte(d.dir(&store.Request{ID: "*"})))
+	return compilers + "-" + hex.EncodeToString(sum[:4])
+}
+
+// compilersOf is a kept build's toolchain without the path it was made at.
+func compilersOf(toolchain string) string {
+	compilers, _, _ := strings.Cut(toolchain, "-")
+	return compilers
 }
 
 // startWarm unpacks into the request's fresh clone the newest warm build at
@@ -256,9 +275,10 @@ func (d *Desk) Warm(ctx context.Context, repo *program.Repository) error {
 	if err != nil {
 		return err
 	}
-	// The toolchain is the sandbox's: before one is open, the newest kept
-	// build's says whether this commit is built already.
-	if len(kept) > 0 && hasWarm(kept, commit, kept[0].Toolchain) {
+	// The compilers are the sandbox's: before one is open, the newest kept
+	// build's, at the path runs sit at now, say whether this commit is
+	// built already.
+	if len(kept) > 0 && hasWarm(kept, commit, d.atPlace(compilersOf(kept[0].Toolchain))) {
 		return nil
 	}
 	if _, err := d.git(ctx, d.repoDir(r), log, "checkout", "--quiet", "-B", "main", commit); err != nil {

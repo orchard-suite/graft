@@ -238,7 +238,8 @@ record after (GRF-1007).
 - **A run starts warm** (GRF-1006, `warm.go`). Where a repository names
   a warm build, the leader builds main's newest release in a sandbox of
   the warm template, the only one that writes the warm volume, and keeps
-  its outputs as one archive per commit and toolchain (`warm_builds`). A
+  its outputs as one archive per commit and toolchain, its compilers and
+  the path runs' clones sit at (`warm_builds`). A
   run's seed unpacks the newest archive at or before its base and dates
   every tracked file older than the build, touching only what changed
   since, so the run rebuilds only that.
