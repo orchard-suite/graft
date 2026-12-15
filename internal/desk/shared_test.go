@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -15,8 +16,12 @@ import (
 )
 
 // Runner runs the contract's runner in the fake sandbox, on the scripted
-// agent, as a sandbox's engine does.
+// agent, as a sandbox's engine does. With no secret its agent could not
+// reach the model, so it refuses, as Claude Code does.
 func (s seatBox) Runner(_ context.Context, st claude.RunnerStart, in io.Reader, out io.Writer) error {
+	if st.Token == "" {
+		return errors.New("not logged in: the runner was given no secret for the gate")
+	}
 	dir, err := os.MkdirTemp("", "runner-")
 	if err != nil {
 		return err

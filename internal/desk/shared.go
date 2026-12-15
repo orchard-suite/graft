@@ -237,7 +237,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
 	go func() {
-		err := runner.Runner(ctx, claude.RunnerStart{Person: open.Person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second)}, inR, outW)
+		err := runner.Runner(ctx, claude.RunnerStart{Person: open.Person, Dir: d.cfg.WorkDir, IdleSeconds: int(d.cfg.SandboxIdle / time.Second), Token: secret}, inR, outW)
 		_ = outW.CloseWithError(err)
 		ran <- err
 	}()
