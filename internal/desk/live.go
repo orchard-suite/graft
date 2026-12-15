@@ -65,14 +65,16 @@ func (d *Desk) reportLive(ctx context.Context, lv *live) bool {
 			d.log.Warn("run's whole account not kept on its item", "request", lv.request, "run", lv.run.N, "error", err)
 			return false
 		}
-		if err := tr.Report(ctx, key, id+":ended", *lv.end); refused(err) {
+		switch err := tr.Report(ctx, key, id+":ended", *lv.end); {
+		case refused(err):
 			d.log.Error("run's end refused by the hub, and passed over", "request", lv.request, "run", lv.run.N, "error", err)
-		} else if err != nil {
+		case err != nil:
 			d.log.Warn("run's end not reported on its item", "request", lv.request, "run", lv.run.N, "error", err)
 			return false
+		default:
+			d.log.Info("run's end reported on its item", "request", lv.request, "run", lv.run.N, "outcome", lv.end.Outcome)
 		}
 		lv.run.Reported = true
-		d.log.Info("run's end reported on its item", "request", lv.request, "run", lv.run.N, "outcome", lv.end.Outcome)
 	}
 	return true
 }
