@@ -56,12 +56,15 @@ func (d *Desk) restoreFiles(ctx context.Context, id string, ws Workspace) error 
 	return nil
 }
 
-// keepFiles packs a conversation's work folder, with its session, and the
-// hub keeps it in place of what it kept before.
+// keepFiles packs what is in a conversation's work folder, with its
+// session, and the hub keeps it in place of what it kept before. The pack
+// holds what is inside the folder, never the folder itself: a sandbox's
+// user may not change the mode or the time of a work folder it does not
+// own, and unpacking the folder's own entry would try.
 func (d *Desk) keepFiles(ctx context.Context, id string, ws Workspace) error {
 	ctx, cancel := context.WithTimeout(ctx, keepWait)
 	defer cancel()
-	if _, err := ws.Run(ctx, io.Discard, shell.Cmd{Dir: d.cfg.WorkDir, Args: []string{"sh", "-c", `mkdir -p "$(dirname "$2")" && tar -C "$1" --zstd --exclude=./.pack -cf "$2" .`, "pack", d.cfg.WorkDir, d.packPath()}}); err != nil {
+	if _, err := ws.Run(ctx, io.Discard, shell.Cmd{Dir: d.cfg.WorkDir, Args: []string{"sh", "-c", `mkdir -p "$(dirname "$2")" && cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name .pack -print0 | tar --null -T - --zstd -cf "$2"`, "pack", d.cfg.WorkDir, d.packPath()}}); err != nil {
 		return fmt.Errorf("pack its files: %w", err)
 	}
 	r, w := io.Pipe()
