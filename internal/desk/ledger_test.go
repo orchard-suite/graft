@@ -36,7 +36,7 @@ func (b *ownBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
 	b.n++
 	id := fmt.Sprintf("sbx-%d", b.n)
 	b.standing[id] = true
-	return &Box{WS: noWorkspace{}, RT: noRuntime{}, Timed: true, Run: id, Held: map[string]string{"run": id},
+	return &Box{WS: noWorkspace{}, RT: noRuntime{}, Timed: true, Run: id,
 		Lost: func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.lost },
 		Close: func(context.Context) {
 			b.mu.Lock()

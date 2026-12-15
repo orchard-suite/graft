@@ -30,9 +30,6 @@ type Box struct {
 	// the gate takes the engine's calls from that address while the
 	// session runs (GRF-2009). Empty where the engine holds the secret.
 	Address string
-	// Held is what finds this sandbox again, for a service that can
-	// (GRF-1005); nil from one that cannot.
-	Held map[string]string
 	// Timed says the sandbox was started for this session, so Graft keeps
 	// its time (GRF-6007) and its record (GRF-1007); false for the one
 	// engine beside Graft. Run is the sandbox's id at its service.

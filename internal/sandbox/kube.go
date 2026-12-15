@@ -178,8 +178,8 @@ func container(pod map[string]any, name string) (map[string]any, error) {
 	return nil, fmt.Errorf("the pod has no container named %s", name)
 }
 
-// podName is the pod for one session of one request.
-// requestLabel names the request a sandbox pod is for; every pod Graft
+// podName is the pod for one session.
+// requestLabel names the session a sandbox pod is for; every pod Graft
 // makes carries it.
 const requestLabel = "graft.request"
 

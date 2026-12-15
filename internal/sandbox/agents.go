@@ -294,7 +294,7 @@ func (a *AgentSandbox) box(ctx context.Context, id, ip, token string) (*desk.Box
 	if err != nil {
 		return nil, err
 	}
-	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: a.WorkDir}, Address: ip, Held: map[string]string{"run": id, "token": token}, Timed: true, Run: id, Lost: ws.lost.Load,
+	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: a.WorkDir}, Address: ip, Timed: true, Run: id, Lost: ws.lost.Load,
 		Close: func(ctx context.Context) {
 			if err := a.remove(ctx, id); err != nil {
 				a.Log.Error("sandbox not deleted; the stray sweep or its shutdown time takes it", "sandbox", id, "error", err)

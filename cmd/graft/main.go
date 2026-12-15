@@ -321,9 +321,8 @@ func serve(log *slog.Logger) error {
 	// is an error, not a half-served Graft.
 	err = <-errs
 	stop()
-	// The lead's work lets go before the process ends: a builder round
-	// goes on in its sandbox for the next Graft (GRF-1005), and every other
-	// open session shuts its sandbox and ends its run (GRF-1004).
+	// The lead's work lets go before the process ends: every open session
+	// shuts its sandbox and ends its run (GRF-1004).
 	select {
 	case <-led:
 	case <-time.After(letGoWithin):

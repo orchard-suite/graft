@@ -1,9 +1,7 @@
-// Package web serves Graft's four ports. The page's port trusts the
-// front door's headers. The token port trusts an intake app's token alone.
-// The handle port, on loopback, trusts only the secret of a request an
-// agent is working on. The events port trusts the estate's broker's token
-// alone. No port reads another's credential. Nothing calls Graft to say a
-// ticket changed: the sweep reads it (GRF-5007).
+// Package web serves Graft's three ports. The page's port trusts the
+// front door's headers. The handle port, on loopback, trusts only the
+// secret of a session that runs now. The events port trusts its senders'
+// tokens alone. No port reads another's credential.
 package web
 
 import (
@@ -58,8 +56,6 @@ type Desk interface {
 	LiveTools(ls *store.LiveSession) desk.ToolList
 	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)
 	AskTest(ctx context.Context, name, by string) error
-	// RunSigns is the agent run working a request now (GRF-6011), and a
-	// person stops it or gives it more time.
 }
 
 type Server struct {
