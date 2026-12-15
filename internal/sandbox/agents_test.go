@@ -85,14 +85,40 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write(raw)
 		case r.Method == http.MethodGet && r.URL.Path == group:
-			if r.URL.Query().Get("labelSelector") != programLabel+"=acme" {
-				t.Errorf("listed with %q", r.URL.Query().Get("labelSelector"))
+			// Spares are listed apart from the sandboxes sessions hold.
+			sel := r.URL.Query().Get("labelSelector")
+			if sel != programLabel+"=acme,"+spareLabel+"=true" && sel != programLabel+"=acme,"+spareLabel+"!=true" {
+				t.Errorf("listed with %q", sel)
 			}
 			items := []map[string]any{}
-			for n := range e.sandboxes {
-				items = append(items, map[string]any{"metadata": map[string]any{"name": n, "creationTimestamp": "2026-01-02T03:04:05Z"}})
+			for n, sb := range e.sandboxes {
+				meta, _ := sb["metadata"].(map[string]any)
+				labels, _ := meta["labels"].(map[string]any)
+				if (labels[spareLabel] == "true") != strings.HasSuffix(sel, spareLabel+"=true") {
+					continue
+				}
+				items = append(items, map[string]any{"metadata": map[string]any{"name": n, "creationTimestamp": "2026-01-02T03:04:05Z", "resourceVersion": "1", "annotations": meta["annotations"]},
+					"status": map[string]any{"podIPs": []string{"10.0.0.7"}, "conditions": []map[string]any{{"type": "Ready", "status": "True"}}}})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case r.Method == http.MethodPatch && e.sandboxes[name] != nil:
+			var p map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&p)
+			if r.Header.Get("Content-Type") != "application/merge-patch+json" || at(p, "metadata", "resourceVersion") != "1" {
+				http.Error(w, `{"message":"the object has been modified"}`, http.StatusConflict)
+				return
+			}
+			meta := e.sandboxes[name]["metadata"].(map[string]any)
+			for k, v := range at(p, "metadata", "labels").(map[string]any) {
+				if v == nil {
+					delete(meta["labels"].(map[string]any), k)
+				}
+			}
+			for k, v := range at(p, "metadata", "annotations").(map[string]any) {
+				meta["annotations"].(map[string]any)[k] = v
+			}
+			e.sandboxes[name]["spec"].(map[string]any)["shutdownTime"] = at(p, "spec", "shutdownTime")
+			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodGet && e.sandboxes[name] != nil && e.status != "":
 			if e.reads++; e.stall && e.reads > 1 {
 				<-r.Context().Done()
@@ -112,7 +138,12 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 		}
 	}))
 	t.Cleanup(api.Close)
-	pod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.ws.Handler().ServeHTTP(w, r) }))
+	pod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.mu.Lock()
+		ws := e.ws
+		e.mu.Unlock()
+		ws.Handler().ServeHTTP(w, r)
+	}))
 	t.Cleanup(pod.Close)
 	prog := &program.Program{Name: "acme", Agents: []*program.Template{{Name: "brief-writer", Discipline: "work", Image: "registry.example.com/briefs:3"}}}
 	a := &AgentSandbox{Cluster: Cluster{API: api.URL, Token: func() (string, error) { return "cluster-token", nil }, HTTP: api.Client(), Namespace: "graft-sandboxes"},
@@ -335,5 +366,69 @@ func TestWhatASandboxUsesIsReadFromTheClustersPodMetrics(t *testing.T) {
 	usage, err := a.Usage(ctx)
 	if err != nil || len(usage) != 1 || usage["graft-1"].MemoryBytes != 768<<20 || usage["graft-1"].CPUMillicores != 1750 {
 		t.Fatalf("usage %+v %v", usage, err)
+	}
+}
+
+// A start of the estate's own template takes a spare that waits ready, with
+// no pod start, and a spare holds nothing until then (GRF-1008).
+func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
+	a, e := newEstate(t)
+	ctx := context.Background()
+	a.Spares = 2
+	a.KeepSpares(ctx)
+	spares := func() (n int) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for _, sb := range e.sandboxes {
+			if at(sb, "metadata", "labels", spareLabel) == "true" {
+				n++
+			}
+		}
+		return n
+	}
+	if spares() != 2 || len(e.made) != 2 || at(e.made[0], "metadata", "annotations", imageMark) != a.Image || at(e.made[0], "spec", "podTemplate", "spec", "containers") == nil {
+		t.Fatalf("two spares of the estate's own image: %d, %+v", spares(), e.made)
+	}
+	if standing, err := a.Standing(ctx); err != nil || len(standing) != 0 {
+		t.Fatalf("a spare is no stray: %v %v", standing, err)
+	}
+
+	a.now = func() time.Time { return time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC) }
+	box, err := a.Open(ctx, desk.BoxFor{Request: "conversation:conv-a", Stage: "conversation", For: "ana@example.com", Secret: "its-own"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.mu.Lock()
+	taken := e.sandboxes[box.Run]
+	e.mu.Unlock()
+	if taken == nil || at(taken, "metadata", "labels", spareLabel) != nil || at(taken, "metadata", "annotations", "graft/request") != "conversation:conv-a" || at(taken, "spec", "shutdownTime") != "2026-01-04T00:00:00Z" {
+		t.Fatalf("the conversation took a spare and made it its own: %+v", taken)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for spares() != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the spare taken was not made again: %d stand", spares())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// An agent template's start runs its own image, so it takes none. Its
+	// pod's workspace is a new one.
+	e.mu.Lock()
+	e.ws = &workspace.Server{Root: e.work, Claimable: true}
+	made := len(e.made)
+	e.mu.Unlock()
+	if _, err := a.Open(ctx, desk.BoxFor{Request: "r2", Stage: "work", Template: "brief-writer"}); err != nil {
+		t.Fatal(err)
+	}
+	if spares() != 2 || len(e.made) != made+1 {
+		t.Fatalf("an agent template's start took a spare: %d spares, %d made", spares(), len(e.made)-made)
+	}
+
+	// A new Graft image ends the spares made with the old one.
+	a.Image = "registry.example.com/graft:20"
+	a.KeepSpares(ctx)
+	if spares() != 2 || len(e.deleted) != 2 {
+		t.Fatalf("the old image's spares were not made again: %d spares, %v ended", spares(), e.deleted)
 	}
 }

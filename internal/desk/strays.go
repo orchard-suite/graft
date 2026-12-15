@@ -26,6 +26,19 @@ type Strays interface {
 	EndStray(ctx context.Context, id, why string) error
 }
 
+// Spares is a sandbox service that keeps sandboxes ready for a start to
+// take (GRF-1008). The leading Graft keeps their number.
+type Spares interface {
+	KeepSpares(ctx context.Context)
+}
+
+// keepSpares keeps the ready sandboxes the estate asks for.
+func (d *Desk) keepSpares(ctx context.Context) {
+	if s, ok := d.boxes.(Spares); ok {
+		s.KeepSpares(ctx)
+	}
+}
+
 // strayWhy is what a sandbox's record says when Graft ends it as a stray.
 const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
 

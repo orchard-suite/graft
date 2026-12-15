@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/desk"
@@ -57,7 +58,12 @@ type AgentSandbox struct {
 	StartWait, Lives time.Duration
 	// WorkDir is the work directory inside the sandbox.
 	WorkDir string
-	Log     *slog.Logger
+	// Spares is how many sandboxes of the estate's own template and image
+	// wait ready for a start to take (GRF-1008); zero keeps none.
+	Spares int
+	Log    *slog.Logger
+	// keeping lets one pass keep the spares at a time.
+	keeping sync.Mutex
 	// every is how often a starting sandbox is read, address how a ready
 	// one's workspace is reached, and now the time; tests set them.
 	every   time.Duration
@@ -282,6 +288,11 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 		// A seat's computer is on no entry and holds nothing of the seat's.
 		return nil, errors.New("a scratch sandbox is on no entity, and is handed no secret and no reach")
 	}
+	if a.spareFor(f) {
+		if box := a.takeSpare(ctx, f); box != nil {
+			return box, nil
+		}
+	}
 	template, image, lives, err := a.from(f)
 	if err != nil {
 		return nil, err
@@ -296,11 +307,7 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 		return nil, err
 	}
 	id, token := "graft-"+hex.EncodeToString(b[:8]), hex.EncodeToString(b)
-	now := time.Now
-	if a.now != nil {
-		now = a.now
-	}
-	sandbox, err := a.build(tpl, id, template, image, f, now().Add(lives))
+	sandbox, err := a.build(tpl, id, template, image, f, a.clock()().Add(lives))
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +375,9 @@ func (a *AgentSandbox) Standing(ctx context.Context) ([]desk.Standing, error) {
 			} `json:"metadata"`
 		} `json:"items"`
 	}
-	if _, err := a.call(ctx, http.MethodGet, a.sandboxes()+a.mine(), nil, &list); err != nil {
+	// A spare is held by no session and is no stray (GRF-1008).
+	mine := "?labelSelector=" + url.QueryEscape(programLabel+"="+labelValue(a.Prog.Name)+","+spareLabel+"!=true")
+	if _, err := a.call(ctx, http.MethodGet, a.sandboxes()+mine, nil, &list); err != nil {
 		return nil, err
 	}
 	out := make([]desk.Standing, 0, len(list.Items))

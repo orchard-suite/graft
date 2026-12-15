@@ -306,6 +306,7 @@ func (d *Desk) Serve(ctx context.Context) {
 	// A Graft that stopped before its sessions did may have left their
 	// sandboxes standing: the one that leads now ends them (GRF-1004).
 	d.EndStrays(ctx)
+	d.keepSpares(ctx)
 	d.SyncAllTools(ctx)
 	d.keepTemplatesAside(ctx)
 	d.WarmAll(ctx)
@@ -332,6 +333,7 @@ func (d *Desk) Serve(ctx context.Context) {
 			d.SweepItems(ctx)
 			d.PollAll(ctx)
 			d.KeepRecords(ctx)
+			d.keepSpares(ctx)
 		case <-d.hints:
 			d.SweepItems(ctx)
 		case <-tools.C:
