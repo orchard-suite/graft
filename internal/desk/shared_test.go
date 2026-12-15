@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/host"
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
+	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -271,6 +273,62 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("an ended conversation is still lent its template's tools")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A conversation the hub fired for an install's run is that run: the gate
+// lends its tools the install's authority, and each turn that ends is the
+// run's entry in the catalog, where the hub meters the install (ORC-0077
+// point 1).
+func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *testing.T) {
+	fx, boxes := sandboxSeatFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	tmpl := fx.d.prog.Template("brief-writer")
+	tool := tmpl.Tool("lookup")
+	tool.Authority, tool.Paths, tool.Serve = program.AsHub, []string{"/items"}, &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
+	fx.d.doors = map[string]vantage.Door{"brief-writer": vantage.NewAgent("http://hub.example.com", "agent-token")}
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2,
+		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ana@example.com"}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+
+	line.down <- `{"id":"j1","do":"start","conversation":"conv-j","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("j1")); r["ok"] != true {
+		t.Fatalf("the job's start was not taken: %v", r)
+	}
+	lent, err := fx.d.Lend(ctx, hostedSession+"conv-j", "lookup", "GET", "/api/v1/items", "")
+	if err != nil || lent.Header.Get(vantage.InstallHeader) != "ins-1" || lent.Header.Get(vantage.RunHeader) != "run-1" {
+		t.Fatalf("the gate did not lend the job's hub tool its install's authority: %v %v", lent, err)
+	}
+	line.down <- `{"id":"j2","do":"send","conversation":"conv-j","turn":"t1","message":"m1","words":"Reply with exactly this one word and nothing else: FIG"}`
+	line.heard(t, re("j2"))
+	line.heard(t, eventOf("conv-j", "turn.ended"))
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		fx.hub.mu.Lock()
+		var got *hub.Run
+		for i := range fx.hub.runEntries {
+			if fx.hub.runEntries[i].ID == "conversation-conv-j" {
+				got = &fx.hub.runEntries[i]
+			}
+		}
+		fx.hub.mu.Unlock()
+		if got != nil {
+			if got.Install != "ins-1" || got.RunID != "run-1" || got.JobPerson != "ana@example.com" || got.State != store.StateDone || got.Spend.AgentRuns != 1 {
+				t.Fatalf("the turn's catalog entry is not the job's run: %+v", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a job conversation's turn that ended wrote no run to the catalog")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

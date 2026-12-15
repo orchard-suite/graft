@@ -608,6 +608,15 @@ was open here as gone.
   own image (below), so a template's own image and reach do not apply
   to a conversation. A tool that acts as the person needs their leave,
   which the refusal links. With no template it runs as Graft's own agent.
+- **A job is a conversation.** Where the hub fired an install's run as
+  a conversation (ORC-0077 point 1), its read-back names the job: the
+  install, the run, its workspace, and its mode, and its budget is what
+  the install may still spend. The gate then lends the template's tools
+  as it lends that job's run: a hub tool as the template's agent for
+  the install, a person's tool for a personal job's person. Each turn
+  that ends is the run's entry in the catalog, with its install, run,
+  and cost, where the hub meters the install; a turn the sandbox cut
+  short is a failed one.
 - **Spares.** With `GRAFT_SANDBOX_SPARES`, the leader keeps that many
   sandboxes of the estate's own template and image standing ready
   (GRF-1008, `sandbox/spares.go`), marked as spares on the Sandbox

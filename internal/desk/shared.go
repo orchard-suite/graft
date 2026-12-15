@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/orchard-suite/graft/internal/host"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
+	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -60,6 +62,10 @@ type hosted struct {
 	// on, nil for none: the gate lends its tools to them alone.
 	person   string
 	template *program.Template
+	// job is the install's run it is, nil for a person's own conversation:
+	// the gate lends a job's tools its install's authority, and each turn
+	// that ends is the run's entry in the catalog.
+	job *store.Job
 	// over says it took its last command: one that comes now is refused.
 	over bool
 }
@@ -277,7 +283,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 			}
 		}
 	}()
-	ended := relay(ctx, h.id, outR, up, func() { _ = inW.Close() })
+	ended := relay(ctx, h.id, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.showJobTurn(done, h, outcome, costUSD) })
 	_ = inW.Close()
 	err = <-ran
 	close(stop)
@@ -286,6 +292,9 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 		why := "its sandbox stopped"
 		if err != nil {
 			why += ": " + err.Error()
+		}
+		if ended.turn != "" {
+			d.showJobTurn(done, h, host.Failed, 0)
 		}
 		ended.close(ctx, up, why)
 	}
@@ -327,7 +336,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box, h.person, h.template = box, got.Person, t
+	h.box, h.person, h.template, h.job = box, got.Person, t, jobOf(got)
 	d.mu.Unlock()
 	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil
@@ -370,7 +379,7 @@ type session struct {
 
 // relay sends a runner's frames up as they come, past its own hello, until
 // its output ends, and calls ended once its session ends.
-func relay(ctx context.Context, id string, out io.Reader, up chan<- string, ended func()) *session {
+func relay(ctx context.Context, id string, out io.Reader, up chan<- string, ended func(), turned func(outcome string, costUSD float64)) *session {
 	s := &session{id: id}
 	lines := bufio.NewScanner(out)
 	lines.Buffer(make([]byte, 64<<10), 64<<20)
@@ -381,8 +390,10 @@ func relay(ctx context.Context, id string, out io.Reader, up chan<- string, ende
 			Conversation string `json:"conversation"`
 			N            int    `json:"n"`
 			Event        struct {
-				Kind string `json:"kind"`
-				Turn string `json:"turn"`
+				Kind    string  `json:"kind"`
+				Turn    string  `json:"turn"`
+				Outcome string  `json:"outcome"`
+				CostUSD float64 `json:"costUsd"`
 			} `json:"event"`
 		}
 		if line == "" || json.Unmarshal([]byte(line), &f) != nil || f.Hello != nil {
@@ -395,6 +406,7 @@ func relay(ctx context.Context, id string, out io.Reader, up chan<- string, ende
 				s.turn = f.Event.Turn
 			case "turn.ended":
 				s.turn = ""
+				turned(f.Event.Outcome, f.Event.CostUSD)
 			case "session.ended":
 				s.over = true
 			}
