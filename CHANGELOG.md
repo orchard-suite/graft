@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.1.3](https://github.com/orchard-suite/graft/compare/v19.1.2...v19.1.3) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** send an item a run's end it missed ([e66d21b](https://github.com/orchard-suite/graft/commit/e66d21b6de3e96fb08e137d46dca08fff33c3a05))
+
 ## [19.1.2](https://github.com/orchard-suite/graft/compare/v19.1.1...v19.1.2) (2026-12-15)
 
 ### Bug Fixes
