@@ -1,5 +1,11 @@
 # Changelog
 
+## [19.1.1](https://github.com/orchard-suite/graft/compare/v19.1.0...v19.1.1) (2026-12-15)
+
+### Bug Fixes
+
+* **graft:** keep a run's steps reaching its item ([346a59f](https://github.com/orchard-suite/graft/commit/346a59f45fb1d3869ccf8a78aa4aca9215b5ecf5))
+
 ## [19.1.0](https://github.com/orchard-suite/graft/compare/v19.0.1...v19.1.0) (2026-12-15)
 
 ### Features
