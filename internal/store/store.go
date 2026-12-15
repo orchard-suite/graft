@@ -319,6 +319,13 @@ CREATE INDEX run_events_request ON run_events (request, id);`,
 CREATE INDEX sandbox_records_open ON sandbox_records (sandbox) WHERE ended IS NULL;
 CREATE INDEX sandbox_records_unsent ON sandbox_records (id) WHERE told <> 'ended';
 CREATE INDEX sandbox_records_request ON sandbox_records (request);`,
+	// The agent's commits a request has not landed yet, as a git bundle, so
+	// a Graft that starts again with an empty runner's clone still has them.
+	`CREATE TABLE request_commits (
+  request TEXT PRIMARY KEY,
+  bundle BYTEA NOT NULL,
+  kept_at TIMESTAMPTZ NOT NULL
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

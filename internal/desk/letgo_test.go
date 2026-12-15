@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -146,5 +147,42 @@ func stopMidBuild(t *testing.T, gone bool) {
 	}
 	if strings.Count(log, "the first half of the round") != 1 || strings.Count(log, "the rest of the round") != 1 || !strings.Contains(log, "its run goes on in its sandbox") {
 		t.Fatalf("the request's log:\n%s", log)
+	}
+}
+
+// The agent's commits outlive the runner's clone: a restart empties the
+// runner's volume, and a landing from the clone made again still holds
+// them. A clone that holds none lands nothing and says so, never reporting
+// main's own head as the change.
+func TestTheAgentsCommitsOutliveTheRunnersCloneAndAnEmptyLandingFails(t *testing.T) {
+	fx := newFixtureOf(t, testProgram)
+	ctx := context.Background()
+	dir, _ := fx.seeded(ctx, "kept")
+	r := &store.Request{ID: "kept", Repo: "acme/api", Reverting: true}
+	if err := fx.commitTwo(dir); err != nil {
+		t.Fatal(err)
+	}
+	head := strings.TrimSpace(run(t, dir, "git", "rev-parse", "HEAD"))
+	if err := fx.d.takeCommits(ctx, r, io.Discard, head); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(fx.d.repoDir(r)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.ensureRepo(ctx, r, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := fx.d.rev(ctx, r, io.Discard, "HEAD"); got != head {
+		t.Fatalf("the runner's clone made again is at %s, not the agent's %s", got, head)
+	}
+
+	if err := fx.st.DropCommits(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(fx.d.repoDir(r)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.land(ctx, r, io.Discard); err == nil || !strings.Contains(err.Error(), "nothing to land") || r.Commit != "" {
+		t.Fatalf("a landing with no commits: %v, commit %q", err, r.Commit)
 	}
 }

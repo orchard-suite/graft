@@ -391,6 +391,11 @@ func (d *Desk) expire(ctx context.Context) {
 	if n > 0 {
 		d.log.Info("old captured context dropped", "requests", n)
 	}
+	if n, err := d.store.ExpireCommits(ctx, before); err != nil {
+		d.log.Error("old kept commits not dropped", "error", err)
+	} else if n > 0 {
+		d.log.Info("old kept commits dropped", "requests", n)
+	}
 	ids, err := d.store.Attached(ctx, before)
 	if err != nil {
 		d.log.Error("old files not read", "error", err)

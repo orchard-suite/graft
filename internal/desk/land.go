@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -48,6 +49,11 @@ func (d *Desk) land(ctx context.Context, r *store.Request, log io.Writer) error 
 	}
 	if err := d.onMain(ctx, r, log); err != nil {
 		return err
+	}
+	if ahead, err := d.git(ctx, d.repoDir(r), log, "rev-list", "--count", "refs/remotes/origin/main..HEAD"); err != nil {
+		return err
+	} else if strings.TrimSpace(ahead.Output) == "0" {
+		return errors.New("the runner's clone holds none of the change's commits, so there is nothing to land")
 	}
 	if r.First == "" {
 		first, err := d.rev(ctx, r, log, "refs/remotes/origin/main")
@@ -108,6 +114,9 @@ func (d *Desk) onMain(ctx context.Context, r *store.Request, log io.Writer) erro
 // starts from it.
 func (d *Desk) landed(ctx context.Context, r *store.Request, log io.Writer, sha, how string) error {
 	r.Commit, r.Base, r.Release = sha, sha, ""
+	if err := d.store.DropCommits(ctx, r.ID); err != nil {
+		fmt.Fprintf(log, "the landed commits are still kept: %v\n", err)
+	}
 	d.record(ctx, r, how+" as "+shortSHA(sha), annals.Step{Verb: "request.landed", Change: &kit.Change{BeforeHash: r.First, AfterHash: sha},
 		Labels: map[string]string{"reverting": fmt.Sprint(r.Reverting)}})
 	r.State = store.StateWatching

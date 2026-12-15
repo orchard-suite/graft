@@ -104,8 +104,38 @@ func (d *Desk) ensureRepo(ctx context.Context, r *store.Request, log io.Writer) 
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
-	_, err := d.git(ctx, "", log, "clone", "--quiet", remote, dir)
-	return err
+	if _, err := d.git(ctx, "", log, "clone", "--quiet", remote, dir); err != nil {
+		return err
+	}
+	return d.restoreCommits(ctx, r, log)
+}
+
+// restoreCommits puts the agent's commits Graft kept back into a runner's
+// clone made again, and checks them out on main there. A restart empties
+// the runner's volume, and a landing from an empty clone would land
+// nothing.
+func (d *Desk) restoreCommits(ctx context.Context, r *store.Request, log io.Writer) error {
+	bundle, err := d.store.Commits(ctx, r.ID)
+	if err != nil || bundle == nil {
+		return err
+	}
+	local := d.localBundle(r)
+	if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+		return err
+	}
+	defer os.Remove(local)
+	if err := os.WriteFile(local, bundle, 0o600); err != nil {
+		return err
+	}
+	dir := d.repoDir(r)
+	if _, err := d.git(ctx, dir, log, "fetch", "--quiet", local, "+refs/heads/graft-take:"+agentRef); err != nil {
+		return fmt.Errorf("the agent's kept commits: %w", err)
+	}
+	if _, err := d.git(ctx, dir, log, "checkout", "--quiet", "-B", "main", agentRef); err != nil {
+		return err
+	}
+	fmt.Fprintf(log, "Took the agent's commits back from what Graft kept.\n")
+	return nil
 }
 
 // rev is what a revision names in the runner's clone.
@@ -178,6 +208,9 @@ func (d *Desk) fresh(ctx context.Context, r *store.Request, log io.Writer) (stri
 	if _, err := d.git(ctx, d.repoDir(r), log, "update-ref", "-d", agentRef); err != nil {
 		return "", err
 	}
+	if err := d.store.DropCommits(ctx, r.ID); err != nil {
+		return "", err
+	}
 	head, err := d.rev(ctx, r, log, "HEAD")
 	if err != nil {
 		return "", err
@@ -241,6 +274,15 @@ func (d *Desk) takeCommits(ctx context.Context, r *store.Request, log io.Writer,
 	}
 	dir := d.repoDir(r)
 	if _, err := d.git(ctx, dir, log, "fetch", "--quiet", local, "+refs/heads/graft-take:"+agentRef); err != nil {
+		return err
+	}
+	// The runner's clone lives only as long as this Graft: the commits are
+	// kept where the next one finds them.
+	bundle, err := os.ReadFile(local)
+	if err != nil {
+		return err
+	}
+	if err := d.store.KeepCommits(ctx, r.ID, bundle); err != nil {
 		return err
 	}
 	_, err = d.git(ctx, dir, log, "checkout", "--quiet", "-B", "main", agentRef)
