@@ -302,6 +302,7 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 	fx.d.doors = map[string]vantage.Door{"brief-writer": vantage.NewAgent("http://hub.example.com", "agent-token")}
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2,
 		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ana@example.com"}})
+	fx.vantage.PutInstall(vantage.Install{ID: "ins-1", Template: "brief-writer", Workspace: "shop", Mode: vantage.ModePersonal, On: true}, map[string]bool{"ana@example.com": true})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
 		cancel()
@@ -347,5 +348,61 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 			t.Fatal("a job conversation's turn that ended wrote no run to the catalog")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A job runs on the model its install names, which the hub answers for an
+// install on the word strongest; a template on the word with no model to
+// answer it opens no sandbox.
+func TestAJobConversationRunsOnItsInstallsModel(t *testing.T) {
+	fx, boxes := sandboxSeatFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	fx.d.prog.Template("brief-writer").Model = program.Strongest
+	for _, c := range []struct{ id, install, model string }{{"conv-s", "ins-s", "claude-opus-5-5"}, {"conv-n", "ins-n", ""}} {
+		fx.vantage.PutShared(vantage.Shared{ID: c.id, Person: "ana@example.com", Open: true, BudgetUSD: 2,
+			Job: &vantage.SharedJob{Install: c.install, Run: "run-" + c.id, Workspace: "shop", Mode: vantage.ModePersonal, By: "ana@example.com"}})
+		fx.vantage.PutInstall(vantage.Install{ID: c.install, Template: "brief-writer", Workspace: "shop", Mode: vantage.ModePersonal, Model: c.model, On: true}, map[string]bool{"ana@example.com": true})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+
+	line.down <- `{"id":"s1","do":"start","conversation":"conv-s","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("s1")); r["ok"] != true {
+		t.Fatalf("a job whose install names a model was not taken: %v", r)
+	}
+	line.down <- `{"id":"s2","do":"send","conversation":"conv-s","turn":"t1","message":"m1","words":"hi"}`
+	line.heard(t, re("s2"))
+	line.heard(t, eventOf("conv-s", "turn.ended"))
+	boxes.mu.Lock()
+	model := boxes.runners[len(boxes.runners)-1].Model
+	boxes.mu.Unlock()
+	if model != "claude-opus-5-5" {
+		t.Fatalf("the job ran on %q, not its install's model", model)
+	}
+
+	line.down <- `{"id":"n1","do":"start","conversation":"conv-n","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("n1")); r["ok"] == true || !strings.Contains(r["says"].(string), "the hub names none") {
+		t.Fatalf("a job on the word strongest with no model to answer it: %v", r)
+	}
+}
+
+// A template on the word strongest is tested on the model the hub's estate
+// calls strongest now, and its test says why when the hub names none.
+func TestATemplateOnTheStrongestModelIsTestedOnTheEstatesStrongest(t *testing.T) {
+	fx, _ := sandboxSeatFixture(t)
+	tm := fx.d.prog.Template("brief-writer")
+	tm.Model = program.Strongest
+	if _, err := fx.d.testModel(context.Background(), tm); err == nil || !strings.Contains(err.Error(), "the hub names none") {
+		t.Fatalf("a test with no strongest model named: %v", err)
+	}
+	fx.vantage.SetStrongest("claude-opus-5-5")
+	if got, err := fx.d.testModel(context.Background(), tm); err != nil || got != "claude-opus-5-5" {
+		t.Fatalf("tested on %q: %v", got, err)
 	}
 }

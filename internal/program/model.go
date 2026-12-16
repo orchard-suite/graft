@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+// Strongest is the model a job template names to run on whichever model
+// its estate calls strongest at each run: the hub's install answers
+// which.
+const Strongest = "strongest"
+
 // ClaudeModel refuses a model that is not a Claude model: Graft's agents
 // run on Claude Code, which runs no other provider's (GRF-4001). A model
 // is named by its id, as the catalog keys it.

@@ -234,8 +234,8 @@ func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWri
 		t.Fatalf("offered relations %v", rels)
 	}
 	fields := offered["fields"].(map[string]any)
-	if _, ok := fields["model"]; ok {
-		t.Error("the model is offered as text beside its relation")
+	if _, ok := fields["model"]; !ok {
+		t.Error("the model is not offered as text for a template that names the word strongest")
 	}
 	if _, ok := fields["image"]; ok {
 		t.Error("the image is offered as text beside its relation")
@@ -455,5 +455,29 @@ func TestATemplatesEntryNamesItsSandboxInLockedFieldsAndItsSetup(t *testing.T) {
 	fields, _ = fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
 	if _, ok := fields[SandboxField]; ok {
 		t.Fatalf("an entry with no starter names a sandbox: %v", fields)
+	}
+}
+
+func TestATemplateOnTheStrongestModelSaysTheWordAndReadsNoPrice(t *testing.T) {
+	h, fk, _ := setupFile(t, linked, nil)
+	tm, err := program.ParseTemplate([]byte(strings.Replace(tmpl, "identity: agent-writer\n", "identity: agent-writer\nruns: personal\n", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm.Model = program.Strongest
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+		t.Fatal(err)
+	}
+	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
+	if f := put["fields"].(map[string]any); f["model"] != program.Strongest || f["tested"] != "passed" {
+		t.Fatalf("the entry's fields %v", f)
+	}
+	if rels, _ := put["relations"].(map[string]any); rels["model"] != nil {
+		t.Fatalf("the word strongest was written as a relation: %v", rels)
+	}
+	for _, c := range fk.calls {
+		if strings.HasPrefix(c, "GET /v1/entities/llm_model") {
+			t.Fatal("read a price for the word strongest")
+		}
 	}
 }

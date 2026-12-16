@@ -244,7 +244,11 @@ every template on it (GRF-5016).
   says who it runs for. The hub fires each run as a conversation on the
   shared host (ORC-0077 point 1), whose read-back names the install. A
   workspace job has no tool that acts as the person. The install's model
-  wins over `model`.
+  wins over `model`. A job may name `model: strongest`: each run takes
+  the model its install answers, and the hub answers an install on the
+  word with the model its estate names strongest in its job settings. A
+  job's tests run on that model too, and a run or a test with no model to
+  answer the word does not start, and says why.
 - **A live template** (`runs: live`, ORC-0063) is tools for the hub's
   own agent to call for a person who is there. It names `covers`,
   `tools`, each with `authority: person` or `machine`, `identity` when a
@@ -607,7 +611,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
   tools, repositories, whether it is `hosted`, whether its tests passed,
   and its `model` and `image`: relations to their entries where the
   program file names `models.blueprint` and `images.blueprint`, else
-  text). A new template, and each version whose reach changed (its
+  text; a job on the word `strongest` says the word as text). A new template, and each version whose reach changed (its
   hosts, tools, waits, risks, identity, repositories, or fence), is
   written marked to vet again; a version that changes only its words is
   not (GRF-5016). Hold the blueprint so a new entry waits for a person

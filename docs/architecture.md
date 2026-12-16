@@ -591,7 +591,9 @@ A template's model and image are links, not copies (GRF-5009,
 each entry relates to `<blueprint>:<model>`; `images.blueprint` gives the
 relation `image`, to `<blueprint>:<registry/repository:tag>`. Graft never
 offers either target. Where the program names no blueprint for one, the
-template says it as a text field instead. A missing entry is said in the
+template says it as a text field instead, and so does a job on the word
+`strongest`, which has no entry and is priced from each run's own model.
+A missing entry is said in the
 template's `tested` field and logged; the template runs all the same.
 
 A template that cannot run stops only itself (GRF-6009).

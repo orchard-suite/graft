@@ -110,3 +110,35 @@ func (f *Fake) Install(_ context.Context, id, person string) (Install, error) {
 	}
 	return in, nil
 }
+
+// Strongest is the model the hub's estate names as its strongest, which an
+// install whose model is the word strongest runs on: `GET /jobs/settings`.
+// It is empty when the estate names none.
+func (c *Client) Strongest(ctx context.Context) (string, error) {
+	var out struct {
+		Strongest *string `json:"strongest"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/jobs/settings", nil, "", &out); err != nil {
+		return "", err
+	}
+	if out.Strongest == nil {
+		return "", nil
+	}
+	return *out.Strongest, nil
+}
+
+// SetStrongest names the model the fake's estate calls strongest.
+func (f *Fake) SetStrongest(model string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.strongest = model
+}
+
+func (f *Fake) Strongest(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Down {
+		return "", errDown
+	}
+	return f.strongest, nil
+}

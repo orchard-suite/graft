@@ -445,9 +445,13 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 		return fail(err)
 	}
 	answer := filepath.Join(dir, outDir, "answer.md")
+	model, err := d.testModel(ctx, t)
+	if err != nil {
+		return fail(err)
+	}
 	for i, task := range t.Tests {
 		_, _ = box.WS.Run(ctx, io.Discard, shell.Cmd{Dir: dir, Args: []string{"rm", "-f", answer}})
-		s := runtime.Session{Dir: dir, Key: fmt.Sprintf("graft-%s-%d", id, i+1), Model: t.Model, MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
+		s := runtime.Session{Dir: dir, Key: fmt.Sprintf("graft-%s-%d", id, i+1), Model: model, MaxTurns: workTurns, Timeout: t.RunLives(), Budget: t.Budget.Run,
 			Prompt: testPrompt(t, task.Task) + sessionEnds}
 		s.Token = secret
 		if err := d.holdBudget(ctx, store.TemplateRequest(t.Name), s.Budget); err != nil {
@@ -561,4 +565,26 @@ func (w *capWriter) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return w.buf.Write(p)
+}
+
+// testModel is the model a template's tests run on: its own, or for the
+// word strongest the model the hub's estate calls strongest now, since a
+// test has no install to answer it.
+func (d *Desk) testModel(ctx context.Context, t *program.Template) (string, error) {
+	if t.Model != program.Strongest {
+		return t.Model, nil
+	}
+	if d.vantage == nil {
+		return "", errors.New("its model is the estate's strongest, and this Graft reads no Vantage hub to say which")
+	}
+	model, err := d.vantage.Strongest(ctx)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("read the estate's strongest model: %w", err)
+	case model == "":
+		return "", errors.New("its model is the estate's strongest, and the hub names none: an admin sets one in the hub's job settings")
+	case program.ClaudeModel(model) != nil:
+		return "", fmt.Errorf("the estate's strongest model: %w", program.ClaudeModel(model))
+	}
+	return model, nil
 }

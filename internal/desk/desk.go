@@ -57,6 +57,7 @@ type Vantage interface {
 	Seat(ctx context.Context, id string) (vantage.Seat, error)
 	Live(ctx context.Context, id string) (vantage.Live, error)
 	Install(ctx context.Context, id, person string) (vantage.Install, error)
+	Strongest(ctx context.Context) (string, error)
 	Switch(ctx context.Context, template, person string) (vantage.Switch, error)
 	KeepFiles(ctx context.Context, id string, pack io.Reader) error
 	KeptFiles(ctx context.Context, id string) (io.ReadCloser, error)

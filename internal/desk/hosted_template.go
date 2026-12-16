@@ -53,7 +53,7 @@ const jobRest = time.Minute
 // person, its folder and state, its secret, and its template's model,
 // instructions, and served tools, after what its agent must hear of its
 // last sandbox. A job's rests after jobRest, a chat's after SandboxIdle.
-func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, job bool) claude.RunnerStart {
+func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model string, job bool) claude.RunnerStart {
 	idle := d.cfg.SandboxIdle
 	if job {
 		idle = min(idle, jobRest)
@@ -61,7 +61,7 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation)}
 	var signing [][2]string
 	if t != nil {
-		s.Model, s.Instructions, s.Env = t.Model, s.Instructions+templateInstructions(t), d.servedOn(t, secret)
+		s.Model, s.Instructions, s.Env = model, s.Instructions+templateInstructions(t), d.servedOn(t, secret)
 		if len(t.Repositories) > 0 {
 			s.Instructions += landsItsOwn
 			signing, s.Signer = d.lentSigning()
@@ -119,6 +119,33 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	return lent, err
 }
 
+// hostedModel is the model a hosted conversation's runs use: its job's
+// install's, read back from the hub, where it names one, else its
+// template's. The hub answers an install that names the word strongest
+// with the model its estate calls strongest now.
+func (d *Desk) hostedModel(ctx context.Context, t *program.Template, got vantage.Shared) (string, error) {
+	model := ""
+	if t != nil {
+		model = t.Model
+	}
+	if j := got.Job; j != nil && j.Install != "" {
+		in, err := d.vantage.Install(ctx, j.Install, got.Person)
+		if err != nil {
+			return "", fmt.Errorf("read its install back: %w", err)
+		}
+		if in.Model != "" {
+			model = in.Model
+		}
+	}
+	switch {
+	case model == program.Strongest:
+		return "", errors.New("its template runs on the estate's strongest model, and the hub names none: an admin sets one in the hub's job settings")
+	case model != "" && program.ClaudeModel(model) != nil:
+		return "", fmt.Errorf("its model: %w", program.ClaudeModel(model))
+	}
+	return model, nil
+}
+
 // jobOf is the install's run a conversation is, as the hub read it back;
 // nil for a person's own. A personal job acts for its person, a workspace
 // job for no one person in it (GRF-5010).
@@ -171,7 +198,7 @@ func (d *Desk) showJobTurn(ctx context.Context, h *hosted, outcome string, costU
 		return
 	}
 	now := d.now()
-	run := hub.Run{ID: "conversation-" + h.id, Template: t.Name, Version: t.Version, State: state, Person: job.By, Model: t.Model,
+	run := hub.Run{ID: "conversation-" + h.id, Template: t.Name, Version: t.Version, State: state, Person: job.By, Model: h.model,
 		Workspace: job.Workspace, Install: job.Install, JobPerson: job.Person, RunID: job.Run,
 		RequestedAt: now, UpdatedAt: now, EndedAt: now, Spend: hub.Spend{TotalUSD: costUSD, AgentRuns: 1}, SandboxRun: sandboxRun, Meter: meter, ObservedAt: now}
 	if err := d.hub.PutRun(ctx, run); err != nil {

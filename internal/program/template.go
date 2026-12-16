@@ -459,7 +459,9 @@ func (t *Template) check() error {
 		return fmt.Errorf("runs %s: only a workspace job calls the hub as its own agent; a run for a person reaches the hub as them", t.Runs)
 	case strings.TrimSpace(t.Model) == "":
 		return fmt.Errorf("model: the model its runs use")
-	case ClaudeModel(t.Model) != nil:
+	case t.Model == Strongest && !t.Job():
+		return fmt.Errorf("model: only a job names %s, which its install answers; a conversation runs on a model it names by its id", Strongest)
+	case t.Model != Strongest && ClaudeModel(t.Model) != nil:
 		return fmt.Errorf("model: %w", ClaudeModel(t.Model))
 	case strings.TrimSpace(t.Instructions) == "":
 		return fmt.Errorf("instructions: what its agent is told")

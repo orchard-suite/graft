@@ -29,7 +29,7 @@ func (t *Template) baseOnly() error {
 		return fmt.Errorf("release: a base is never run; the template on it names its release group")
 	case len(t.Tests) > 0 || len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "":
 		return fmt.Errorf("tests, fits, settings, work, and fence belong to the template that runs, not its base")
-	case t.Model != "" && ClaudeModel(t.Model) != nil:
+	case t.Model != "" && t.Model != Strongest && ClaudeModel(t.Model) != nil:
 		return fmt.Errorf("model: %w", ClaudeModel(t.Model))
 	}
 	return nil

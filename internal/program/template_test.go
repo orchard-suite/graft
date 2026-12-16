@@ -306,3 +306,18 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 		}
 	}
 }
+
+func TestAJobMayAskForTheEstatesStrongestModelAndNothingElseMay(t *testing.T) {
+	strongest := strings.Replace(job, "model: claude-sonnet-5-5", "model: strongest", 1)
+	tm, err := ParseTemplate([]byte(strongest))
+	if err != nil || tm.Model != Strongest {
+		t.Fatalf("a job on the estate's strongest model: %+v %v", tm, err)
+	}
+	conversation := strings.Replace(writer, "model: claude-sonnet-5-5", "model: strongest", 1)
+	if _, err := ParseTemplate([]byte(conversation)); err == nil || !strings.Contains(err.Error(), "only a job names strongest") {
+		t.Fatalf("a conversation's agent on the word strongest: %v", err)
+	}
+	if _, err := ParseTemplate([]byte(strings.Replace(job, "model: claude-sonnet-5-5", "model: strong", 1))); err == nil {
+		t.Fatal("a job on a word that is no model parsed")
+	}
+}

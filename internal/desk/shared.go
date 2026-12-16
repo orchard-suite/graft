@@ -62,6 +62,9 @@ type hosted struct {
 	// on, nil for none: the gate lends its tools to them alone.
 	person   string
 	template *program.Template
+	// model is the model its runs use: its install's where a job's install
+	// names one, else its template's.
+	model string
 	// job is the install's run it is, nil for a person's own conversation:
 	// the gate lends a job's tools its install's authority, and each turn
 	// that ends is the run's entry in the catalog.
@@ -264,7 +267,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	d.mu.Lock()
 	job := h.job != nil
 	d.mu.Unlock()
-	start := d.runnerStart(h.id, open.Person, secret, h.template, job)
+	start := d.runnerStart(h.id, open.Person, secret, h.template, h.model, job)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
@@ -338,6 +341,10 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 			return "", errors.New(why)
 		}
 	}
+	model, err := d.hostedModel(ctx, t, got)
+	if err != nil {
+		return "", err
+	}
 	secret, err := d.openSession(ctx, owner)
 	if err != nil {
 		return "", err
@@ -354,7 +361,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box, h.person, h.template, h.job = box, got.Person, t, jobOf(got)
+	h.box, h.person, h.template, h.model, h.job = box, got.Person, t, model, jobOf(got)
 	d.mu.Unlock()
 	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil

@@ -67,11 +67,13 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 		},
 	}
 	fields, relations := bp["fields"].(map[string]any), map[string]any{}
+	// A template that names a model by its id relates to its entry; one
+	// that names the word strongest has none, and says the word here, which
+	// the hub reads before the relation.
+	fields["model"] = text("Model", "The model its runs use, where it names no model entry: the word strongest, which each run's install answers.")
 	if models := h.prog.Models.Blueprint; models != "" {
 		relations["model"] = map[string]any{"target": models, "title": "Model", "inverseTitle": "Agent templates",
 			"description": "The model its runs use. Its runs' model cost is read from the prices on that entry."}
-	} else {
-		fields["model"] = text("Model", "The model its runs use.")
 	}
 	if images := h.prog.Images.Blueprint; images != "" {
 		relations["image"] = map[string]any{"target": images, "title": "Image", "inverseTitle": "Agent templates",
@@ -207,7 +209,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 	}
 	relations := map[string]any{}
 	// A live template names no model and no image: it has no agent.
-	if model := h.prog.ModelEntity(t.Model); model != "" && !t.Live() {
+	if model := h.prog.ModelEntity(t.Model); model != "" && t.Model != program.Strongest && !t.Live() {
 		relations["model"] = model
 	} else if !t.Live() {
 		fields["model"] = t.Model

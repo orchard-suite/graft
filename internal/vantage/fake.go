@@ -21,6 +21,8 @@ type Fake struct {
 	shared map[string]Shared
 	// kept is each conversation's kept files.
 	kept map[string][]byte
+	// strongest is the model its estate calls strongest.
+	strongest string
 	// Down says the hub takes nothing.
 	Down bool
 }

@@ -120,7 +120,8 @@ func (h *Hub) ModelPrice(ctx context.Context, model string) (ModelPrice, error) 
 // says nothing: it is no word on the link.
 func (h *Hub) missingLinks(ctx context.Context, t *program.Template) string {
 	var out string
-	if h.prog.Models.Blueprint != "" {
+	// The word strongest is priced from the model each run's install answers.
+	if h.prog.Models.Blueprint != "" && t.Model != program.Strongest {
 		switch _, err := h.ModelPrice(ctx, t.Model); {
 		case errors.Is(err, ErrNoEntry):
 			out += fmt.Sprintf("; its model %s has no entry in the catalog, so its runs' model cost is unknown", t.Model)
