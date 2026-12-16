@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.1.0](https://github.com/orchard-suite/graft/compare/v20.0.3...v20.1.0) (2026-12-16)
+
+### Features
+
+* **graft:** run a template's chat on its image ([0ad4adb](https://github.com/orchard-suite/graft/commit/0ad4adb66f74d9ec292a15207b4f2dac0b457eba))
+
 ## [20.0.3](https://github.com/orchard-suite/graft/compare/v20.0.2...v20.0.3) (2026-12-15)
 
 ### Bug Fixes
