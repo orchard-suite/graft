@@ -118,7 +118,9 @@ func TestTheForgeDoorLendsTheForgesAuthorityToAProgramRepository(t *testing.T) {
 	gate, got := servedSite(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("refs")) })
 	for path, want := range map[string]int{
 		"/forge/acme/api.git/info/refs?service=git-upload-pack": http.StatusOK,
+		"/forge/acme/api/info/refs?service=git-upload-pack":     http.StatusOK,
 		"/forge/acme/other.git/info/refs":                       http.StatusForbidden,
+		"/forge/acme/other/info/refs":                           http.StatusForbidden,
 		"/forge/acme/api":                                       http.StatusNotFound,
 	} {
 		req, _ := http.NewRequest("GET", gate.URL+path, nil)
@@ -132,8 +134,13 @@ func TestTheForgeDoorLendsTheForgesAuthorityToAProgramRepository(t *testing.T) {
 			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
 		}
 	}
-	if len(*got) == 0 || (*got)[0].Header.Get("Authorization") != "Basic Zm9yZ2U=" || (*got)[0].URL.Path != "/acme/api.git/info/refs" {
+	if len(*got) != 2 {
 		t.Fatalf("the forge got %d calls", len(*got))
+	}
+	for _, r := range *got {
+		if r.Header.Get("Authorization") != "Basic Zm9yZ2U=" || r.URL.Path != "/acme/api.git/info/refs" {
+			t.Fatalf("the forge got %s with %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
 	}
 }
 
@@ -159,7 +166,7 @@ func TestGitClonesAndPushesThroughTheGateAndARefusedPushSaysWhy(t *testing.T) {
 	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	gate, got := servedSite(t, backend.ServeHTTP)
 	clone := filepath.Join(t.TempDir(), "api")
-	cmd := exec.Command(git, "-c", "http.extraHeader=Authorization: Bearer live-secret", "clone", "-q", gate.URL+"/forge/acme/api.git", clone)
+	cmd := exec.Command(git, "-c", "http.extraHeader=Authorization: Bearer live-secret", "clone", "-q", gate.URL+"/forge/acme/api", clone)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("clone through the gate: %v\n%s", err, out)
 	}

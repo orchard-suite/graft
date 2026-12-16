@@ -108,15 +108,16 @@ func (s *Server) servedSession(r *http.Request) (string, bool) {
 }
 
 // forgeDoor is the forge on the handle port: git in the sandbox calls
-// `/forge/<repository>.git/...` as it would call the forge, under the
+// `/forge/<repository>.git/...`, or the same without `.git` as the forge
+// also answers, as it would call the forge, under the
 // session's secret or from its bound address, and the gate adds the
 // forge's token for that repository to a call it lends. A call it does
 // not lend is answered as git's own error, so git shows the reason.
 func (s *Server) forgeDoor() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		repo, at, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/forge/"), ".git/")
-		if !ok || repo == "" {
-			writeError(w, http.StatusNotFound, "the forge door reads /forge/<repository>.git/")
+		repo, at, ok := forgeCall(strings.TrimPrefix(r.URL.Path, "/forge/"))
+		if !ok {
+			writeError(w, http.StatusNotFound, "the forge door reads /forge/<repository>.git/ and git's calls under it")
 			return
 		}
 		session, ok := s.servedSession(r)
@@ -137,6 +138,25 @@ func (s *Server) forgeDoor() http.Handler {
 		}
 		s.pass(w, r, lent, "forge")
 	})
+}
+
+// gitCalls are the calls git's smart HTTP makes under a repository's
+// address.
+var gitCalls = []string{"/info/refs", "/git-upload-pack", "/git-receive-pack"}
+
+// forgeCall reads the repository and git's call from a path under the
+// door. A repository's address ends in `.git`, or not, as the forge takes
+// either: `git clone https://github.com/acme/api` works on a laptop.
+func forgeCall(p string) (repo, at string, ok bool) {
+	if repo, at, ok := strings.Cut(p, ".git/"); ok {
+		return repo, at, repo != ""
+	}
+	for _, call := range gitCalls {
+		if repo, ok := strings.CutSuffix(p, call); ok && repo != "" {
+			return repo, call[1:], true
+		}
+	}
+	return "", "", false
 }
 
 // gitRefusal answers a git client's first call as its service would, with
