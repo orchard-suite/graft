@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.5.1](https://github.com/orchard-suite/graft/compare/v20.5.0...v20.5.1) (2026-12-16)
+
+### Bug Fixes
+
+* **graft:** tell the hub its hub-only tools ([003e339](https://github.com/orchard-suite/graft/commit/003e339b15d441aca013fdb699068321cc4d8b58))
+
 ## [20.5.0](https://github.com/orchard-suite/graft/compare/v20.4.1...v20.5.0) (2026-12-16)
 
 ### Features
