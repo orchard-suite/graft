@@ -56,6 +56,9 @@ type LiveOpened struct {
 	Grant bool `json:"grant"`
 	// Tools are the session's tools, each named `<template>.<tool>`.
 	Tools []ToolInfo `json:"tools"`
+	// HubTools are the session's tools whose answer is the hub's alone,
+	// named the same way: the hub calls them, and offers them to no agent.
+	HubTools []string `json:"hub_tools"`
 	// Skipped are the templates the hub named that the session does not
 	// hold, each with why. The rest of the session stands.
 	Skipped []LiveSkipped `json:"skipped"`
@@ -111,7 +114,7 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 	if ls.Scheduled {
 		ls.Until = now.Add(liveTurnLives)
 	}
-	out := &LiveOpened{Session: session, Until: ls.Until, Tools: []ToolInfo{}, Skipped: []LiveSkipped{}, HubWaits: []string{}}
+	out := &LiveOpened{Session: session, Until: ls.Until, Tools: []ToolInfo{}, HubTools: []string{}, Skipped: []LiveSkipped{}, HubWaits: []string{}}
 	risks := program.Risks{Strangers: got.Hub.Risks.Strangers, Private: got.Hub.Risks.Private, Acts: got.Hub.Risks.Acts}
 	for _, g := range got.Grants {
 		if ls.Holds(g.Template) {
@@ -137,6 +140,7 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 	ls.AllRisks = risks.All()
 	out.AllRisks = ls.AllRisks
 	out.Tools = d.LiveTools(&ls).Tools
+	out.HubTools = d.liveHubTools(&ls)
 	if ls.AllRisks {
 		for _, tool := range got.Hub.Tools {
 			if tool.SendsOut {
@@ -279,6 +283,24 @@ func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
 		}
 	}
 	return list
+}
+
+// liveHubTools names a live session's tools whose answer is the hub's
+// alone, `<template>.<tool>`, which LiveTools leaves out.
+func (d *Desk) liveHubTools(ls *store.LiveSession) []string {
+	ids := []string{}
+	for _, g := range ls.Grants {
+		t := d.prog.Template(g.Template)
+		if t == nil || !t.Live() || t.Version != g.Version {
+			continue
+		}
+		for _, tool := range t.Tools {
+			if tool.HubOnly {
+				ids = append(ids, t.Name+"."+tool.ID)
+			}
+		}
+	}
+	return ids
 }
 
 // EndLive ends a live session: the hub says its person left, or its
