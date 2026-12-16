@@ -128,7 +128,7 @@ func (h *Hub) missingLinks(ctx context.Context, t *program.Template) string {
 			out += fmt.Sprintf("; its model %s has no price in the catalog, so its runs' model cost is unknown", t.Model)
 		}
 	}
-	if h.prog.Images.Blueprint != "" {
+	if h.prog.Images.Blueprint != "" && t.Image != "" {
 		if _, err := h.entry(ctx, h.prog.ImageEntity(t.Image)); errors.Is(err, ErrNoEntry) {
 			out += fmt.Sprintf("; its image %s has no entry in the catalog", program.ImageKey(t.Image))
 		}

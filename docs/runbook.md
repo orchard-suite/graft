@@ -111,7 +111,7 @@ name: brief-writer          # the template's slug, and its agent's name in the h
 version: 3                  # raise it with each change; a new version is tested again
 owner: lead@example.com     # who answers for it
 identity: 00000000-0000-0000-0000-000000000001   # its agent's own identity at the sign-in provider, for a tool that acts as the person
-image: registry.example.com/agents/brief-writer:1.4.0   # its tests' engine image, built from a pack
+image: registry.example.com/agents/brief-writer:1.4.0   # the engine image its runs start from, built from a pack on Graft's base; left out, the estate's own
 model: claude-sonnet-5-5
 instructions: |
   Write a one-page brief from the files and notes on the item.
@@ -139,9 +139,12 @@ tests:
   expect: [Example Ltd, widgets]
 ```
 
-A conversation runs on the estate's own sandbox image and SandboxTemplate
-(The shared host, in `docs/architecture.md`), so a template's own
-`image` and `sandbox` are what its tests run in. Its model, instructions,
+A conversation and a test on a template run in its own `sandbox` and
+`image` (The shared host, in `docs/architecture.md`). A template that
+names no `image` runs on the estate's own, `GRAFT_SANDBOX_IMAGE`: name
+one only for layers of your own, built on Graft's base. On an image
+other than Graft's own, the engine still runs this Graft's binary,
+copied in from Graft's image. Its model, instructions,
 served tools, repositories, and ceiling are what every conversation on
 it holds.
 
@@ -694,7 +697,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
 | `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
 | `GRAFT_SEAT_TEMPLATE` | | The agent template Sprout's turns run on, each conversation in a sandbox of its own from the template's entry, with a shell and files (ORC-0077). It takes the place of `GRAFT_SEAT_ENGINE`; it needs `agent-sandbox` or `kubernetes`. The hub's `SPROUT_RUNS_IN` must be `sandbox`, so its turns hold Claude Code's own tools |
-| `GRAFT_SHARED_HOST` | | `true` makes this Graft its hub's shared host: it runs each person's conversation in a sandbox of its own, on the estate's own sandbox image (ORC-0077 point 4). The leader holds the hub's shared line as the hub's own runtime; the hub moves new conversations there with Sprout's `hosts.shared` setting. When a conversation goes quiet, its sandbox ends and its work folder goes to the hub, up to 2 GiB, and comes back with its next message (GRF-1009). It needs `agent-sandbox` or `kubernetes` |
+| `GRAFT_SHARED_HOST` | | `true` makes this Graft its hub's shared host: it runs each person's conversation in a sandbox of its own, on its template's sandbox and image, else the estate's own (ORC-0077 point 4). The leader holds the hub's shared line as the hub's own runtime; the hub moves new conversations there with Sprout's `hosts.shared` setting. When a conversation goes quiet, its sandbox ends and its work folder goes to the hub, up to 2 GiB, and comes back with its next message (GRF-1009). It needs `agent-sandbox` or `kubernetes` |
 | `GRAFT_SEAT_ENGINE` | | The seats' engine, `host:port`, where Sprout's turns run when `GRAFT_SEAT_TEMPLATE` is unset (ORC-0071). With neither, Graft runs no seat |
 | `GRAFT_SEAT_TOKEN_FILE` | | The token Graft calls the seats' engine with. Required with `GRAFT_SEAT_ENGINE` |
 | `GRAFT_SEAT_GATE` | | The handle port's `/model` as the seats' engine reaches it. Required with `GRAFT_SEAT_ENGINE` |

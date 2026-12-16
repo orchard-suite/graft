@@ -333,13 +333,21 @@ as the leader starts, so the hub takes every conversation it thought was
 open here as gone.
 
 - **One sandbox per conversation.** A start or a resume opens the
-  conversation's own sandbox, on the estate's own sandbox image, through
-  `startConversation` (`desk/shared.go`). Graft first reads the
+  conversation's own sandbox through `startConversation`
+  (`desk/shared.go`): on a template, the template's own SandboxTemplate
+  and image (ORC-0075), else the estate's own. Graft first reads the
   conversation back (`GET /api/v1/sprout/shared/{id}`): it opens one
   only for the person the hub names, while the hub still runs it here,
   with budget left. The sandbox gets a secret of its own, held at the
   gate to what may still be spent; a sandbox that cannot open is the
   refusal `failed`.
+- **One engine, whatever the image.** A template's image is built on the
+  Graft its estate last built it on, which can lag this one. So when a
+  sandbox's engine starts from an image other than Graft's own, an init
+  container from Graft's own image copies its binary into the pod, and
+  the engine's command and probes call that copy (`sandbox/engine.go`).
+  The template's image gives the agent its tools; Graft gives the engine,
+  so it always runs the runner Graft asks for.
 - **On a template.** A start or a resume names the agent template its
   person picked (ORC-0077 point 10), which the hub held to one they may
   use. Graft refuses one it does not run, a live one, and a version that

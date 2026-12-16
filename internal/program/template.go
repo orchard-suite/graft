@@ -121,7 +121,10 @@ type Template struct {
 	Repositories []string `yaml:"repositories"`
 	// Covers is whose tools a live template names, CoversPersonal or
 	// CoversWorkspace. Only a live template says.
-	Covers       string         `yaml:"covers"`
+	Covers string `yaml:"covers"`
+	// Image is the image its sandbox's engine starts from: an estate's
+	// layers built on Graft's base (ORC-0075). Empty is the estate's own,
+	// the image Graft's own sessions start from.
 	Image        string         `yaml:"image"`
 	Model        string         `yaml:"model"`
 	Instructions string         `yaml:"instructions"`
@@ -454,8 +457,6 @@ func (t *Template) check() error {
 		return fmt.Errorf("runs %s: a workspace job acts for no one person, so no tool acts as the person", t.Runs)
 	case t.Runs != RunsWorkspace && t.HubTools():
 		return fmt.Errorf("runs %s: only a workspace job calls the hub as its own agent; a run for a person reaches the hub as them", t.Runs)
-	case strings.TrimSpace(t.Image) == "":
-		return fmt.Errorf("image: the image its sandbox starts from")
 	case strings.TrimSpace(t.Model) == "":
 		return fmt.Errorf("model: the model its runs use")
 	case ClaudeModel(t.Model) != nil:

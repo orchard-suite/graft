@@ -97,7 +97,7 @@ func (a *AgentSandbox) from(f desk.BoxFor) (template, image string, lives time.D
 	if t == nil {
 		return "", "", 0, fmt.Errorf("the program has no agent template %s", f.Template)
 	}
-	return t.SandboxTemplate(a.Template), cmp.Or(f.Image, t.Image), t.RunLives() + time.Hour, nil
+	return t.SandboxTemplate(a.Template), cmp.Or(f.Image, t.Image, a.Image), t.RunLives() + time.Hour, nil
 }
 
 // build is the Sandbox of one session: the estate's SandboxTemplate's pod
@@ -117,11 +117,16 @@ func (a *AgentSandbox) build(tpl map[string]any, id, template, image string, f d
 		return nil, fmt.Errorf("sandbox template %s: %w", template, err)
 	}
 	engine, err := container(pod, EngineContainer)
-	if err != nil {
+	switch {
+	case err != nil:
+		// A scratch computer has no engine: the image goes on its workspace.
 		engine, _ = container(pod, WorkspaceContainer)
-	}
-	if image != "" {
-		engine["image"] = image
+		if image != "" {
+			engine["image"] = image
+		}
+	default:
+		own, _ := engine["image"].(string)
+		onOwnEngine(pod, engine, image, cmp.Or(a.Image, own))
 	}
 	if f.Ceiling != (program.Ceiling{}) {
 		ceil(engine, f.Ceiling)

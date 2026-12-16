@@ -154,3 +154,25 @@ func TestATemplateOnABaseIsNotParsedAlone(t *testing.T) {
 		t.Fatalf("a base parses alone: %v", err)
 	}
 }
+
+// A template that names no image loads, and runs on the estate's own: an
+// image named only to say "Graft's own" would go stale with every release.
+func TestATemplateThatNamesNoImageLoads(t *testing.T) {
+	job := `
+name: journal
+version: 1
+owner: lead@example.com
+runs: personal
+instructions: Write the day's page.
+model: claude-sonnet-5-5
+budget: { run: 1, window: 10, per: 7d }
+lives: 1h
+risks: { private: true, acts: true }
+tests:
+- { task: Say hello., expect: [hello] }
+`
+	ts, broken, err := LoadTemplates(folder(t, map[string]string{"journal": job}))
+	if err != nil || len(broken) > 0 || len(ts) != 1 || ts[0].Image != "" {
+		t.Fatalf("a template with no image did not load: %v %v %v", ts, broken, err)
+	}
+}

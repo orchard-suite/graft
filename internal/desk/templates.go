@@ -326,7 +326,11 @@ func (d *Desk) setup(t *program.Template, res *store.TemplateTest, started, reco
 		if d.cfg.SandboxNamespace != "" {
 			namespace = "the namespace `" + d.cfg.SandboxNamespace + "`"
 		}
-		line(sandbox, fmt.Sprintf("%s has the SandboxTemplate `%s`, lets this Graft's service account make a Sandbox from it, and admits the image `%s`.", namespace, t.SandboxTemplate(d.cfg.SandboxTemplate), t.Image))
+		image := "the estate's own image"
+		if t.Image != "" {
+			image = "the image `" + t.Image + "`"
+		}
+		line(sandbox, fmt.Sprintf("%s has the SandboxTemplate `%s`, lets this Graft's service account make a Sandbox from it, and admits %s.", namespace, t.SandboxTemplate(d.cfg.SandboxTemplate), image))
 		line(access, fmt.Sprintf("the action `%s` lets this Graft's machine token ask it, with no approval, so the catalog takes each sandbox's record. Given once, for every template. A sandbox starts without it.", d.prog.AgentSandboxAction()))
 		if res != nil && res.Unstarted != "" {
 			lines = append(lines, "", "The last try could not start: "+res.Unstarted)

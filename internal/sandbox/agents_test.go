@@ -222,6 +222,10 @@ func TestAnAgentTemplatesSandboxStartsFromTheTemplateItNamesAndItsOwnImage(t *te
 	if at(sb, "metadata", "annotations", "graft/template") != "graft-work" || engine["image"] != "registry.example.com/briefs:3" {
 		t.Fatalf("sandbox %v", sb)
 	}
+	// Its engine runs this Graft's own binary, copied from Graft's image.
+	if init, err := container(at(sb, "spec", "podTemplate").(map[string]any), ownGraftContainer); err != nil || init["image"] != a.Image {
+		t.Fatalf("no copy of Graft's own binary from %s: %v %v", a.Image, init, err)
+	}
 	// It lives as long as its template's run may, and an hour.
 	want := a.now().Add(a.Prog.Template("brief-writer").RunLives() + time.Hour).UTC().Format(time.RFC3339)
 	if at(sb, "spec", "shutdownTime") != want {

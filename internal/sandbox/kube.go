@@ -230,11 +230,10 @@ func (k *Kubernetes) manifest(f desk.BoxFor, token string) (map[string]any, erro
 	if err != nil {
 		return nil, fmt.Errorf("the manifest needs its engine container, where the agent runtime runs: %w", err)
 	}
-	if f.Image != "" {
-		// A template's agent runs in the image its template names
-		// (GRF-5009): the engine's container starts from it.
-		engine["image"] = f.Image
-	}
+	// A template's agent runs in the image its template names (GRF-5009):
+	// the engine's container starts from it, on the manifest's own Graft.
+	own, _ := engine["image"].(string)
+	onOwnEngine(pod, engine, f.Image, own)
 	// The engine reaches the model only through the gate, with the
 	// session's own secret; the gate adds the credential (GRF-2009).
 	engineEnv, _ := engine["env"].([]any)

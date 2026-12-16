@@ -342,7 +342,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
-	box, err := d.openSandbox(ctx, h.id, got.Person, secret, d.prog.Ceiling(t))
+	box, err := d.openSandbox(ctx, h.id, got.Person, secret, t)
 	if err == nil {
 		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens)
 		if err != nil {
@@ -362,10 +362,12 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 
 // openSandbox starts a conversation's sandbox under its session's secret,
 // bound to the sandbox's address, held to its ceiling, with an engine that
-// runs the runner.
-func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, ceiling program.Ceiling) (*Box, error) {
-	f := BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret, Ceiling: ceiling}
-	box, err := d.startConversation(ctx, f, nil)
+// runs the runner. On a template it is the template's own sandbox and
+// image (ORC-0075), whose engine runs this Graft's binary, so a template
+// built on an older Graft still runs the runner Graft asks for.
+func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, t *program.Template) (*Box, error) {
+	f := onTemplate(BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret, Ceiling: d.prog.Ceiling(t)}, t)
+	box, err := d.startConversation(ctx, f, t)
 	if err != nil {
 		return nil, err
 	}

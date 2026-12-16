@@ -256,8 +256,10 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	}
 	asked, _, _ := boxes.seen()
 	last := asked[len(asked)-1]
-	if last.Image != "" {
-		t.Fatalf("a template's conversation left the estate's own image, whose engine runs the runner: %+v", last)
+	// It runs in the template's own sandbox and image (ORC-0075); the
+	// sandbox service runs this Graft's engine on that image.
+	if last.Image != tmpl.Image || last.Template != tmpl.Name || last.Entity != program.TemplateEntity(tmpl.Name) {
+		t.Fatalf("a template's conversation did not run on its template's own sandbox and image: %+v", last)
 	}
 	boxes.mu.Lock()
 	st := boxes.runners[len(boxes.runners)-1]
