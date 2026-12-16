@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -257,6 +258,9 @@ func TestAToolWhoseAnswerIsTheHubsAloneIsOfferedToNoAgentAndTheHubCallsIt(t *tes
 	out := fx.opened(l)
 	if ids := toolIDs(out); !strings.Contains(ids, "files.read") || strings.Contains(ids, "preview") {
 		t.Fatalf("the session's tools: %s", ids)
+	}
+	if !slices.Contains(out.HubTools, "files.preview") {
+		t.Fatalf("the hub is told the session holds its preview: %v", out.HubTools)
 	}
 	ls, _ := fx.d.LiveBySecret(context.Background(), out.Secret)
 	if list := fx.d.LiveTools(ls); strings.Contains(fmt.Sprint(list.Tools), "preview") {

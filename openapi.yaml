@@ -376,7 +376,7 @@ components:
         admin: { type: boolean, description: They run the program, so they read the floor and ask a template's tests again. }
     LiveOpened:
       type: object
-      required: [session, secret, until, grant, tools, skipped, all_risks, hub_waits]
+      required: [session, secret, until, grant, tools, hub_tools, skipped, all_risks, hub_waits]
       properties:
         session: { type: string }
         secret: { type: string, description: What the hub's agent calls the gate's port with. Graft keeps only its hash. }
@@ -395,6 +395,7 @@ components:
               waits: { type: boolean, description: Each act of the tool waits for the person's Send in this session. }
               product: { type: string, description: "The host of the product a tool that acts as the person calls, such as graph.microsoft.com; never a scope, a path, or a credential." }
               changes: { type: boolean, description: The tool changes something outside the hub; a tool without it only reads. }
+        hub_tools: { type: array, items: { type: string }, description: "The session's tools whose answer is the hub's alone, `<template>.<tool>`: the hub calls them and offers them to no agent." }
         skipped:
           type: array
           description: The templates the hub named that the session does not hold.

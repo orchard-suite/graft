@@ -236,6 +236,7 @@ Graft answers the session's secret, once, with its tools:
   "until": "2026-01-01T12:00:00Z",
   "grant": true,
   "tools": [{ "id": "desk.send", "tier": "person", "waits": true }],
+  "hub_tools": ["files.preview"],
   "skipped": [],
   "all_risks": true,
   "hub_waits": ["vantage_publish"]
@@ -261,7 +262,8 @@ never reads its bytes. A save carries the version stamp it read and keeps
 the file's label, and the product's 412 and 423 come back as a file that
 changed and one open somewhere (VAN-5028). A `hub_only` tool is in no
 agent's list: its answer is a key for the person's browser, and the hub
-calls it. Nothing of a call is kept: Annals gets the call's shape.
+calls it. The session's answer names such tools apart, in `hub_tools`, so
+the hub knows what it holds and never offers one to its agent. Nothing of a call is kept: Annals gets the call's shape.
 
 **The three risks, on the whole set.** When a session opens, Graft checks
 the set it holds: every template's risks and the hub's. A set that reads
