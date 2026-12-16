@@ -402,7 +402,11 @@ open here as gone.
   (`PUT /api/v1/sprout/shared/{id}/files`, `desk/kept.go`), which keeps
   it in place of the last. A start or a resume unpacks it into the new
   sandbox before the runner starts. A conversation the hub kept nothing
-  for starts empty.
+  for starts empty. Claude Code's configuration stays the image's: each
+  start links what the image installed in its own config folder
+  (instructions, settings, skills, commands, plugins) into the kept one,
+  in place of what is there, so the agent loads the image's toolkit and a
+  conversation carried to a newer image reads the newer one.
 
 ## Live sessions
 

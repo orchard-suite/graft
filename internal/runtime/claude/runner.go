@@ -64,7 +64,11 @@ func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.W
 	kept := filepath.Join(e.Dir, "runner")
 	if s.State != "" {
 		kept = filepath.Join(s.State, "runner")
-		vars = append(vars, "CLAUDE_CONFIG_DIR="+filepath.Join(s.State, "claude"))
+		conv := filepath.Join(s.State, "claude")
+		if err := carryConfig(ownConfig(), conv); err != nil {
+			return ErrLaunch("the image's Claude Code configuration did not carry into the conversation: " + err.Error())
+		}
+		vars = append(vars, "CLAUDE_CONFIG_DIR="+conv)
 	}
 	if s.Signer != nil {
 		sock, stop, err := ServeSigner(filepath.Join(kept, "agent"), s.Token, s.Signer)
