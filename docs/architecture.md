@@ -480,7 +480,7 @@ person's own machine. The contract's own repository holds it in words and
 the suite every host passes.
 
 - **The wire.** One JSON frame to a line. The hub's commands (start,
-  send, steer, interrupt, stream, resume, stop) come in on the runner's
+  send, steer, answer, interrupt, stream, resume, stop) come in on the runner's
   input; its replies and each conversation's numbered events go out on
   its output (`contract.go`). The runner opens no port and dials nothing:
   whatever started it carries the lines.
@@ -494,7 +494,10 @@ the suite every host passes.
   message of its person's, which the agent reads between its steps
   (ORC-0077 point 12); a session whose agent cannot steer refuses it as
   `cannot`, one whose turn ended first as `no-turn`, and each steer is
-  told as `steered`, taken or not, before its turn ends. An interrupt
+  told as `steered`, taken or not, before its turn ends. A question the
+  agent puts to its person is told as `asked`, and the turn waits in that
+  tool call until an `answer` names it; a runner whose agent cannot ask
+  says it `cannot` answer in its hello. An interrupt
   stops the turn and leaves the session open; a turn that does not stop
   within `Halt` is ended with its session. A session no turn ran in for
   `--idle` is ended, and the hub resumes it for the next message. When
@@ -509,7 +512,9 @@ the suite every host passes.
   screen, as the person who started the runner, with their own sign-ins
   and settings, in the folder `--dir` names; it asks no permission, since
   on a person's own machine the person is the fence and in a sandbox the
-  sandbox is. A message goes in as stream-json, and what the agent does
+  sandbox is. Claude Code asks the session whether each tool may run, on
+  its output, and the session lets every one run but its question and a
+  plan to take, which wait on the person as an `asked`. A message goes in as stream-json, and what the agent does
   is read back as the contract's events (`translate.go`). A turn begins
   where Claude Code says the hub's message back. What the agent does with
   no turn under way is a turn of its own, with an id that starts `own_`.

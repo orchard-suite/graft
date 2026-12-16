@@ -18,7 +18,9 @@ import (
 // and replayed user messages. A message that says SLOW writes until it is
 // interrupted, or until a message written into it with priority next cuts
 // in, which it takes up in the same turn, or lets go when it says DROP; TOOL calls a tool; TODO writes its list; WAKE is answered
-// again later, by itself; DIE ends the process.
+// again later, by itself; DIE ends the process. ASK asks whether Bash may
+// run, which must be let run as it was called, then asks its question
+// tool, and says the answer the session gave it.
 func TestMain(m *testing.M) {
 	if file := os.Getenv("GRAFT_FAKE_CLAUDE"); file != "" {
 		fakeClaude(file)
@@ -138,6 +140,31 @@ func fakeClaude(file string) {
 				stream(map[string]any{"type": "message_start"})
 				says(0, "One file.")
 				result("success", "completed", false)
+			case strings.Contains(words, "ASK"):
+				permit := func(id, tool string, input map[string]any) map[string]any {
+					emit(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": "toolu_" + id}})
+					for l := range lines {
+						if r, ok := l["response"].(map[string]any); ok && l["type"] == "control_response" && r["request_id"] == id {
+							return r["response"].(map[string]any)
+						}
+					}
+					return nil
+				}
+				if r := permit("bash", "Bash", map[string]any{"command": "ls"}); r["behavior"] != "allow" || r["updatedInput"].(map[string]any)["command"] != "ls" {
+					fmt.Fprintf(f, "bash was answered %v\n", r)
+					os.Exit(4)
+				}
+				question := map[string]any{"questions": []map[string]any{{"question": "Fig or Lime?", "header": "Fruit", "multiSelect": false,
+					"options": []map[string]any{{"label": "Fig", "description": "Sweet"}, {"label": "Lime", "description": "Sour"}}}}}
+				assistant(map[string]any{"type": "tool_use", "id": "toolu_ask", "name": "AskUserQuestion", "input": question})
+				r := permit("ask", "AskUserQuestion", question)
+				said := fmt.Sprint(r["message"])
+				if in, ok := r["updatedInput"].(map[string]any); ok && r["behavior"] == "allow" {
+					said = fmt.Sprint(in["answers"].(map[string]any)["Fig or Lime?"])
+				}
+				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "toolu_ask", "content": said}}}})
+				says(0, "Picked: "+said)
+				result("success", "completed", false)
 			case strings.Contains(words, "TODO"):
 				assistant(map[string]any{"type": "tool_use", "id": "toolu_2", "name": "TodoWrite", "input": map[string]any{"todos": []map[string]any{
 					{"content": "Write the notes", "status": "in_progress", "activeForm": "Writing the notes"}, {"content": "No status"}}}})
@@ -164,7 +191,7 @@ func claudeHost(t *testing.T) (*Host, string) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "claude.log")
 	return &Host{Person: ada, Kept: &Kept{Dir: dir}, Agent: &ClaudeCode{Binary: os.Args[0], Dir: dir, Model: "sonnet",
-		Env: append(os.Environ(), "GRAFT_FAKE_CLAUDE="+file)}}, file
+		Env: append(os.Environ(), "HOME="+dir, "GRAFT_FAKE_CLAUDE="+file)}}, file
 }
 
 func turnOf(turn string) func(map[string]any) bool {
@@ -199,7 +226,7 @@ func TestClaudeCodeAnswersATurn(t *testing.T) {
 	args, _ := os.ReadFile(file)
 	if strings.Count(string(args), "args: ") != 1 || !strings.Contains(string(args), "--session-id "+session) ||
 		!strings.Contains(string(args), "--name A test") || !strings.Contains(string(args), "--model sonnet") ||
-		!strings.Contains(string(args), "--disallowedTools AskUserQuestion") {
+		!strings.Contains(string(args), "--permission-prompt-tool stdio") {
 		t.Fatalf("Claude Code was started as:\n%s", args)
 	}
 }
@@ -370,6 +397,40 @@ func TestStopEndsClaudeCodeAndWhatItStarted(t *testing.T) {
 // Claude Code reads no AGENTS.md itself; a session here carries the
 // person's own, as their own conversations on the machine do, before a
 // template's instructions.
+func TestClaudeCodePutsItsQuestionToThePersonAndGoesOnWithTheAnswer(t *testing.T) {
+	h, file := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "ASK")
+	asked := b.event("cnv_1", "asked", nil)
+	ask, _ := json.Marshal(asked["ask"])
+	if asked["turn"] != "trn_1" || asked["call"] != "toolu_ask" ||
+		string(ask) != `{"kind":"question","questions":[{"header":"Fruit","multiSelect":false,"options":[{"description":"Sweet","label":"Fig"},{"description":"Sour","label":"Lime"}],"question":"Fig or Lime?"}]}` {
+		t.Fatalf("the question was told as %v", asked)
+	}
+	if r := b.ask(map[string]any{"do": "answer", "conversation": "cnv_1", "call": "toolu_other", "answer": map[string]any{"answers": map[string]string{"Fig or Lime?": "Fig"}}}); r["why"] != "no-turn" {
+		t.Fatalf("an answer to a call no question waits on was answered %v", r)
+	}
+	if r := b.ask(map[string]any{"do": "answer", "conversation": "cnv_1", "call": "toolu_ask", "answer": map[string]any{"answers": map[string]string{"Fig or Lime?": "Lime"}}}); r["ok"] != true {
+		t.Fatalf("the answer was refused: %v", r)
+	}
+	if text := b.event("cnv_1", "text", nil); text["delta"] != "Picked: Lime" {
+		t.Fatalf("the turn went on as %v", text)
+	}
+	if end := b.event("cnv_1", "turn.ended", nil); end["outcome"] != "done" {
+		args, _ := os.ReadFile(file)
+		t.Fatalf("the turn ended as %v\n%s", end, args)
+	}
+	// The question shows as the card, never as a tool call besides it.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && e["kind"] == "tool.started" {
+			t.Fatalf("the question was told as a tool call too: %v", e)
+		}
+	}
+}
+
 func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {

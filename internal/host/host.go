@@ -54,6 +54,19 @@ type Steerer interface {
 	Steer(turn, message, words string) error
 }
 
+// An Answerer is a session whose agent puts a question to its person, as
+// an Asked, and goes on with the person's answer to the call it waits in.
+// It answers an error when no question waits on that call.
+type Answerer interface {
+	Answer(call string, a Answer) error
+}
+
+// A Questioner is an agent whose sessions are Answerers; the hello of a
+// runner whose agent is not says it cannot answer.
+type Questioner interface {
+	Questions()
+}
+
 // Host runs one person's conversations.
 type Host struct {
 	// Person is who the runner runs for, by sign-in address.
@@ -122,7 +135,11 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 		h.Halt = 20 * time.Second
 	}
 	h.w, h.open = out, map[string]*conversation{}
-	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person})
+	var cannot []string
+	if _, asks := h.Agent.(Questioner); !asks {
+		cannot = append(cannot, "answer")
+	}
+	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Cannot: cannot})
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), 64<<20)
 	for sc.Scan() {
@@ -180,6 +197,8 @@ func (h *Host) handle(line []byte) {
 		at.send(c)
 	case "steer":
 		at.steer(c)
+	case "answer":
+		at.answer(c)
 	case "interrupt":
 		at.interrupt(c)
 	case "stream":
@@ -389,6 +408,28 @@ func (c *conversation) steer(cmd Command) {
 		// The agent never had it: the hub sends it as the next turn.
 		c.emit(Steered{Message: cmd.Message})
 	}
+}
+
+func (c *conversation) answer(cmd Command) {
+	c.mu.Lock()
+	if c.over {
+		c.mu.Unlock()
+		c.h.refuse(cmd.ID, NoConversation, "That conversation is not open on this host.")
+		return
+	}
+	s, can := c.s.(Answerer)
+	c.mu.Unlock()
+	if !can {
+		c.h.refuse(cmd.ID, Cannot, "This agent cannot put a question to its person.")
+		return
+	}
+	var a Answer
+	_ = json.Unmarshal(cmd.Answer, &a)
+	if err := s.Answer(cmd.Call, a); err != nil {
+		c.h.refuse(cmd.ID, NoTurn, "No question waits on that call.")
+		return
+	}
+	c.h.write(reply{Re: cmd.ID, OK: true})
 }
 
 func (c *conversation) interrupt(cmd Command) {

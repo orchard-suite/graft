@@ -30,7 +30,8 @@ const (
 	NoSession      Refusal = "no-session"
 	Busy           Refusal = "busy"
 	BadFrame       Refusal = "bad-frame"
-	// NoTurn refuses a steer whose turn is not running: it ended first.
+	// NoTurn refuses a steer whose turn is not running: it ended first;
+	// and an answer to a call no question waits on.
 	NoTurn Refusal = "no-turn"
 	// Cannot refuses a verb the agent has no way to do.
 	Cannot Refusal = "cannot"
@@ -49,6 +50,18 @@ type Command struct {
 	Message      string
 	Words        string
 	After        int
+	// Call and Answer are an answer's: the tool call its question waits
+	// in, and the person's answer as the contract writes it.
+	Call   string
+	Answer json.RawMessage
+}
+
+// Answer is the person's answer to a question: each question's text to
+// its answer, or a yes or no to a plan, with their own words beside it.
+type Answer struct {
+	Answers map[string]string `json:"answers,omitempty"`
+	Allow   *bool             `json:"allow,omitempty"`
+	Note    string            `json:"note,omitempty"`
 }
 
 // parseCommand reads one line as a command. A line that is not one, whole,
@@ -94,6 +107,15 @@ func parseCommand(line []byte) (Command, string, bool) {
 		c.Person, c.Name, c.Session = filled("person"), text("name"), filled("session")
 	case "send", "steer":
 		c.Turn, c.Message, c.Words = filled("turn"), filled("message"), text("words")
+	case "answer":
+		c.Call = filled("call")
+		var a *Answer
+		raw := bytes.TrimSpace(o["answer"])
+		if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &a) != nil || a == nil {
+			ok = false
+		} else {
+			c.Answer = raw
+		}
 	case "stream":
 		var after *int
 		if json.Unmarshal(o["after"], &after) != nil || after == nil || *after < 0 {
@@ -119,11 +141,13 @@ type reply struct {
 	Says    string  `json:"says,omitempty"`
 }
 
-// hello is the runner's first frame.
+// hello is the runner's first frame. Cannot names the verbs its agent has
+// no way to do.
 type hello struct {
-	Hello  int    `json:"hello"`
-	Agent  string `json:"agent"`
-	Person string `json:"person"`
+	Hello  int      `json:"hello"`
+	Agent  string   `json:"agent"`
+	Person string   `json:"person"`
+	Cannot []string `json:"cannot,omitempty"`
 }
 
 // frame is one event on the wire: its conversation, and its place, which
@@ -147,6 +171,29 @@ type Todo struct {
 	Content    string `json:"content"`
 	Status     string `json:"status"`
 	ActiveForm string `json:"activeForm"`
+}
+
+// Ask is what the agent waits on its person for: its questions, or a yes
+// to the plan it proposed.
+type Ask struct {
+	Kind      string     `json:"kind"`
+	Questions []Question `json:"questions,omitempty"`
+	Plan      *string    `json:"plan,omitempty"`
+}
+
+// Question is one question with its choices; the person may always answer
+// in their own words.
+type Question struct {
+	Question    string   `json:"question"`
+	Header      string   `json:"header"`
+	Options     []Option `json:"options"`
+	MultiSelect bool     `json:"multiSelect"`
+}
+
+// Option is one choice of a question.
+type Option struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
 }
 
 // Event is one thing a conversation did. Each kind is its own type, so a
@@ -200,6 +247,14 @@ type (
 		Turn  string
 		Todos []Todo
 	}
+	// Asked says the agent waits on its person, in the tool call Call,
+	// until an answer names it or the turn ends. Ask is the question or
+	// the plan, as the contract writes it.
+	Asked struct {
+		Turn string
+		Call string
+		Ask  Ask
+	}
 	TurnEnded struct {
 		Turn    string
 		Outcome string
@@ -229,6 +284,7 @@ func (Thinking) kind() string     { return "thinking" }
 func (ToolStarted) kind() string  { return "tool.started" }
 func (ToolEnded) kind() string    { return "tool.ended" }
 func (Todos) kind() string        { return "todos" }
+func (Asked) kind() string        { return "asked" }
 func (TurnEnded) kind() string    { return "turn.ended" }
 func (Steered) kind() string      { return "steered" }
 func (SessionEnded) kind() string { return "session.ended" }
@@ -256,6 +312,8 @@ func wire(e Event) map[string]any {
 		m["call"], m["output"], m["error"] = e.Call, e.Output, e.Error
 	case Todos:
 		m["turn"], m["todos"] = e.Turn, append([]Todo{}, e.Todos...)
+	case Asked:
+		m["turn"], m["call"], m["ask"] = e.Turn, e.Call, e.Ask
 	case TurnEnded:
 		m["turn"], m["outcome"], m["model"], m["tokens"], m["costUsd"], m["ms"] = e.Turn, e.Outcome, e.Model, e.Tokens, e.CostUSD, e.Ms
 		if e.Error != "" {

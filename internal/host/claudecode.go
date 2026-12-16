@@ -38,6 +38,9 @@ type ClaudeCode struct {
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
 
+// Questions says its sessions put a question to their person.
+func (a *ClaudeCode) Questions() {}
+
 // ownInstructions are the person's own instructions, in AGENTS.md under
 // Claude Code's folder in their home, which Claude Code does not read
 // itself: their own conversations on the machine carry it (ORC-0074), so
@@ -63,13 +66,14 @@ func (a *ClaudeCode) ownInstructions() string {
 	return "Contents of " + path + " (the person's own instructions):\n\n" + string(b)
 }
 
-// args are Claude Code's arguments for one session. A session with no
-// screen cannot put a question to its person, so the tool that does is
-// off, and the agent asks in words.
+// args are Claude Code's arguments for one session. Claude Code asks the
+// session whether a tool may run, on its own output, and the session lets
+// every tool run but the two that wait on the person: a question, and a
+// plan to take, which go to the person as an Asked.
 func (a *ClaudeCode) args(st Start) []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
-		"--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion"}
+		"--permission-mode", "bypassPermissions", "--permission-prompt-tool", "stdio"}
 	if a.Model != "" {
 		args = append(args, "--model", a.Model)
 	}
@@ -155,7 +159,24 @@ type claudeSession struct {
 	steered bool
 	held    *line
 	spent   Tokens
+	// asks are the tool calls that wait on the person, by call.
+	asks map[string]waiting
+	// wmu holds Claude Code's input for one line at a time.
+	wmu sync.Mutex
 }
+
+// waiting is a tool call Claude Code asked about that waits on the
+// person: Claude Code's request, the tool, and what it was called with.
+type waiting struct {
+	request, tool string
+	input         json.RawMessage
+}
+
+// The tools that wait on the person.
+const (
+	questionTool = "AskUserQuestion"
+	planTool     = "ExitPlanMode"
+)
 
 type sentMessage struct{ turn, message, uuid string }
 
@@ -164,8 +185,118 @@ func (s *claudeSession) write(v any) error {
 	if err != nil {
 		return err
 	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err = s.stdin.Write(append(b, '\n'))
 	return err
+}
+
+// permit answers Claude Code's ask whether a tool may run: allow it with
+// what it is called with, or deny it with why.
+func (s *claudeSession) permit(request string, input json.RawMessage, deny string) {
+	answer := map[string]any{"behavior": "allow", "updatedInput": input}
+	if deny != "" {
+		answer = map[string]any{"behavior": "deny", "message": deny}
+	}
+	_ = s.write(map[string]any{"type": "control_response",
+		"response": map[string]any{"subtype": "success", "request_id": request, "response": answer}})
+}
+
+// control reads one of Claude Code's own requests. A tool that waits on
+// the person is told as an Asked and waits for the answer; every other
+// tool runs. The caller holds mu, so the answer is written after.
+func (s *claudeSession) control(l line) {
+	r := l.Request
+	if r.Subtype != "can_use_tool" {
+		return
+	}
+	if r.ToolUseID != "" && s.turn != nil && (r.ToolName == questionTool || r.ToolName == planTool) {
+		if ask, ok := askOf(r.ToolName, r.Input); ok {
+			if s.asks == nil {
+				s.asks = map[string]waiting{}
+			}
+			s.asks[r.ToolUseID] = waiting{request: l.RequestID, tool: r.ToolName, input: r.Input}
+			s.st.Emit(Asked{Turn: s.turn.turn, Call: r.ToolUseID, Ask: ask})
+			return
+		}
+	}
+	input := r.Input
+	if len(input) == 0 {
+		input = json.RawMessage("{}")
+	}
+	go s.permit(l.RequestID, input, "")
+}
+
+// askOf is what a tool that waits on the person asks: its questions, or
+// its plan.
+func askOf(tool string, input json.RawMessage) (Ask, bool) {
+	if tool == planTool {
+		var in struct {
+			Plan string `json:"plan"`
+		}
+		_ = json.Unmarshal(input, &in)
+		return Ask{Kind: "plan", Plan: &in.Plan}, true
+	}
+	var in struct {
+		Questions []Question `json:"questions"`
+	}
+	_ = json.Unmarshal(input, &in)
+	var qs []Question
+	for _, q := range in.Questions {
+		if q.Question == "" {
+			continue
+		}
+		if q.Options == nil {
+			q.Options = []Option{}
+		}
+		qs = append(qs, q)
+	}
+	return Ask{Kind: "question", Questions: qs}, len(qs) > 0
+}
+
+// Answer goes on with the call that waits on the person: a question with
+// the person's answers, a plan taken or turned down.
+func (s *claudeSession) Answer(call string, a Answer) error {
+	s.mu.Lock()
+	w, ok := s.asks[call]
+	delete(s.asks, call)
+	s.mu.Unlock()
+	if !ok {
+		return errors.New("no question waits on that call")
+	}
+	if w.tool == planTool {
+		if a.Allow == nil || !*a.Allow {
+			why := "The person did not take the plan."
+			if a.Note != "" {
+				why = "The person wants the plan changed: " + a.Note
+			}
+			s.permit(w.request, nil, why)
+			return nil
+		}
+		s.permit(w.request, w.input, "")
+		return nil
+	}
+	if len(a.Answers) == 0 && a.Note == "" {
+		s.permit(w.request, nil, "The person did not answer.")
+		return nil
+	}
+	var input map[string]any
+	if json.Unmarshal(w.input, &input) != nil || input == nil {
+		input = map[string]any{}
+	}
+	input["answers"] = a.Answers
+	if a.Answers == nil {
+		input["answers"] = map[string]string{}
+	}
+	if a.Note != "" {
+		input["response"] = a.Note
+	}
+	b, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	s.permit(w.request, b, "")
+	return nil
 }
 
 func (s *claudeSession) Send(turn, message, words string) error {
@@ -291,7 +422,16 @@ type line struct {
 	ParentToolUseID *string         `json:"parent_tool_use_id"`
 	Model           string          `json:"model"`
 	Event           json.RawMessage `json:"event"`
-	Message         struct {
+	// A request of Claude Code's own, and the id its answer names.
+	RequestID string `json:"request_id"`
+	Request   struct {
+		Subtype   string          `json:"subtype"`
+		ToolName  string          `json:"tool_name"`
+		Input     json.RawMessage `json:"input"`
+		ToolUseID string          `json:"tool_use_id"`
+		RequestID string          `json:"request_id"`
+	} `json:"request"`
+	Message struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 	IsError        bool     `json:"is_error"`
@@ -346,6 +486,17 @@ func (s *claudeSession) take(l line) {
 	case "system":
 		if l.Subtype == "init" && l.Model != "" {
 			s.model = l.Model
+		}
+		return
+	case "control_request":
+		s.control(l)
+		return
+	case "control_cancel_request":
+		// Claude Code let a question go: its turn was stopped.
+		for call, w := range s.asks {
+			if w.request == l.RequestID {
+				delete(s.asks, call)
+			}
 		}
 		return
 	case "command_lifecycle":
@@ -432,7 +583,7 @@ func (s *claudeSession) end(l line) {
 	for _, message := range s.steers {
 		s.st.Emit(Steered{Message: message})
 	}
-	s.steers, s.steered, s.held, s.spent = nil, false, nil, Tokens{}
+	s.steers, s.steered, s.held, s.spent, s.asks = nil, false, nil, Tokens{}, nil
 	s.cost = l.TotalCostUSD
 	// The turn's model is the one that wrote the most of it.
 	most := -1

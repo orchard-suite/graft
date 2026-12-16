@@ -30,11 +30,18 @@ var (
 	askLong  = regexp.MustCompile(`^Write the whole numbers from 1 to (\d+) in order, one on each line, and nothing else\.$`)
 	askLater = regexp.MustCompile(`: (sleep \d+ && echo (\S+))\n`)
 	askShell = regexp.MustCompile(`: (echo (\S+))$`)
+	askPick  = regexp.MustCompile(`^Use your question tool to ask me which I pick, (\S+) or (\S+), then reply`)
 )
+
+// pickQuestion is the question the scripted agent asks for a pick.
+const pickQuestion = "Which do you pick?"
 
 const askRecall = "What was the one word I first asked you to reply with in this conversation? Reply with exactly that word and nothing else."
 
 func (a *Scripted) Name() string { return "scripted" }
+
+// Questions says its sessions put a question to their person.
+func (a *Scripted) Questions() {}
 
 func (a *Scripted) Open(st Start) (Session, error) {
 	s := &scriptedSession{a: a, st: st, file: filepath.Join(a.Dir, "scripted", st.ID+".json"), quit: make(chan struct{})}
@@ -64,8 +71,12 @@ type scriptedSession struct {
 	// steers wait for the turn's next step, as a real agent reads one
 	// between its steps.
 	steers []scriptedSteer
-	quit   chan struct{}
-	wg     sync.WaitGroup
+	// asking is the call a question of the turn waits in, and where its
+	// answer goes.
+	asking  string
+	answers chan Answer
+	quit    chan struct{}
+	wg      sync.WaitGroup
 }
 
 type scriptedSteer struct{ message, words string }
@@ -124,6 +135,51 @@ func (s *scriptedSession) steered(turn string) (scriptedSteer, []string, bool) {
 	earlier := append([]string{}, s.said...)
 	_ = s.remember(st.words)
 	return st, earlier, true
+}
+
+// Answer hands the person's answer to the question that waits in call.
+func (s *scriptedSession) Answer(call string, a Answer) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.asking == "" || s.asking != call {
+		return errors.New("no question waits on that call")
+	}
+	s.asking = ""
+	s.answers <- a
+	return nil
+}
+
+// ask puts the question to the person and waits for the answer: the
+// word it picks, or NONE.
+func (s *scriptedSession) ask(turn string, picks []string, stop chan struct{}) (string, bool) {
+	call := "ask_" + turn
+	answers := make(chan Answer, 1)
+	s.mu.Lock()
+	s.asking, s.answers = call, answers
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.asking == call {
+			s.asking = ""
+		}
+		s.mu.Unlock()
+	}()
+	options := []Option{}
+	for _, p := range picks {
+		options = append(options, Option{Label: p})
+	}
+	s.st.Emit(Asked{Turn: turn, Call: call, Ask: Ask{Kind: "question", Questions: []Question{{Question: pickQuestion, Header: "Pick", Options: options}}}})
+	select {
+	case a := <-answers:
+		if pick, ok := a.Answers[pickQuestion]; ok {
+			return pick, true
+		}
+		return "NONE", true
+	case <-stop:
+		return "", false
+	case <-s.quit:
+		return "", false
+	}
 }
 
 // finish ends a turn, and leaves none under way.
@@ -198,6 +254,14 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 		say("STARTED")
 		s.wg.Add(1)
 		go s.wake(m[2])
+		return Done
+	}
+	if m := askPick.FindStringSubmatch(words); m != nil {
+		pick, ok := s.ask(turn, m[1:], stop)
+		if !ok {
+			return Stopped
+		}
+		say(pick)
 		return Done
 	}
 	if m := askShell.FindStringSubmatch(words); m != nil {

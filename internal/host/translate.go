@@ -117,6 +117,14 @@ func (t *turnReader) calls(l line) []Event {
 		if b.Type != "tool_use" && b.Type != "server_tool_use" && b.Type != "mcp_tool_use" {
 			continue
 		}
+		if (b.Name == questionTool || b.Name == planTool) && l.ParentToolUseID == nil {
+			// It is told as the Asked its call waits in.
+			if t.hidden == nil {
+				t.hidden = map[string]bool{}
+			}
+			t.hidden[b.ID] = true
+			continue
+		}
 		if b.Name == todoTool {
 			if t.hidden == nil {
 				t.hidden = map[string]bool{}

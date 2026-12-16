@@ -2,7 +2,7 @@
 var HOST_CONTRACT = 1;
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
-var OPTIONAL = ["interrupt", "steer", "stream"];
+var OPTIONAL = ["interrupt", "steer", "answer", "stream"];
 var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (o, k) => typeof o[k] === "string";
 var filled = (o, k) => typeof o[k] === "string" && o[k] !== "";
@@ -17,6 +17,8 @@ function json(line) {
     return;
   }
 }
+var isQuestion = (v) => isObject(v) && filled(v, "question") && str(v, "header") && typeof v["multiSelect"] === "boolean" && Array.isArray(v["options"]) && v["options"].every((x) => isObject(x) && str(x, "label") && str(x, "description"));
+var isAsk = (v) => isObject(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan"));
 var isTokens = (v) => isObject(v) && num(v, "input") && num(v, "output") && num(v, "cacheRead") && num(v, "cacheWrite");
 var isTodo = (v) => isObject(v) && str(v, "content") && str(v, "activeForm") && ["pending", "in_progress", "completed"].includes(String(v["status"]));
 function eventFits(o) {
@@ -32,6 +34,8 @@ function eventFits(o) {
       return filled(o, "call") && str(o, "output") && typeof o["error"] === "boolean";
     case "todos":
       return filled(o, "turn") && Array.isArray(o["todos"]) && o["todos"].every(isTodo);
+    case "asked":
+      return filled(o, "turn") && filled(o, "call") && isAsk(o["ask"]);
     case "turn.ended":
       return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error");
     case "steered":
@@ -49,13 +53,14 @@ function replyFits(o) {
     return optStr(o, "session") && (o["at"] === undefined || count(o, "at")) && (o["gap"] === undefined || o["gap"] === true);
   return o["ok"] === false && REFUSALS.includes(o["why"]) && str(o, "says");
 }
+var holdsFit = (v) => v === undefined || Array.isArray(v) && v.every((x) => typeof x === "string" && x !== "");
 var lacksFit = (v) => v === undefined || Array.isArray(v) && v.every((x) => OPTIONAL.includes(x));
 function parseFromHost(line) {
   const o = json(line);
   if (!o)
     return;
   if ("hello" in o)
-    return count(o, "hello") && filled(o, "agent") && str(o, "person") && lacksFit(o["cannot"]) ? o : undefined;
+    return count(o, "hello") && filled(o, "agent") && str(o, "person") && lacksFit(o["cannot"]) && holdsFit(o["holds"]) ? o : undefined;
   if ("re" in o)
     return replyFits(o) ? o : undefined;
   if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject(o["event"]) || !eventFits(o["event"]))
@@ -169,6 +174,7 @@ var ASKS = {
   long: `Write the whole numbers from 1 to ${LONG_COUNT} in order, one on each line, and nothing else.`,
   recall: "What was the one word I first asked you to reply with in this conversation? Reply with exactly that word and nothing else.",
   shell: (word) => `Use your shell tool to run exactly this command, then reply with its output and nothing else: echo ${word}`,
+  question: (a, b) => `Use your question tool to ask me which I pick, ${a} or ${b}, then reply with exactly the one I pick and nothing else.`,
   later: (word) => `Use your shell tool with run_in_background set to true to run exactly this command: sleep ${LATER_SECONDS} && echo ${word}
 Then reply STARTED and end your turn. When the command finishes, reply with its output and nothing else.`
 };
@@ -332,6 +338,32 @@ var CASES = [
       const began = t.bench.heard(c).filter((f) => f.event.kind === "turn.started").length;
       expect(began === 1, `the steer began ${began - 1} turns of its own, and it joins the turn under way`);
       refused(await t.bench.ask({ ...steer, message: "msg_steer_late" }), "no-turn", "a steer into a turn that ended");
+    }
+  ],
+  [
+    "a question waits on the person, and the turn goes on with their answer",
+    async (t) => {
+      const c = t.fresh();
+      await t.start(c);
+      const turn = await t.send(c, ASKS.question("FIG", "LIME"));
+      if (t.cannot("answer")) {
+        await t.ended(c, turn);
+        const asked2 = t.bench.heard(c).some((f) => f.event.kind === "asked");
+        expect(!asked2, "the host said it cannot answer, and it raised a question no answer can reach");
+        return;
+      }
+      const asked = await t.bench.event(c, "asked", (e) => e.turn === turn);
+      const ask = asked.event.ask;
+      expect(ask.kind === "question" && ask.questions.length > 0, "the question raised asks nothing");
+      if (ask.kind !== "question")
+        return;
+      const q = ask.questions[0];
+      const pick = q.options.find((o) => o.label.toUpperCase().includes("LIME"))?.label ?? "LIME";
+      refused(await t.bench.ask({ do: "answer", conversation: c, call: `${asked.event.call}_not`, answer: { answers: { [q.question]: pick } } }), "no-turn", "an answer to a call no question waits on");
+      const r = await t.bench.ask({ do: "answer", conversation: c, call: asked.event.call, answer: { answers: { [q.question]: pick } } });
+      expect(r.ok, `the answer was refused: ${r.ok ? "" : `${r.why}: ${r.says}`}`);
+      const end = await t.ended(c, turn);
+      expect(end.outcome === "done" && end.said.toUpperCase().includes("LIME"), `the answered turn ended ${end.outcome} and said "${end.said.slice(-200)}"`);
     }
   ],
   [
