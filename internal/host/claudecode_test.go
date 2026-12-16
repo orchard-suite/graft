@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -363,5 +364,28 @@ func TestStopEndsClaudeCodeAndWhatItStarted(t *testing.T) {
 	}
 	if e := b.event("cnv_1", "session.ended", nil); e["why"] != "stopped" {
 		t.Fatalf("the session ended as %v", e)
+	}
+}
+
+// Claude Code reads no AGENTS.md itself; a session here carries the
+// person's own, as their own conversations on the machine do, before a
+// template's instructions.
+func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", "AGENTS.md"), []byte("Talk plainly.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &ClaudeCode{Env: []string{"HOME=" + home}, System: "Write briefs."}
+	args := a.args(Start{ID: "s1"})
+	i := slices.Index(args, "--append-system-prompt")
+	if i < 0 || !strings.Contains(args[i+1], "Talk plainly.") || strings.Index(args[i+1], "Talk plainly.") > strings.Index(args[i+1], "Write briefs.") {
+		t.Fatalf("Claude Code was not given the person's instructions before the template's: %q", args)
+	}
+	bare := (&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}}).args(Start{ID: "s2"})
+	if slices.Contains(bare, "--append-system-prompt") {
+		t.Fatalf("a person with no instructions file was given some: %q", bare)
 	}
 }

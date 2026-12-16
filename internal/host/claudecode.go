@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -37,6 +38,31 @@ type ClaudeCode struct {
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
 
+// ownInstructions are the person's own instructions, in AGENTS.md under
+// Claude Code's folder in their home, which Claude Code does not read
+// itself: their own conversations on the machine carry it (ORC-0074), so
+// every session here does too. Empty where there is none.
+func (a *ClaudeCode) ownInstructions() string {
+	home := ""
+	for _, kv := range a.Env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+			home = v
+		}
+	}
+	if home == "" && a.Env == nil {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "" {
+		return ""
+	}
+	path := filepath.Join(home, ".claude", "AGENTS.md")
+	b, err := os.ReadFile(path)
+	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+		return ""
+	}
+	return "Contents of " + path + " (the person's own instructions):\n\n" + string(b)
+}
+
 // args are Claude Code's arguments for one session. A session with no
 // screen cannot put a question to its person, so the tool that does is
 // off, and the agent asks in words.
@@ -47,8 +73,8 @@ func (a *ClaudeCode) args(st Start) []string {
 	if a.Model != "" {
 		args = append(args, "--model", a.Model)
 	}
-	if a.System != "" {
-		args = append(args, "--append-system-prompt", a.System)
+	if system := strings.TrimSpace(a.ownInstructions() + "\n\n" + a.System); system != "" {
+		args = append(args, "--append-system-prompt", system)
 	}
 	if st.Name != "" {
 		args = append(args, "--name", st.Name)
