@@ -39,6 +39,16 @@ type Box struct {
 	Lost func() bool
 	// Close shuts the sandbox and drops everything in it.
 	Close func(ctx context.Context)
+	// Held is what finds the sandbox again, for the next Graft to rejoin
+	// after this one stops (GRF-1005); nil where the service cannot.
+	Held map[string]string
+}
+
+// Rejoins is a sandbox service that finds a sandbox a stopping Graft left
+// standing by what its box held, and answers its box without starting
+// anything (GRF-1005).
+type Rejoins interface {
+	Rejoin(ctx context.Context, f BoxFor, held map[string]string) (*Box, error)
 }
 
 // BoxFor names the session a box is for.

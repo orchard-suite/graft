@@ -52,11 +52,27 @@ type RunnerStart struct {
 	// Signer is where the agent's landing proof is signed, for a
 	// conversation that lands its own change; nil for any other.
 	Signer *Signer `json:"signer,omitempty"`
+	// Key keeps the runner going when its caller goes, under this key, and
+	// a caller that comes with the same key attaches to it (GRF-1005);
+	// empty runs it for its one caller alone.
+	Key string `json:"key,omitempty"`
+	// Attach only attaches to the key's runner, and starts none: the rest
+	// of the start was the first caller's.
+	Attach bool `json:"attach,omitempty"`
 }
 
 // Runner runs a conversation's runner on this engine, with the contract's
-// commands from in and its frames to out, until in ends.
-func (e *Engine) Runner(_ context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
+// commands from in and its frames to out: until in ends, or, for a keyed
+// runner, until the runner ends, its caller going first leaving it kept.
+func (e *Engine) Runner(ctx context.Context, s RunnerStart, in io.Reader, out io.Writer) error {
+	if s.Key == "" {
+		return e.runner(s, in, out)
+	}
+	return e.kept.Run(ctx, s, in, out, e.runner)
+}
+
+// runner runs a conversation's runner until in ends.
+func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 	if s.Person == "" || s.Dir == "" || s.Token == "" {
 		return ErrLaunch("a runner names its person, its folder, and its secret")
 	}

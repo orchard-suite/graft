@@ -109,7 +109,9 @@ the hub names, while the hub still runs it here, with budget left. The
 budget is the hub's: the gate holds the conversation to what its person
 may still spend. A quiet conversation holds no sandbox; its files are
 kept in the hub between sandboxes, so a resume finds its session and its
-work (ORC-0077 point 9).
+work (ORC-0077 point 9). A release never stops a conversation: its
+runner goes on in its sandbox while Graft restarts, and the next Graft
+picks it up where it stands (GRF-1005).
 
 A sandbox is held to its template's `ceiling`, else the program's, else
 1Gi and one core (ORC-0077 point 15). Past the memory ceiling the kernel

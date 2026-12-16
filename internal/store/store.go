@@ -324,6 +324,13 @@ CREATE INDEX sandbox_records_request ON sandbox_records (request);`,
 	// Graft hosts, and that is all (ORC-0077 point 7): the desk's requests
 	// and everything kept beside them go.
 	`DROP TABLE IF EXISTS requests, evidence, request_events, switches, releases, tools, runs, files, request_logs, request_commits, warm_builds, moves, sandbox_events, run_events;`,
+	// Each conversation a stopping Graft left going in its sandbox, for the
+	// next Graft to pick up where it stands (GRF-1005).
+	`CREATE TABLE kept_conversations (
+  id TEXT PRIMARY KEY,
+  kept JSONB NOT NULL,
+  kept_at TIMESTAMPTZ NOT NULL
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

@@ -46,8 +46,17 @@ type ConversationRunner interface {
 const sharedAgent = "claude-code"
 
 // sharedHello is the shared host's hello: it runs every person's
-// conversations, so it names none.
-const sharedHello = `{"hello":1,"agent":"` + sharedAgent + `","person":""}`
+// conversations, so it names no person, and it names the conversations it
+// still holds, which a stopping Graft left going (GRF-1005).
+func sharedHello(holds []string) string {
+	b, _ := json.Marshal(struct {
+		Hello  int      `json:"hello"`
+		Agent  string   `json:"agent"`
+		Person string   `json:"person"`
+		Holds  []string `json:"holds,omitempty"`
+	}{1, sharedAgent, "", holds})
+	return string(b)
+}
 
 // sharedBeat is how often the shared host says it is here when nothing
 // else goes up.
@@ -86,8 +95,9 @@ type command struct {
 }
 
 // HostShared holds the hub's shared line until ctx ends. Its hello goes
-// once, as it starts: the hub then takes every conversation it thought was
-// open here as gone, which it is.
+// once, as it starts, after it picked up each conversation a stopping
+// Graft left going: the hub then takes every other conversation it
+// thought was open here as gone, which it is.
 func (d *Desk) HostShared(ctx context.Context) {
 	if d.line == nil || !d.cfg.SharedHost {
 		return
@@ -99,7 +109,19 @@ func (d *Desk) HostShared(ctx context.Context) {
 		d.sayUp(ctx, up)
 	}()
 	defer func() { <-said }()
-	send(ctx, up, sharedHello)
+	picked := d.pickUp(ctx)
+	holds := make([]string, 0, len(picked))
+	for _, p := range picked {
+		holds = append(holds, p.h.id)
+	}
+	send(ctx, up, sharedHello(holds))
+	for _, p := range picked {
+		d.workers.Add(1)
+		go func() {
+			defer d.workers.Done()
+			d.hostRunner(ctx, p.h, p.start, p.session, p.from, up)
+		}()
+	}
 	back := time.Second
 	for ctx.Err() == nil {
 		opened := d.now()
@@ -219,7 +241,6 @@ func jsonString(s string) string {
 // its session ends, and closes it all.
 func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<- string) {
 	owner := "conversation:" + h.id
-	done := context.WithoutCancel(ctx)
 	defer func() {
 		d.mu.Lock()
 		h.over = true
@@ -227,7 +248,9 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 			delete(d.hosted, h.id)
 		}
 		d.mu.Unlock()
-		for {
+		// A Graft that stops answers nothing it holds: the hub sends it
+		// again to the next one.
+		for ctx.Err() == nil {
 			select {
 			case f := <-h.in:
 				var c command
@@ -245,7 +268,30 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 		send(ctx, up, refusal(open.ID, "failed", "Its sandbox did not open: "+err.Error()))
 		return
 	}
+	d.mu.Lock()
+	job := h.job != nil
+	d.mu.Unlock()
+	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, job), HashSecret(secret), &session{id: h.id}, up)
+}
+
+// hostRunner runs a conversation's runner in its sandbox from start, its
+// events read on from where from left them, until its session ends, and
+// closes it all. Where Graft stops first and its sandbox can be found
+// again, it leaves the runner going for the next Graft (GRF-1005).
+func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerStart, session string, from *session, up chan<- string) {
+	owner := "conversation:" + h.id
+	done := context.WithoutCancel(ctx)
+	left := false
 	defer func() {
+		d.mu.Lock()
+		h.over = true
+		if d.hosted[h.id] == h {
+			delete(d.hosted, h.id)
+		}
+		d.mu.Unlock()
+		if left {
+			return
+		}
 		// The sandbox ends; the conversation's files go to the hub first, for
 		// the next one (ORC-0077 point 9).
 		if h.box.Lost == nil || !h.box.Lost() {
@@ -255,7 +301,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 		}
 		// Its secret and its hold on its person's spend end before its sandbox
 		// does: a quiet conversation holds neither.
-		_ = d.store.CloseSession(done, HashSecret(secret))
+		_ = d.store.CloseSession(done, session)
 		d.releaseBudget(done, owner)
 		if err := d.store.ForgetUsage(done, owner); err != nil {
 			d.log.Warn("a shared conversation's usage was not forgotten", "conversation", h.id, "error", err)
@@ -264,10 +310,9 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 		d.log.Info("shared conversation ended", "conversation", h.id, "run", h.box.Run)
 	}()
 	runner := h.box.RT.(ConversationRunner)
-	d.mu.Lock()
-	job := h.job != nil
-	d.mu.Unlock()
-	start := d.runnerStart(h.id, open.Person, secret, h.template, h.model, job)
+	if _, ok := d.boxes.(Rejoins); ok && h.box.Held != nil {
+		start.Key = h.id
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ran := make(chan error, 1)
@@ -290,11 +335,21 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 			}
 		}
 	}()
-	ended := relay(ctx, h.id, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD) })
+	ended := relay(ctx, from, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD) })
 	_ = inW.Close()
-	err = <-ran
+	err := <-ran
 	close(stop)
 	<-fed
+	if ctx.Err() != nil && start.Key != "" && !ended.over && (h.box.Lost == nil || !h.box.Lost()) {
+		// Graft stops: the runner goes on in its sandbox, and the next Graft
+		// picks it up from here (GRF-1005).
+		if err := d.leave(done, h, session, ended); err == nil {
+			left = true
+			return
+		} else {
+			d.log.Warn("a shared conversation could not be left going; it ends", "conversation", h.id, "error", err)
+		}
+	}
 	if !ended.over {
 		why := "its sandbox stopped"
 		if c := d.prog.Ceiling(h.template); d.killedAtCeiling(done, h, c) {
@@ -407,8 +462,8 @@ type session struct {
 
 // relay sends a runner's frames up as they come, past its own hello, until
 // its output ends, and calls ended once its session ends.
-func relay(ctx context.Context, id string, out io.Reader, up chan<- string, ended func(), turned func(outcome string, costUSD float64)) *session {
-	s := &session{id: id}
+func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, ended func(), turned func(outcome string, costUSD float64)) *session {
+	id := s.id
 	lines := bufio.NewScanner(out)
 	lines.Buffer(make([]byte, 64<<10), 64<<20)
 	for lines.Scan() {
@@ -460,4 +515,96 @@ func (s *session) close(ctx context.Context, up chan<- string, why string) {
 	}
 	put(map[string]any{"kind": "session.ended", "why": "exited", "error": why})
 	s.over = true
+}
+
+// leave keeps what the next Graft needs to pick a conversation up, and
+// lets go of it here with its sandbox, its session, and its budget left
+// standing (GRF-1005).
+func (d *Desk) leave(ctx context.Context, h *hosted, session string, at *session) error {
+	d.mu.Lock()
+	k := store.KeptConversation{ID: h.id, Person: h.person, Model: h.model, Job: h.job, Box: h.box.Held, Session: session, N: at.n, Turn: at.turn, At: d.now()}
+	if h.template != nil {
+		k.Template = h.template.Name
+	}
+	d.mu.Unlock()
+	if err := d.store.KeepConversation(ctx, k); err != nil {
+		return err
+	}
+	d.log.Info("shared conversation left going", "conversation", h.id, "run", h.box.Run, "turn", at.turn != "")
+	return nil
+}
+
+// pickedUp is a conversation a stopping Graft left going, found again
+// here: its runner is attached to once the hub hears this host holds it.
+type pickedUp struct {
+	h       *hosted
+	start   claude.RunnerStart
+	session string
+	from    *session
+}
+
+// pickUp finds again each conversation a stopping Graft left going, and
+// ends each one whose sandbox it cannot find (GRF-1005).
+func (d *Desk) pickUp(ctx context.Context) []pickedUp {
+	kept, err := d.store.KeptConversations(ctx)
+	if err != nil {
+		d.log.Warn("conversations left going not read; the hub ends them", "error", err)
+		return nil
+	}
+	var picked []pickedUp
+	for _, k := range kept {
+		if err := d.store.DropKeptConversation(ctx, k.ID); err != nil {
+			d.log.Warn("a conversation left going not taken; the next Graft takes it", "conversation", k.ID, "error", err)
+			continue
+		}
+		p, err := d.rejoin(ctx, k)
+		if err != nil {
+			d.log.Warn("a conversation left going could not be picked up; it ends", "conversation", k.ID, "error", err)
+			owner := "conversation:" + k.ID
+			done := context.WithoutCancel(ctx)
+			_ = d.store.CloseSession(done, k.Session)
+			d.releaseBudget(done, owner)
+			_ = d.store.ForgetUsage(done, owner)
+			continue
+		}
+		picked = append(picked, p)
+	}
+	return picked
+}
+
+// rejoin finds one kept conversation's sandbox again and holds it here.
+func (d *Desk) rejoin(ctx context.Context, k store.KeptConversation) (pickedUp, error) {
+	rejoins, ok := d.boxes.(Rejoins)
+	if !ok {
+		return pickedUp{}, errors.New("this Graft's sandboxes cannot be found again")
+	}
+	t, err := d.hostedTemplate(k.Template)
+	if err != nil {
+		return pickedUp{}, err
+	}
+	f := onTemplate(BoxFor{Request: "conversation:" + k.ID, Stage: "conversation", Key: "conversation-" + k.ID, Home: d.cfg.WorkDir, For: k.Person, Ceiling: d.prog.Ceiling(t)}, t)
+	box, err := rejoins.Rejoin(ctx, f, k.Box)
+	if err != nil {
+		return pickedUp{}, err
+	}
+	if box.Timed && box.Run != "" {
+		d.recorded(box)
+	}
+	if box.Address != "" {
+		if err := d.store.BindSession(ctx, k.Session, box.Address); err != nil {
+			box.Close(context.WithoutCancel(ctx))
+			return pickedUp{}, err
+		}
+	}
+	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: t, model: k.Model, job: k.Job}
+	d.mu.Lock()
+	d.hosted[k.ID] = h
+	d.mu.Unlock()
+	d.log.Info("shared conversation picked up", "conversation", k.ID, "run", box.Run)
+	return pickedUp{
+		h:       h,
+		start:   claude.RunnerStart{Person: k.Person, Dir: d.cfg.WorkDir, Key: k.ID, Attach: true},
+		session: k.Session,
+		from:    &session{id: k.ID, n: k.N, turn: k.Turn},
+	}, nil
 }

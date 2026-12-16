@@ -48,6 +48,8 @@ type Engine struct {
 
 	mu   sync.Mutex
 	live map[string]*session
+	// kept are the keyed runners, which outlive their callers.
+	kept Keeper
 	// fetching is held while a version is fetched, so two turns never
 	// fetch one at once.
 	fetching sync.Mutex

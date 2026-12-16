@@ -30,6 +30,25 @@ type conversationBoxes struct {
 	closed []string
 	// runners are the starts each runner was given.
 	runners []claude.RunnerStart
+	// tick is the scripted agent's pause between two pieces of an answer.
+	tick time.Duration
+	// keeper keeps keyed runners across their callers, as a sandbox's
+	// engine does, and standing are the sandboxes not shut yet.
+	keeper   claude.Keeper
+	standing map[string]*Box
+}
+
+// Rejoin finds a sandbox still standing again, as the sandbox service does
+// after a Graft stops.
+func (c *conversationBoxes) Rejoin(_ context.Context, f BoxFor, held map[string]string) (*Box, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	box := c.standing[held["run"]]
+	if box == nil {
+		return nil, fmt.Errorf("no sandbox %s stands", held["run"])
+	}
+	c.asked = append(c.asked, f)
+	return box, nil
 }
 
 func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
@@ -49,12 +68,18 @@ func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
 		srv := httptest.NewServer((&workspace.Server{Root: c.work}).Handler())
 		ws, closeWS = workspace.NewClient(srv.URL), srv.Close
 	}
-	return &Box{WS: ws, RT: seatBox{c, id}, Run: id, Close: func(context.Context) {
+	box := &Box{WS: ws, RT: seatBox{c, id}, Run: id, Held: map[string]string{"run": id}, Close: func(context.Context) {
 		closeWS()
 		c.mu.Lock()
 		c.closed = append(c.closed, id)
+		delete(c.standing, id)
 		c.mu.Unlock()
-	}}, nil
+	}}
+	if c.standing == nil {
+		c.standing = map[string]*Box{}
+	}
+	c.standing[id] = box
+	return box, nil
 }
 
 func (c *conversationBoxes) seen() ([]BoxFor, []string, []string) {

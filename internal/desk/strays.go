@@ -100,6 +100,16 @@ func (d *Desk) EndStrays(ctx context.Context) int {
 		return 0
 	}
 	held := d.held()
+	// A conversation a stopping Graft left going holds its sandbox until
+	// this one picks it up (GRF-1005).
+	kept, err := d.store.KeptConversations(ctx)
+	if err != nil {
+		d.log.Warn("conversations left going not read; ending no stray until they are", "error", err)
+		return 0
+	}
+	for _, k := range kept {
+		held[k.Box["run"]] = true
+	}
 	before := d.now().Add(-d.cfg.SandboxIdle)
 	ended := 0
 	for _, sb := range standing {

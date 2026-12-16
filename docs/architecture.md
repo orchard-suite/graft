@@ -171,8 +171,10 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   sandboxes Graft asked it for implements `desk.Strays`. When a Graft
   takes the lead, and every five minutes after, `EndStrays` ends each
   one that no session of its own holds, once it has stood past
-  `GRAFT_SANDBOX_IDLE`. A spare is passed over. A stopping Graft waits
-  for its workers, so their sessions shut their sandboxes first.
+  `GRAFT_SANDBOX_IDLE`. A spare is passed over, and so is the sandbox
+  of a conversation a stopping Graft left going (GRF-1005). A stopping
+  Graft waits for its workers, so every other session shuts its sandbox
+  first.
 - **Spares** (GRF-1008, `sandbox/spares.go`). With
   `GRAFT_SANDBOX_SPARES`, the leader keeps that many sandboxes of the
   estate's own template and image standing ready, marked as spares on
@@ -329,8 +331,21 @@ own runtime: the hub's commands come down `GET
 /api/v1/shared-host/frames`, as server-sent events, and what the
 conversations say goes up `POST` to the same path, with a beat every 15
 seconds (`vantage/shared.go`). Its hello names no person, and goes once
-as the leader starts, so the hub takes every conversation it thought was
-open here as gone.
+as the leader starts. It names in `holds` each conversation it picked
+up; the hub takes every other conversation it thought was open here as
+gone.
+
+- **A release never stops a conversation** (GRF-1005). The runner runs
+  in the sandbox's engine under the conversation's key
+  (`runtime/claude/kept.go`), not in Graft: when Graft's call goes, the
+  runner and its turn go on, and the engine holds what it says. A
+  stopping Graft keeps each conversation it leaves going in Postgres
+  (`store/kept.go`): its sandbox, its session, and the last event it
+  sent up. It ends none of its sandbox, its session, or its budget. The
+  next leader finds each sandbox again (`desk.Rejoins`), binds the
+  session to it, attaches, and says in its hello that it holds the
+  conversation; the hub asks for any event it missed by its number. A
+  conversation whose sandbox is gone ends.
 
 - **One sandbox per conversation.** A start or a resume opens the
   conversation's own sandbox through `startConversation`

@@ -73,6 +73,7 @@ var (
 	_ desk.Strays   = (*AgentSandbox)(nil)
 	_ desk.Measures = (*AgentSandbox)(nil)
 	_ desk.Kills    = (*AgentSandbox)(nil)
+	_ desk.Rejoins  = (*AgentSandbox)(nil)
 )
 
 func (a *AgentSandbox) sandboxes() string {
@@ -299,7 +300,7 @@ func (a *AgentSandbox) box(ctx context.Context, id, ip, token string) (*desk.Box
 	if err != nil {
 		return nil, err
 	}
-	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: a.WorkDir}, Address: ip, Timed: true, Run: id, Lost: ws.lost.Load,
+	return &desk.Box{WS: ws, RT: &claude.Remote{In: ws, Scratch: a.WorkDir}, Address: ip, Timed: true, Run: id, Lost: ws.lost.Load, Held: map[string]string{"run": id, "token": token},
 		Close: func(ctx context.Context) {
 			if err := a.remove(ctx, id); err != nil {
 				a.Log.Error("sandbox not deleted; the stray sweep or its shutdown time takes it", "sandbox", id, "error", err)
@@ -361,6 +362,25 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 		return nil, fmt.Errorf("sandbox %s: its workspace did not take Graft's claim: %w", id, err)
 	}
 	a.Log.Info("sandbox ready", "sandbox", id, "stage", f.Stage, "template", template)
+	return box, nil
+}
+
+// Rejoin answers the box of a Sandbox a stopping Graft left standing
+// (GRF-1005), with the token its workspace already took.
+func (a *AgentSandbox) Rejoin(ctx context.Context, f desk.BoxFor, held map[string]string) (*desk.Box, error) {
+	id, token := held["run"], held["token"]
+	if id == "" || token == "" {
+		return nil, errors.New("no sandbox to rejoin")
+	}
+	ip, err := a.await(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox %s: %w", id, err)
+	}
+	box, err := a.box(ctx, id, ip, token)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox %s: its workspace did not take Graft's claim again: %w", id, err)
+	}
+	a.Log.Info("sandbox rejoined", "sandbox", id, "stage", f.Stage)
 	return box, nil
 }
 

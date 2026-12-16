@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,7 @@ import (
 // agent, as a sandbox's engine does. With no secret its agent could not
 // reach the model, so it refuses, as Claude Code does.
 func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader, out io.Writer) error {
-	if st.Token == "" {
+	if st.Token == "" && !st.Attach {
 		return errors.New("not logged in: the runner was given no secret for the gate")
 	}
 	s.c.mu.Lock()
@@ -35,6 +36,14 @@ func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader
 		stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 		defer stop()
 	}
+	if st.Key != "" {
+		return s.c.keeper.Run(ctx, st, in, out, s.serve)
+	}
+	return s.serve(st, in, out)
+}
+
+// serve is the runner itself, on the scripted agent.
+func (s seatBox) serve(st claude.RunnerStart, in io.Reader, out io.Writer) error {
 	dir := st.State
 	if dir == "" {
 		tmp, err := os.MkdirTemp("", "runner-")
@@ -50,7 +59,10 @@ func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader
 			return err
 		}
 	}
-	h := &host.Host{Person: st.Person, Kept: &host.Kept{Dir: runner}, Agent: &host.Scripted{Dir: agent}}
+	s.c.mu.Lock()
+	tick := s.c.tick
+	s.c.mu.Unlock()
+	h := &host.Host{Person: st.Person, Kept: &host.Kept{Dir: runner}, Agent: &host.Scripted{Dir: agent, Tick: tick}}
 	return h.Serve(in, out)
 }
 
@@ -404,5 +416,93 @@ func TestATemplateOnTheStrongestModelIsTestedOnTheEstatesStrongest(t *testing.T)
 	fx.vantage.SetStrongest("claude-opus-5-5")
 	if got, err := fx.d.testModel(context.Background(), tm); err != nil || got != "claude-opus-5-5" {
 		t.Fatalf("tested on %q: %v", got, err)
+	}
+}
+
+// A release never stops a conversation (GRF-1005). A Graft that stops
+// mid-turn leaves the conversation's runner going in its sandbox, with its
+// session and its budget; the next Graft finds the sandbox again, says in
+// its hello that it holds the conversation, and carries the turn to its
+// end.
+func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
+	fx, boxes := sandboxSeatFixture(t)
+	boxes.tick = 10 * time.Millisecond
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-r", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		fx.d.HostShared(ctx)
+		close(stopped)
+	}()
+	line.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
+	line.down <- `{"id":"c1","do":"start","conversation":"conv-r","person":"ana@example.com","name":""}`
+	if r := line.heard(t, re("c1")); r["ok"] != true {
+		t.Fatalf("the start was not taken: %v", r)
+	}
+	line.down <- `{"id":"c2","do":"send","conversation":"conv-r","turn":"t1","message":"m1","words":"Write the whole numbers from 1 to 200 in order, one on each line, and nothing else."}`
+	line.heard(t, re("c2"))
+	first := line.heard(t, eventOf("conv-r", "text"))
+
+	// Graft stops mid-turn.
+	cancel()
+	<-stopped
+	fx.d.workers.Wait()
+	bg := context.Background()
+	kept, err := fx.st.KeptConversations(bg)
+	if err != nil || len(kept) != 1 || kept[0].ID != "conv-r" || kept[0].Turn != "t1" {
+		t.Fatalf("the stopping Graft did not keep the conversation it left going: %+v %v", kept, err)
+	}
+	if _, _, closed := boxes.seen(); len(closed) != 0 {
+		t.Fatalf("a stopping Graft shut a sandbox whose turn was under way: %v", closed)
+	}
+	if held, err := fx.st.Budget(bg, "conversation:conv-r"); err != nil || held == nil {
+		t.Fatalf("a stopping Graft let go of the budget of a turn under way: %v", err)
+	}
+
+	// The next Graft picks it up.
+	again := New(fx.d.cfg, Deps{Store: fx.st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: boxes, Hub: fx.hub,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	line2 := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	again.line = line2
+	ctx2, cancel2 := context.WithCancel(bg)
+	defer func() {
+		cancel2()
+		again.workers.Wait()
+	}()
+	go again.HostShared(ctx2)
+	hello := line2.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
+	if holds, _ := hello["holds"].([]any); len(holds) != 1 || holds[0] != "conv-r" {
+		t.Fatalf("the next Graft's hello does not say it holds the conversation: %v", hello)
+	}
+	text := line2.heard(t, eventOf("conv-r", "text"))
+	if text["n"].(float64) <= first["n"].(float64) {
+		t.Fatalf("the next Graft's events do not go on from the first's: %v after %v", text, first)
+	}
+	ended := line2.heard(t, eventOf("conv-r", "turn.ended"))
+	if e := ended["event"].(map[string]any); e["outcome"] != "done" || e["turn"] != "t1" {
+		t.Fatalf("the turn did not end done: %v", ended)
+	}
+	if kept, _ := fx.st.KeptConversations(bg); len(kept) != 0 {
+		t.Fatalf("a conversation picked up is still kept for the next Graft: %+v", kept)
+	}
+	if asked, _, _ := boxes.seen(); len(asked) != 2 || asked[1].Secret != "" {
+		t.Fatalf("the next Graft started a sandbox in place of finding the one standing: %+v", asked)
+	}
+
+	// It goes on as any conversation does, and ends.
+	line2.down <- `{"id":"c3","do":"stop","conversation":"conv-r"}`
+	line2.heard(t, eventOf("conv-r", "session.ended"))
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, _, closed := boxes.seen(); len(closed) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the picked-up conversation's sandbox was never shut")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
