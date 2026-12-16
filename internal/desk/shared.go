@@ -15,6 +15,9 @@ import (
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // The shared host (ORC-0077 point 4). Graft holds one line to its hub for
@@ -347,6 +350,7 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 			left = true
 			return
 		} else {
+			d.countRestart(done, "lost")
 			d.log.Warn("a shared conversation could not be left going; it ends", "conversation", h.id, "error", err)
 		}
 	}
@@ -517,6 +521,14 @@ func (s *session) close(ctx context.Context, up chan<- string, why string) {
 	s.over = true
 }
 
+// restarts counts the conversations a Graft's stop crossed (GRF-1005).
+var restarts, _ = otel.Meter("graft").Int64Counter("graft.conversation.restarts",
+	metric.WithDescription("Shared conversations a Graft stop crossed, by program and outcome: left going by the stopping Graft, picked up by the next, or lost."))
+
+func (d *Desk) countRestart(ctx context.Context, outcome string) {
+	restarts.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("program", d.prog.Name), attribute.String("outcome", outcome)))
+}
+
 // leave keeps what the next Graft needs to pick a conversation up, and
 // lets go of it here with its sandbox, its session, and its budget left
 // standing (GRF-1005).
@@ -530,6 +542,7 @@ func (d *Desk) leave(ctx context.Context, h *hosted, session string, at *session
 	if err := d.store.KeepConversation(ctx, k); err != nil {
 		return err
 	}
+	d.countRestart(ctx, "left")
 	d.log.Info("shared conversation left going", "conversation", h.id, "run", h.box.Run, "turn", at.turn != "")
 	return nil
 }
@@ -559,6 +572,7 @@ func (d *Desk) pickUp(ctx context.Context) []pickedUp {
 		}
 		p, err := d.rejoin(ctx, k)
 		if err != nil {
+			d.countRestart(ctx, "lost")
 			d.log.Warn("a conversation left going could not be picked up; it ends", "conversation", k.ID, "error", err)
 			owner := "conversation:" + k.ID
 			done := context.WithoutCancel(ctx)
@@ -567,6 +581,7 @@ func (d *Desk) pickUp(ctx context.Context) []pickedUp {
 			_ = d.store.ForgetUsage(done, owner)
 			continue
 		}
+		d.countRestart(ctx, "picked_up")
 		picked = append(picked, p)
 	}
 	return picked

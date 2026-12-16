@@ -1104,6 +1104,7 @@ No metric carries anything a person wrote, or a conversation or a person.
 |---|---|
 | `graft.agent.spend` | US dollars the shared host's conversations spent, as the runner reported each turn, by `program` and `template` |
 | `graft.agent.runs` | Turns the shared host's conversations took, by `program`, `template`, and `outcome` |
+| `graft.conversation.restarts` | Shared conversations a Graft stop crossed, by `program` and `outcome`: `left` going by the stopping Graft, `picked_up` by the next, or `lost` (GRF-1005) |
 | `graft.gate.model_calls` | Model calls the gate passed, by how each was taken |
 | `graft.gate.tokens` | Tokens the gate read from the model's answers, by `model` and `kind` (`input`, `output`, `cache_read`, `cache_write`) |
 | `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
