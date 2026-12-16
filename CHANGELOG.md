@@ -1,5 +1,12 @@
 # Changelog
 
+## [20.4.1](https://github.com/orchard-suite/graft/compare/v20.4.0...v20.4.1) (2026-12-16)
+
+### Bug Fixes
+
+* **graft:** take a repository address with no .git ([799beef](https://github.com/orchard-suite/graft/commit/799beeffc118d3c82e3d90f1283a897db0a135dd))
+* **graft:** carry the person's own instructions ([deda7b4](https://github.com/orchard-suite/graft/commit/deda7b4c75ef306c547008e0ff861757700ee9f8))
+
 ## [20.4.0](https://github.com/orchard-suite/graft/compare/v20.3.0...v20.4.0) (2026-12-16)
 
 ### Features
