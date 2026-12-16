@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.4.0](https://github.com/orchard-suite/graft/compare/v20.3.0...v20.4.0) (2026-12-16)
+
+### Features
+
+* **graft:** count conversations a stop crosses ([696699d](https://github.com/orchard-suite/graft/commit/696699dd611241a81315097afd133c793f5e8c2b))
+
 ## [20.3.0](https://github.com/orchard-suite/graft/compare/v20.2.0...v20.3.0) (2026-12-16)
 
 ### Features
