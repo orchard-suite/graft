@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.3.0](https://github.com/orchard-suite/graft/compare/v20.2.0...v20.3.0) (2026-12-16)
+
+### Features
+
+* **graft:** keep a conversation going on restart ([b1310b2](https://github.com/orchard-suite/graft/commit/b1310b25ee7a45636397c8f0011acaee0fa97415))
+
 ## [20.2.0](https://github.com/orchard-suite/graft/compare/v20.1.1...v20.2.0) (2026-12-16)
 
 ### Features
