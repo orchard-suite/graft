@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.1.1](https://github.com/orchard-suite/graft/compare/v20.1.0...v20.1.1) (2026-12-16)
+
+### Bug Fixes
+
+* **graft:** load the image's toolkit in a chat ([732e492](https://github.com/orchard-suite/graft/commit/732e492187715e3d85ff9b5be125648c74b1bb32))
+
 ## [20.1.0](https://github.com/orchard-suite/graft/compare/v20.0.3...v20.1.0) (2026-12-16)
 
 ### Features
