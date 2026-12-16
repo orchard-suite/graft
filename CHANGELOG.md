@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.2.0](https://github.com/orchard-suite/graft/compare/v20.1.1...v20.2.0) (2026-12-16)
+
+### Features
+
+* **graft:** run a job on the strongest model ([f58e855](https://github.com/orchard-suite/graft/commit/f58e855937790945dce58560ece72155c4781b65))
+
 ## [20.1.1](https://github.com/orchard-suite/graft/compare/v20.1.0...v20.1.1) (2026-12-16)
 
 ### Bug Fixes
