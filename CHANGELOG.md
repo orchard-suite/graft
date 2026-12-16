@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.5.0](https://github.com/orchard-suite/graft/compare/v20.4.1...v20.5.0) (2026-12-16)
+
+### Features
+
+* **graft:** put the agent's question to its person ([842395e](https://github.com/orchard-suite/graft/commit/842395e200668c5e873657a917380fb00c6d4fd8))
+
 ## [20.4.1](https://github.com/orchard-suite/graft/compare/v20.4.0...v20.4.1) (2026-12-16)
 
 ### Bug Fixes
