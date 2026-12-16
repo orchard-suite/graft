@@ -402,8 +402,8 @@ gone.
   its session `exited`, and keeps nothing.
 - **A ceiling.** A conversation's sandbox is held to its template's
   `ceiling`, else the program's `limits.ceiling`, else 1Gi and one core
-  (ORC-0077 point 15, `program/ceiling.go`); a template may lower the
-  program's, never raise it. Past the memory ceiling the kernel kills the
+  (ORC-0077 point 15, `program/ceiling.go`); a template never raises
+  its base's. Past the memory ceiling the kernel kills the
   sandbox. Graft reads the kill from the pod (`desk/ceiling.go`), counts
   it in `graft.sandbox.ceiling_kills`, ends the turn with why the person
   can read, and tells the next sandbox's agent in its instructions, once.
