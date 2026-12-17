@@ -77,6 +77,9 @@ type hosted struct {
 	// model is the model its runs use: its install's where a job's install
 	// names one, else its template's.
 	model string
+	// holds keeps its Claude Code to the plugins and skills its person's
+	// packs hold, nil where none were read.
+	holds *claude.Holds
 	// job is the install's run it is, nil for a person's own conversation:
 	// the gate lends a job's tools its install's authority, and each turn
 	// that ends is the run's entry in the catalog.
@@ -274,7 +277,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	d.mu.Lock()
 	job := h.job != nil
 	d.mu.Unlock()
-	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, job), HashSecret(secret), &session{id: h.id}, up)
+	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.holds, job), HashSecret(secret), &session{id: h.id}, up)
 }
 
 // hostRunner runs a conversation's runner in its sandbox from start, its
@@ -404,6 +407,10 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
+	var holds *claude.Holds
+	if jobOf(got) == nil {
+		t, holds = d.equip(ctx, owner, got.Person, t)
+	}
 	secret, err := d.openSession(ctx, owner)
 	if err != nil {
 		return "", err
@@ -420,7 +427,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box, h.person, h.template, h.model, h.job = box, got.Person, t, model, jobOf(got)
+	h.box, h.person, h.template, h.model, h.job, h.holds = box, got.Person, t, model, jobOf(got), holds
 	d.mu.Unlock()
 	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil
@@ -610,6 +617,9 @@ func (d *Desk) rejoin(ctx context.Context, k store.KeptConversation) (pickedUp, 
 			box.Close(context.WithoutCancel(ctx))
 			return pickedUp{}, err
 		}
+	}
+	if k.Job == nil {
+		t, _ = d.equip(ctx, "conversation:"+k.ID, k.Person, t)
 	}
 	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: t, model: k.Model, job: k.Job}
 	d.mu.Lock()

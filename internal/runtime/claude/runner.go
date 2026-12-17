@@ -52,6 +52,9 @@ type RunnerStart struct {
 	// MCP are the template's served tools as MCP servers, by name: each an
 	// address on the gate and the headers that carry the secret.
 	MCP map[string]MCPServer `json:"mcp,omitempty"`
+	// Holds keeps the conversation to the plugins and skills its person's
+	// packs hold; nil loads every one the image installs.
+	Holds *Holds `json:"holds,omitempty"`
 	// Signer is where the agent's landing proof is signed, for a
 	// conversation that lands its own change; nil for any other.
 	Signer *Signer `json:"signer,omitempty"`
@@ -100,6 +103,8 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 	}
 	vars, _ := env(Request{Token: s.Token, Env: s.Env})
 	kept := filepath.Join(e.Dir, "runner")
+	settings := ""
+	var err error
 	if s.State != "" {
 		kept = filepath.Join(s.State, "runner")
 		conv := filepath.Join(s.State, "claude")
@@ -107,6 +112,11 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 			return ErrLaunch("the image's Claude Code configuration did not carry into the conversation: " + err.Error())
 		}
 		vars = append(vars, "CLAUDE_CONFIG_DIR="+conv)
+		if s.Holds != nil {
+			if settings, err = holdTo(ownConfig(), conv, *s.Holds); err != nil {
+				return ErrLaunch("the conversation could not be held to its person's packs: " + err.Error())
+			}
+		}
 	}
 	if s.Signer != nil {
 		sock, stop, err := ServeSigner(filepath.Join(kept, "agent"), s.Token, s.Signer)
@@ -120,7 +130,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions, MCPConfig: mcpConfig(s.MCP)},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings},
 	}
 	return h.Serve(in, out)
 }

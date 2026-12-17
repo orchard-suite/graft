@@ -37,6 +37,9 @@ type ClaudeCode struct {
 	// MCPConfig is the MCP servers every session adds to its own, as
 	// Claude Code's --mcp-config JSON; empty adds none.
 	MCPConfig string
+	// Settings are Claude Code settings every session takes over its own,
+	// as --settings JSON; empty takes none.
+	Settings string
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
@@ -85,6 +88,9 @@ func (a *ClaudeCode) args(st Start) []string {
 	}
 	if a.MCPConfig != "" {
 		args = append(args, "--mcp-config", a.MCPConfig)
+	}
+	if a.Settings != "" {
+		args = append(args, "--settings", a.Settings)
 	}
 	if st.Name != "" {
 		args = append(args, "--name", st.Name)
