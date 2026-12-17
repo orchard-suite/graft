@@ -38,8 +38,13 @@ func hostOn(fx *fixture, id string, job *store.Job) string {
 func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(t *testing.T) {
 	fx, p := servedFixture(t)
 	ctx := context.Background()
-	if env := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret"); env["FILES_URL"] != ServedURL(fx.d.cfg.HandleURL, "files") || env["FILES_TOKEN"] != "s3cret" {
+	env, servers := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret")
+	if env["FILES_URL"] != ServedURL(fx.d.cfg.HandleURL, "files") || env["FILES_TOKEN"] != "s3cret" {
 		t.Fatalf("the agent was told %v", env)
+	}
+	// Claude Code reaches it as an MCP server, never as text to call by hand.
+	if s := servers["files"]; s.URL != strings.TrimRight(fx.d.cfg.HandleURL, "/")+"/mcp/files" || s.Headers["Authorization"] != "Bearer s3cret" {
+		t.Fatalf("its MCP server is %+v", s)
 	}
 	session := hostOn(fx, "c1", nil)
 	lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", "top=2")
@@ -56,6 +61,24 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	}
 	if _, err := fx.d.Lend(ctx, "r1", "files", "GET", "/v1.0/me/drive/root", ""); !errors.Is(err, ErrNoHandle) {
 		t.Fatalf("a session no conversation holds: %v", err)
+	}
+	// The gate's MCP server makes the call the agent asks for, and answers a refusal as words.
+	got, err := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/drive/root", "query": map[string]any{"top": "2"}})
+	if err != nil || got.Error || !strings.HasPrefix(got.Text, "200 ") {
+		t.Fatalf("a served call: %+v %v", got, err)
+	}
+	if no, _ := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/mail"}); !no.Error {
+		t.Fatalf("a path outside the tool's paths answered %+v", no)
+	}
+}
+
+func TestAToolWhoseProductIsAnMCPServerIsReachedThroughTheGateAtItsPath(t *testing.T) {
+	fx, _ := servedFixture(t)
+	tool := fx.d.prog.Agents[0].Tool("files")
+	tool.MCP, tool.Paths = true, []string{"/mcp"}
+	_, servers := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret")
+	if servers["files"].URL != ServedURL(fx.d.cfg.HandleURL, "files")+"/mcp" {
+		t.Fatalf("its MCP server is %+v", servers["files"])
 	}
 }
 

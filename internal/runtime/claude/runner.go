@@ -49,6 +49,9 @@ type RunnerStart struct {
 	Model        string            `json:"model,omitempty"`
 	Instructions string            `json:"instructions,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
+	// MCP are the template's served tools as MCP servers, by name: each an
+	// address on the gate and the headers that carry the secret.
+	MCP map[string]MCPServer `json:"mcp,omitempty"`
 	// Signer is where the agent's landing proof is signed, for a
 	// conversation that lands its own change; nil for any other.
 	Signer *Signer `json:"signer,omitempty"`
@@ -59,6 +62,25 @@ type RunnerStart struct {
 	// Attach only attaches to the key's runner, and starts none: the rest
 	// of the start was the first caller's.
 	Attach bool `json:"attach,omitempty"`
+}
+
+// MCPServer is one HTTP MCP server a conversation's Claude Code reaches.
+type MCPServer struct {
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// mcpConfig is Claude Code's --mcp-config for the servers, or empty.
+func mcpConfig(servers map[string]MCPServer) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	out := map[string]any{}
+	for name, s := range servers {
+		out[name] = map[string]any{"type": "http", "url": s.URL, "headers": s.Headers}
+	}
+	b, _ := json.Marshal(map[string]any{"mcpServers": out})
+	return string(b)
 }
 
 // Runner runs a conversation's runner on this engine, with the contract's
@@ -98,7 +120,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions, MCPConfig: mcpConfig(s.MCP)},
 	}
 	return h.Serve(in, out)
 }

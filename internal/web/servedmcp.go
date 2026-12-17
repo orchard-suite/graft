@@ -1,0 +1,80 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/orchard-suite/graft/internal/desk"
+)
+
+// servedMCP is a served tool as an MCP server the gate runs (GRF-2012), for
+// a tool whose product is not one: the session's Claude Code reaches it at
+// `/mcp/<tool>` under the session's secret. It answers each message with
+// JSON and opens no stream.
+func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("tool")
+	session, ok := s.servedSession(r)
+	if !ok {
+		s.log.WarnContext(r.Context(), "served mcp refused: no session", "tool", id)
+		writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+		return
+	}
+	tool, err := s.desk.ServedTool(session, id)
+	if !s.lent(w, r, err) {
+		return
+	}
+	var m rpcMessage
+	if err := json.NewDecoder(io.LimitReader(r.Body, computerBody)).Decode(&m); err != nil {
+		writeError(w, http.StatusBadRequest, "the body is one JSON-RPC message")
+		return
+	}
+	if len(m.ID) == 0 {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	answer := func(result any) {
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+	}
+	fault := func(code int, msg string) {
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": code, "message": msg}})
+	}
+	switch m.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		if p.ProtocolVersion == "" {
+			p.ProtocolVersion = "2025-06-18"
+		}
+		answer(map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{"name": id, "version": s.version}})
+	case "ping":
+		answer(map[string]any{})
+	case "tools/list":
+		answer(map[string]any{"tools": []map[string]any{{"name": desk.ServedCall, "description": desk.ServedBrief(tool), "inputSchema": desk.ServedSchema}}})
+	case "tools/call":
+		var p struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name != desk.ServedCall {
+			fault(-32602, "the one tool is "+desk.ServedCall+", with its arguments")
+			return
+		}
+		res, err := s.desk.CallServed(r.Context(), session, id, p.Arguments)
+		var refused *desk.Refusal
+		switch {
+		case errors.As(err, &refused):
+			res = desk.ServedAnswer{Text: refused.Why, Error: true}
+		case err != nil:
+			s.log.ErrorContext(r.Context(), "served mcp call failed", "tool", id, "error", err)
+			res = desk.ServedAnswer{Text: "the gate could not lend the call its authority", Error: true}
+		}
+		answer(map[string]any{"content": []map[string]any{{"type": "text", "text": res.Text}}, "isError": res.Error})
+	default:
+		fault(-32601, "no method "+m.Method)
+	}
+}

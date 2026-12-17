@@ -28,6 +28,10 @@ func (s *Server) Handle() http.Handler {
 	// A template's served tools, for a plain client in the sandbox
 	// (GRF-2012).
 	mux.Handle("/serve/", s.served())
+	// A served tool whose product is not an MCP server, as one the gate
+	// runs, for the session's Claude Code.
+	mux.HandleFunc("POST /mcp/{tool}", s.servedMCP)
+	mux.HandleFunc("GET /mcp/{tool}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusMethodNotAllowed) })
 	// The forge, for the program's repositories: a run's fetch (GRF-2013),
 	// a conversation's fetch and push (ORC-0077 point 7).
 	mux.Handle("/forge/", s.forgeDoor())

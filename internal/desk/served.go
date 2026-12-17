@@ -10,6 +10,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -31,20 +32,32 @@ func ServedURL(handle, tool string) string {
 	return strings.TrimRight(handle, "/") + servePath + tool
 }
 
-// servedOn tells an agent on template t where each tool it serves is, and
-// hands a tool that wants one the session's secret.
-func (d *Desk) servedOn(t *program.Template, secret string) map[string]string {
-	env := map[string]string{}
+// servedMCPPath is where on the handle port the gate runs a served tool's
+// MCP server, for a tool whose product is not one.
+const servedMCPPath = "/mcp/"
+
+// servedOn tells an agent on template t where each tool it serves is: a
+// plain client by its variables, which hand a tool that wants one the
+// session's secret, and Claude Code by an MCP server of the tool's name,
+// under that secret. No tool is told to the agent as text to call by
+// hand.
+func (d *Desk) servedOn(t *program.Template, secret string) (map[string]string, map[string]claude.MCPServer) {
+	env, servers := map[string]string{}, map[string]claude.MCPServer{}
 	for _, tool := range t.Served() {
 		env[tool.Serve.URL] = ServedURL(d.cfg.HandleURL, tool.ID)
 		if tool.Serve.Token != "" {
 			env[tool.Serve.Token] = secret
 		}
+		at := strings.TrimRight(d.cfg.HandleURL, "/") + servedMCPPath + tool.ID
+		if tool.MCP {
+			at = ServedURL(d.cfg.HandleURL, tool.ID) + tool.Paths[0]
+		}
+		servers[tool.ID] = claude.MCPServer{URL: at, Headers: map[string]string{"Authorization": "Bearer " + secret}}
 	}
 	if len(env) == 0 {
-		return nil
+		return nil, nil
 	}
-	return env
+	return env, servers
 }
 
 // ErrNotServed is a call to a tool the session's template does not serve.

@@ -222,6 +222,12 @@ type TemplateTool struct {
 	// template with an agent is served: it is how a conversation reaches
 	// one.
 	Serve *Serve `yaml:"serve"`
+	// MCP says an AsPerson tool's product is one MCP server, Streamable
+	// HTTP at the tool's one path: the session's Claude Code reaches it
+	// through the gate as that server. Any other served tool reaches it as
+	// an MCP server the gate runs, whose one tool makes a call the tool's
+	// grant holds.
+	MCP bool `yaml:"mcp"`
 }
 
 // Serve names the variables that tell a sandbox where a served tool is.
@@ -649,6 +655,9 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
 	case slices.Contains(t.WaitsFor, tool.ID):
 		return fmt.Errorf("tool %s: every act of it waits for a person, and a plain client cannot wait; take it out of waits_for, or leave serve off", tool.ID)
+	}
+	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
+		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)
 	}
 	names := []string{tool.Serve.URL}
 	if tool.Serve.Token != "" {

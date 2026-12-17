@@ -1,0 +1,144 @@
+package desk
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/orchard-suite/graft/internal/program"
+)
+
+// A served tool whose product is not an MCP server reaches the session's
+// Claude Code as one the gate runs (GRF-2012): its one tool, call, makes a
+// call under the tool's address, which the gate lends as it lends a plain
+// client's, held to the tool's grant.
+
+// ServedCall is the one tool of a served tool's MCP server.
+const ServedCall = "call"
+
+// ServedTool is a served tool of the template the session runs on.
+func (d *Desk) ServedTool(session, id string) (*program.TemplateTool, error) {
+	conversation, ok := strings.CutPrefix(session, hostedSession)
+	if !ok {
+		return nil, ErrNoHandle
+	}
+	d.mu.Lock()
+	h := d.hosted[conversation]
+	var t *program.Template
+	if h != nil && h.box != nil && !h.over {
+		t = h.template
+	}
+	d.mu.Unlock()
+	if t == nil {
+		return nil, ErrNoHandle
+	}
+	tool := t.Tool(id)
+	if tool == nil || tool.Serve == nil {
+		return nil, fmt.Errorf("%w: %s", ErrNotServed, id)
+	}
+	return tool, nil
+}
+
+// ServedBrief is what the agent reads of a served tool's call: the tool's
+// description, and what it may reach.
+func ServedBrief(tool *program.TemplateTool) string {
+	under := "the product"
+	if tool.Authority == program.AsHub {
+		under = "the hub, under /api/v1"
+	}
+	b := strings.Builder{}
+	b.WriteString(strings.TrimSpace(tool.Description))
+	fmt.Fprintf(&b, "\n\nMakes one HTTP call to %s, as its path. It reads under: %s.", under, strings.Join(tool.Paths, ", "))
+	switch {
+	case len(tool.Calls) > 0:
+		fmt.Fprintf(&b, " Past a read it makes only: %s.", strings.Join(tool.Calls, "; "))
+	case tool.Changes:
+		b.WriteString(" It may change what it reaches.")
+	default:
+		b.WriteString(" It only reads.")
+	}
+	for name, what := range tool.Inputs {
+		fmt.Fprintf(&b, "\n- %s: %s", name, what)
+	}
+	return b.String()
+}
+
+// ServedSchema is the arguments of a served tool's call.
+var ServedSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"method": map[string]any{"type": "string", "enum": []string{"GET", "POST", "PUT", "PATCH", "DELETE"}, "description": "GET when left out"},
+		"path":   map[string]any{"type": "string", "description": "The path under the product, from /"},
+		"query":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "The query, name to value"},
+		"body":   map[string]any{"description": "The JSON body to send"},
+	},
+	"required": []string{"path"},
+}
+
+// ServedAnswer is what one served call came to, for the agent.
+type ServedAnswer struct {
+	Text  string
+	Error bool
+}
+
+// CallServed makes the call a served tool's MCP server was asked for, as
+// the gate lends it. A call the gate refuses answers why.
+func (d *Desk) CallServed(ctx context.Context, session, id string, args map[string]any) (ServedAnswer, error) {
+	method := strings.ToUpper(fmt.Sprint(valueOr(args["method"], http.MethodGet)))
+	at, _ := args["path"].(string)
+	if !strings.HasPrefix(at, "/") {
+		return ServedAnswer{"path is the path under the product, from /, such as " + firstPath(d, session, id), true}, nil
+	}
+	query, why := queryOf(args["query"])
+	if why != "" {
+		return ServedAnswer{why, true}, nil
+	}
+	var body io.Reader
+	if b, ok := args["body"]; ok && b != nil {
+		raw, why := bodyOf(b)
+		if why != "" {
+			return ServedAnswer{why, true}, nil
+		}
+		body = bytes.NewReader(raw)
+	}
+	lent, err := d.Lend(ctx, session, id, method, at, query.Encode())
+	var refused *Refusal
+	if errors.As(err, &refused) {
+		return ServedAnswer{refused.Why, true}, nil
+	}
+	if err != nil {
+		return ServedAnswer{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, lent.Target.String(), body)
+	if err != nil {
+		return ServedAnswer{}, err
+	}
+	req.Header = lent.Header.Clone()
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := d.products.Do(req)
+	if err != nil {
+		return ServedAnswer{"the product did not answer: " + firstLine(err.Error()), true}, nil
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	text := fmt.Sprintf("%d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
+	if len(raw) > maxAnswer {
+		raw, text = raw[:maxAnswer], text+"(the answer was cut; ask for less)\n"
+	}
+	return ServedAnswer{text + string(raw), resp.StatusCode >= 300}, nil
+}
+
+// firstPath is a path the tool reads under, for a call that named none.
+func firstPath(d *Desk, session, id string) string {
+	if tool, err := d.ServedTool(session, id); err == nil && len(tool.Paths) > 0 {
+		return tool.Paths[0]
+	}
+	return "/"
+}

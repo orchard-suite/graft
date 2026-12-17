@@ -61,7 +61,8 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation)}
 	var signing [][2]string
 	if t != nil {
-		s.Model, s.Instructions, s.Env = model, s.Instructions+templateInstructions(t), d.servedOn(t, secret)
+		s.Model, s.Instructions = model, s.Instructions+templateInstructions(t)
+		s.Env, s.MCP = d.servedOn(t, secret)
 		if len(t.Repositories) > 0 {
 			s.Instructions += landsItsOwn
 			signing, s.Signer = d.lentSigning()
