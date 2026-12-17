@@ -234,7 +234,7 @@ Each port trusts one thing and reads no other port's credential.
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin`. `/api/consent` and its callback sit outside the front door |
 | Events | `:8083` | `GET /v1/people/{person}/pass`, `/v1/live...`, `/v1/seats/{seat}/process` | A sender's bearer token, matched against the events token directory. Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session or a seat, and each is read back (below) |
-| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/model/`, `/serve/`, `/forge/`, `/sign`, `/computer` | The secret of a session open now: a conversation, a seat's turn, a template test, or a live session, which has its tools alone. With a sandbox per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it |
+| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/model/`, `/serve/`, `/mcp/{tool}`, `/forge/`, `/sign`, `/computer` | The secret of a session open now: a conversation, a seat's turn, a template test, or a live session, which has its tools alone. With a sandbox per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it |
 
 The page is the admins' console (GRF-2011): the people the program
 file's `admins` name read the whole program, the floor and its map, and
@@ -289,7 +289,11 @@ at the handle port's `/model`.
   install (`vantage.Agent.Lend`). The gate takes out the client's
   `Authorization`, `X-Api-Key`, `Cookie`, and `Proxy-Authorization`, sets
   its own, streams the answer back, and drops the product's
-  `Set-Cookie`. Annals gets each call's shape.
+  `Set-Cookie`. Annals gets each call's shape. The session's Claude Code
+  gets each served tool as an MCP server of its name (`servedOn`): a
+  tool with `mcp` at `/serve/<tool><path>`, its product's own server;
+  any other at `/mcp/<tool>` (`desk/servedmcp.go`, `web/servedmcp.go`),
+  a server the gate runs whose one tool, `call`, goes through `Lend`.
 - **A machine tool** goes through the hub's tool door, lent to the
   person on the template's action (`hub.CallTool`): only a live session
   holds one.

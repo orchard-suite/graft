@@ -34,6 +34,10 @@ type Desk interface {
 	Admin(ctx context.Context, person string) (bool, error)
 	// Lend gives a served call its tool's authority (GRF-2012).
 	Lend(ctx context.Context, session, tool, method, at, query string) (*desk.Lent, error)
+	// ServedTool and CallServed are a served tool as an MCP server the
+	// gate runs, for a product that is not one.
+	ServedTool(session, id string) (*program.TemplateTool, error)
+	CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error)
 	// Forge lends a git call the forge: a run's fetch (GRF-2013), or a
 	// conversation's fetch and push (ORC-0077 point 7).
 	Forge(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)

@@ -75,6 +75,24 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 }
 
 // Lend serves one tool, files, to session r1, which reaches /v1/ alone.
+func (f *fakeDesk) ServedTool(session, id string) (*program.TemplateTool, error) {
+	if session != "r1" {
+		return nil, desk.ErrNoHandle
+	}
+	if id != "files" {
+		return nil, desk.ErrNotServed
+	}
+	return &program.TemplateTool{ID: "files", Description: "Reads files.", Paths: []string{"/v1/"}, Serve: &program.Serve{URL: "FILES_URL"}}, nil
+}
+
+func (f *fakeDesk) CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error) {
+	at, _ := args["path"].(string)
+	if _, err := f.Lend(ctx, session, id, "GET", at, ""); err != nil {
+		return desk.ServedAnswer{Text: err.Error(), Error: true}, nil
+	}
+	return desk.ServedAnswer{Text: "200 OK\n{}"}, nil
+}
+
 func (f *fakeDesk) Lend(_ context.Context, session, tool, method, at, query string) (*desk.Lent, error) {
 	if session != "r1" {
 		return nil, desk.ErrNoHandle

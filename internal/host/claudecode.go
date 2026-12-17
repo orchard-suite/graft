@@ -34,6 +34,9 @@ type ClaudeCode struct {
 	System string
 	// Env is the process's environment; nil is the runner's own.
 	Env []string
+	// MCPConfig is the MCP servers every session adds to its own, as
+	// Claude Code's --mcp-config JSON; empty adds none.
+	MCPConfig string
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
@@ -79,6 +82,9 @@ func (a *ClaudeCode) args(st Start) []string {
 	}
 	if system := strings.TrimSpace(a.ownInstructions() + "\n\n" + a.System); system != "" {
 		args = append(args, "--append-system-prompt", system)
+	}
+	if a.MCPConfig != "" {
+		args = append(args, "--mcp-config", a.MCPConfig)
 	}
 	if st.Name != "" {
 		args = append(args, "--name", st.Name)

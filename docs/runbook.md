@@ -226,8 +226,13 @@ every template on it (GRF-5016).
   send: it gets the session's secret, which reaches nothing but Graft.
   The names are upper case, once across the template, and never
   `ANTHROPIC_`, `CLAUDE_`, `GIT_`, `GRAFT_`, `HOME`, `PATH`, `SHELL`, or
-  `USER`. For an MCP server, set `paths` to its endpoint and `changes:
-  true`, since every MCP request is a POST. A machine tool, a tool in
+  `USER`. The session's Claude Code reaches every served tool as an
+  MCP server named for the tool, under the session's secret: a tool
+  whose product is one MCP server names `mcp: true` and its endpoint
+  alone in `paths`, with `changes: true`, since every MCP request is a
+  POST, and Claude Code reaches that server through the gate; any other
+  tool is an MCP server the gate runs, at `/mcp/<tool>` on the handle
+  port, whose one tool, `call`, makes one call under the tool's paths. A machine tool, a tool in
   `waits_for`, and a `hub_only` tool belong to live templates alone.
 - **What a job says to the hub.** A job may name `fits` (the kinds of
   space it may be installed in: `personal`, `team`, `program`,
