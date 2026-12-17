@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/orchard-suite/graft/internal/toolshed"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -223,7 +224,7 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Doors: doors, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h,
-		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Line: vt, Log: log})
+		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Line: vt, Packs: packs(cfg), Log: log})
 
 	// Every copy answers the ports. Only the copy that holds the lead runs
 	// the background work: the workers, the sweeps, and what Graft
@@ -468,4 +469,13 @@ func serveWorkspace(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// packs is the estate's Toolshed, where Graft names one: what each person
+// holds in their sessions (ORC-0080).
+func packs(cfg config.Config) desk.Packs {
+	if cfg.ToolshedURL == "" {
+		return nil
+	}
+	return toolshed.New(cfg.ToolshedURL, cfg.ToolshedToken)
 }

@@ -3,8 +3,8 @@
 Graft hosts agent conversations (ORC-0077 point 7). A Vantage hub starts
 a conversation on the agent template a person picked, and Graft runs it
 in a sandbox of its own, with every call out of the sandbox passing its
-gate. It also opens live sessions for the hub's own agent, runs Sprout's
-seats, and tests each template's version. It plans, approves, and lands
+gate. It also opens live sessions for the hub's own agent, and tests
+each template's version. It plans, approves, and lands
 nothing: a conversation lands its own work.
 
 This repository is public and estate-neutral. Every name in a test, an

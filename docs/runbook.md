@@ -79,6 +79,7 @@ limits:
   tokens: 10000000        # tokens of every kind one session may spend on models with no price in the catalog; ten million when left out
   ceiling: { memory: 1Gi, cpu: "1" }   # a conversation's sandbox on a template that names no ceiling; left out, 1Gi and one core
 templates: agents         # the folder of agent templates, one file each, beside this file when relative (GRF-5009)
+shelf: shelf              # the folder of shelf tools, one file each, that a person's packs hold by name and level (ORC-1023, ORC-0080)
 models:
   blueprint: llm_model     # the catalog blueprint whose entities are the models, keyed by the id a caller sends (GRF-6007)
 images:
@@ -551,6 +552,41 @@ every template on it (GRF-5016).
   access of the action its sandbox's record is a run of, and for each
   `machine` tool the tier its action carries. Graft grants none of them.
 
+### The shelf and a person's packs
+
+A shelf tool is declared once, one file in the program's `shelf` folder
+(ORC-1023): a template tool whose calls are its levels', lowest first,
+each holding the calls of the one before it. Graft refuses to start on a
+shelf tool that does not load.
+
+```yaml
+id: catalog
+description: The catalog, as the person.
+authority: person
+product: https://catalog.example.com
+scopes: [api://catalog/.default]
+paths: [/mcp]
+mcp: true
+serve: { url: CATALOG_URL }
+levels:
+  - name: use
+    calls: [POST /mcp]
+```
+
+Where `GRAFT_TOOLSHED_URL` is set, a person's conversation reads
+`/v1/people/<person>/packs?target=session` as it starts (ORC-0080). Each
+shelf tool a pack holds is added to the template's own at its level,
+served like them; a tool the template names already stays the
+template's, and one that would act beyond the template's risks, act as
+the person on a template with no identity, or reuse a variable the
+template sets is left off, with a warning in the log. Its Claude Code
+loads only the plugins and skills the packs hold, among those the image
+installs, so the image installs every one a session pack hands out. A
+Toolshed with no answer gives the person's last one; with none, the
+session holds its template alone and none of the image's plugins or
+skills. Each start logs and sends Annals `conversation.equipped`, with
+the packs and the shed's digest. A job's run loads no packs.
+
 ### What a run cost
 
 Graft counts a session's cost itself (GRF-6007), where nothing can hide
@@ -693,6 +729,8 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_VANTAGE_URL` | required | The Vantage hub whose conversations, live sessions, and installs Graft hosts |
 | `GRAFT_VANTAGE_AGENT_TOKEN_DIR` | | One file for each workspace job with a hub tool, named for its template, holding an automation token made with `workspace: installs` that signs in the template's own agent. Required when the program names such a template |
 | `GRAFT_VANTAGE_TOKEN` | required | Graft's automation token there: it holds the shared host's line and reads back what the hub asks Graft to open |
+| `GRAFT_TOOLSHED_URL` | | The estate's Toolshed. A session reads its person's packs there as it starts, and holds their shelf tools, plugins, and skills. Unset, a session loads its template alone and every plugin and skill its image installs |
+| `GRAFT_TOOLSHED_TOKEN` | with `GRAFT_TOOLSHED_URL` | A Toolshed viewer's service token |
 | `GRAFT_DISPATCH_URL` | | The incident desk's API port. Unset, Graft sends it no heartbeat |
 | `GRAFT_DISPATCH_TOKEN` | | A token the incident desk issued Graft |
 | `GRAFT_ANNALS_URL` | | The API of Annals, the audit log. Unset, no event is posted |

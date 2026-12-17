@@ -159,6 +159,13 @@ type Config struct {
 	OrreryPushToken string
 	OrreryPublicURL string
 
+	// ToolshedURL is the estate's Toolshed, and ToolshedToken a viewer's
+	// service token there. A session reads its person's packs from it as
+	// it starts (ORC-0080); empty, a session loads its template alone and
+	// every plugin and skill its image installs.
+	ToolshedURL   string
+	ToolshedToken string
+
 	// VantageURL is the Vantage hub whose shared host line Graft holds;
 	// VantageToken is Graft's own automation token there, signing in
 	// Graft's agent.
@@ -246,6 +253,8 @@ func FromEnv() (Config, error) {
 		OrreryPushToken:  os.Getenv("ORRERY_PUSH_TOKEN"),
 		OrreryPublicURL:  strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
 		VantageURL:       strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
+		ToolshedURL:      strings.TrimRight(os.Getenv("GRAFT_TOOLSHED_URL"), "/"),
+		ToolshedToken:    os.Getenv("GRAFT_TOOLSHED_TOKEN"),
 		VantageToken:     os.Getenv("GRAFT_VANTAGE_TOKEN"),
 		AgentTokenDir:    os.Getenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR"),
 		DispatchURL:      strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
@@ -305,6 +314,9 @@ func (c Config) check() error {
 		return fmt.Errorf("GRAFT_DATABASE_AUTH %q: want %s or %s", c.DatabaseAuth, DatabasePassword, DatabaseAzure)
 	}
 	need("GRAFT_MODEL_KEY_FILE", c.ModelKeyFile)
+	if c.ToolshedURL != "" {
+		need("GRAFT_TOOLSHED_TOKEN", c.ToolshedToken)
+	}
 	if c.ModelKeyHeader != "x-api-key" && c.ModelKeyHeader != "authorization" {
 		return fmt.Errorf("GRAFT_MODEL_KEY_HEADER %q: want x-api-key or authorization", c.ModelKeyHeader)
 	}

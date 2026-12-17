@@ -39,6 +39,10 @@ type Program struct {
 	// Templates is the folder the estate keeps its agent templates in,
 	// one file each, beside the program file when relative (GRF-5009).
 	Templates string `yaml:"templates"`
+	// ShelfDir is the folder of the shelf's tools, one file each, beside
+	// the program file when relative (ORC-1023); Shelf are those tools.
+	ShelfDir string      `yaml:"shelf"`
+	Shelf    []ShelfTool `yaml:"-"`
 	// Agents are the templates read from it that Graft runs; Broken are
 	// those it set aside, each with why, so one bad file stops only itself.
 	Agents []*Template `yaml:"-"`
@@ -182,6 +186,15 @@ func Load(file string) (*Program, error) {
 	p, err := Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("program file %s: %w", file, err)
+	}
+	if p.ShelfDir != "" {
+		dir := p.ShelfDir
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(filepath.Dir(file), dir)
+		}
+		if p.Shelf, err = LoadShelf(dir); err != nil {
+			return nil, err
+		}
 	}
 	if p.Templates != "" {
 		dir := p.Templates
