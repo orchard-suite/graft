@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.1](https://github.com/orchard-suite/graft/compare/v21.2.0...v21.2.1) (2026-12-17)
+
+### Bug Fixes
+
+* **graft:** keep a sandbox a stop cut off ([8fa8abf](https://github.com/orchard-suite/graft/commit/8fa8abfcb3ac2f1e824d5b97365c304c6d9bad3d))
+
 ## [21.2.0](https://github.com/orchard-suite/graft/compare/v21.1.0...v21.2.0) (2026-12-17)
 
 ### Features
