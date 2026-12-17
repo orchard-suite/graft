@@ -103,7 +103,17 @@ func (c *Client) Pipe(ctx context.Context, cmd shell.Cmd, in io.Reader, out io.W
 	if err != nil {
 		return -1, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/pipe", io.MultiReader(strings.NewReader(string(head)+"\n"), in))
+	// The request ends with ctx only once its body's read returns, and a
+	// read of in waits until its writer writes or closes. The body is fed
+	// from in, and cut off when ctx ends.
+	body, feed := io.Pipe()
+	go func() {
+		_, err := io.Copy(feed, io.MultiReader(strings.NewReader(string(head)+"\n"), in))
+		_ = feed.CloseWithError(err)
+	}()
+	stop := context.AfterFunc(ctx, func() { _ = feed.CloseWithError(ctx.Err()) })
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/pipe", body)
 	if err != nil {
 		return -1, err
 	}

@@ -51,3 +51,34 @@ func TestPipeStaysUnderTheRoot(t *testing.T) {
 		t.Fatal("a pipe outside the root is refused")
 	}
 }
+
+// A pipe ends when its context does, though its command has not answered
+// yet and its input is still open: a stopping Graft must get its runner
+// back.
+func TestPipeEndsWithItsContextWhileItsInputWaits(t *testing.T) {
+	c, root := newClient(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Pipe(ctx, shell.Cmd{Dir: root, Args: []string{"sh", "-c", `cat >/dev/null`}}, inR, outW)
+		_ = outW.Close()
+		done <- err
+	}()
+	go func() { _, _ = io.Copy(io.Discard, outR) }()
+	if _, err := io.WriteString(inW, "first\n"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a pipe its context ended answers an error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe did not end with its context while its command was quiet")
+	}
+}
