@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.0](https://github.com/orchard-suite/graft/compare/v21.1.0...v21.2.0) (2026-12-17)
+
+### Features
+
+* **graft:** hosted sessions take the person's stack ([cd7c97b](https://github.com/orchard-suite/graft/commit/cd7c97bbd806f63061bd46128ba97f8c5c94b31a))
+
 ## [21.1.0](https://github.com/orchard-suite/graft/compare/v21.0.1...v21.1.0) (2026-12-17)
 
 ### Features
