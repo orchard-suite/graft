@@ -584,8 +584,17 @@ loads only the plugins and skills the packs hold, among those the image
 installs, so the image installs every one a session pack hands out. A
 Toolshed with no answer gives the person's last one; with none, the
 session holds its template alone and none of the image's plugins or
-skills. Each start logs and sends Annals `conversation.equipped`, with
-the packs and the shed's digest. A job's run loads no packs.
+skills. A job's run loads no packs.
+
+A person's own conversation also takes two things the hub hands it as
+it reads the conversation back (ORC-0080). Its model: the hub orders an
+admin's lock, the conversation's pick, and the person's default, and
+names the winner; with none named it runs on its template's model. And
+the person's stack of instructions (estate, domains, program, person),
+which follows the template's own instructions, so a lower layer never
+undoes the template. Each start logs `session equipped` and sends
+Annals `conversation.equipped`, with the packs, the shed's digest, the
+stack's version, and each layer's name and version.
 
 ### What a run cost
 

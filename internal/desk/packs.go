@@ -2,12 +2,14 @@ package desk
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/toolshed"
+	"github.com/orchard-suite/graft/internal/vantage"
 	kit "github.com/orchard-suite/platformkit/v3/annals"
 )
 
@@ -27,32 +29,55 @@ type Packs interface {
 // skills they hold, nil where no packs are read. A Toolshed with no
 // answer, now or kept, leaves the session its template alone and none
 // of the image's plugins or skills: a session never holds more than the
-// shed gives.
-func (d *Desk) equip(ctx context.Context, session, person string, t *program.Template) (*program.Template, *claude.Holds) {
-	if d.packs == nil || t == nil {
-		return t, nil
+// shed gives. Each start logs and sends to Annals which packs and which
+// version of each layer of the person's stack it ran (ORC-0080), so a
+// session can be measured by its parts.
+func (d *Desk) equip(ctx context.Context, session, person string, t *program.Template, stack *vantage.SharedStack) (*program.Template, *claude.Holds) {
+	key := ""
+	if t != nil {
+		key = t.Key()
 	}
-	p, stale, err := d.packs.For(ctx, person)
-	if err != nil {
-		d.log.Warn("a session starts with no packs: Toolshed did not answer", "session", session, "error", err)
-		return t, &claude.Holds{}
+	labels := map[string]string{"template": key}
+	var items []kit.Item
+	if stack != nil {
+		labels["stack"], labels["layers"] = stack.Version, stack.Layers()
 	}
-	shelf, plugins, skills := p.Loads()
-	held := make([]program.Held, 0, len(shelf))
-	for _, s := range shelf {
-		held = append(held, program.Held{Tool: s.Tool, Level: s.Level})
+	out, holds := t, (*claude.Holds)(nil)
+	if d.packs != nil && t != nil {
+		p, stale, err := d.packs.For(ctx, person)
+		if err != nil {
+			d.log.Warn("a session starts with no packs: Toolshed did not answer", "session", session, "error", err)
+			holds = &claude.Holds{}
+			labels["packs"] = "unread"
+		} else {
+			shelf, plugins, skills := p.Loads()
+			held := make([]program.Held, 0, len(shelf))
+			for _, s := range shelf {
+				held = append(held, program.Held{Tool: s.Tool, Level: s.Level})
+			}
+			var off []string
+			out, off = d.prog.Equipped(t, held)
+			for _, why := range off {
+				d.log.Warn("a pack's shelf tool is left off a session", "session", session, "template", key, "why", why)
+			}
+			holds = &claude.Holds{Plugins: plugins, Skills: skills}
+			labels["packs"], labels["shed"], labels["stale"] = strings.Join(p.Names(), ","), p.ShedDigest, boolText(stale)
+			labels["shelf"], labels["plugins"], labels["skills"] = strconv.Itoa(len(out.Tools)-len(t.Tools)), strconv.Itoa(len(plugins)), strconv.Itoa(len(skills))
+			items = append(items, kit.Item{System: "toolshed", Kind: "shed", ID: p.ShedDigest})
+		}
 	}
-	out, off := d.prog.Equipped(t, held)
-	for _, why := range off {
-		d.log.Warn("a pack's shelf tool is left off a session", "session", session, "template", t.Key(), "why", why)
+	if stack == nil && labels["packs"] == "" {
+		return out, holds
 	}
-	names := strings.Join(p.Names(), ",")
-	d.log.Info("session equipped from its packs", "session", session, "template", t.Key(), "packs", names, "shed", p.ShedDigest, "stale", stale,
-		"shelf", len(out.Tools)-len(t.Tools), "plugins", len(plugins), "skills", len(skills))
-	d.annals.PostLive(ctx, session, person, "equipped", annals.Step{Verb: "conversation.equipped",
-		Items:  []kit.Item{{System: "toolshed", Kind: "shed", ID: p.ShedDigest}},
-		Labels: map[string]string{"template": t.Key(), "packs": names, "shed": p.ShedDigest, "stale": boolText(stale)}})
-	return out, &claude.Holds{Plugins: plugins, Skills: skills}
+	args := []any{"session", session}
+	for _, k := range []string{"template", "packs", "shed", "stale", "shelf", "plugins", "skills", "stack", "layers"} {
+		if v, ok := labels[k]; ok {
+			args = append(args, k, v)
+		}
+	}
+	d.log.Info("session equipped", args...)
+	d.annals.PostLive(ctx, session, person, "equipped", annals.Step{Verb: "conversation.equipped", Items: items, Labels: labels})
+	return out, holds
 }
 
 func boolText(b bool) string {

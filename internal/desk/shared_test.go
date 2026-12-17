@@ -243,7 +243,9 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
 	tmpl := fx.d.prog.Template("brief-writer")
 	tmpl.Tool("lookup").Serve = &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-t", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	// The hub names the model the conversation runs on and its person's stack (ORC-0080).
+	stack := &vantage.SharedStack{Text: "<person-instructions>Call me Ana.</person-instructions>", Version: "v1", Parts: []vantage.StackPart{{Layer: "person", Name: "standing", Version: "1a"}}}
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-t", Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus", Stack: stack})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
 		cancel()
@@ -276,7 +278,7 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	boxes.mu.Lock()
 	st := boxes.runners[len(boxes.runners)-1]
 	boxes.mu.Unlock()
-	if st.Model != tmpl.Model || !strings.Contains(st.Instructions, "Write briefs") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token {
+	if st.Model != "opus" || strings.Index(st.Instructions, "Write briefs") < 0 || strings.Index(st.Instructions, "Call me Ana.") < strings.Index(st.Instructions, "Write briefs") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token {
 		t.Fatalf("the runner was not started as the template's agent: %+v", st)
 	}
 	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "nope", "GET", "/", ""); !errors.Is(err, ErrNotServed) {

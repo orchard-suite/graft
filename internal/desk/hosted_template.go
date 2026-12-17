@@ -50,25 +50,29 @@ func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
 const jobRest = time.Minute
 
 // runnerStart is what a shared conversation's runner starts with: its
-// person, its folder and state, its secret, and its template's model,
-// instructions, and served tools, after what its agent must hear of its
-// last sandbox, held to the plugins and skills its person's packs hold
-// where they were read. A job's rests after jobRest, a chat's after SandboxIdle.
-func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model string, holds *claude.Holds, job bool) claude.RunnerStart {
+// person, its folder and state, its secret, its model, and its template's
+// instructions and served tools, after what its agent must hear of its
+// last sandbox and before its person's stack (ORC-0080 point 7), held to
+// the plugins and skills its person's packs hold where they were read. A
+// job's rests after jobRest, a chat's after SandboxIdle.
+func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
 	idle := d.cfg.SandboxIdle
 	if job {
 		idle = min(idle, jobRest)
 	}
-	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Holds: holds}
+	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Model: model, Holds: holds}
 	var signing [][2]string
 	if t != nil {
-		s.Model, s.Instructions = model, s.Instructions+templateInstructions(t)
+		s.Instructions += templateInstructions(t)
 		s.Env, s.MCP = d.servedOn(t, secret)
 		if len(t.Repositories) > 0 {
 			s.Instructions += landsItsOwn
 			signing, s.Signer = d.lentSigning()
 			signing = append(signing, [2]string{"user.name", d.prog.Committer.Name}, [2]string{"user.email", d.prog.Committer.Email})
 		}
+	}
+	if stack = strings.TrimSpace(stack); stack != "" {
+		s.Instructions += stack + "\n\n"
 	}
 	// Every conversation's git reaches the forge through the gate, which
 	// lends it to one whose template changes repositories and tells any
@@ -122,13 +126,21 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 }
 
 // hostedModel is the model a hosted conversation's runs use: its job's
-// install's, read back from the hub, where it names one, else its
-// template's. The hub answers an install that names the word strongest
-// with the model its estate calls strongest now.
+// install's, read back from the hub, where it names one; for a person's
+// own, the one the hub orders for it (an admin's lock, the conversation's
+// pick, the person's default, ORC-0080 point 6) where it names one; else
+// its template's. The hub answers an install that names the word
+// strongest with the model its estate calls strongest now. "default", as
+// Claude Code lists it, is no pick.
 func (d *Desk) hostedModel(ctx context.Context, t *program.Template, got vantage.Shared) (string, error) {
 	model := ""
 	if t != nil {
 		model = t.Model
+	}
+	if got.Job == nil && got.Model != "" && got.Model != "default" {
+		// The hub's pick is a value Claude Code itself listed, an alias such
+		// as opus included, so it is passed as it is.
+		return got.Model, nil
 	}
 	if j := got.Job; j != nil && j.Install != "" {
 		in, err := d.vantage.Install(ctx, j.Install, got.Person)

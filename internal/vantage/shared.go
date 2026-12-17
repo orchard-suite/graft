@@ -35,6 +35,37 @@ type Shared struct {
 	// one (ORC-0077 point 1); nil for a person's own conversation. Its
 	// BudgetUSD is then what the install may still spend.
 	Job *SharedJob `json:"job,omitempty"`
+	// Model is the model a person's own conversation runs on, as the hub
+	// orders it (ORC-0080 point 6); empty is its template's own.
+	Model string `json:"model,omitempty"`
+	// Stack is its person's stack of instructions as its session opens
+	// (ORC-0080 point 7), nil for a job.
+	Stack *SharedStack `json:"stack,omitempty"`
+}
+
+// SharedStack is a person's stack of instructions: the whole text, a
+// version that moves when any part does, and each part's layer, name,
+// and version.
+type SharedStack struct {
+	Text    string      `json:"text"`
+	Version string      `json:"version"`
+	Parts   []StackPart `json:"parts"`
+}
+
+// StackPart is one layer of a stack: estate, domain, program, or person.
+type StackPart struct {
+	Layer   string `json:"layer"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// Layers is each part as layer:name@version, comma separated.
+func (s *SharedStack) Layers() string {
+	out := make([]string, 0, len(s.Parts))
+	for _, p := range s.Parts {
+		out = append(out, p.Layer+":"+p.Name+"@"+p.Version)
+	}
+	return strings.Join(out, ",")
 }
 
 // SharedJob is the install a job conversation runs for: its id, the run id
