@@ -9,6 +9,15 @@ import (
 	"github.com/orchard-suite/graft/internal/desk"
 )
 
+// mcpBody is the most one message to a served tool's MCP server may hold.
+const mcpBody = 8 << 20
+
+type rpcMessage struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
 // servedMCP is a served tool as an MCP server the gate runs (GRF-2012), for
 // a tool whose product is not one: the session's Claude Code reaches it at
 // `/mcp/<tool>` under the session's secret. It answers each message with
@@ -26,7 +35,7 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var m rpcMessage
-	if err := json.NewDecoder(io.LimitReader(r.Body, computerBody)).Decode(&m); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, mcpBody)).Decode(&m); err != nil {
 		writeError(w, http.StatusBadRequest, "the body is one JSON-RPC message")
 		return
 	}

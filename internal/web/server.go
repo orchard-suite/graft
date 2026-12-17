@@ -19,7 +19,6 @@ import (
 
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/program"
-	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/store"
 )
 
@@ -51,8 +50,6 @@ type Desk interface {
 	Holds(ctx context.Context, person string) (bool, error)
 	LiveSender(sender string) bool
 	OpenLive(ctx context.Context, session, person string) (*desk.LiveOpened, error)
-	RunSeat(ctx context.Context, seat string, l claude.Launch, in io.Reader, out io.Writer) (int, error)
-	CallComputer(ctx context.Context, secret, tool string, args map[string]any) (desk.ComputerResult, error)
 	EndLive(ctx context.Context, session string) (bool, error)
 	SendLiveAct(ctx context.Context, session, act string) error
 	CancelLiveAct(ctx context.Context, session, act string) error
@@ -158,7 +155,7 @@ type recorder struct {
 
 func (r *recorder) WriteHeader(c int) { r.code = c; r.ResponseWriter.WriteHeader(c) }
 
-// Unwrap lets a seat's pipe take the connection over (http.ResponseController).
+// Unwrap lets a handler reach the connection (http.ResponseController).
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // me says who the page is signed in as, which Graft it is talking to, and

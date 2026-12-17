@@ -636,8 +636,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
   machine tool calls a live session on the template may be lent, and its
   `tiers` the tool tiers they carry.
 - **The sandbox actions'** access: one grant that lets Graft's machine
-  token ask `graft_<program>_sandbox_agents` and, with seats' computers,
-  `graft_<program>_sandbox_scratch`, with no approval (A sandbox Graft
+  token ask `graft_<program>_sandbox_agents`, with no approval (A sandbox Graft
   makes itself, below).
 
 ## Environment
@@ -647,8 +646,8 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_PROGRAM_FILE` | required | The program file |
 | `GRAFT_AUTH_MODE` | required | `proxy` trusts the front door's identity headers; `none` signs every request in as `local@localhost` (local only) |
 | `GRAFT_LISTEN` | `:8080` | The page's port |
-| `GRAFT_EVENTS_LISTEN` | `:8083` | The events port, where the Vantage hub asks whether Graft holds a person's grant, and opens live sessions and seats |
-| `GRAFT_EVENTS_TOKEN_DIR` | | A directory with one file per sender, named for it, holding the bearer token it sends. Read on every request. Unset, the events port is off; required once a template is a job or runs live, or Graft runs seats |
+| `GRAFT_EVENTS_LISTEN` | `:8083` | The events port, where the Vantage hub asks whether Graft holds a person's grant, and opens live sessions |
+| `GRAFT_EVENTS_TOKEN_DIR` | | A directory with one file per sender, named for it, holding the bearer token it sends. Read on every request. Unset, the events port is off; required once a template is a job or runs live |
 | `GRAFT_LIVE_SENDER` | | The one sender, by its file's name in `GRAFT_EVENTS_TOKEN_DIR`, that may open and end live sessions and answer their acts: the Vantage hub (ORC-0063). Unset, Graft opens none; required once a template runs live |
 | `GRAFT_CONSENT_RETURN` | the origin of `GRAFT_VANTAGE_URL` | Comma-separated addresses whose origins Graft may send a person back to after their pass through the sign-in provider |
 | `GRAFT_HANDLE_LISTEN` | `127.0.0.1:8082` | The handle port. Loopback only, unless sandboxes run as pods or the hub runs live sessions; then `:8082`, behind a network policy |
@@ -663,8 +662,6 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_SANDBOX_IMAGE` | | With `agent-sandbox`: the image a conversation's engine starts from, the estate's own. Unset, the SandboxTemplate's own |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `agent-sandbox`: the longest a conversation's sandbox may live; the cluster deletes it then |
 | `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes of the estate's own template and image, under the ceiling of a conversation on no template, the leader keeps standing ready (GRF-1008). A start of that template under that ceiling, such as a shared host's conversation, takes one with no pod start, and a new one is made in its place. Each spare holds its pod's requests all the time |
-| `GRAFT_SANDBOX_SCRATCH_TEMPLATE` | | With `agent-sandbox` and `GRAFT_SEAT_ENGINE`: the SandboxTemplate a Sprout seat's computer starts from, with no network and no engine (GRF-1004). Unset, seats have no computer |
-| `GRAFT_SANDBOX_SCRATCH_IMAGE` | `GRAFT_SANDBOX_IMAGE` | With a scratch template: the image a seat's computer starts from, such as Graft's lean runtime base, `ghcr.io/orchard-suite/graft-runtime` (ORC-0075) |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `agent-sandbox` or `kubernetes`: where the sandboxes are made, and with `agent-sandbox` where the SandboxTemplates are read |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `agent-sandbox` or `kubernetes`: the workspace's port in the sandbox |
@@ -693,7 +690,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_ORRERY_TOKEN` | required | The machine access token |
 | `ORRERY_PUSH_TOKEN` | required | The source token |
 | `GRAFT_ORRERY_PUBLIC_URL` | | Where a person opens the hub, for the link to a sandbox's run |
-| `GRAFT_VANTAGE_URL` | required | The Vantage hub whose conversations, seats, live sessions, and installs Graft hosts |
+| `GRAFT_VANTAGE_URL` | required | The Vantage hub whose conversations, live sessions, and installs Graft hosts |
 | `GRAFT_VANTAGE_AGENT_TOKEN_DIR` | | One file for each workspace job with a hub tool, named for its template, holding an automation token made with `workspace: installs` that signs in the template's own agent. Required when the program names such a template |
 | `GRAFT_VANTAGE_TOKEN` | required | Graft's automation token there: it holds the shared host's line and reads back what the hub asks Graft to open |
 | `GRAFT_DISPATCH_URL` | | The incident desk's API port. Unset, Graft sends it no heartbeat |
@@ -705,12 +702,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | OTLP/HTTP receiver for the server's own telemetry, set up by the platform kit: a span and `http.server.request.duration` per route and port, build info, and the process's CPU and memory |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. Logs are JSON lines with `trace_id` |
 | `GRAFT_ENGINE_SOCKET` | | The agents' engine's socket. In the shared kind, Graft reaches the engine container there; in a sandbox, the workspace runs `graft engine run` against it. Unset, as on a laptop, the engine runs in Graft's own process |
-| `GRAFT_SEAT_TEMPLATE` | | The agent template Sprout's turns run on, each conversation in a sandbox of its own from the template's entry, with a shell and files (ORC-0077). It takes the place of `GRAFT_SEAT_ENGINE`; it needs `agent-sandbox` or `kubernetes`. The hub's `SPROUT_RUNS_IN` must be `sandbox`, so its turns hold Claude Code's own tools |
 | `GRAFT_SHARED_HOST` | | `true` makes this Graft its hub's shared host: it runs each person's conversation in a sandbox of its own, on its template's sandbox and image, else the estate's own (ORC-0077 point 4). The leader holds the hub's shared line as the hub's own runtime; the hub moves new conversations there with Sprout's `hosts.shared` setting. When a conversation goes quiet, its sandbox ends and its work folder goes to the hub, up to 2 GiB, and comes back with its next message (GRF-1009). It needs `agent-sandbox` or `kubernetes` |
-| `GRAFT_SEAT_ENGINE` | | The seats' engine, `host:port`, where Sprout's turns run when `GRAFT_SEAT_TEMPLATE` is unset (ORC-0071). With neither, Graft runs no seat |
-| `GRAFT_SEAT_TOKEN_FILE` | | The token Graft calls the seats' engine with. Required with `GRAFT_SEAT_ENGINE` |
-| `GRAFT_SEAT_GATE` | | The handle port's `/model` as the seats' engine reaches it. Required with `GRAFT_SEAT_ENGINE` |
-| `GRAFT_SEAT_SLOTS` | `4` | How many seat turns run at once; one more waits |
 ## The agents' engine
 
 The agents run on Claude Code (GRF-4001), which the image carries,
@@ -730,16 +722,6 @@ starts Claude Code with a key that is no credential, through its
 `apiKeyHelper`, so it needs no login. No engine config file is an
 estate's to write. Only a Claude model runs: a template that names
 another provider's model refuses to load.
-
-## The seats' engine
-
-`graft engine seats` answers Sprout's turns on `GRAFT_SEAT_LISTEN` (TCP),
-to the token in `GRAFT_SEAT_TOKEN_FILE` alone (32 characters or more),
-from the same image as the agents' engine. It keeps the Claude Code
-versions it fetched under `GRAFT_SEAT_DIR` and runs each turn in
-`/tmp/seat-<seat>`, removed when the turn ends. It holds no credential:
-give its pod no secret but its token, and a network policy that lets in
-Graft alone and lets out only the gate, DNS, and the npm registry.
 
 ## The runner on a person's own machine
 
@@ -783,16 +765,13 @@ delays a sandbox's record, and never its start.
   `GRAFT_SANDBOX_NAMESPACE`: one every conversation and test starts from
   (`GRAFT_SANDBOX_TEMPLATE`), one for each template that names its own
   in `sandbox`, such as one that changes repositories and needs the
-  toolchains' hosts, and one for the seats' computers where they have
-  one. Each has a container named `workspace` running `graft workspace`
+  toolchains' hosts. Each has a container named `workspace` running `graft workspace`
   on `:8090` with `GRAFT_WORKSPACE_CLAIMABLE=true`: it takes its token
-  from Graft's first call. Each but the seats' has a container named
+  from Graft's first call. Each has a container named
   `engine`, with `ANTHROPIC_BASE_URL` set to the handle port's `/model`
   and no key. The runtime class (such as `kata-vm-isolation-v2`), the
   limits, the node pool, the volumes, and the labels its network policy
-  reads are the estate's to set there. The seats' computers' template
-  runs no engine, and its pods reach nothing: no DNS, no gate, no
-  internet.
+  reads are the estate's to set there.
 - **What Graft changes.** It copies the SandboxTemplate's pod, puts the
   session's image on the container named `engine`, or on `workspace`
   where there is no engine, and adds two labels. A conversation's sandbox
@@ -833,8 +812,8 @@ delays a sandbox's record, and never its start.
   from when it was asked for, or a template test's `lives` and an hour.
   The cluster deletes it then, whether Graft is there or not. The stray
   sweep ends one sooner (GRF-1004).
-- **The record.** Graft keeps each sandbox of a template's tests, and
-  each seat's computer, in its own database, and the copy that leads
+- **The record.** Graft keeps each sandbox of a template's tests in
+  its own database, and the copy that leads
   sends it to the hub as a run it asks for the person and reports into:
   `running` once the sandbox stands, and `succeeded` or `failed` at its
   end. The run's outputs carry the real times, since the hub hears of it
@@ -843,9 +822,7 @@ delays a sandbox's record, and never its start.
   `peak_cpu_millicores`. Graft declares, from the copy that leads, the
   actions these are runs of, each with the `caller` backend:
   `graft_<program>_sandbox_agents` for every agent template (on
-  `agent_template`, GRF-6010), and with
-  `GRAFT_SANDBOX_SCRATCH_TEMPLATE` the global
-  `graft_<program>_sandbox_scratch` for seats' computers (GRF-1004).
+  `agent_template`, GRF-6010).
   Give each action access that lets Graft's machine token ask it, with
   no approval, once; the token's role holds `actions.report`. While an
   action lacks that access its sandboxes still start, their records
@@ -1114,7 +1091,7 @@ No metric carries anything a person wrote, or a conversation or a person.
 | `graft.gate.tokens` | Tokens the gate read from the model's answers, by `model` and `kind` (`input`, `output`, `cache_read`, `cache_write`) |
 | `graft.gate.metered` | Model answers the gate read, by `model` and `usage` (`known`, `unknown`) |
 | `graft.sandbox.ceiling_kills` | Conversation sandboxes whose agent was killed for passing its memory ceiling, by `program` and `template` (`claude-code` for none) |
-| `graft.sandbox.start` | Seconds from asking for a seat's computer until it answered, by `outcome` |
+| `graft.sandbox.start` | Seconds from asking for a conversation's sandbox until it answered, by `outcome` and `stage` |
 | `graft.sandbox.records.waiting` | Records of ended sandboxes the catalog has not taken yet (GRF-1007), read on the copy that leads. It stays above zero while the catalog does not answer, or an action does not let Graft ask it |
 | `graft.live.tool_calls` | Tool calls live sessions made, by `state` (`succeeded`, `failed`, `refused`, `waiting`) |
 

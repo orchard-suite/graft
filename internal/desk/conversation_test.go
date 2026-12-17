@@ -2,19 +2,16 @@ package desk
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
-	"github.com/orchard-suite/graft/internal/vantage"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
 
@@ -68,7 +65,7 @@ func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
 		srv := httptest.NewServer((&workspace.Server{Root: c.work}).Handler())
 		ws, closeWS = workspace.NewClient(srv.URL), srv.Close
 	}
-	box := &Box{WS: ws, RT: seatBox{c, id}, Run: id, Held: map[string]string{"run": id}, Close: func(context.Context) {
+	box := &Box{WS: ws, RT: boxEngine{c, id}, Run: id, Held: map[string]string{"run": id}, Close: func(context.Context) {
 		closeWS()
 		c.mu.Lock()
 		c.closed = append(c.closed, id)
@@ -88,97 +85,25 @@ func (c *conversationBoxes) seen() ([]BoxFor, []string, []string) {
 	return append([]BoxFor(nil), c.asked...), append([]string(nil), c.ran...), append([]string(nil), c.closed...)
 }
 
-// seatBox is a sandbox's engine that runs a seat's turn and says which
-// sandbox ran it.
-type seatBox struct {
+// boxEngine is a sandbox's engine that runs a conversation's runner and
+// says which sandbox ran it.
+type boxEngine struct {
 	c  *conversationBoxes
 	id string
 }
 
-func (s seatBox) Name() string                       { return "fake" }
-func (s seatBox) Stop(context.Context, string) error { return nil }
-func (s seatBox) Run(context.Context, runtime.Session, io.Writer) (runtime.Usage, error) {
+func (s boxEngine) Name() string                       { return "fake" }
+func (s boxEngine) Stop(context.Context, string) error { return nil }
+func (s boxEngine) Run(context.Context, runtime.Session, io.Writer) (runtime.Usage, error) {
 	return runtime.Usage{}, nil
 }
-func (s seatBox) Seat(_ context.Context, l claude.Launch, in io.Reader, out io.Writer) (int, error) {
-	s.c.mu.Lock()
-	s.c.ran = append(s.c.ran, s.id)
-	s.c.mu.Unlock()
-	words, _ := io.ReadAll(in)
-	fmt.Fprintf(out, "%s got %s gate=%q", s.id, words, l.Gate)
-	return 0, nil
-}
 
-// sandboxSeatFixture is a desk whose Sprout turns run on the brief
-// writer's template, each conversation in a sandbox of its own.
-func sandboxSeatFixture(t *testing.T) (*fixture, *conversationBoxes) {
+// conversationFixture is a desk whose conversations each run in a
+// sandbox of their own.
+func conversationFixture(t *testing.T) (*fixture, *conversationBoxes) {
 	t.Helper()
 	fx, _ := workFixture(t, true)
 	boxes := &conversationBoxes{}
-	fx.d.boxes, fx.d.cfg.SeatTemplate = boxes, "brief-writer"
-	for seat, conv := range map[string]string{"seat-one-1": "conv-a", "seat-one-2": "conv-a", "seat-two-1": "conv-b"} {
-		fx.vantage.PutSeat(vantage.Seat{ID: seat, Person: "user@example.com", Conversation: conv, Running: true, BudgetUSD: 1})
-	}
+	fx.d.boxes = boxes
 	return fx, boxes
-}
-
-func turn(t *testing.T, fx *fixture, seat, words string) string {
-	t.Helper()
-	var out strings.Builder
-	l := claude.Launch{Home: SeatHome(seat), Cwd: SeatHome(seat) + "/work", Gate: "http://elsewhere"}
-	if code, err := fx.d.RunSeat(context.Background(), seat, l, strings.NewReader(words), &out); err != nil || code != 0 {
-		t.Fatalf("%s: %d %v", seat, code, err)
-	}
-	return out.String()
-}
-
-// A conversation keeps its own sandbox across its turns; another
-// conversation never shares it (ORC-0077 point 2).
-func TestEachConversationRunsInASandboxOfItsOwn(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
-	first := turn(t, fx, "seat-one-1", "hello")
-	second := turn(t, fx, "seat-one-2", "again")
-	other := turn(t, fx, "seat-two-1", "hi")
-	if !strings.HasPrefix(first, "box-1 got hello") || !strings.HasPrefix(second, "box-1 got again") || !strings.HasPrefix(other, "box-2 got hi") {
-		t.Fatalf("turns ran in %q, %q, %q", first, second, other)
-	}
-	if !strings.Contains(first, `gate=""`) {
-		t.Fatalf("the turn reaches the gate its sandbox was given, not the launch's: %q", first)
-	}
-	asked, _, _ := boxes.seen()
-	if len(asked) != 2 || asked[0].Key == asked[1].Key || asked[0].Secret != "" {
-		t.Fatalf("two conversations, two sandboxes, each its own, holding no secret: %+v", asked)
-	}
-}
-
-func TestAConversationsSandboxEndsOnceItIsIdle(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
-	fx.d.cfg.SandboxIdle = 20 * time.Millisecond
-	turn(t, fx, "seat-one-1", "hello")
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, _, closed := boxes.seen(); len(closed) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the idle sandbox was never ended")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if out := turn(t, fx, "seat-one-2", "back"); !strings.HasPrefix(out, "box-2 got back") {
-		t.Fatalf("the next turn opens another sandbox: %q", out)
-	}
-}
-
-func TestAChatOnATemplateTheProgramDoesNotHoldIsRefused(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
-	fx.d.cfg.SeatTemplate = "nobody"
-	l := claude.Launch{Home: SeatHome("seat-one-1"), Cwd: SeatHome("seat-one-1")}
-	_, err := fx.d.RunSeat(context.Background(), "seat-one-1", l, strings.NewReader(""), io.Discard)
-	if !errors.As(err, new(ErrLiveRefused)) {
-		t.Fatalf("want a refusal, got %v", err)
-	}
-	if asked, _, _ := boxes.seen(); len(asked) != 0 {
-		t.Fatalf("a refused turn opened a sandbox: %+v", asked)
-	}
 }

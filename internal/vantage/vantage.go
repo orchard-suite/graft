@@ -1,6 +1,6 @@
 // Package vantage is the crossing to the estate's Vantage hub. The hub
 // owns every conversation (ORC-0077 point 2): Graft reads back what it
-// hosts, a job's install, a live session, a Sprout seat, and the
+// hosts, a job's install, a live session, and the
 // organization's switches, and keeps a conversation's files there. The
 // hub never calls Graft for any of it.
 //

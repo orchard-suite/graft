@@ -16,7 +16,6 @@ each part lives in the code, and `docs/runbook.md` how to run it.
   job an install fired, each in a sandbox of its own on the shared host.
 - **Live sessions.** The tools of a `live` template, for the hub's own
   agent to call for a person who is there.
-- **Sprout's seats.** A seat's turns, and the computer a seat may ask for.
 - **Template tests.** Each template version's test tasks, run once before
   the version serves everyone.
 

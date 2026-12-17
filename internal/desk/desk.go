@@ -1,8 +1,7 @@
 // Package desk hosts agent conversations (ORC-0077 point 7): each in a
 // sandbox of its own, on the agent template its person picked, with every
 // call out of the sandbox passing the gate, which adds its authority after.
-// It also opens live sessions for the hub's own agent, runs Sprout's seats,
-// and tests each template's version. It plans, approves, and lands nothing:
+// It also opens live sessions for the hub's own agent and tests each template's version. It plans, approves, and lands nothing:
 // a conversation lands its own work, the way its repository says.
 package desk
 
@@ -49,12 +48,11 @@ type Hub interface {
 }
 
 // Vantage is what Graft reads back from the Vantage hub before it acts:
-// a conversation on the shared host, a Sprout seat, a live session, an
+// a conversation on the shared host, a live session, an
 // install, and a person's switch for a template; and where a quiet
 // conversation's files are kept (GRF-1009).
 type Vantage interface {
 	Shared(ctx context.Context, id string) (vantage.Shared, error)
-	Seat(ctx context.Context, id string) (vantage.Seat, error)
 	Live(ctx context.Context, id string) (vantage.Live, error)
 	Install(ctx context.Context, id, person string) (vantage.Install, error)
 	Strongest(ctx context.Context) (string, error)
@@ -76,7 +74,7 @@ type Workspace interface {
 type Deps struct {
 	Store *store.Store
 	Forge forge.Forge
-	// Vantage is the hub Graft reads conversations, seats, live sessions,
+	// Vantage is the hub Graft reads conversations, live sessions,
 	// and installs back from.
 	Vantage Vantage
 	// Doors are each workspace job template's own agent at the hub, by
@@ -90,8 +88,6 @@ type Deps struct {
 	Sandboxes Sandboxes
 	Hub       Hub
 	Annals    *annals.Client
-	// Seats is the engine Sprout's seats run on (ORC-0071); nil runs none.
-	Seats SeatEngine
 	// Line is the hub's shared line, which the shared host holds where
 	// GRAFT_SHARED_HOST is set (ORC-0077 point 4).
 	Line SharedLine
@@ -121,12 +117,6 @@ type Desk struct {
 	// loose are the sandboxes no conversation holds, by their id at the
 	// sandbox service: a template's tests.
 	loose map[string]bool
-	// computers are the computers of the seats whose processes run here,
-	// by seat (GRF-1004).
-	computers map[string]*computer
-	// conversations are the sandboxes of the Sprout conversations whose
-	// turns run here, by conversation (ORC-0077).
-	conversations map[string]*conversation
 	// hosted are the conversations on the shared host whose sandboxes
 	// live now, by conversation; line is the hub's shared line.
 	hosted map[string]*hosted
@@ -154,18 +144,13 @@ type Desk struct {
 	// templates runs beside the main loop.
 	testing sync.Mutex
 	keeping atomic.Bool
-	// seats runs Sprout's turns; seatSlots holds one token per turn
-	// running now, up to the configured count.
-	seats     SeatEngine
-	seatSlots chan struct{}
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
-		annals: deps.Annals, log: deps.Log, now: time.Now, loose: map[string]bool{}, computers: map[string]*computer{}, conversations: map[string]*conversation{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
-		askWent: map[string]int64{}, unasked: map[string]time.Time{},
-		seats: deps.Seats, seatSlots: make(chan struct{}, max(cfg.SeatSlots, 1))}
+		annals: deps.Annals, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
+		askWent: map[string]int64{}, unasked: map[string]time.Time{}}
 }
 
 // Admin says the person is one of the program's admins: its admins'

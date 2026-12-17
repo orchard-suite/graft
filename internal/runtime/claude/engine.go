@@ -37,28 +37,16 @@ import (
 type Engine struct {
 	Binary string
 	Dir    string
-	// NPM fetches a Claude Code version a seat's launch names.
-	NPM string
-	// Computer says the engine runs in a conversation's own sandbox, which
-	// is its computer (ORC-0077 point 2): a seat's turn here may hold every
-	// built-in tool, and reaches the model at the gate the sandbox was
-	// given. An engine with none, as the seats' engine is, holds a seat to
-	// SeatTools.
-	Computer bool
 
 	mu   sync.Mutex
 	live map[string]*session
 	// kept are the keyed runners, which outlive their callers.
 	kept Keeper
-	// fetching is held while a version is fetched, so two turns never
-	// fetch one at once.
-	fetching sync.Mutex
 }
 
-// NewEngine runs the claude binary, keeping session ids, and the Claude
-// Code versions seats asked for, under dir.
+// NewEngine runs the claude binary, keeping session ids under dir.
 func NewEngine(dir string) *Engine {
-	return &Engine{Binary: "claude", Dir: dir, NPM: "npm", live: map[string]*session{}}
+	return &Engine{Binary: "claude", Dir: dir, live: map[string]*session{}}
 }
 
 // session is a keyed prompt's run while it runs: its input, and how many

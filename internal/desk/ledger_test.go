@@ -185,7 +185,6 @@ func TestEachKindOfSandboxIsARunOfItsOwnActionAndOneOnNoEntryIsNone(t *testing.T
 	ctx := context.Background()
 	for _, f := range []BoxFor{
 		build,
-		{Request: "seat:seat-1", Stage: "scratch", For: "user@example.com", Scratch: true},
 		// A conversation with no catalog entry: nothing to be a run on.
 		{Request: "conversation:c1", Stage: "conversation"},
 	} {
@@ -197,7 +196,7 @@ func TestEachKindOfSandboxIsARunOfItsOwnActionAndOneOnNoEntryIsNone(t *testing.T
 	}
 	fx.d.KeepRecords(ctx)
 	p := fx.d.prog
-	want := []string{p.AgentSandboxAction() + " agent_template:brief-writer", p.ScratchSandboxAction() + " "}
+	want := []string{p.AgentSandboxAction() + " agent_template:brief-writer"}
 	if len(fx.hub.sandboxAsks) != len(want) {
 		t.Fatalf("asked %+v", fx.hub.sandboxAsks)
 	}

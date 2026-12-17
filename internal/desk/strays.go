@@ -43,8 +43,7 @@ func (d *Desk) keepSpares(ctx context.Context) {
 const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
 
 // held are the sandboxes this Graft's sessions hold now, by their id at the
-// sandbox service: a template test's, each seat's computer, and each
-// conversation's.
+// sandbox service: a template test's and each conversation's.
 func (d *Desk) held() map[string]bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -52,7 +51,6 @@ func (d *Desk) held() map[string]bool {
 	for id := range d.loose {
 		out[id] = true
 	}
-	d.heldComputers(out)
 	d.heldConversations(out)
 	return out
 }
@@ -75,7 +73,7 @@ func (d *Desk) letGoLoose(id string) {
 }
 
 // EndStrays ends every sandbox Graft asked for that nothing holds: no
-// conversation, seat, or template test of this Graft. One younger than the idle limit is left, since a session may
+// conversation or template test of this Graft. One younger than the idle limit is left, since a session may
 // still be opening it. It answers how many it ended.
 func (d *Desk) EndStrays(ctx context.Context) int {
 	s, ok := d.boxes.(Strays)
