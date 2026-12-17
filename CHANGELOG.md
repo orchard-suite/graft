@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.1.0](https://github.com/orchard-suite/graft/compare/v21.0.1...v21.1.0) (2026-12-17)
+
+### Features
+
+* **graft:** equip a session from its person's packs ([3c10d38](https://github.com/orchard-suite/graft/commit/3c10d380614e33a652d20cf9e6beaed7682513f2))
+
 ## [21.0.1](https://github.com/orchard-suite/graft/compare/v21.0.0...v21.0.1) (2026-12-17)
 
 ### Bug Fixes
