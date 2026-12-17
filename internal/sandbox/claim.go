@@ -33,19 +33,22 @@ type watchedWorkspace struct {
 
 func (w *watchedWorkspace) Run(ctx context.Context, out io.Writer, c shell.Cmd) (shell.Result, error) {
 	res, err := w.Client.Run(ctx, out, c)
-	w.note(err)
+	w.note(ctx, err)
 	return res, err
 }
 
 func (w *watchedWorkspace) Pipe(ctx context.Context, c shell.Cmd, in io.Reader, out io.Writer) (int, error) {
 	code, err := w.Client.Pipe(ctx, c, in, out)
-	w.note(err)
+	w.note(ctx, err)
 	return code, err
 }
 
-func (w *watchedWorkspace) note(err error) {
+// note marks the sandbox lost on a network error, unless the call ended
+// because its context did: a stopping Graft's calls end that way, and
+// their sandbox still stands for the next Graft.
+func (w *watchedWorkspace) note(ctx context.Context, err error) {
 	var net net.Error
-	if errors.As(err, &net) {
+	if ctx.Err() == nil && errors.As(err, &net) {
 		w.lost.Store(true)
 	}
 }
