@@ -1,5 +1,15 @@
 # Changelog
 
+## [21.0.0](https://github.com/orchard-suite/graft/compare/v20.6.0...v21.0.0) (2026-12-17)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** remove sprout's seats ([97fdc8d](https://github.com/orchard-suite/graft/commit/97fdc8d06d8b44fb383026b1102e765b0a0bc8fb))
+
+### Features
+
+* **graft:** remove sprout's seats ([97fdc8d](https://github.com/orchard-suite/graft/commit/97fdc8d06d8b44fb383026b1102e765b0a0bc8fb))
+
 ## [20.6.0](https://github.com/orchard-suite/graft/compare/v20.5.1...v20.6.0) (2026-12-17)
 
 ### Features
