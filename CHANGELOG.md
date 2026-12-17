@@ -1,5 +1,11 @@
 # Changelog
 
+## [20.6.0](https://github.com/orchard-suite/graft/compare/v20.5.1...v20.6.0) (2026-12-17)
+
+### Features
+
+* **graft:** reach served tools as mcp servers ([0fb3b56](https://github.com/orchard-suite/graft/commit/0fb3b56790d47719c7c0df8424be98289061259a))
+
 ## [20.5.1](https://github.com/orchard-suite/graft/compare/v20.5.0...v20.5.1) (2026-12-16)
 
 ### Bug Fixes
