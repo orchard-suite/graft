@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.2](https://github.com/orchard-suite/graft/compare/v21.2.1...v21.2.2) (2026-12-17)
+
+### Bug Fixes
+
+* **graft:** send mcp headers on a served call ([996cbb4](https://github.com/orchard-suite/graft/commit/996cbb487dd35f196c1b34746a9f35d06ff89778))
+
 ## [21.2.1](https://github.com/orchard-suite/graft/compare/v21.2.0...v21.2.1) (2026-12-17)
 
 ### Bug Fixes
