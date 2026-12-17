@@ -63,13 +63,10 @@ func (h *Hub) DeclareSandbox(ctx context.Context, a SandboxAction) error {
 type Sandboxes struct {
 	// Lives is the longest one of Graft's own sessions' sandboxes lives.
 	Lives time.Duration
-	// Scratch says a Sprout seat's computer is one (GRF-1004).
-	Scratch bool
 }
 
 // DeclareSandboxes puts each sandbox action on the hub: one for every agent
-// template's on the template's entry (GRF-6010), and one for a seat's
-// computer where this Graft starts them.
+// template's on the template's entry (GRF-6010).
 func (h *Hub) DeclareSandboxes(ctx context.Context, s Sandboxes) error {
 	name := h.prog.Name
 	actions := []SandboxAction{}
@@ -80,11 +77,6 @@ func (h *Hub) DeclareSandboxes(ctx context.Context, s Sandboxes) error {
 	actions = append(actions, SandboxAction{ID: h.prog.AgentSandboxAction(), Title: fmt.Sprintf("Graft %s: an agent template's sandbox", name),
 		Description: "One sandbox for one run of an agent template, on the template's entry. Graft starts and ends it itself, and writes its run here. It holds no credential.",
 		Blueprints:  []string{program.TemplateBlueprint}, Ceiling: ceiling})
-	if s.Scratch {
-		actions = append(actions, SandboxAction{ID: h.prog.ScratchSandboxAction(), Title: fmt.Sprintf("Graft %s: a Sprout seat's computer", name),
-			Description: "One scratch sandbox for one Sprout seat, on no entry. Graft starts it on the seat's first computer call, ends it with the seat, and writes its run here. It has no network and holds no credential.",
-			Ceiling:     s.Lives})
-	}
 	for _, a := range actions {
 		if err := h.DeclareSandbox(ctx, a); err != nil {
 			return err

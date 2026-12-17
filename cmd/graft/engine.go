@@ -11,24 +11,19 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | seats | run | seat | runner | stop | health
+const engineUsage = `graft engine serve | run | runner | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
 
   serve    answer the socket
-  seats    answer Sprout's seats on GRAFT_SEAT_LISTEN, to the token in
-           GRAFT_SEAT_TOKEN_FILE alone, with no sandbox (ORC-0071)
   run      run the prompt read from stdin (a request as JSON), print what
            the agent does, and end with the run's report
-  seat     run one Sprout turn on this sandbox's engine (ORC-0077): the
-           launch is stdin's first line, the rest the process's input
   runner   run one conversation's runner on this sandbox's engine, for
            the shared host (ORC-0077): its start is stdin's first line,
            the rest the host contract's commands
@@ -40,9 +35,6 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
 func engineCommand(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(engineUsage)
-	}
-	if args[0] == "seats" {
-		return seatsCommand(out)
 	}
 	socket := os.Getenv("GRAFT_ENGINE_SOCKET")
 	if socket == "" {
@@ -63,7 +55,6 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 		// An engine on a socket runs in a sandbox, or beside Graft in the
 		// shared kind: either way it is its sessions' computer.
 		e := claude.NewEngine(filepath.Dir(socket))
-		e.Computer = true
 		return claude.Serve(ctx, l, e)
 	case "run":
 		t := &lastWriter{}
@@ -87,31 +78,6 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		return c.Stop(ctx, t.Key)
-	case "seat":
-		// One seat's turn on this sandbox's engine (ORC-0077): the launch
-		// is the first line, the rest the process's stdin.
-		body := bufio.NewReaderSize(in, 64<<10)
-		head, err := body.ReadBytes('\n')
-		var l claude.Launch
-		if err == nil {
-			err = json.Unmarshal(head, &l)
-		}
-		if err != nil {
-			return fmt.Errorf("engine seat: the first line is the launch: %w", err)
-		}
-		code, err := c.Seat(ctx, l, body, out)
-		var refused claude.ErrLaunch
-		if errors.As(err, &refused) {
-			fmt.Fprintln(os.Stderr, refused.Error())
-			os.Exit(claude.RefusedExit)
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-		}
-		if code != 0 || err != nil {
-			os.Exit(max(code, 1))
-		}
-		return nil
 	case "runner":
 		// A conversation's runner on this sandbox's engine (ORC-0077): its
 		// start is the first line, the rest the contract's commands.
@@ -148,31 +114,4 @@ func (w *lastWriter) end() string {
 		return claude.EndFailed
 	}
 	return r.End
-}
-
-// seatsCommand answers Sprout's seats over the network: each turn runs in
-// a folder of its own under /tmp, and the engine keeps only the Claude
-// Code versions it fetched, under GRAFT_SEAT_DIR.
-func seatsCommand(out io.Writer) error {
-	listen, tokenFile := os.Getenv("GRAFT_SEAT_LISTEN"), os.Getenv("GRAFT_SEAT_TOKEN_FILE")
-	if listen == "" || tokenFile == "" {
-		return errors.New("GRAFT_SEAT_LISTEN and GRAFT_SEAT_TOKEN_FILE: where the seats' engine answers, and the token it takes")
-	}
-	token, err := os.ReadFile(tokenFile)
-	if err != nil || len(strings.TrimSpace(string(token))) < 32 {
-		return fmt.Errorf("the seats' engine token in %s must hold at least 32 characters: %v", tokenFile, err)
-	}
-	dir := os.Getenv("GRAFT_SEAT_DIR")
-	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "graft-seats")
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	l, err := net.Listen("tcp", listen)
-	if err != nil {
-		return err
-	}
-	defer l.Close()
-	fmt.Fprintf(out, "engine: answering seats on %s\n", listen)
-	return claude.ServeWith(ctx, l, claude.NewEngine(dir), strings.TrimSpace(string(token)))
 }

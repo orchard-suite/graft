@@ -55,12 +55,10 @@ func (d *Desk) countRecords(ctx context.Context, o metric.Observer) error {
 }
 
 // recordAs is the catalog action a session's sandbox is a run of, and
-// whether it has one: a sandbox on no catalog entry that is no seat's
-// computer has nothing in the catalog to be a run on.
+// whether it has one: a sandbox on no catalog entry has nothing in the
+// catalog to be a run on.
 func (d *Desk) recordAs(f BoxFor) (string, bool) {
 	switch {
-	case f.Scratch:
-		return d.prog.ScratchSandboxAction(), true
 	case f.Template != "" && f.Entity != "":
 		return d.prog.AgentSandboxAction(), true
 	}
@@ -78,7 +76,7 @@ func (d *Desk) newBox(ctx context.Context, f BoxFor) (*Box, error) {
 	}
 	rec := store.SandboxRecord{Action: action, Entity: f.Entity, Person: f.For, Request: f.Request, Stage: f.Stage, Asked: asked}
 	if err != nil {
-		if errors.Is(err, ErrNoScratch) || errors.Is(err, ErrOneImage) {
+		if errors.Is(err, ErrOneImage) {
 			// This Graft starts no such sandbox: nothing was asked for.
 			return nil, err
 		}

@@ -165,7 +165,6 @@ func (c *Client) Runner(ctx context.Context, s RunnerStart, in io.Reader, out io
 	if err != nil {
 		return err
 	}
-	c.authorize(req)
 	resp, err := c.http().Do(req)
 	if err != nil {
 		return fmt.Errorf("claude code: no engine for the runner: %w", err)

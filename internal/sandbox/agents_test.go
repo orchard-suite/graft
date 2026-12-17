@@ -295,34 +295,6 @@ func TestASandboxThatNeverGetsReadyIsDeletedAndSaysWhy(t *testing.T) {
 	}
 }
 
-func TestASeatsComputerStartsFromTheScratchTemplateOnNoEntry(t *testing.T) {
-	a, e := newEstate(t)
-	ctx := context.Background()
-	if _, err := a.Open(ctx, desk.BoxFor{Scratch: true}); !errors.Is(err, desk.ErrNoScratch) {
-		t.Fatalf("with no scratch template: %v", err)
-	}
-	a.Scratch, a.ScratchImage = "graft-scratch", "registry.example.com/graft-runtime:19"
-	for name, f := range map[string]desk.BoxFor{
-		"secret": {Scratch: true, Secret: "the-seats-own"},
-		"entry":  {Scratch: true, Entity: "repository:acme-api"},
-		"reach":  {Scratch: true, Reach: []string{"example.com"}},
-	} {
-		if _, err := a.Open(ctx, f); err == nil {
-			t.Errorf("%s: a scratch box took it", name)
-		}
-	}
-	box, err := a.Open(ctx, desk.BoxFor{Request: "seat:seat-turn-1", Stage: "scratch", For: "user@example.com", Scratch: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer box.Close(ctx)
-	// A scratch template has no engine: the image is its workspace's.
-	ws, _ := container(at(e.made[0], "spec", "podTemplate").(map[string]any), WorkspaceContainer)
-	if len(e.made) != 1 || at(e.made[0], "metadata", "annotations", "graft/template") != "graft-scratch" || ws["image"] != "registry.example.com/graft-runtime:19" {
-		t.Fatalf("made %v", e.made)
-	}
-}
-
 func TestSandboxesNoSessionHoldsAreListedAndEnded(t *testing.T) {
 	a, e := newEstate(t)
 	ctx := context.Background()

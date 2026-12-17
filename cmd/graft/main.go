@@ -178,7 +178,7 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// The hub Graft reads conversations, seats, live sessions, and installs
+	// The hub Graft reads conversations, live sessions, and installs
 	// back from.
 	vt := vantage.New(cfg.VantageURL, cfg.VantageToken)
 	if err := vt.Open(ctx); err != nil {
@@ -215,26 +215,15 @@ func serve(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		boxes = &sandbox.AgentSandbox{Cluster: cluster, Prog: prog, Template: cfg.SandboxTemplate, Image: cfg.SandboxImage, Scratch: cfg.SandboxScratchTemplate, ScratchImage: cfg.SandboxScratchImage,
+		boxes = &sandbox.AgentSandbox{Cluster: cluster, Prog: prog, Template: cfg.SandboxTemplate, Image: cfg.SandboxImage,
 			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Spares: cfg.SandboxSpares, Log: log}
 	}
 	provider, sealer, err := gate(cfg)
 	if err != nil {
 		return err
 	}
-	// Sprout's seats run on an engine of their own, over the network (ORC-0071).
-	var seats desk.SeatEngine
-	if cfg.SeatEngine != "" {
-		token, err := os.ReadFile(cfg.SeatTokenFile)
-		if err != nil {
-			return fmt.Errorf("the seats' engine token: %w", err)
-		}
-		seats = &claude.Client{Address: cfg.SeatEngine, Token: strings.TrimSpace(string(token))}
-	} else {
-		log.Info("no seats' engine: Sprout runs no turn here", "reason", "GRAFT_SEAT_ENGINE unset")
-	}
 	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Doors: doors, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h,
-		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Seats: seats, Line: vt, Log: log})
+		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Line: vt, Log: log})
 
 	// Every copy answers the ports. Only the copy that holds the lead runs
 	// the background work: the workers, the sweeps, and what Graft
@@ -253,7 +242,7 @@ func serve(log *slog.Logger) error {
 				// The actions a sandbox's record is a run of (GRF-1007).
 				run(func() {
 					declare(ctx, log, "sandbox actions", func(ctx context.Context) error {
-						return h.DeclareSandboxes(ctx, hub.Sandboxes{Lives: cfg.SandboxLives, Scratch: cfg.SandboxScratchTemplate != ""})
+						return h.DeclareSandboxes(ctx, hub.Sandboxes{Lives: cfg.SandboxLives})
 					})
 				})
 			}

@@ -15,8 +15,8 @@ import (
 	"github.com/orchard-suite/graft/internal/store"
 )
 
-// A box is the sandbox of one agent session: a conversation, a seat's
-// turn, or a template's tests. It runs the agent and the commands the
+// A box is the sandbox of one agent session: a conversation, or a
+// template's tests. It runs the agent and the commands the
 // session asks of its workspace. It holds no credential of any kind
 // (GRF-2009). A box is opened when its session starts and shut when the
 // session ends; what a conversation keeps of it, the hub keeps.
@@ -53,10 +53,10 @@ type Rejoins interface {
 
 // BoxFor names the session a box is for.
 type BoxFor struct {
-	// Request is the session's key in the store: a conversation, a seat,
-	// or a template's test.
+	// Request is the session's key in the store: a conversation or a
+	// template's test.
 	Request string
-	// Stage is what the box is for: conversation, seat, scratch, or test.
+	// Stage is what the box is for: conversation or test.
 	Stage string
 	// Key is the agent session's key.
 	Key string
@@ -79,18 +79,11 @@ type BoxFor struct {
 	// Reach are the hosts the session's template lets its sandbox reach
 	// besides Graft, for the estate's network policy to read.
 	Reach []string
-	// Scratch is a seat's computer (GRF-1004): a sandbox from the estate's
-	// scratch template, with no network, no engine, and no secret, on no
-	// catalog entry. A service that cannot start one refuses it.
-	Scratch bool
 	// Ceiling is the most memory and CPU a conversation's sandbox may use
 	// (ORC-0077 point 15), set on the container its agent runs in; zero
 	// leaves the estate's own.
 	Ceiling program.Ceiling
 }
-
-// ErrNoScratch is a scratch sandbox asked of a service that starts none.
-var ErrNoScratch = errors.New("this Graft's sandboxes cannot start a scratch computer: it needs GRAFT_SANDBOX=agent-sandbox and GRAFT_SANDBOX_SCRATCH_TEMPLATE")
 
 // What a sandbox could not start for lacking, of the setup an estate gives
 // its agent templates (GRF-6010).
@@ -230,9 +223,6 @@ type Shared struct {
 var ErrOneImage = errors.New("this Graft runs every agent in the one engine beside it, and a template names an image of its own: give it a sandbox service that starts one")
 
 func (s *Shared) Open(_ context.Context, f BoxFor) (*Box, error) {
-	if f.Scratch {
-		return nil, ErrNoScratch
-	}
 	if f.Image != "" {
 		return nil, ErrOneImage
 	}

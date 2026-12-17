@@ -21,7 +21,6 @@ gate for those repositories alone.
   the item.
 - **Live sessions.** The hub's own agent calls a `live` template's tools
   for a person who is there, through the gate.
-- **Sprout's seats.** A seat's turns, and the computer a seat may ask for.
 - **Template tests.** Each template version's test tasks, run once, in a
   sandbox of its image, before it serves everyone.
 

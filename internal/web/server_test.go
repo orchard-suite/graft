@@ -109,7 +109,7 @@ func (f *fakeDesk) Lend(_ context.Context, session, tool, method, at, query stri
 }
 
 // Forge lends session r1 a fetch or a push of acme/api alone, and tells
-// the seat its template grants no forge.
+// the session its template grants no forge.
 func (f *fakeDesk) Forge(_ context.Context, session, repo, method, at, query string) (*desk.Lent, error) {
 	switch {
 	case session == "seat:seat-turn-1":

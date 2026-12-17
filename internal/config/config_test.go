@@ -183,32 +183,6 @@ func TestTheIdleLimitStandsPastTheStartWait(t *testing.T) {
 	}
 }
 
-func TestASeatsComputerNeedsSandboxesOfItsOwnAndTheSeatsEngine(t *testing.T) {
-	for name, tc := range map[string]struct {
-		sandbox, engine string
-		ok              bool
-	}{
-		"its own sandboxes and seats": {sandbox: SandboxAgent, engine: "graft-seats:8084", ok: true},
-		"no seats":                    {sandbox: SandboxAgent},
-		"the shared engine":           {sandbox: SandboxShared, engine: "graft-seats:8084"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			set(t)
-			t.Setenv("GRAFT_SANDBOX", tc.sandbox)
-			t.Setenv("GRAFT_SANDBOX_IMAGE", "registry.example.com/graft:18")
-			t.Setenv("GRAFT_SEAT_ENGINE", tc.engine)
-			t.Setenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE", "graft-scratch")
-			for k, v := range map[string]string{"GRAFT_EVENTS_TOKEN_DIR": t.TempDir(), "GRAFT_LIVE_SENDER": "vantage", "GRAFT_SEAT_TOKEN_FILE": "/run/secrets/seats", "GRAFT_SEAT_GATE": "http://graft-handle:8082/model"} {
-				t.Setenv(k, v)
-			}
-			c, err := FromEnv()
-			if tc.ok != (err == nil) || (tc.ok && c.SandboxScratchTemplate != "graft-scratch") {
-				t.Fatalf("%+v: %v", c.SandboxScratchTemplate, err)
-			}
-		})
-	}
-}
-
 func TestTheStarterKindIsRefusedWithWhatToSetInItsPlace(t *testing.T) {
 	set(t)
 	t.Setenv("GRAFT_SANDBOX", "starter")

@@ -2,7 +2,7 @@
 
 One Go binary, one Postgres database, one program file, one agent runtime.
 The unit of work is a conversation: a person's, a job's, or a Sprout
-seat's, on an agent template. `docs/design.md` says what Graft hosts and
+chat's, on an agent template. `docs/design.md` says what Graft hosts and
 why; this file says where that lives in the code.
 
 ```
@@ -26,7 +26,7 @@ knows an item, a stage, an approver, or a landing rule.
 
 - `cmd/graft`: wiring. `serve` runs the three ports and the workers.
   `workspace` serves a sandbox's work folder to Graft. `engine` runs the
-  agent runtime's engine and Sprout's seats' engine. `runner` is the host
+  agent runtime's engine. `runner` is the host
   contract's runner.
 - `cmd/graft-runner`, `internal/host`: the runner of the host contract,
   alone, for a person's own machine (below, The runner).
@@ -54,16 +54,14 @@ knows an item, a stage, an approver, or a landing rule.
 - `internal/desk`: the host. `shared.go` is the shared host's line and
   each conversation on it; `hosted_template.go` runs one on its template,
   and as a job. `conversation.go` is `startConversation`, the one path
-  every sandbox opens through, and Sprout's seats in a sandbox; `seat.go`
-  the seats' shared engine. `livesession.go` and `liveacts.go` are live
+  every sandbox opens through. `livesession.go` and `liveacts.go` are live
   sessions. `gate.go` is the gate: sessions, a tool as the person, and
   a machine tool through the hub; `served.go`, `forgedoor.go`,
   `signdoor.go`, `mcp.go`, `files.go`, and `hubtools.go` are its doors
   and what crosses them. `budget.go`, `meter.go`, and `spend.go` hold a
   session to its budget and count what it cost. `sandbox.go`,
   `ledger.go`, `strays.go`, `kept.go`, and `ceiling.go` open, record,
-  sweep, keep the files of, and bound sandboxes. `computer.go` is a
-  seat's computer. `templates.go` is each template's catalog entry, who
+  sweep, keep the files of, and bound sandboxes. `templates.go` is each template's catalog entry, who
   its version serves, and its test tasks. `serve.go` runs the leader's
   background work.
 - `internal/hub`: the catalog hub: template entries and agent-run
@@ -75,7 +73,7 @@ knows an item, a stage, an approver, or a landing rule.
 - `internal/ghapp`: signs in to GitHub as a GitHub App and mints one
   short token per repository.
 - `internal/vantage`: the Vantage crossing (ORC-0077): the shared host's
-  line, a conversation, a seat, a live session, an install, and a switch
+  line, a conversation, a live session, an install, and a switch
   read back, a workspace job's agent, and a conversation's kept files.
   `Fake` is a hub in memory for tests.
 - `internal/runtime`: the agent runtime crossing: run a prompt in a
@@ -86,7 +84,7 @@ knows an item, a stage, an approver, or a landing rule.
   socket (`Serve`), and Graft reaches it through the socket (`Client`),
   through a sandbox's workspace (`Remote`), or in its own process
   (`Local`). It also starts the host contract's runner in a sandbox
-  (`runner.go`) and a seat's turn (`seat.go`).
+  (`runner.go`).
 - `internal/sandbox`: the sandbox services' adapters behind the desk's
   one port (below, Where an agent runs).
 - `internal/signin`: the sign-in provider crossing: consent, grant,
@@ -113,8 +111,8 @@ knows an item, a stage, an approver, or a landing rule.
 
 ## Where an agent runs
 
-Every agent session runs in a sandbox: a conversation, a seat's turn, or
-a template version's tests. A sandbox is an engine, where the agent's
+Every agent session runs in a sandbox: a conversation, or a
+template version's tests. A sandbox is an engine, where the agent's
 commands execute, and a workspace, where Graft moves files in and out. It
 is opened when the session starts and shut when it ends.
 
@@ -160,7 +158,7 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   itself, for the person, and reports into: `running`, then `succeeded`
   or `failed`, with the real times and the peaks as the run's outputs.
   The actions are `graft_<program>_sandbox_agents` on `agent_template`,
-  and the scratch one, each with the `caller` backend
+  with the `caller` backend
   (`hub.DeclareSandboxes`). A hub that does not answer leaves the rows
   for the next pass. An action that does not let Graft ask it, or holds
   its run for an approval, which Graft withdraws, is left ten minutes and
@@ -211,7 +209,7 @@ it, with the toolchains.
   session's secret.
 - The workspace container runs `graft workspace` on the pod's address.
   Graft moves files in and out through it, and starts the engine's runner
-  or a seat's turn through its `/pipe`. It holds no credential.
+  through its `/pipe`. It holds no credential.
 - Graft's own container holds the forge's credential, the key that signs
   landing proofs, the hub's tokens, and the tokens for the incident desk
   and Annals. It never runs a command an agent wrote.
@@ -233,8 +231,8 @@ Each port trusts one thing and reads no other port's credential.
 | Port | Default | Serves | Trusts |
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin`. `/api/consent` and its callback sit outside the front door |
-| Events | `:8083` | `GET /v1/people/{person}/pass`, `/v1/live...`, `/v1/seats/{seat}/process` | A sender's bearer token, matched against the events token directory. Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session or a seat, and each is read back (below) |
-| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/model/`, `/serve/`, `/mcp/{tool}`, `/forge/`, `/sign`, `/computer` | The secret of a session open now: a conversation, a seat's turn, a template test, or a live session, which has its tools alone. With a sandbox per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it |
+| Events | `:8083` | `GET /v1/people/{person}/pass`, `/v1/live...` | A sender's bearer token, matched against the events token directory. Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session, and each is read back (below) |
+| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/model/`, `/serve/`, `/mcp/{tool}`, `/forge/`, `/sign` | The secret of a session open now: a conversation, a template test, or a live session, which has its tools alone. With a sandbox per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it |
 
 The page is the admins' console (GRF-2011): the people the program
 file's `admins` name read the whole program, the floor and its map, and
@@ -539,58 +537,6 @@ the suite every host passes.
   `make host-suite`; `suite_test.go` runs it with node against the runner
   as a command, so `make check` holds the runner to the contract.
 
-## Sprout's seats
-
-A seat is one person's Sprout conversation (ORC-0071). With
-`GRAFT_SEAT_TEMPLATE` set, a seat is a conversation like any other
-(ORC-0077): its turn runs in a sandbox of the conversation's own, opened
-from that template's entry through `startConversation`
-(`desk/conversation.go`). The agent runs inside it with Claude Code's own
-tools, a shell and files: the launch reaches the sandbox's engine through
-the workspace's `/pipe` and `graft engine seat`. The sandbox is kept by
-the conversation's id, so its files last across its turns, and ends once
-no turn used it for `GRAFT_SANDBOX_IDLE`.
-
-The rest of this section is the seats' shared engine, for a Graft that
-sets `GRAFT_SEAT_ENGINE` instead. The hub keeps the conversation, its
-tools, its instructions, and its transcript. For each turn the hub's
-Agent SDK starts Claude Code in Graft in place of a process of its own,
-across one WebSocket on the events port: `GET /v1/seats/{seat}/process`
-(`web/seat.go`). Only the sender `GRAFT_LIVE_SENDER` names may open it.
-
-- **The pipe.** The first message is the launch as JSON: the Claude Code
-  version, the folder `/tmp/seat-<seat>`, the working folder in it, the
-  folder the SDK resumes a transcript into, the arguments, the
-  environment, and the files the SDK wrote. Each binary message is the
-  process's input or output; `{"end":true}` ends the input; the last
-  message is `{"exit":<code>}`, or `{"error","refused"}` for a turn Graft
-  did not run. The hub closing the socket stops the turn.
-- **Read back.** `RunSeat` (`desk/seat.go`) reads the seat back
-  (`GET /api/v1/sprout/seats/{id}`): it must be running a turn now and
-  have budget left. The launch's folder must be the seat's own.
-- **The gate.** Graft makes the turn a secret of its own, owned by
-  `seat:<seat>`, and holds it to the budget the hub gave (GRF-4001). The
-  engine reaches the model only through the gate (`GRAFT_SEAT_GATE`),
-  with that secret as its key. A seat the hub opened for a turn sent to
-  the background reads back its `steps` too (ORC-0071 point 6): Graft
-  sets Claude Code's `--max-turns` to them.
-- **The engine.** `graft engine seats` runs on a pod of its own, with no
-  sandbox, reached over the network with a token
-  (`runtime/claude/seat.go`). It refuses a launch that reaches past its
-  folder, names a credential, skips permissions, or holds a tool that
-  runs commands or edits files. At most `GRAFT_SEAT_SLOTS` turns run at
-  once.
-- **The computer.** Where `GRAFT_SANDBOX_SCRATCH_TEMPLATE` is set, the
-  launch carries the gate's `/computer` (GRF-1004), and the engine adds
-  it to the process's MCP servers as `computer`, under the seat's secret:
-  the tools `run`, `read_file`, `write_file`, and `list_files`
-  (`desk/computer.go`, `web/computer.go`). The first call asks for a
-  scratch box: a Sandbox from the estate's scratch template, whose
-  record is a run of the action `graft_<program>_sandbox_scratch`,
-  handed no secret and no reach, and bound to no session, so nothing in
-  it reaches the gate. It ends with the seat's process, or once no call
-  used it for `GRAFT_SANDBOX_IDLE`.
-
 ## The catalog hub
 
 Graft uses two hub credentials. A **source token** declares Graft's own
@@ -650,7 +596,7 @@ field says until a try runs. An admin asks for another try on the page.
 
 - **Catalog hub.** Above.
 - **Vantage.** The shared host's line, the read-backs of a conversation,
-  a seat, a live session, an install, and a switch, and a conversation's
+  a live session, an install, and a switch, and a conversation's
   kept files.
 - **Incident desk.** Graft sends it a heartbeat every minute; it opens
   no incident.

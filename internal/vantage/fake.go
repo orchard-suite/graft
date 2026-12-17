@@ -15,8 +15,6 @@ type Fake struct {
 	lives map[string]Live
 	// switches are the organization's switches it holds, by template.
 	switches map[string]fakeSwitch
-	// seats are the Sprout seats it holds.
-	seats map[string]Seat
 	// shared are the conversations on the shared host it holds.
 	shared map[string]Shared
 	// kept is each conversation's kept files.
@@ -51,16 +49,6 @@ func (f *Fake) PutLive(l Live) {
 		f.lives = map[string]Live{}
 	}
 	f.lives[l.ID] = l
-}
-
-// PutSeat keeps a seat on the fake.
-func (f *Fake) PutSeat(s Seat) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.seats == nil {
-		f.seats = map[string]Seat{}
-	}
-	f.seats[s.ID] = s
 }
 
 // PutShared keeps a conversation on the shared host on the fake.

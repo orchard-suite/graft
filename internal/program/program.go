@@ -309,12 +309,6 @@ func (p *Program) AgentSandboxAction() string {
 	return "graft_" + under(p.Name) + "_sandbox_agents"
 }
 
-// ScratchSandboxAction is the action the record of a Sprout seat's
-// computer is a run of (GRF-1004), on no catalog entry.
-func (p *Program) ScratchSandboxAction() string {
-	return "graft_" + under(p.Name) + "_sandbox_scratch"
-}
-
 // TemplateEntity is an agent template's catalog record.
 func TemplateEntity(template string) string { return TemplateBlueprint + ":" + template }
 

@@ -64,24 +64,11 @@ type Config struct {
 	// session's secret, so no other sender may ask for one. Empty opens no
 	// live session.
 	LiveSender string
-	// SeatEngine is the seats' engine, host:port, where Sprout's turns run
-	// with no sandbox (ORC-0071); SeatTokenFile holds the token Graft
-	// calls it with. SeatGate is the gate's model door as that engine
-	// reaches it, and SeatSlots how many turns run at once. An empty
-	// SeatEngine runs no seat.
-	SeatEngine string
-	// SeatTemplate is the agent template Sprout's turns run on, each
-	// conversation in a sandbox of its own (ORC-0077); it takes the place
-	// of SeatEngine. Empty runs seats on SeatEngine, where one is set.
-	SeatTemplate string
 	// SharedHost makes this Graft its hub's shared host (ORC-0077 point
 	// 4): the leader holds the hub's shared line and runs each person's
 	// conversation in a sandbox of its own, on the estate's own sandbox
 	// image, whose engine is always this Graft's.
-	SharedHost    bool
-	SeatTokenFile string
-	SeatGate      string
-	SeatSlots     int
+	SharedHost bool
 	// ConsentReturn are the origins Graft may send a person back to after
 	// their pass through the sign-in provider: the Vantage hub's, unless
 	// GRAFT_CONSENT_RETURN names others.
@@ -130,13 +117,6 @@ type Config struct {
 	// SandboxSpares is how many sandboxes of the estate's own template and
 	// image wait ready for a start to take (GRF-1008); zero keeps none.
 	SandboxSpares int
-	// SandboxScratchTemplate is the SandboxTemplate a Sprout seat's
-	// computer starts from: no network, no engine, no secret (GRF-1004).
-	// Empty gives seats no computer.
-	SandboxScratchTemplate string
-	// SandboxScratchImage is the image a seat's computer starts from, such
-	// as Graft's lean runtime base (ORC-0075); empty is SandboxImage.
-	SandboxScratchImage string
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -228,67 +208,58 @@ func FromEnv() (Config, error) {
 		}
 	}
 	c := Config{
-		Listen:                 env("GRAFT_LISTEN", ":8080"),
-		HandleListen:           env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
-		EventsListen:           env("GRAFT_EVENTS_LISTEN", ":8083"),
-		EventsTokenDir:         os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
-		LiveSender:             os.Getenv("GRAFT_LIVE_SENDER"),
-		SeatEngine:             os.Getenv("GRAFT_SEAT_ENGINE"),
-		SeatTemplate:           os.Getenv("GRAFT_SEAT_TEMPLATE"),
-		SharedHost:             os.Getenv("GRAFT_SHARED_HOST") == "true",
-		SeatTokenFile:          os.Getenv("GRAFT_SEAT_TOKEN_FILE"),
-		SeatGate:               os.Getenv("GRAFT_SEAT_GATE"),
-		DatabaseURL:            os.Getenv("GRAFT_DATABASE_URL"),
-		DatabaseAuth:           env("GRAFT_DATABASE_AUTH", DatabasePassword),
-		DataDir:                env("GRAFT_DATA_DIR", "data"),
-		EngineSocket:           os.Getenv("GRAFT_ENGINE_SOCKET"),
-		WorkDir:                env("GRAFT_WORK_DIR", "work"),
-		WorkspaceURL:           env("GRAFT_WORKSPACE_URL", "http://127.0.0.1:8090"),
-		Sandbox:                env("GRAFT_SANDBOX", SandboxShared),
-		SandboxPodFile:         os.Getenv("GRAFT_SANDBOX_POD_FILE"),
-		SandboxNamespace:       os.Getenv("GRAFT_SANDBOX_NAMESPACE"),
-		SandboxTemplate:        env("GRAFT_SANDBOX_TEMPLATE", "graft"),
-		SandboxImage:           os.Getenv("GRAFT_SANDBOX_IMAGE"),
-		SandboxScratchTemplate: os.Getenv("GRAFT_SANDBOX_SCRATCH_TEMPLATE"),
-		SandboxScratchImage:    os.Getenv("GRAFT_SANDBOX_SCRATCH_IMAGE"),
-		GitHubAppID:            os.Getenv("GRAFT_GITHUB_APP_ID"),
-		GitHubAppKeyFile:       os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
-		ForgeTokenFile:         os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
-		SigningKeyFile:         os.Getenv("GRAFT_SIGNING_KEY_FILE"),
-		ModelURL:               strings.TrimRight(env("GRAFT_MODEL_URL", "https://api.anthropic.com"), "/"),
-		ModelKeyFile:           os.Getenv("GRAFT_MODEL_KEY_FILE"),
-		ModelKeyHeader:         strings.ToLower(env("GRAFT_MODEL_KEY_HEADER", "x-api-key")),
-		SignIn:                 os.Getenv("GRAFT_SIGNIN"),
-		SignInTenant:           os.Getenv("GRAFT_SIGNIN_TENANT"),
-		SignInAuthority:        os.Getenv("GRAFT_SIGNIN_AUTHORITY"),
-		SignInBlueprint:        os.Getenv("GRAFT_SIGNIN_BLUEPRINT"),
-		SignInClient:           os.Getenv("GRAFT_SIGNIN_CLIENT"),
-		SignInScope:            os.Getenv("GRAFT_SIGNIN_SCOPE"),
-		Seal:                   os.Getenv("GRAFT_SEAL"),
-		SealKeyFile:            os.Getenv("GRAFT_SEAL_KEY_FILE"),
-		SealKeyURL:             os.Getenv("GRAFT_SEAL_KEY_URL"),
-		OrreryURL:              strings.TrimRight(os.Getenv("GRAFT_ORRERY_URL"), "/"),
-		OrreryToken:            os.Getenv("GRAFT_ORRERY_TOKEN"),
-		OrreryPushToken:        os.Getenv("ORRERY_PUSH_TOKEN"),
-		OrreryPublicURL:        strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
-		VantageURL:             strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
-		VantageToken:           os.Getenv("GRAFT_VANTAGE_TOKEN"),
-		AgentTokenDir:          os.Getenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR"),
-		DispatchURL:            strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
-		DispatchToken:          os.Getenv("GRAFT_DISPATCH_TOKEN"),
-		AnnalsURL:              os.Getenv("GRAFT_ANNALS_URL"),
-		AnnalsToken:            os.Getenv("GRAFT_ANNALS_TOKEN"),
-		FaroURL:                os.Getenv("FARO_URL"),
-		FaroKey:                os.Getenv("FARO_API_KEY"),
-		PublicURL:              strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
+		Listen:           env("GRAFT_LISTEN", ":8080"),
+		HandleListen:     env("GRAFT_HANDLE_LISTEN", "127.0.0.1:8082"),
+		EventsListen:     env("GRAFT_EVENTS_LISTEN", ":8083"),
+		EventsTokenDir:   os.Getenv("GRAFT_EVENTS_TOKEN_DIR"),
+		LiveSender:       os.Getenv("GRAFT_LIVE_SENDER"),
+		SharedHost:       os.Getenv("GRAFT_SHARED_HOST") == "true",
+		DatabaseURL:      os.Getenv("GRAFT_DATABASE_URL"),
+		DatabaseAuth:     env("GRAFT_DATABASE_AUTH", DatabasePassword),
+		DataDir:          env("GRAFT_DATA_DIR", "data"),
+		EngineSocket:     os.Getenv("GRAFT_ENGINE_SOCKET"),
+		WorkDir:          env("GRAFT_WORK_DIR", "work"),
+		WorkspaceURL:     env("GRAFT_WORKSPACE_URL", "http://127.0.0.1:8090"),
+		Sandbox:          env("GRAFT_SANDBOX", SandboxShared),
+		SandboxPodFile:   os.Getenv("GRAFT_SANDBOX_POD_FILE"),
+		SandboxNamespace: os.Getenv("GRAFT_SANDBOX_NAMESPACE"),
+		SandboxTemplate:  env("GRAFT_SANDBOX_TEMPLATE", "graft"),
+		SandboxImage:     os.Getenv("GRAFT_SANDBOX_IMAGE"),
+		GitHubAppID:      os.Getenv("GRAFT_GITHUB_APP_ID"),
+		GitHubAppKeyFile: os.Getenv("GRAFT_GITHUB_APP_KEY_FILE"),
+		ForgeTokenFile:   os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
+		SigningKeyFile:   os.Getenv("GRAFT_SIGNING_KEY_FILE"),
+		ModelURL:         strings.TrimRight(env("GRAFT_MODEL_URL", "https://api.anthropic.com"), "/"),
+		ModelKeyFile:     os.Getenv("GRAFT_MODEL_KEY_FILE"),
+		ModelKeyHeader:   strings.ToLower(env("GRAFT_MODEL_KEY_HEADER", "x-api-key")),
+		SignIn:           os.Getenv("GRAFT_SIGNIN"),
+		SignInTenant:     os.Getenv("GRAFT_SIGNIN_TENANT"),
+		SignInAuthority:  os.Getenv("GRAFT_SIGNIN_AUTHORITY"),
+		SignInBlueprint:  os.Getenv("GRAFT_SIGNIN_BLUEPRINT"),
+		SignInClient:     os.Getenv("GRAFT_SIGNIN_CLIENT"),
+		SignInScope:      os.Getenv("GRAFT_SIGNIN_SCOPE"),
+		Seal:             os.Getenv("GRAFT_SEAL"),
+		SealKeyFile:      os.Getenv("GRAFT_SEAL_KEY_FILE"),
+		SealKeyURL:       os.Getenv("GRAFT_SEAL_KEY_URL"),
+		OrreryURL:        strings.TrimRight(os.Getenv("GRAFT_ORRERY_URL"), "/"),
+		OrreryToken:      os.Getenv("GRAFT_ORRERY_TOKEN"),
+		OrreryPushToken:  os.Getenv("ORRERY_PUSH_TOKEN"),
+		OrreryPublicURL:  strings.TrimRight(os.Getenv("GRAFT_ORRERY_PUBLIC_URL"), "/"),
+		VantageURL:       strings.TrimRight(os.Getenv("GRAFT_VANTAGE_URL"), "/"),
+		VantageToken:     os.Getenv("GRAFT_VANTAGE_TOKEN"),
+		AgentTokenDir:    os.Getenv("GRAFT_VANTAGE_AGENT_TOKEN_DIR"),
+		DispatchURL:      strings.TrimRight(os.Getenv("GRAFT_DISPATCH_URL"), "/"),
+		DispatchToken:    os.Getenv("GRAFT_DISPATCH_TOKEN"),
+		AnnalsURL:        os.Getenv("GRAFT_ANNALS_URL"),
+		AnnalsToken:      os.Getenv("GRAFT_ANNALS_TOKEN"),
+		FaroURL:          os.Getenv("FARO_URL"),
+		FaroKey:          os.Getenv("FARO_API_KEY"),
+		PublicURL:        strings.TrimRight(os.Getenv("GRAFT_PUBLIC_URL"), "/"),
 	}
 	c.HandleURL = env("GRAFT_HANDLE_URL", "http://"+c.HandleListen)
 	c.ConsentReturn = origins(os.Getenv("GRAFT_CONSENT_RETURN"), c.VantageURL)
 	var err error
 	if c.AuthMode, err = auth.ParseMode(os.Getenv("GRAFT_AUTH_MODE")); err != nil {
-		return c, err
-	}
-	if c.SeatSlots, err = intEnv("GRAFT_SEAT_SLOTS", 4); err != nil {
 		return c, err
 	}
 	if c.SandboxPort, err = intEnv("GRAFT_SANDBOX_PORT", 8090); err != nil {
@@ -383,25 +354,8 @@ func (c Config) check() error {
 		// person's grant (GRF-5013).
 		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
 	}
-	if c.SeatTemplate != "" {
-		// A seat's turn opens only on the hub's call, in a sandbox of its
-		// conversation's own, which reaches the model only through the gate.
-		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
-		need("GRAFT_LIVE_SENDER", c.LiveSender)
-		if c.Sandbox == SandboxShared {
-			return fmt.Errorf("GRAFT_SEAT_TEMPLATE runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxKubernetes)
-		}
-	}
 	if c.SharedHost && c.Sandbox == SandboxShared {
 		return fmt.Errorf("GRAFT_SHARED_HOST runs each conversation in a sandbox of its own: it needs GRAFT_SANDBOX=%s or %s", SandboxAgent, SandboxKubernetes)
-	}
-	if c.SeatEngine != "" && c.SeatTemplate == "" {
-		// A seat's turn opens only on the hub's call, and reaches the
-		// model only through the gate.
-		need("GRAFT_EVENTS_TOKEN_DIR", c.EventsTokenDir)
-		need("GRAFT_LIVE_SENDER", c.LiveSender)
-		need("GRAFT_SEAT_TOKEN_FILE", c.SeatTokenFile)
-		need("GRAFT_SEAT_GATE", c.SeatGate)
 	}
 	if lives || c.LiveSender != "" {
 		// A live session opens only when the hub's call reaches Graft, and
@@ -417,9 +371,6 @@ func (c Config) check() error {
 		return fmt.Errorf("a GitHub App signs in to github only; the program's forge is %s: set GRAFT_FORGE_TOKEN_FILE", c.Program.Forge.Kind)
 	case !app && c.ForgeTokenFile == "":
 		missing = append(missing, "GRAFT_FORGE_TOKEN_FILE (or GRAFT_GITHUB_APP_ID and GRAFT_GITHUB_APP_KEY_FILE)")
-	}
-	if c.SandboxScratchTemplate != "" && (c.Sandbox != SandboxAgent || c.SeatEngine == "") {
-		return fmt.Errorf("GRAFT_SANDBOX_SCRATCH_TEMPLATE gives Sprout's seats a computer: it needs GRAFT_SANDBOX=%s and GRAFT_SEAT_ENGINE", SandboxAgent)
 	}
 	if c.SandboxSpares < 0 || (c.SandboxSpares > 0 && c.Sandbox != SandboxAgent) {
 		return fmt.Errorf("GRAFT_SANDBOX_SPARES %d keeps sandboxes ready: it needs GRAFT_SANDBOX=%s and a number from 0", c.SandboxSpares, SandboxAgent)

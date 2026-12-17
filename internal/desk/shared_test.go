@@ -25,7 +25,7 @@ import (
 // Runner runs the contract's runner in the fake sandbox, on the scripted
 // agent, as a sandbox's engine does. With no secret its agent could not
 // reach the model, so it refuses, as Claude Code does.
-func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader, out io.Writer) error {
+func (s boxEngine) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader, out io.Writer) error {
 	if st.Token == "" && !st.Attach {
 		return errors.New("not logged in: the runner was given no secret for the gate")
 	}
@@ -43,7 +43,7 @@ func (s seatBox) Runner(ctx context.Context, st claude.RunnerStart, in io.Reader
 }
 
 // serve is the runner itself, on the scripted agent.
-func (s seatBox) serve(st claude.RunnerStart, in io.Reader, out io.Writer) error {
+func (s boxEngine) serve(st claude.RunnerStart, in io.Reader, out io.Writer) error {
 	dir := st.State
 	if dir == "" {
 		tmp, err := os.MkdirTemp("", "runner-")
@@ -145,7 +145,7 @@ func eventOf(conversation, kind string) func(map[string]any) bool {
 // the conversation's files and session go to the hub when it ends, and
 // the next sandbox takes them back and goes on (ORC-0077 point 9).
 func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
+	fx, boxes := conversationFixture(t)
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
@@ -237,7 +237,7 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 // a sandbox on the estate's own image. A template this Graft does not run is
 // refused.
 func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
+	fx, boxes := conversationFixture(t)
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
@@ -304,7 +304,7 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 // run's entry in the catalog, where the hub meters the install (ORC-0077
 // point 1).
 func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
+	fx, boxes := conversationFixture(t)
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
@@ -367,7 +367,7 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 // install on the word strongest; a template on the word with no model to
 // answer it opens no sandbox.
 func TestAJobConversationRunsOnItsInstallsModel(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
+	fx, boxes := conversationFixture(t)
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
@@ -407,7 +407,7 @@ func TestAJobConversationRunsOnItsInstallsModel(t *testing.T) {
 // A template on the word strongest is tested on the model the hub's estate
 // calls strongest now, and its test says why when the hub names none.
 func TestATemplateOnTheStrongestModelIsTestedOnTheEstatesStrongest(t *testing.T) {
-	fx, _ := sandboxSeatFixture(t)
+	fx, _ := conversationFixture(t)
 	tm := fx.d.prog.Template("brief-writer")
 	tm.Model = program.Strongest
 	if _, err := fx.d.testModel(context.Background(), tm); err == nil || !strings.Contains(err.Error(), "the hub names none") {
@@ -425,7 +425,7 @@ func TestATemplateOnTheStrongestModelIsTestedOnTheEstatesStrongest(t *testing.T)
 // its hello that it holds the conversation, and carries the turn to its
 // end.
 func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
-	fx, boxes := sandboxSeatFixture(t)
+	fx, boxes := conversationFixture(t)
 	boxes.tick = 10 * time.Millisecond
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
