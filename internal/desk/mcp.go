@@ -102,6 +102,40 @@ func mcpRequest(body []byte, version func() string) ([]byte, http.Header) {
 	return sent, h
 }
 
+// mcpShaped is a JSON-RPC body to the MCP server at target, with the MCP
+// headers that say what it says and the version the server speaks in its
+// params when it names none; any other body comes back as it is, with no
+// headers. send makes one request to the server as the call's authority.
+func (d *Desk) mcpShaped(ctx context.Context, target string, body []byte, send func(*http.Request) (*http.Response, error)) ([]byte, http.Header) {
+	return mcpRequest(body, func() string {
+		if mcpMethod(body) == "initialize" {
+			return mcpVersion
+		}
+		// Each server is asked once which version it speaks.
+		return d.mcpVersionOf(ctx, target, send)
+	})
+}
+
+// withMCP puts a shaped call's MCP headers on req, over whatever the agent
+// sent: an MCP server answers in JSON or as an event stream.
+func withMCP(req *http.Request, mcp http.Header) {
+	if mcp == nil {
+		return
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	for k, v := range mcp {
+		req.Header[k] = v
+	}
+}
+
+// mcpAnswered forgets the version kept for a server that refused a shaped
+// call: it may no longer speak it, so the next call asks it again.
+func (d *Desk) mcpAnswered(target string, mcp http.Header, status int) {
+	if mcp != nil && status == http.StatusBadRequest {
+		d.forgetMCPVersion(target)
+	}
+}
+
 // mcpVersionOf is the protocol version the MCP server at target speaks:
 // what it answered the gate's initialize, or mcpVersion when it answers
 // none, kept for the server until it refuses a call. call sends one request to the server

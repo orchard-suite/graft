@@ -172,13 +172,7 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	if file.sent != nil {
 		body = bytes.NewReader(file.sent.data)
 	} else if sent != nil {
-		sent, mcp = mcpRequest(sent, func() string {
-			if mcpMethod(sent) == "initialize" {
-				return mcpVersion
-			}
-			// Each server is asked once which version it speaks.
-			return d.mcpVersionOf(ctx, target, send)
-		})
+		sent, mcp = d.mcpShaped(ctx, target, sent, send)
 		body = bytes.NewReader(sent)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
@@ -196,24 +190,13 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 		req.Header.Set("Accept", "*/*")
 	}
 	file.stampSave(req)
-	if mcp != nil {
-		// An MCP server answers in JSON or as an event stream; the headers
-		// say what the body says, whatever the agent sent.
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		for k, v := range mcp {
-			req.Header[k] = v
-		}
-	}
+	withMCP(req, mcp)
 	resp, err := send(req)
 	if err != nil {
 		return &ToolResult{State: "failed", Text: "the product did not answer: " + firstLine(err.Error())}, "", nil
 	}
 	defer resp.Body.Close()
-	if mcp != nil && resp.StatusCode == http.StatusBadRequest {
-		// A server that refused the call may no longer speak the version
-		// it named: the next call asks it again.
-		d.forgetMCPVersion(target)
-	}
+	d.mcpAnswered(target, mcp, resp.StatusCode)
 	limit := int64(maxAnswer)
 	if file.save {
 		limit = MaxToolFile
