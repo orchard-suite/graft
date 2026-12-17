@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.0.1](https://github.com/orchard-suite/graft/compare/v21.0.0...v21.0.1) (2026-12-17)
+
+### Bug Fixes
+
+* **graft:** end a pipe with its context ([11b2b25](https://github.com/orchard-suite/graft/commit/11b2b259ed431c33ecdb85ebea35e1a6ba287471))
+
 ## [21.0.0](https://github.com/orchard-suite/graft/compare/v20.6.0...v21.0.0) (2026-12-17)
 
 ### ⚠ BREAKING CHANGES
