@@ -70,6 +70,17 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	if no, _ := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/mail"}); !no.Error {
 		t.Fatalf("a path outside the tool's paths answered %+v", no)
 	}
+	// A JSON-RPC body to a product that is an MCP server carries the MCP headers its gateway checks.
+	fx.d.prog.Agents[0].Tool("files").Changes = true
+	rpc, err := fx.d.CallServed(ctx, session, "files", map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp",
+		"body": map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "search_emails", "arguments": map[string]any{}}}})
+	if err != nil || rpc.Error {
+		t.Fatalf("an MCP call: %+v %v", rpc, err)
+	}
+	h := p.headers[len(p.headers)-1]
+	if h.Get("MCP-Protocol-Version") == "" || h.Get("Mcp-Method") != "tools/call" || h.Get("Mcp-Name") != "search_emails" || !strings.HasPrefix(h.Get("Authorization"), "Bearer ") {
+		t.Fatalf("an MCP call went with %v", h)
+	}
 }
 
 func TestAToolWhoseProductIsAnMCPServerIsReachedThroughTheGateAtItsPath(t *testing.T) {

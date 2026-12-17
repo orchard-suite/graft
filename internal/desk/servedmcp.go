@@ -97,13 +97,13 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	if why != "" {
 		return ServedAnswer{why, true}, nil
 	}
-	var body io.Reader
+	var sent []byte
 	if b, ok := args["body"]; ok && b != nil {
 		raw, why := bodyOf(b)
 		if why != "" {
 			return ServedAnswer{why, true}, nil
 		}
-		body = bytes.NewReader(raw)
+		sent = raw
 	}
 	lent, err := d.Lend(ctx, session, id, method, at, query.Encode())
 	var refused *Refusal
@@ -113,20 +113,37 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	if err != nil {
 		return ServedAnswer{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, lent.Target.String(), body)
+	target := lent.Target.String()
+	// send makes one request to the product with the authority lent.
+	send := func(req *http.Request) (*http.Response, error) {
+		for k, v := range lent.Header {
+			req.Header[k] = v
+		}
+		return d.products.Do(req)
+	}
+	var body io.Reader
+	var mcp http.Header
+	if sent != nil {
+		// A JSON-RPC body to a product that is an MCP server carries the
+		// MCP headers its server checks, as a call through the gate does.
+		sent, mcp = d.mcpShaped(ctx, target, sent, send)
+		body = bytes.NewReader(sent)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return ServedAnswer{}, err
 	}
-	req.Header = lent.Header.Clone()
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := d.products.Do(req)
+	withMCP(req, mcp)
+	resp, err := send(req)
 	if err != nil {
 		return ServedAnswer{"the product did not answer: " + firstLine(err.Error()), true}, nil
 	}
 	defer resp.Body.Close()
+	d.mcpAnswered(target, mcp, resp.StatusCode)
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	text := fmt.Sprintf("%d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
 	if len(raw) > maxAnswer {
