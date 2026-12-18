@@ -139,3 +139,32 @@ func TestEachServedCallIsItsOwnRecordInAnnals(t *testing.T) {
 		t.Fatalf("two calls made %d distinct records: %v", len(keys), log.events)
 	}
 }
+
+// A tool whose product is an MCP server is heard in Annals only when the
+// agent calls a tool through it, never for the client's handshake or its
+// tool list.
+func TestAnMCPToolIsRecordedOnlyWhenTheAgentCallsATool(t *testing.T) {
+	fx, _ := servedFixture(t)
+	tool := fx.d.prog.Agents[0].Tool("files")
+	tool.MCP, tool.Paths, tool.Changes = true, []string{"/mcp"}, true
+	log := &heard{}
+	srv := httptest.NewServer(log)
+	t.Cleanup(srv.Close)
+	fx.d.annals = annals.New(srv.URL, "annals-token", "ion", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	session := hostOn(fx, "c1", nil)
+	ctx := context.Background()
+	for _, c := range []context.Context{ctx, WithRPC(ctx, RPC{Method: "initialize"}), WithRPC(ctx, RPC{Method: "tools/list"}), WithRPC(ctx, RPC{Method: "tools/call", Name: "search"})} {
+		if _, err := fx.d.Lend(c, session, "files", "POST", "/mcp", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var called []string
+	for _, e := range log.events {
+		if strings.Contains(e, `"verb":"conversation.tool_called"`) {
+			called = append(called, e)
+		}
+	}
+	if len(called) != 1 || !strings.Contains(called[0], `"mcp_tool":"search"`) {
+		t.Fatalf("Annals heard %d tool calls, want the one tools/call: %v", len(called), called)
+	}
+}

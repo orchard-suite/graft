@@ -121,6 +121,15 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	step := annals.Step{Verb: "conversation.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
 		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "conversation": conversation, "served": "true"}}
 	lent, err := d.lend(ctx, r, t, tool, method, at, query)
+	if tool.MCP && err == nil {
+		// Annals hears the agent's calls, never the client's talk with
+		// the server; a refusal is heard whatever it was.
+		rpc, _ := rpcOf(ctx)
+		if rpc.Method != "tools/call" {
+			return lent, err
+		}
+		step.Labels["mcp_tool"] = rpc.Name
+	}
 	d.annals.PostLive(ctx, session, person, d.liveStep(), judged(step, err))
 	return lent, err
 }
