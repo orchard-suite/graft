@@ -94,7 +94,7 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	}
 	if at != "/info/refs" {
 		// A fetch or a push is two calls; Annals gets the one that carries its pack.
-		d.annals.PostLive(ctx, session, person, "forge", forgeJudged(step, err))
+		d.annals.PostLive(ctx, session, person, d.liveStep(), forgeJudged(step, err))
 	}
 	return lent, err
 }

@@ -67,7 +67,8 @@ type Step struct {
 // PostLive records one step of a live session, under Graft on behalf of
 // the session's person (ORC-0063). A live session keeps no chain: each
 // step stands alone, named by the session and n, which tells its steps
-// apart.
+// apart: Annals keeps one event for each key, so n is new for every step
+// that is its own record, such as each call a session makes.
 func (c *Client) PostLive(ctx context.Context, session, person, n string, s Step) {
 	if c == nil {
 		return

@@ -121,7 +121,7 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	step := annals.Step{Verb: "conversation.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
 		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "conversation": conversation, "served": "true"}}
 	lent, err := d.lend(ctx, r, t, tool, method, at, query)
-	d.annals.PostLive(ctx, session, person, "served", judged(step, err))
+	d.annals.PostLive(ctx, session, person, d.liveStep(), judged(step, err))
 	return lent, err
 }
 
