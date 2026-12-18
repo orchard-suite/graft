@@ -97,7 +97,7 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		sum := reachSum(t)
 		// A version written before Graft kept its reach is vetted again
 		// only when its version moved.
-		vet := was == 0 || (reach != 0 && reach != sum && reach != handedReachSum(t)) || (reach == 0 && was != int64(t.Version))
+		vet := was == 0 || (reach != 0 && reach != sum && reach != handedReachSum(t) && reach != sumOf(t.ReachesAsVersioned())) || (reach == 0 && was != int64(t.Version))
 		started, err := d.store.Mark(ctx, startMark(t.Name))
 		if err != nil {
 			return err

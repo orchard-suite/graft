@@ -217,8 +217,11 @@ a base that is missing, a chain that comes back to itself, and a
 template that extends one that runs set aside every template on them.
 
 A template's catalog entry names each base it stands on, as
-`name@version`, in its reach, so raising a base's version vets again
-every template on it (GRF-5016).
+`name@version`. Its reach names each base by name alone, and holds
+what the base adds to its hosts, tools, and the rest. So a base's new
+version vets again every template on it only when it changes what they
+reach: a base that only moves its image or its words vets none of them
+again (GRF-5016).
 
 - **A served tool** (GRF-2012). Every tool of a template with an agent
   names `serve: { url: ORRERY_MCP_URL }`, and a plain client in the

@@ -44,7 +44,8 @@ is only built on, never run; a template names the base it extends, and
 the folder stacks the chain: instructions in order, hosts, tools, and
 repositories added. A higher layer never loosens a lower one: no budget
 or life raised, no tool given more reach. A base's new version vets again
-every template on it.
+every template on it only when it changes their reach; a new image or new
+words does not (GRF-5016).
 
 A template says how its jobs run (`runs`): `workspace`, a job an install
 fires that works the workspace for no one person; `personal`, a job an

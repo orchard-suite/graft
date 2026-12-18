@@ -131,7 +131,7 @@ func TestABrokenChainSetsAsideWhatStandsOnIt(t *testing.T) {
 	}
 }
 
-func TestAChangeToABaseChangesTheReachOfEveryTemplateOnIt(t *testing.T) {
+func TestABasesNewReachVetsEveryTemplateOnItAgainAndItsNewImageDoesNot(t *testing.T) {
 	load := func(domain string) *Template {
 		ts, broken, err := LoadTemplates(folder(t, map[string]string{"globex": estateBase, "engineering": domain, "shop-builder": builder}))
 		if err != nil || len(ts) != 1 {
@@ -140,9 +140,16 @@ func TestAChangeToABaseChangesTheReachOfEveryTemplateOnIt(t *testing.T) {
 		return ts[0]
 	}
 	before := load(domainBase)
-	after := load(strings.Replace(strings.Replace(domainBase, "version: 5", "version: 6", 1), "Write the test first.", "Write the test first, and run it.", 1))
-	if before.Reaches() == after.Reaches() {
-		t.Fatal("a new version of a base left the reach of a template on it unchanged, so it would not be vetted again")
+	words := load(strings.Replace(strings.Replace(domainBase, "version: 5", "version: 6", 1), "Write the test first.", "Write the test first, and run it.", 1))
+	if before.Reaches() != words.Reaches() {
+		t.Fatalf("a base's new version that changed only its words changed the reach of a template on it, so it would be vetted again (GRF-5016)")
+	}
+	if before.ReachesAsVersioned() == words.ReachesAsVersioned() {
+		t.Fatal("the versioned form does not name the base's version")
+	}
+	wider := load(strings.Replace(strings.Replace(domainBase, "version: 5", "version: 6", 1), "reach: [proxy.golang.org]", "reach: [proxy.golang.org, sum.golang.org]", 1))
+	if before.Reaches() == wider.Reaches() {
+		t.Fatal("a base that reaches a new host left the reach of a template on it unchanged, so it would not be vetted again")
 	}
 }
 
