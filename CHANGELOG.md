@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.4](https://github.com/orchard-suite/graft/compare/v21.2.3...v21.2.4) (2026-12-18)
+
+### Bug Fixes
+
+* **graft:** send packs and layers to annals as items ([9a0bf8c](https://github.com/orchard-suite/graft/commit/9a0bf8ca6c5149432d5b8c97814ba220582357e8))
+
 ## [21.2.3](https://github.com/orchard-suite/graft/compare/v21.2.2...v21.2.3) (2026-12-18)
 
 ### Bug Fixes
