@@ -291,10 +291,29 @@ func (t *Template) SettingsLine() string {
 // changes when any of it does (GRF-5016): its sandbox's hosts, each tool's
 // authority and what it may do, which acts wait, who hands it work, what it
 // is offered, its risks, its identity, how it runs, whose tools it names,
-// and its fence. Its words, model, image, and limits are not reach. What a
+// and its fence. Its words, model, image, and limits are not reach, a
+// base's own included: what a base adds to reach is in the template's own
+// fields, so a base names only which it is, never its version. What a
 // template may leave out is left out of the text, so a template that says
 // nothing new keeps the reach it had.
-func (t *Template) Reaches() string {
+func (t *Template) Reaches() string { return t.reaches(baseNames(t.Stack)) }
+
+// ReachesAsVersioned is the reach as Graft wrote it while a base's version
+// was part of it, so a template whose reach is unchanged is not vetted
+// again for the form alone.
+func (t *Template) ReachesAsVersioned() string { return t.reaches(t.Stack) }
+
+// baseNames are the bases of stack, each name@version, by name alone.
+func baseNames(stack []string) []string {
+	out := make([]string, 0, len(stack))
+	for _, b := range stack {
+		name, _, _ := strings.Cut(b, "@")
+		out = append(out, name)
+	}
+	return out
+}
+
+func (t *Template) reaches(stack []string) string {
 	type tool struct {
 		ID, Authority, Product, Action   string
 		Scopes, Paths                    []string
@@ -310,10 +329,10 @@ func (t *Template) Reaches() string {
 		Tools                 []tool
 		Repositories          []string `json:",omitempty"`
 		Risks                 Risks
-		// Stack is each base it stands on, so a change to one vets
-		// again every template built on it (ORC-0075).
+		// Stack is each base it stands on, so moving to another base
+		// vets it again (ORC-0075).
 		Stack []string `json:",omitempty"`
-	}{Stack: t.Stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Risks: t.Risks}
+	}{Stack: stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Risks: t.Risks}
 	for _, x := range t.Tools {
 		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
