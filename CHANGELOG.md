@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.8](https://github.com/orchard-suite/graft/compare/v21.2.7...v21.2.8) (2026-12-18)
+
+### Bug Fixes
+
+* **graft:** record only an agent's mcp tool calls ([8ff5502](https://github.com/orchard-suite/graft/commit/8ff55028ba63355f6ae7bb91a34cd949ca24d5be))
+
 ## [21.2.7](https://github.com/orchard-suite/graft/compare/v21.2.6...v21.2.7) (2026-12-18)
 
 ### Bug Fixes
