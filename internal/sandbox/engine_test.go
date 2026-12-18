@@ -41,6 +41,11 @@ func TestATemplatesEngineRunsGraftsOwnBinaryOnTheTemplatesImage(t *testing.T) {
 	if last := mounts[len(mounts)-1].(map[string]any); last["mountPath"] != ownGraftDir || last["readOnly"] != true || len(mounts) != 2 {
 		t.Fatalf("the engine does not see the copy, read-only, beside its own mounts: %v", mounts)
 	}
+	volumes := at(pod, "spec").(map[string]any)["volumes"].([]any)
+	own := volumes[len(volumes)-1].(map[string]any)
+	if own["name"] != ownGraftVolume || at(own, "emptyDir", "medium") != "Memory" || at(own, "emptyDir", "sizeLimit") != ownGraftSize {
+		t.Fatalf("the copy's volume is not in memory, so a VM runtime hides it from the engine: %v", own)
+	}
 }
 
 // An engine on Graft's own image needs no copy, and is left as the estate

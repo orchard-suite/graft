@@ -363,6 +363,8 @@ gone.
   sandbox's engine starts from an image other than Graft's own, an init
   container from Graft's own image copies its binary into the pod, and
   the engine's command and probes call that copy (`sandbox/engine.go`).
+  The copy sits in a memory volume: under a VM runtime such as Kata, a
+  disk-backed one is a separate folder in each container.
   The template's image gives the agent its tools; Graft gives the engine,
   so it always runs the runner Graft asks for.
 - **On a template.** A start or a resume names the agent template its
