@@ -12,8 +12,12 @@ const (
 	// ownGraftContainer copies Graft's binary into the pod.
 	ownGraftContainer = "graft-own"
 	// ownGraftVolume holds the copy, and ownGraftDir is where it is
-	// mounted in both containers.
+	// mounted in both containers. The volume lives in memory: under a VM
+	// runtime such as Kata, a disk-backed emptyDir is a separate folder in
+	// each container, so the engine would see an empty one. ownGraftSize
+	// bounds it to the binary with room to grow.
 	ownGraftVolume = "graft-own"
+	ownGraftSize   = "64Mi"
 	ownGraftDir    = "/opt/graft-own"
 	// imageGraft is where Graft's image keeps its binary.
 	imageGraft = "/usr/local/bin/graft"
@@ -35,7 +39,7 @@ func onOwnEngine(pod, engine map[string]any, image, own string) {
 	}
 	spec, _ := pod["spec"].(map[string]any)
 	volumes, _ := spec["volumes"].([]any)
-	spec["volumes"] = append(volumes, map[string]any{"name": ownGraftVolume, "emptyDir": map[string]any{}})
+	spec["volumes"] = append(volumes, map[string]any{"name": ownGraftVolume, "emptyDir": map[string]any{"medium": "Memory", "sizeLimit": ownGraftSize}})
 	mount := map[string]any{"name": ownGraftVolume, "mountPath": ownGraftDir}
 	inits, _ := spec["initContainers"].([]any)
 	spec["initContainers"] = append(inits, map[string]any{

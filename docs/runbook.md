@@ -531,7 +531,10 @@ every template on it (GRF-5016).
 - **Its image.** A template's image replaces the sandbox's `engine`
   container image for its tests, so it carries the agent runtime and
   `graft`. The shared sandbox runs one image, so a template is tested
-  only where each session gets a sandbox of its own.
+  only where each session gets a sandbox of its own. The sandbox mounts a
+  fresh home over the image's, so plugins, skills, and settings the image
+  installs go outside home, with `CLAUDE_CONFIG_DIR` set to that folder
+  (such as `/opt/claude`); one under `~/.claude` is never seen.
 - **Its tests.** The copy that leads runs a version's test tasks once,
   with no tools, beside its main loop, and keeps how they went. A test
   acts for nobody, so it lends no tool of any authority: its agent is
