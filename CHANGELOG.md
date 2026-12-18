@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.5](https://github.com/orchard-suite/graft/compare/v21.2.4...v21.2.5) (2026-12-18)
+
+### Bug Fixes
+
+* **graft:** vet again only when a base's reach changes ([08169aa](https://github.com/orchard-suite/graft/commit/08169aafabf98755bf6ce9e613f0d3dba2f18dfa))
+
 ## [21.2.4](https://github.com/orchard-suite/graft/compare/v21.2.3...v21.2.4) (2026-12-18)
 
 ### Bug Fixes
