@@ -39,6 +39,7 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 	}
 	labels := map[string]string{"template": key}
 	var items []kit.Item
+	var packs []string
 	if stack != nil {
 		labels["stack"], labels["layers"] = stack.Version, stack.Layers()
 	}
@@ -61,7 +62,8 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 				d.log.Warn("a pack's shelf tool is left off a session", "session", session, "template", key, "why", why)
 			}
 			holds = &claude.Holds{Plugins: plugins, Skills: skills}
-			labels["packs"], labels["shed"], labels["stale"] = strings.Join(p.Names(), ","), p.ShedDigest, boolText(stale)
+			packs = p.Names()
+			labels["packs"], labels["shed"], labels["stale"] = strings.Join(packs, ","), p.ShedDigest, boolText(stale)
 			labels["shelf"], labels["plugins"], labels["skills"] = strconv.Itoa(len(out.Tools)-len(t.Tools)), strconv.Itoa(len(plugins)), strconv.Itoa(len(skills))
 			items = append(items, kit.Item{System: "toolshed", Kind: "shed", ID: p.ShedDigest})
 		}
@@ -76,8 +78,31 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 		}
 	}
 	d.log.Info("session equipped", args...)
-	d.annals.PostLive(ctx, session, person, "equipped", annals.Step{Verb: "conversation.equipped", Items: items, Labels: labels})
+	d.annals.PostLive(ctx, session, person, "equipped", equipped(labels, items, packs, stack))
 	return out, holds
+}
+
+// equipped is the step Annals keeps for a session's equipping. A label
+// holds a short, low-cardinality value, so each pack and each layer goes
+// as an item of its own, and its label holds how many there are.
+func equipped(labels map[string]string, items []kit.Item, packs []string, stack *vantage.SharedStack) annals.Step {
+	sent := make(map[string]string, len(labels))
+	for k, v := range labels {
+		sent[k] = v
+	}
+	if packs != nil {
+		sent["packs"] = strconv.Itoa(len(packs))
+		for _, p := range packs {
+			items = append(items, kit.Item{System: "toolshed", Kind: "pack", ID: p})
+		}
+	}
+	if stack != nil {
+		sent["layers"] = strconv.Itoa(len(stack.Parts))
+		for _, p := range stack.Parts {
+			items = append(items, kit.Item{System: "vantage", Kind: "layer", ID: p.Layer + ":" + p.Name, Title: p.Version})
+		}
+	}
+	return annals.Step{Verb: "conversation.equipped", Items: items, Labels: sent}
 }
 
 func boolText(b bool) string {
