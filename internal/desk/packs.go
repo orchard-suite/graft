@@ -84,7 +84,8 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 
 // equipped is the step Annals keeps for a session's equipping. A label
 // holds a short, low-cardinality value, so each pack and each layer goes
-// as an item of its own, and its label holds how many there are.
+// as an item of its own, and its label holds how many there are. The
+// shed's digest is already an item, and the stack's version goes as one.
 func equipped(labels map[string]string, items []kit.Item, packs []string, stack *vantage.SharedStack) annals.Step {
 	sent := make(map[string]string, len(labels))
 	for k, v := range labels {
@@ -96,7 +97,10 @@ func equipped(labels map[string]string, items []kit.Item, packs []string, stack 
 			items = append(items, kit.Item{System: "toolshed", Kind: "pack", ID: p})
 		}
 	}
+	delete(sent, "shed")
 	if stack != nil {
+		delete(sent, "stack")
+		items = append(items, kit.Item{System: "vantage", Kind: "stack", ID: stack.Version})
 		sent["layers"] = strconv.Itoa(len(stack.Parts))
 		for _, p := range stack.Parts {
 			items = append(items, kit.Item{System: "vantage", Kind: "layer", ID: p.Layer + ":" + p.Name, Title: p.Version})
