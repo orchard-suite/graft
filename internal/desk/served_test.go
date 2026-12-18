@@ -2,12 +2,17 @@ package desk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
 )
@@ -101,5 +106,36 @@ func TestOnlyAJobsConversationIsLentItsAgentAtTheHub(t *testing.T) {
 	var f *Refusal
 	if !errors.As(refused, &f) || !strings.Contains(f.Why, "workspace job") {
 		t.Fatalf("a person's own conversation lent the template's agent: %v", refused)
+	}
+}
+
+// Annals keeps one event for each key, so each call a conversation makes
+// is its own record: a second call is never dropped as a repeat of the first.
+func TestEachServedCallIsItsOwnRecordInAnnals(t *testing.T) {
+	fx, _ := servedFixture(t)
+	log := &heard{}
+	srv := httptest.NewServer(log)
+	t.Cleanup(srv.Close)
+	fx.d.annals = annals.New(srv.URL, "annals-token", "ion", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	session := hostOn(fx, "c1", nil)
+	for range 2 {
+		if _, err := fx.d.Lend(context.Background(), session, "files", "GET", "/v1.0/me/drive/root", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := map[string]bool{}
+	for _, e := range log.events {
+		var ev struct {
+			Key    string `json:"event_key"`
+			Action struct {
+				Verb string `json:"verb"`
+			} `json:"action"`
+		}
+		if json.Unmarshal([]byte(e), &ev) == nil && ev.Action.Verb == "conversation.tool_called" {
+			keys[ev.Key] = true
+		}
+	}
+	if len(keys) != 2 {
+		t.Fatalf("two calls made %d distinct records: %v", len(keys), log.events)
 	}
 }

@@ -55,7 +55,7 @@ func (d *Desk) Sign(ctx context.Context, session string, data []byte, flags uint
 	step := annals.Step{Verb: "conversation.signed", Items: []kit.Item{{System: "graft", Kind: "signing_key", ID: "landing", Access: "use"}},
 		Labels: map[string]string{"template": t.Key(), "agent": t.Name, "conversation": conversation}}
 	sig, err := d.signProof(signFor{Data: data, Flags: agent.SignatureFlags(flags)})
-	d.annals.PostLive(ctx, hostedSession+conversation, person, "sign", forgeJudged(step, err))
+	d.annals.PostLive(ctx, hostedSession+conversation, person, d.liveStep(), forgeJudged(step, err))
 	return sig, err
 }
 
