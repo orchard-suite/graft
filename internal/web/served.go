@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,12 +33,60 @@ func (s *Server) served() http.Handler {
 			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
 			return
 		}
-		lent, err := s.desk.Lend(r.Context(), session, id, r.Method, at, r.URL.RawQuery)
+		ctx := r.Context()
+		if rpc, ok := rpcCall(r); ok {
+			ctx = desk.WithRPC(ctx, rpc)
+		}
+		lent, err := s.desk.Lend(ctx, session, id, r.Method, at, r.URL.RawQuery)
 		if !s.lent(w, r, err) {
 			return
 		}
 		s.pass(w, r, lent, id)
 	})
+}
+
+// rpcPeek bounds how much of a body the gate reads to find its JSON-RPC
+// call; a larger body passes on whole, and names none.
+const rpcPeek = 1 << 20
+
+// rpcCall is the JSON-RPC call a POST's body holds, the first of a batch,
+// leaving the body whole for the product.
+func rpcCall(r *http.Request) (desk.RPC, bool) {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return desk.RPC{}, false
+	}
+	head, err := io.ReadAll(io.LimitReader(r.Body, rpcPeek+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+	if err != nil || len(head) > rpcPeek {
+		return desk.RPC{}, false
+	}
+	type call struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	var one call
+	if json.Unmarshal(head, &one) != nil {
+		var batch []call
+		if json.Unmarshal(head, &batch) != nil || len(batch) == 0 {
+			return desk.RPC{}, false
+		}
+		one = batch[0]
+		for _, c := range batch {
+			if c.Method == "tools/call" {
+				one = c
+				break
+			}
+		}
+	}
+	if one.Method == "" {
+		return desk.RPC{}, false
+	}
+	return desk.RPC{Method: one.Method, Name: one.Params.Name}, true
 }
 
 // lent answers a call the gate would not lend its authority, and says
