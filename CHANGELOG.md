@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.7](https://github.com/orchard-suite/graft/compare/v21.2.6...v21.2.7) (2026-12-18)
+
+### Bug Fixes
+
+* **graft:** record every served call in annals ([f7509c2](https://github.com/orchard-suite/graft/commit/f7509c2e8c419329a5b00d431f5646f437a87d09))
+
 ## [21.2.6](https://github.com/orchard-suite/graft/compare/v21.2.5...v21.2.6) (2026-12-18)
 
 ### Bug Fixes
