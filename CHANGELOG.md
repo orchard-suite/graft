@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.3](https://github.com/orchard-suite/graft/compare/v21.2.2...v21.2.3) (2026-12-18)
+
+### Bug Fixes
+
+* **graft:** keep the engine's graft copy in memory ([8026e76](https://github.com/orchard-suite/graft/commit/8026e76dabce9813b0b75bff0f7f77ff22c6f014))
+
 ## [21.2.2](https://github.com/orchard-suite/graft/compare/v21.2.1...v21.2.2) (2026-12-17)
 
 ### Bug Fixes
