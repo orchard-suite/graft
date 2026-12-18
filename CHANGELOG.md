@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.6](https://github.com/orchard-suite/graft/compare/v21.2.5...v21.2.6) (2026-12-18)
+
+### Bug Fixes
+
+* **graft:** send the shed and stack to annals as items ([1cddc13](https://github.com/orchard-suite/graft/commit/1cddc132d80453ef5c8ba6f7cd33cd31bc6852a7))
+
 ## [21.2.5](https://github.com/orchard-suite/graft/compare/v21.2.4...v21.2.5) (2026-12-18)
 
 ### Bug Fixes
