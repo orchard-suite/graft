@@ -614,7 +614,10 @@ from it:
   usage and adds no tokens. An error answer from the provider is no
   model call. Claude Code is kept to the session's own calls
   (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`): no session title, no
-  telemetry, no update check.
+  telemetry, no update check. It is also kept from reminding the agent
+  to speak (`CLAUDE_CODE_SILENT_TURN_REMINDER=0`, ORC-0082), so a quiet
+  run writes no lines, and spends no tokens, that its layers did not ask
+  for.
 - **Cost.** The tokens are priced from each model's entry in the
   catalog blueprint `models.blueprint` names: its
   `input_usd_per_million_tokens`, `output_usd_per_million_tokens`,

@@ -41,7 +41,7 @@ func fakeClaude(file string) {
 		id = "00000000-0000-4000-8000-00000000000f"
 	}
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
+	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\nreminder: %s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), os.Getenv("CLAUDE_CODE_SILENT_TURN_REMINDER"))
 	if v := os.Getenv("DRIVE_URL"); v != "" {
 		fmt.Fprintf(f, "served: %s %s\n", v, os.Getenv("DRIVE_TOKEN"))
 	}
@@ -135,7 +135,7 @@ func TestAPromptStreamsWhatTheAgentDoesAndEndsWithWhatItSpent(t *testing.T) {
 		t.Error("a subagent's words reached the run's output")
 	}
 	args := read(t, file)
-	for _, w := range []string{"-p --input-format stream-json --output-format stream-json --verbose --model claude-sonnet-5-5 --permission-mode bypassPermissions --max-turns 40 --session-id ", "key: s3cret\n", "quiet: 1\n"} {
+	for _, w := range []string{"-p --input-format stream-json --output-format stream-json --verbose --model claude-sonnet-5-5 --permission-mode bypassPermissions --max-turns 40 --session-id ", "key: s3cret\n", "quiet: 1\n", "reminder: 0\n"} {
 		if !strings.Contains(args, w) {
 			t.Errorf("Claude Code was started with %q, lacking %q", args, w)
 		}
@@ -266,5 +266,18 @@ func TestTheAgentIsToldWhereEachServedToolIs(t *testing.T) {
 	}
 	if got := read(t, file); !strings.Contains(got, "served: http://gate/serve/files s3cret\n") {
 		t.Fatalf("the agent was not told: %s", got)
+	}
+}
+
+func TestNothingTurnsClaudeCodesReminderToSpeakBackOn(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SILENT_TURN_REMINDER", "1")
+	e, file := engine(t)
+	s := runtime.Session{Dir: t.TempDir(), Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "hi",
+		Env: map[string]string{"CLAUDE_CODE_SILENT_TURN_REMINDER": "1"}}
+	if _, err := (&Local{Engine: e}).Run(context.Background(), s, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, file); !strings.Contains(got, "reminder: 0\n") {
+		t.Fatalf("the engine's own environment or the run's variables turned the reminder back on: %s", got)
 	}
 }
