@@ -220,8 +220,13 @@ func (d *Desk) showJobTurn(ctx context.Context, h *hosted, outcome string, costU
 		d.log.Warn("a job conversation's run not shown in the catalog: its counts were not read", "conversation", h.id, "error", err)
 		return
 	}
+	// The run is for a personal job's person, or for who turned a workspace job on.
+	who := job.Person
+	if who == "" {
+		who = job.By
+	}
 	now := d.now()
-	run := hub.Run{ID: "conversation-" + h.id, Template: t.Name, Version: t.Version, State: state, Person: job.By, Model: h.model,
+	run := hub.Run{ID: "conversation-" + h.id, Template: t.Name, Version: t.Version, State: state, Person: who, Model: h.model,
 		Workspace: job.Workspace, Install: job.Install, JobPerson: job.Person, RunID: job.Run,
 		RequestedAt: now, UpdatedAt: now, EndedAt: now, Spend: hub.Spend{TotalUSD: costUSD, AgentRuns: 1}, SandboxRun: sandboxRun, Meter: meter, ObservedAt: now}
 	if err := d.hub.PutRun(ctx, run); err != nil {
