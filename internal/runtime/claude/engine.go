@@ -136,9 +136,16 @@ func (e *Engine) args(r Request, id string, resume bool, keyless bool) []string 
 // not make would only cost it.
 const quiet = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
 
-// env is the run's environment: the engine's own, kept quiet, with the
-// session's secret as its key to the gate where the request carries one,
-// and the variables the request gives the agent.
+// unprompted keeps Claude Code's own words out of a run. Left on, Claude
+// Code tells the agent to say what it is doing after a few quiet steps.
+// When an agent speaks is said by the layers its session loads (ORC-0080
+// point 7), and a run has nobody watching it type, so every run Graft
+// starts has that reminder off (ORC-0082).
+const unprompted = "CLAUDE_CODE_SILENT_TURN_REMINDER=0"
+
+// env is the run's environment: the engine's own, kept quiet and
+// unprompted, with the session's secret as its key to the gate where the
+// request carries one, and the variables the request gives the agent.
 // It says whether Claude Code holds no key at all.
 func env(r Request) ([]string, bool) {
 	out := make([]string, 0, len(os.Environ())+2)
@@ -165,7 +172,7 @@ func env(r Request) ([]string, bool) {
 	for _, name := range names {
 		out = append(out, name+"="+r.Env[name])
 	}
-	return append(out, quiet), keyless
+	return append(out, quiet, unprompted), keyless
 }
 
 // ErrBusy is a prompt to a session that runs one already.

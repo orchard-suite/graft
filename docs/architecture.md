@@ -220,9 +220,14 @@ session's first prompt names its id (`--session-id`, a UUID the engine
 makes and keeps by the key beside its socket), and each later one resumes
 it (`--resume`). The environment carries the session's secret as
 `ANTHROPIC_AUTH_TOKEN`, or, where there is none, an `apiKeyHelper` that
-prints a key that is no credential, so Claude Code needs no login; and
+prints a key that is no credential, so Claude Code needs no login;
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, so it calls the model for the
-run alone. `Stop` and the time limit end the whole group.
+run alone; and `CLAUDE_CODE_SILENT_TURN_REMINDER=0`, so Claude Code adds
+no words of its own to a run: left on, it tells the agent to say what it
+is doing after a few quiet steps, and when an agent speaks is said by
+the layers its session loads (ORC-0082). Nothing a template, an image,
+or the engine's own environment sets turns either back. `Stop` and the
+time limit end the whole group.
 
 ## Three ports
 
