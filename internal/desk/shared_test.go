@@ -315,7 +315,7 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 	tool.Authority, tool.Paths, tool.Serve = program.AsHub, []string{"/items"}, &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
 	fx.d.doors = map[string]vantage.Door{"brief-writer": vantage.NewAgent("http://hub.example.com", "agent-token")}
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2,
-		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ana@example.com"}})
+		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ben@example.com"}})
 	fx.vantage.PutInstall(vantage.Install{ID: "ins-1", Template: "brief-writer", Workspace: "shop", Mode: vantage.ModePersonal, On: true}, map[string]bool{"ana@example.com": true})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
@@ -346,7 +346,8 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 		}
 		fx.hub.mu.Unlock()
 		if got != nil {
-			if got.Install != "ins-1" || got.RunID != "run-1" || got.JobPerson != "ana@example.com" || got.State != store.StateDone || got.Spend.AgentRuns != 1 {
+			// A personal job's run is for its person, never for who turned the job on for them.
+			if got.Install != "ins-1" || got.RunID != "run-1" || got.JobPerson != "ana@example.com" || got.Person != "ana@example.com" || got.State != store.StateDone || got.Spend.AgentRuns != 1 {
 				t.Fatalf("the turn's catalog entry is not the job's run: %+v", got)
 			}
 			// A job never waits on a person: its sandbox rests soon after its turn, not after a chat's idle.
