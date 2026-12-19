@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.4.0](https://github.com/orchard-suite/graft/compare/v21.3.0...v21.4.0) (2026-12-19)
+
+### Features
+
+* **graft:** keep claude code's reminder off ([92db1a8](https://github.com/orchard-suite/graft/commit/92db1a8226fc3f889120cc63bb47133e9a5fb0bf))
+
 ## [21.3.0](https://github.com/orchard-suite/graft/compare/v21.2.9...v21.3.0) (2026-12-19)
 
 ### Features
