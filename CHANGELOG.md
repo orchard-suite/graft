@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.3.0](https://github.com/orchard-suite/graft/compare/v21.2.9...v21.3.0) (2026-12-19)
+
+### Features
+
+* **graft:** read only the hub's stack when it hands one ([15bb96e](https://github.com/orchard-suite/graft/commit/15bb96e0fba14edc93c0240579c4b62081a88840))
+
 ## [21.2.9](https://github.com/orchard-suite/graft/compare/v21.2.8...v21.2.9) (2026-12-19)
 
 ### Bug Fixes
