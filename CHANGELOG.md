@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.2.9](https://github.com/orchard-suite/graft/compare/v21.2.8...v21.2.9) (2026-12-19)
+
+### Bug Fixes
+
+* **graft:** credit a personal job's run to its person ([929aaaa](https://github.com/orchard-suite/graft/commit/929aaaa0050d2ac7382a55e4b01b271414cd0498))
+
 ## [21.2.8](https://github.com/orchard-suite/graft/compare/v21.2.7...v21.2.8) (2026-12-18)
 
 ### Bug Fixes
