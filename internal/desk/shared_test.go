@@ -278,7 +278,7 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	boxes.mu.Lock()
 	st := boxes.runners[len(boxes.runners)-1]
 	boxes.mu.Unlock()
-	if st.Model != "opus" || strings.Index(st.Instructions, "Write briefs") < 0 || strings.Index(st.Instructions, "Call me Ana.") < strings.Index(st.Instructions, "Write briefs") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token {
+	if st.Model != "opus" || strings.Index(st.Instructions, "Write briefs") < 0 || strings.Index(st.Instructions, "Call me Ana.") < strings.Index(st.Instructions, "Write briefs") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token || !st.Handed {
 		t.Fatalf("the runner was not started as the template's agent: %+v", st)
 	}
 	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "nope", "GET", "/", ""); !errors.Is(err, ErrNotServed) {

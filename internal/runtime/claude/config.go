@@ -60,3 +60,20 @@ func carryConfig(own, conv string) error {
 	}
 	return nil
 }
+
+// clearInstructions takes away the instruction files in conv that the
+// image's own folder did not carry there: a conversation the hub hands its
+// stack reads its instructions from the hub alone, so what an agent wrote
+// into one is gone by the next start.
+func clearInstructions(own, conv string) error {
+	for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+		at := filepath.Join(conv, name)
+		if link, err := os.Readlink(at); err == nil && own != "" && link == filepath.Join(own, name) {
+			continue
+		}
+		if err := os.Remove(at); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}

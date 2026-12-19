@@ -445,6 +445,10 @@ func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
 	if i < 0 || !strings.Contains(args[i+1], "Talk plainly.") || strings.Index(args[i+1], "Talk plainly.") > strings.Index(args[i+1], "Write briefs.") {
 		t.Fatalf("Claude Code was not given the person's instructions before the template's: %q", args)
 	}
+	handed := (&ClaudeCode{Env: []string{"HOME=" + home}, System: "The hub's stack.", Handed: true}).args(Start{ID: "s3"})
+	if j := slices.Index(handed, "--append-system-prompt"); j < 0 || strings.Contains(handed[j+1], "Talk plainly.") || !strings.Contains(handed[j+1], "The hub's stack.") {
+		t.Fatalf("a session the hub handed its stack read an instruction file too: %q", handed)
+	}
 	bare := (&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}}).args(Start{ID: "s2"})
 	if slices.Contains(bare, "--append-system-prompt") {
 		t.Fatalf("a person with no instructions file was given some: %q", bare)
