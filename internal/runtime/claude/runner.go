@@ -65,6 +65,12 @@ type RunnerStart struct {
 	// Attach only attaches to the key's runner, and starts none: the rest
 	// of the start was the first caller's.
 	Attach bool `json:"attach,omitempty"`
+	// Handed says the hub handed the conversation its person's whole
+	// stack, in Instructions: no instruction file in the session's home
+	// or Claude Code's folder counts, so none is read, a stray one is
+	// taken away at each start, and the Vantage plugin's hook refuses an
+	// agent's write to one (VANTAGE_STACK_HANDED).
+	Handed bool `json:"handed,omitempty"`
 }
 
 // MCPServer is one HTTP MCP server a conversation's Claude Code reaches.
@@ -111,12 +117,20 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		if err := carryConfig(ownConfig(), conv); err != nil {
 			return ErrLaunch("the image's Claude Code configuration did not carry into the conversation: " + err.Error())
 		}
+		if s.Handed {
+			if err := clearInstructions(ownConfig(), conv); err != nil {
+				return ErrLaunch("the conversation's own instruction files could not be cleared: " + err.Error())
+			}
+		}
 		vars = append(vars, "CLAUDE_CONFIG_DIR="+conv)
 		if s.Holds != nil {
 			if settings, err = holdTo(ownConfig(), conv, *s.Holds); err != nil {
 				return ErrLaunch("the conversation could not be held to its person's packs: " + err.Error())
 			}
 		}
+	}
+	if s.Handed {
+		vars = append(vars, "VANTAGE_STACK_HANDED=1")
 	}
 	if s.Signer != nil {
 		sock, stop, err := ServeSigner(filepath.Join(kept, "agent"), s.Token, s.Signer)
@@ -130,7 +144,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed},
 	}
 	return h.Serve(in, out)
 }

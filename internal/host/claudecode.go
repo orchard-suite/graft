@@ -40,6 +40,9 @@ type ClaudeCode struct {
 	// Settings are Claude Code settings every session takes over its own,
 	// as --settings JSON; empty takes none.
 	Settings string
+	// Handed says System holds the person's whole stack from the hub, so
+	// their own instructions are read from no file here.
+	Handed bool
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
@@ -50,8 +53,12 @@ func (a *ClaudeCode) Questions() {}
 // ownInstructions are the person's own instructions, in AGENTS.md under
 // Claude Code's folder in their home, which Claude Code does not read
 // itself: their own conversations on the machine carry it (ORC-0074), so
-// every session here does too. Empty where there is none.
+// every session here does too. Empty where there is none, and where the
+// hub handed the session the person's whole stack, which holds them.
 func (a *ClaudeCode) ownInstructions() string {
+	if a.Handed {
+		return ""
+	}
 	home := ""
 	for _, kv := range a.Env {
 		if v, ok := strings.CutPrefix(kv, "HOME="); ok {

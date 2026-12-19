@@ -73,6 +73,7 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	}
 	if stack = strings.TrimSpace(stack); stack != "" {
 		s.Instructions += stack + "\n\n"
+		s.Handed = true
 	}
 	// Every conversation's git reaches the forge through the gate, which
 	// lends it to one whose template changes repositories and tells any
