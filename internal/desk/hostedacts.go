@@ -1,6 +1,8 @@
 package desk
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -177,6 +179,11 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	if err != nil {
 		return nil, err
 	}
+	if tool.MCP && !answer.Error {
+		// An MCP server answers a failed tool with a 200 too: the card
+		// says what the tool said, and that it failed when it did.
+		answer = toolAnswer(answer)
+	}
 	if answer.Error {
 		return done(&ToolResult{State: "failed", Text: answer.Text}, annals.Failed, "the product answered with a failure")
 	}
@@ -196,6 +203,58 @@ func (d *Desk) CancelHeld(ctx context.Context, conversation, act, person string)
 		Items:  []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + a.Tool}},
 		Labels: map[string]string{"tool": a.Tool, "template": t.Key(), "conversation": conversation, "served": "true"}})
 	return nil
+}
+
+// toolAnswer reads an MCP server's answer to one tools/call, as JSON or
+// as the data of an event stream: the tool's text, and whether it failed.
+// An answer it cannot read failed, since nobody can say it went.
+func toolAnswer(a ServedAnswer) ServedAnswer {
+	type message struct {
+		Result *struct {
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	messages := [][]byte{a.raw}
+	if strings.HasPrefix(a.kind, "text/event-stream") {
+		messages = nil
+		sc := bufio.NewScanner(bytes.NewReader(a.raw))
+		sc.Buffer(make([]byte, 0, 64<<10), maxAnswer)
+		for sc.Scan() {
+			if data, ok := strings.CutPrefix(sc.Text(), "data:"); ok {
+				messages = append(messages, []byte(strings.TrimSpace(data)))
+			}
+		}
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		var m message
+		if json.Unmarshal(messages[i], &m) != nil {
+			continue
+		}
+		if m.Error != nil {
+			return ServedAnswer{Text: "The server refused the call: " + m.Error.Message, Error: true}
+		}
+		if m.Result == nil {
+			continue
+		}
+		var text []string
+		for _, c := range m.Result.Content {
+			if c.Type == "text" && c.Text != "" {
+				text = append(text, c.Text)
+			}
+		}
+		if len(text) == 0 {
+			text = []string{"The tool answered with no text."}
+		}
+		return ServedAnswer{Text: strings.Join(text, "\n"), Error: m.Result.IsError}
+	}
+	return ServedAnswer{Text: "The server answered in a shape Graft does not read, so it may or may not have gone. Check before you send it again.\n" + a.Text, Error: true}
 }
 
 // plain is inputs as JSON reads them back, so the act's shape is the
