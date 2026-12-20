@@ -592,13 +592,16 @@ Toolshed with no answer gives the person's last one; with none, the
 session holds its template alone and none of the image's plugins or
 skills. A job's run loads no packs.
 
-A person's own conversation also takes two things the hub hands it as
+A person's own conversation also takes three things the hub hands it as
 it reads the conversation back (ORC-0080). Its model: the hub orders an
 admin's lock, the conversation's pick, and the person's default, and
-names the winner; with none named it runs on its template's model. And
-the person's stack of instructions (estate, domains, program, person),
-which follows the template's own instructions, so a lower layer never
-undoes the template. Each start logs `session equipped` and sends
+names the winner; with none named it runs on its template's model. What
+the hub's chat that draws its words is (how a turn folds, how keys and
+sources show, and the cards under an answer), with its role in the
+person's conversation for the day, which follows the template's own
+instructions. And the person's stack of instructions (estate, domains,
+program, person), which follows both, so a lower layer never undoes the
+template. Each start logs `session equipped` and sends
 Annals `conversation.equipped`, with the packs, the shed's digest, the
 stack's version, and each layer's name and version.
 
