@@ -79,6 +79,8 @@ type hosted struct {
 	// holds keeps its Claude Code to the plugins and skills its person's
 	// packs hold, nil where none were read.
 	holds *claude.Holds
+	// chat is what the hub's chat that draws its words is, as the hub gave it.
+	chat string
 	// stack is its person's stack of instructions as the hub gave it.
 	stack string
 	// job is the install's run it is, nil for a person's own conversation:
@@ -278,7 +280,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	d.mu.Lock()
 	job := h.job != nil
 	d.mu.Unlock()
-	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.stack, h.holds, job), HashSecret(secret), &session{id: h.id}, up)
+	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.chat, h.stack, h.holds, job), HashSecret(secret), &session{id: h.id}, up)
 }
 
 // hostRunner runs a conversation's runner in its sandbox from start, its
@@ -432,7 +434,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box, h.person, h.template, h.model, h.job, h.holds, h.stack = box, got.Person, t, model, jobOf(got), holds, stack
+	h.box, h.person, h.template, h.model, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, jobOf(got), holds, got.Chat, stack
 	d.mu.Unlock()
 	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil

@@ -38,6 +38,10 @@ type Shared struct {
 	// Model is the model a person's own conversation runs on, as the hub
 	// orders it (ORC-0080 point 6); empty is its template's own.
 	Model string `json:"model,omitempty"`
+	// Chat is what the hub's chat that draws the conversation's words is,
+	// and its role there, for its agent to hear after its template's words
+	// (ORC-0080 point 7); empty for a job, which no chat draws.
+	Chat string `json:"chat,omitempty"`
 	// Stack is its person's stack of instructions as its session opens
 	// (ORC-0080 point 7), nil for a job.
 	Stack *SharedStack `json:"stack,omitempty"`

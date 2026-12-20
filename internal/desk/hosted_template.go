@@ -52,10 +52,11 @@ const jobRest = time.Minute
 // runnerStart is what a shared conversation's runner starts with: its
 // person, its folder and state, its secret, its model, and its template's
 // instructions and served tools, after what its agent must hear of its
-// last sandbox and before its person's stack (ORC-0080 point 7), held to
+// last sandbox, then what the hub's chat that draws its words is, then
+// its person's stack (ORC-0080 point 7), held to
 // the plugins and skills its person's packs hold where they were read. A
 // job's rests after jobRest, a chat's after SandboxIdle.
-func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
+func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
 	idle := d.cfg.SandboxIdle
 	if job {
 		idle = min(idle, jobRest)
@@ -70,6 +71,9 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 			signing, s.Signer = d.lentSigning()
 			signing = append(signing, [2]string{"user.name", d.prog.Committer.Name}, [2]string{"user.email", d.prog.Committer.Email})
 		}
+	}
+	if chat = strings.TrimSpace(chat); chat != "" && !job {
+		s.Instructions += chat + "\n\n"
 	}
 	if stack = strings.TrimSpace(stack); stack != "" {
 		s.Instructions += stack + "\n\n"
