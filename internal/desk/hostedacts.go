@@ -179,7 +179,7 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	if err != nil {
 		return nil, err
 	}
-	if tool.MCP && !answer.Error {
+	if toolsCall(tool, inputs) && !answer.Error {
 		// An MCP server answers a failed tool with a 200 too: the card
 		// says what the tool said, and that it failed when it did.
 		answer = toolAnswer(answer)
@@ -203,6 +203,13 @@ func (d *Desk) CancelHeld(ctx context.Context, conversation, act, person string)
 		Items:  []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + a.Tool}},
 		Labels: map[string]string{"tool": a.Tool, "template": t.Key(), "conversation": conversation, "served": "true"}})
 	return nil
+}
+
+// toolsCall says an act is a tools/call to an MCP server: through a tool
+// that is one, or as the JSON-RPC body an agent sent another tool's call.
+func toolsCall(tool *program.TemplateTool, inputs map[string]any) bool {
+	body, _ := inputs["body"].(map[string]any)
+	return tool.MCP || body["method"] == "tools/call"
 }
 
 // toolAnswer reads an MCP server's answer to one tools/call, as JSON or

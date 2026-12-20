@@ -246,6 +246,9 @@ func TestASentActReadsAsWhatItsMCPToolSaid(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"bad chat_id"}}`, "application/json", "The server refused the call: bad chat_id", true},
 		{`<html>sign in</html>`, "text/html", "", true},
 	} {
+		if !toolsCall(&program.TemplateTool{}, map[string]any{"body": map[string]any{"jsonrpc": "2.0", "method": "tools/call"}}) {
+			t.Fatal("a tools/call an agent sent through a tool that is no MCP server is not read as one")
+		}
 		got := toolAnswer(ServedAnswer{Text: "200 OK\n" + c.raw, raw: []byte(c.raw), kind: c.kind})
 		if got.Error != c.failed || (c.text != "" && got.Text != c.text) {
 			t.Errorf("%s read as %+v", c.raw, got)
