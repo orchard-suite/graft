@@ -71,6 +71,11 @@ type RunnerStart struct {
 	// taken away at each start, and the Vantage plugin's hook refuses an
 	// agent's write to one (VANTAGE_STACK_HANDED).
 	Handed bool `json:"handed,omitempty"`
+	// Drawn says the hub's chat draws the conversation's words, and
+	// titles every key they name itself, so the Vantage plugin's Stop
+	// hook that sends a reply back for its keys' titles passes
+	// (VANTAGE_CHAT_DRAWN): its line would only repeat the answer.
+	Drawn bool `json:"drawn,omitempty"`
 }
 
 // MCPServer is one HTTP MCP server a conversation's Claude Code reaches.
@@ -131,6 +136,9 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 	}
 	if s.Handed {
 		vars = append(vars, "VANTAGE_STACK_HANDED=1")
+	}
+	if s.Drawn {
+		vars = append(vars, "VANTAGE_CHAT_DRAWN=1")
 	}
 	if s.Signer != nil {
 		sock, stop, err := ServeSigner(filepath.Join(kept, "agent"), s.Token, s.Signer)

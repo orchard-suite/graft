@@ -74,6 +74,7 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	}
 	if chat = strings.TrimSpace(chat); chat != "" && !job {
 		s.Instructions += chat + "\n\n"
+		s.Drawn = true
 	}
 	if stack = strings.TrimSpace(stack); stack != "" {
 		s.Instructions += stack + "\n\n"
