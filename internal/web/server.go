@@ -53,6 +53,12 @@ type Desk interface {
 	EndLive(ctx context.Context, session string) (bool, error)
 	SendLiveAct(ctx context.Context, session, act string) error
 	CancelLiveAct(ctx context.Context, session, act string) error
+	// ActWaits, HoldServed, SendHeld, and CancelHeld hold a conversation's
+	// served act for its person's Send on the hub's card (GRF-2014).
+	ActWaits(ctx context.Context, session, tool, method string) bool
+	HoldServed(ctx context.Context, session, tool string, inputs map[string]any) (string, error)
+	SendHeld(ctx context.Context, conversation, act, person string, inputs map[string]any) (*desk.ToolResult, error)
+	CancelHeld(ctx context.Context, conversation, act, person string) error
 	LiveBySecret(ctx context.Context, secret string) (*store.LiveSession, error)
 	LiveTools(ls *store.LiveSession) desk.ToolList
 	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)

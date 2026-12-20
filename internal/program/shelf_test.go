@@ -61,3 +61,21 @@ func TestAPackNeverEquipsATemplateBeyondItsOwnRisksOrWithoutIdentity(t *testing.
 		t.Fatalf("equipped %v, template %v, off %v", got.Tools, acts.Tools, off)
 	}
 }
+
+// A pack's tool that sends out, on a template that reads strangers and
+// private data, waits for the person's Send in a conversation, and a job
+// has nobody to send it (GRF-2014).
+func TestAPacksSendingToolWaitsInAConversationAndIsLeftOffAJob(t *testing.T) {
+	p := shelfProgram(t)
+	p.Shelf[0].SendsOut = true
+	risky := Risks{Acts: true, Strangers: true, Private: true}
+	chat := &Template{Name: "chat", Identity: "agent-1", Risks: risky}
+	got, off := p.Equipped(chat, []Held{{"catalog", "write"}})
+	if len(got.Tools) != 1 || !got.ActWaits(&got.Tools[0]) || len(off) != 0 || len(chat.WaitsFor) != 0 {
+		t.Fatalf("a conversation: tools %v, waits %v, off %v", got.Tools, got.WaitsFor, off)
+	}
+	job := &Template{Name: "sort", Identity: "agent-1", Runs: RunsPersonal, Risks: risky}
+	if got, off := p.Equipped(job, []Held{{"catalog", "write"}}); len(got.Tools) != 0 || len(off) != 1 {
+		t.Fatalf("a job took a sending tool: %v %v", got.Tools, off)
+	}
+}

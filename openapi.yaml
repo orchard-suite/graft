@@ -318,6 +318,51 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/conversations/{conversation}/acts/{act}/send:
+    post:
+      operationId: heldSend
+      tags: [events]
+      security: [{ hubToken: [] }]
+      summary: The person clicked Send on a conversation's act that waits (GRF-2014)
+      description: |
+        A served tool's act in a conversation on the shared host waited for
+        its person's Send on the hub's card. The hub hands back the person
+        and the act's inputs, as Graft gave them; Graft checks they are the
+        act it holds, lends the call its tool's authority from the person's
+        packs again, makes it once, and forgets the act.
+      parameters:
+        - { name: conversation, in: path, required: true, schema: { type: string } }
+        - { name: act, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [person, inputs]
+              properties:
+                person: { type: string }
+                inputs: { type: object, description: "The call: method, path, query, and body." }
+      responses:
+        "200": { description: What the call came to., content: { application/json: { schema: { $ref: "#/components/schemas/ToolResult" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/conversations/{conversation}/acts/{act}:
+    delete:
+      operationId: heldCancel
+      tags: [events]
+      security: [{ hubToken: [] }]
+      summary: The person clicked Cancel on a conversation's act that waits
+      parameters:
+        - { name: conversation, in: path, required: true, schema: { type: string } }
+        - { name: act, in: path, required: true, schema: { type: string } }
+        - { name: person, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The act is forgotten., content: { application/json: { schema: { $ref: "#/components/schemas/LiveAct" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -389,6 +434,12 @@ components:
       properties:
         act: { type: string }
         state: { type: string, enum: [sent, cancelled] }
+    ToolResult:
+      type: object
+      required: [state, text]
+      properties:
+        state: { type: string, enum: [succeeded, failed, refused] }
+        text: { type: string, description: What the product answered, cut to what an agent reads. }
     Floor:
       type: object
       required: [program, days, since, totalUsd, prompts, lines, hours, live]

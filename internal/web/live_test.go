@@ -214,3 +214,18 @@ func TestASecretThatServesNothingIsRefusedAtTheHandle(t *testing.T) {
 		t.Fatalf("a secret that serves nothing: %d %v", code, refused)
 	}
 }
+
+// The web fake holds no served act: the desk's tests prove the hold.
+func (f *fakeDesk) ActWaits(context.Context, string, string, string) bool { return false }
+
+func (f *fakeDesk) HoldServed(context.Context, string, string, map[string]any) (string, error) {
+	return "", desk.ErrNoHandle
+}
+
+func (f *fakeDesk) SendHeld(context.Context, string, string, string, map[string]any) (*desk.ToolResult, error) {
+	return nil, desk.ErrLiveRefused("no such act waits for this person")
+}
+
+func (f *fakeDesk) CancelHeld(context.Context, string, string, string) error {
+	return desk.ErrLiveRefused("no such act waits for this person")
+}

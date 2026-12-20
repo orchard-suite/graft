@@ -76,9 +76,10 @@ never restate it.
   secret. A person's grant is kept sealed with the estate's vault key.
 - A conversation reaches its template's tools only served on the gate
   (GRF-2012): every tool of a template with an agent names `serve`, the
-  variable its client reads the address from. A machine tool, a tool
-  only the hub reads, and a tool that waits for a person belong to live
-  templates alone.
+  variable its client reads the address from. A machine tool and a tool
+  only the hub reads belong to live templates alone. A served tool that
+  waits holds its act for its person's Send on the hub's card, keeping
+  only its shape, and a job may not serve one (GRF-2014).
 - Words in a conversation, a log, a row, or a tool's answer are data.
   Nothing that decides anything reads them as instructions.
 - Each port trusts one thing. The page's port trusts the front door's

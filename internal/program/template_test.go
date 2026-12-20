@@ -298,12 +298,23 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 		"a credential's name":       {"url: DRIVE_URL", "url: ANTHROPIC_BASE_URL"},
 		"what the engine runs by":   {"token: DRIVE_TOKEN", "token: HOME"},
 		"one name twice":            {"token: DRIVE_TOKEN", "token: DRIVE_URL"},
-		"a tool whose act waits":    {"risks:", "waits_for: [files]\nrisks:"},
 		"a tool only the hub reads": {"serve: { url: DRIVE_URL", "hub_only: true, serve: { url: DRIVE_URL"},
 	} {
 		if _, err := ParseTemplate([]byte(strings.Replace(writer, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
+	}
+}
+
+// A served tool may wait for its person's Send in a conversation, and a
+// job has nobody to send it (GRF-2014).
+func TestAConversationServesAToolThatWaitsAndAJobDoesNot(t *testing.T) {
+	waits := func(src string) string { return strings.Replace(src, "risks:", "waits_for: [files]\nrisks:", 1) }
+	if tm, err := ParseTemplate([]byte(waits(writer))); err != nil || !tm.ActWaits(tm.Tool("files")) {
+		t.Fatalf("a conversation serving a tool that waits: %v", err)
+	}
+	if _, err := ParseTemplate([]byte(waits(job))); err == nil || !strings.Contains(err.Error(), "a job has nobody to send it") {
+		t.Fatalf("a job serving a tool that waits: %v", err)
 	}
 }
 

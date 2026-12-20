@@ -37,12 +37,73 @@ func (s *Server) served() http.Handler {
 		if rpc, ok := rpcCall(r); ok {
 			ctx = desk.WithRPC(ctx, rpc)
 		}
+		if s.desk.ActWaits(ctx, session, id, r.Method) {
+			s.hold(w, r.WithContext(ctx), session, id, at)
+			return
+		}
 		lent, err := s.desk.Lend(ctx, session, id, r.Method, at, r.URL.RawQuery)
 		if !s.lent(w, r, err) {
 			return
 		}
 		s.pass(w, r, lent, id)
 	})
+}
+
+// hold holds a served act for its person's Send (GRF-2014) and answers the
+// client that it waits: an MCP client as its server would answer the
+// tools/call, any other with 202 and the words its agent reads.
+func (s *Server) hold(w http.ResponseWriter, r *http.Request, session, id, at string) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, rpcPeek+1))
+	if err != nil || len(raw) > rpcPeek {
+		writeError(w, http.StatusRequestEntityTooLarge, "an act that waits is shown to its person whole, so its body is at most 1 MB")
+		return
+	}
+	inputs := map[string]any{"method": r.Method, "path": at}
+	if r.URL.RawQuery != "" {
+		inputs["query"] = r.URL.RawQuery
+	}
+	tool, err := s.desk.ServedTool(session, id)
+	if !s.lent(w, r, err) {
+		return
+	}
+	var rpcID json.RawMessage
+	if tool.MCP {
+		var one struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal(raw, &one) != nil {
+			writeError(w, http.StatusBadRequest, "an act that waits is one JSON-RPC tools/call, never a batch")
+			return
+		}
+		rpcID = one.ID
+	}
+	if len(raw) > 0 {
+		var body any
+		if json.Unmarshal(raw, &body) != nil {
+			writeError(w, http.StatusBadRequest, "an act that waits is shown to its person, so its body is JSON")
+			return
+		}
+		inputs["body"] = body
+	}
+	text, err := s.desk.HoldServed(r.Context(), session, id, inputs)
+	var refused *desk.Refusal
+	failed := errors.As(err, &refused)
+	if failed {
+		text = refused.Why
+	} else if !s.lent(w, r, err) {
+		return
+	}
+	if !tool.MCP {
+		if failed {
+			writeError(w, refused.Status, text)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]string{"state": "waiting", "text": text})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": rpcID, "result": map[string]any{
+		"content": []map[string]string{{"type": "text", "text": text}}, "isError": failed,
+	}})
 }
 
 // rpcPeek bounds how much of a body the gate reads to find its JSON-RPC
