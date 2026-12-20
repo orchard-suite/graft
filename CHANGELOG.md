@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.6.0](https://github.com/orchard-suite/graft/compare/v21.5.0...v21.6.0) (2026-12-20)
+
+### Features
+
+* **graft:** a chat's served act waits for its Send ([73a90ce](https://github.com/orchard-suite/graft/commit/73a90ce127f78ada3733334805982470d01e1d34))
+
 ## [21.5.0](https://github.com/orchard-suite/graft/compare/v21.4.0...v21.5.0) (2026-12-20)
 
 ### Features
