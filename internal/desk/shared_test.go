@@ -278,7 +278,7 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	boxes.mu.Lock()
 	st := boxes.runners[len(boxes.runners)-1]
 	boxes.mu.Unlock()
-	if st.Model != "opus" || strings.Index(st.Instructions, "Write briefs") < 0 || strings.Index(st.Instructions, "Call me Ana.") < strings.Index(st.Instructions, "Write briefs") || !between(st.Instructions, "Write briefs", "How the chat shows your words.", "Call me Ana.") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token || !st.Handed {
+	if st.Model != "opus" || strings.Index(st.Instructions, "Write briefs") < 0 || strings.Index(st.Instructions, "Call me Ana.") < strings.Index(st.Instructions, "Write briefs") || !between(st.Instructions, "Write briefs", "How the chat shows your words.", "Call me Ana.") || st.Env["LOOKUP_URL"] != ServedURL(fx.d.cfg.HandleURL, "lookup") || st.Env["LOOKUP_TOKEN"] != st.Token || !st.Handed || !st.Drawn {
 		t.Fatalf("the runner was not started as the template's agent: %+v", st)
 	}
 	if _, err := fx.d.Lend(ctx, hostedSession+"conv-t", "nope", "GET", "/", ""); !errors.Is(err, ErrNotServed) {
@@ -314,7 +314,7 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 	tool := tmpl.Tool("lookup")
 	tool.Authority, tool.Paths, tool.Serve = program.AsHub, []string{"/items"}, &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
 	fx.d.doors = map[string]vantage.Door{"brief-writer": vantage.NewAgent("http://hub.example.com", "agent-token")}
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2,
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2, Chat: "How the chat shows your words.",
 		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ben@example.com"}})
 	fx.vantage.PutInstall(vantage.Install{ID: "ins-1", Template: "brief-writer", Workspace: "shop", Mode: vantage.ModePersonal, On: true}, map[string]bool{"ana@example.com": true})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -352,10 +352,14 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 			}
 			// A job never waits on a person: its sandbox rests soon after its turn, not after a chat's idle.
 			boxes.mu.Lock()
-			idle := boxes.runners[len(boxes.runners)-1].IdleSeconds
+			idle, drawn := boxes.runners[len(boxes.runners)-1].IdleSeconds, boxes.runners[len(boxes.runners)-1].Drawn
 			boxes.mu.Unlock()
 			if idle != int(jobRest/time.Second) || fx.d.cfg.SandboxIdle <= jobRest {
 				t.Fatalf("a job's sandbox rests after %ds with a chat's idle of %s; want %s", idle, fx.d.cfg.SandboxIdle, jobRest)
+			}
+			// No chat draws a job's words, so the plugin's hooks hold its replies as they hold a laptop's.
+			if drawn {
+				t.Fatal("a job was started as a conversation the hub's chat draws")
 			}
 			return
 		}

@@ -601,7 +601,9 @@ names the winner; with none named it runs on its template's model. What
 the hub's chat that draws its words is (how a turn folds, how keys and
 sources show, and the cards under an answer), with its role in the
 person's conversation for the day, which follows the template's own
-instructions. And the person's stack of instructions (estate, domains,
+instructions; its session also runs with `VANTAGE_CHAT_DRAWN=1`, so the
+Vantage plugin's Stop hook never sends a reply back for titles the chat
+draws itself. And the person's stack of instructions (estate, domains,
 program, person), which follows both, so a lower layer never undoes the
 template. Each start logs `session equipped` and sends
 Annals `conversation.equipped`, with the packs, the shed's digest, the
