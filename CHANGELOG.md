@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.6.1](https://github.com/orchard-suite/graft/compare/v21.6.0...v21.6.1) (2026-12-20)
+
+### Bug Fixes
+
+* **graft:** a held act a lend fails waits on ([f46fd33](https://github.com/orchard-suite/graft/commit/f46fd33ed03b9032fb49c936c182f90d70ce081f))
+
 ## [21.6.0](https://github.com/orchard-suite/graft/compare/v21.5.0...v21.6.0) (2026-12-20)
 
 ### Features
