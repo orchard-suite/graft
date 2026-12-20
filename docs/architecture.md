@@ -392,7 +392,19 @@ gone.
   may still spend. The gate then lends the template's tools as that job
   holds them: a hub tool as the template's agent for the install, a
   person's tool for a personal job's person. An act that waits for a
-  person is refused. Each turn that ends is the run's entry in the
+  person is refused: a job has nobody to send it.
+- **A served act that waits** (GRF-2014, `desk/hostedacts.go`). In a
+  person's own conversation, `ActWaits` says a served call is an act of
+  a tool in the template's `waits_for` (with the person's packs added): a
+  `tools/call` to an MCP product, or a call past a read to any other.
+  `HoldServed` keeps its shape in `live_acts` and posts the inputs to the
+  hub (`POST /sprout/shared/{id}/acts`), which shows the card; a hub that
+  refuses it drops the act. The agent's client gets the held words: a
+  JSON-RPC result for an MCP client, 202 for any other. The hub's Send
+  is `POST /v1/conversations/{conversation}/acts/{act}/send` with the
+  person and the inputs: `SendHeld` checks the shape, equips the person's
+  packs again, drops the act, lends the call, and answers what it came
+  to. Cancel is the same address with `DELETE`. Each turn that ends is the run's entry in the
   catalog, with its install, run, and cost, where the hub meters the
   install; a turn the sandbox cut short is a failed one.
 - **The runner inside.** The image is the estate's own, never a

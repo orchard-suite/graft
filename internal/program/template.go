@@ -645,10 +645,10 @@ func (t *Template) checkTools() error {
 }
 
 // sendOutFix is what a template that may not send out does about a tool
-// that does: a live template holds the send for its person, and an agent's
-// served tool cannot wait.
+// that does: a live template or a conversation holds the send for its
+// person, and a job has nobody to send it.
 func sendOutFix(t *Template) string {
-	if t.Runs == RunsLive {
+	if !t.Job() {
 		return "name it in waits_for, or take it off"
 	}
 	return "take it off"
@@ -672,8 +672,8 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 		return fmt.Errorf("tool %s: serve opens a tool that acts as the person or as the template's agent at the hub; a machine tool is a live template's", tool.ID)
 	case tool.HubOnly:
 		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
-	case slices.Contains(t.WaitsFor, tool.ID):
-		return fmt.Errorf("tool %s: every act of it waits for a person, and a plain client cannot wait; take it out of waits_for, or leave serve off", tool.ID)
+	case slices.Contains(t.WaitsFor, tool.ID) && t.Job():
+		return fmt.Errorf("tool %s: every act of it waits for a person, and a job has nobody to send it (GRF-2014); take it out of waits_for, or leave serve off", tool.ID)
 	}
 	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
 		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)

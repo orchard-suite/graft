@@ -59,6 +59,7 @@ type Vantage interface {
 	Switch(ctx context.Context, template, person string) (vantage.Switch, error)
 	KeepFiles(ctx context.Context, id string, pack io.Reader) error
 	KeptFiles(ctx context.Context, id string) (io.ReadCloser, error)
+	HoldAct(ctx context.Context, id string, h vantage.Held) error
 }
 
 // Workspace is where an agent's clone lives and where every command that

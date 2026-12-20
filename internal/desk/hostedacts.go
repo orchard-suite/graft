@@ -1,0 +1,210 @@
+package desk
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	kit "github.com/orchard-suite/platformkit/v3/annals"
+
+	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+// A served tool that waits holds its act for the person's Send in a
+// conversation on the shared host (GRF-2014). The gate keeps only the
+// act's shape, a hash of its inputs, and hands the inputs to the hub,
+// which shows them on a card. When the person sends it, the hub hands the
+// same inputs back: Graft checks they are the act's shape, lends the call
+// its tool's authority again from the person's packs, makes it once, and
+// forgets the act. Cancel forgets it. A job has nobody to send an act, so
+// a job never holds one: its template may not serve a tool that waits.
+
+// heldText is what the agent reads of an act that waits.
+const heldText = "This act waits for the person: they see a card in the conversation that says what will go, with Send and Cancel. Do not try it another way, and do not call it again. You hear how it went with their next message."
+
+// ActWaits says a served call of the session's tool waits for its person:
+// the tool waits on the session's template, and the call is an act. An
+// MCP server's act is a tools/call; any other tool's is a call that is not
+// a read.
+func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
+	conversation, ok := strings.CutPrefix(session, hostedSession)
+	if !ok {
+		return false
+	}
+	d.mu.Lock()
+	h := d.hosted[conversation]
+	var t *program.Template
+	if h != nil && h.box != nil && !h.over {
+		t = h.template
+	}
+	d.mu.Unlock()
+	if t == nil {
+		return false
+	}
+	tool := t.Tool(id)
+	if tool == nil || tool.Serve == nil || !t.ActWaits(tool) {
+		return false
+	}
+	if tool.MCP {
+		rpc, _ := rpcOf(ctx)
+		return rpc.Method == "tools/call"
+	}
+	return method != http.MethodGet && method != http.MethodHead
+}
+
+// HoldServed holds one served act for the conversation's person: its
+// shape here, its inputs on the hub's card. inputs are the call as the
+// gate would make it: method, path, query, and body. A hub that will not
+// show the card refuses the act, and nothing is held.
+func (d *Desk) HoldServed(ctx context.Context, session, id string, inputs map[string]any) (string, error) {
+	conversation, _ := strings.CutPrefix(session, hostedSession)
+	d.mu.Lock()
+	h := d.hosted[conversation]
+	var t *program.Template
+	var job *store.Job
+	person := ""
+	if h != nil && h.box != nil && !h.over {
+		t, person, job = h.template, h.person, h.job
+	}
+	d.mu.Unlock()
+	if person == "" || t == nil {
+		return "", ErrNoHandle
+	}
+	tool := t.Tool(id)
+	if tool == nil {
+		return "", fmt.Errorf("%w: %s", ErrNotServed, id)
+	}
+	if job != nil {
+		return "", &Refusal{http.StatusForbidden, fmt.Sprintf("%s waits for a person, and a job has nobody to send it (GRF-2014)", id)}
+	}
+	inputs = plain(inputs)
+	shape, _ := shapeOf(t.Name+"."+id, inputs)
+	act, err := d.store.HoldLiveAct(ctx, store.LiveAct{Person: person, Template: t.Name, Tool: id, Shape: shape})
+	if err != nil {
+		return "", err
+	}
+	step := annals.Step{Verb: "conversation.act_held", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
+		Labels: map[string]string{"tool": id, "template": t.Key(), "conversation": conversation, "served": "true"}}
+	err = d.vantage.HoldAct(ctx, conversation, vantage.Held{Act: act.ID, Tool: id, Description: strings.TrimSpace(tool.Description), Inputs: inputs})
+	if err != nil {
+		_ = d.store.DropLiveAct(context.WithoutCancel(ctx), act.ID)
+		var refused *vantage.HeldRefused
+		if errors.As(err, &refused) {
+			step.Outcome, step.Reason = annals.Refused, refused.Why
+			d.annals.PostLive(ctx, session, person, d.liveStep(), step)
+			return "", &Refusal{http.StatusConflict, "The hub shows no card for this act, so it does not go: " + refused.Why}
+		}
+		return "", fmt.Errorf("tell the hub the act waits: %w", err)
+	}
+	step.Outcome, step.Reason = annals.Refused, "the act waits for the person's Send"
+	d.annals.PostLive(ctx, session, person, d.liveStep(), step)
+	return heldText, nil
+}
+
+// heldAct is an act that waits for person, or a refusal that reads the
+// same for an act of another person's and one nobody holds.
+func (d *Desk) heldAct(ctx context.Context, act, person string) (store.LiveAct, *program.Template, error) {
+	a, err := d.store.GetLiveAct(ctx, act)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !strings.EqualFold(a.Person, person)) {
+		return store.LiveAct{}, nil, ErrLiveRefused("no such act waits for this person")
+	}
+	if err != nil {
+		return store.LiveAct{}, nil, err
+	}
+	t := d.prog.Template(a.Template)
+	if t == nil || t.Live() || t.Job() {
+		return store.LiveAct{}, nil, ErrLiveRefused("the act's template no longer runs a conversation here")
+	}
+	return a, t, nil
+}
+
+// SendHeld makes an act its person sent from its card in conversation:
+// inputs must be the act held, and its tool still theirs. It is made
+// once: the act is forgotten before the call goes.
+func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, inputs map[string]any) (*ToolResult, error) {
+	a, t, err := d.heldAct(ctx, act, person)
+	if err != nil {
+		return nil, err
+	}
+	inputs = plain(inputs)
+	if shape, _ := shapeOf(t.Name+"."+a.Tool, inputs); shape != a.Shape {
+		return nil, ErrLiveRefused("these are not the inputs of the act that waits")
+	}
+	session := hostedSession + conversation
+	out, _ := d.equip(ctx, session, a.Person, t, nil)
+	tool := out.Tool(a.Tool)
+	if tool == nil || tool.Serve == nil || !out.ActWaits(tool) {
+		return nil, ErrLiveRefused(fmt.Sprintf("%s is no longer among this person's tools", a.Tool))
+	}
+	if err := d.store.DropLiveAct(ctx, a.ID); err != nil {
+		return nil, err
+	}
+	step := annals.Step{Verb: "conversation.act_sent", Approval: &kit.Approval{Required: true, By: a.Person},
+		Items:  []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + a.Tool, Access: tool.Authority}},
+		Labels: map[string]string{"tool": a.Tool, "template": t.Key(), "conversation": conversation, "served": "true"}}
+	done := func(res *ToolResult, outcome, reason string) (*ToolResult, error) {
+		step.Outcome, step.Reason = outcome, reason
+		d.annals.PostLive(ctx, session, a.Person, d.liveStep(), step)
+		return res, nil
+	}
+	method, _ := inputs["method"].(string)
+	at, _ := inputs["path"].(string)
+	query, _ := inputs["query"].(string)
+	r := &store.Run{ID: session, Person: a.Person, State: store.StateWorking, Template: &store.TemplateRef{Name: t.Name, Version: t.Version}}
+	lent, err := d.lend(ctx, r, out, tool, method, at, query)
+	var refused *Refusal
+	if errors.As(err, &refused) {
+		return done(&ToolResult{State: "refused", Text: refused.Why}, annals.Refused, refused.Why)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var body []byte
+	if b, ok := inputs["body"]; ok && b != nil {
+		body, _ = json.Marshal(b)
+	}
+	answer, err := d.callLent(ctx, lent, method, body)
+	if err != nil {
+		return nil, err
+	}
+	if answer.Error {
+		return done(&ToolResult{State: "failed", Text: answer.Text}, annals.Failed, "the product answered with a failure")
+	}
+	return done(&ToolResult{State: "succeeded", Text: answer.Text}, annals.OK, "")
+}
+
+// CancelHeld forgets an act its person cancelled from its card.
+func (d *Desk) CancelHeld(ctx context.Context, conversation, act, person string) error {
+	a, t, err := d.heldAct(ctx, act, person)
+	if err != nil {
+		return err
+	}
+	if err := d.store.DropLiveAct(ctx, a.ID); err != nil {
+		return err
+	}
+	d.annals.PostLive(ctx, hostedSession+conversation, a.Person, d.liveStep(), annals.Step{Verb: "conversation.act_cancelled", Outcome: annals.Refused, Reason: "the person cancelled the act",
+		Items:  []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + a.Tool}},
+		Labels: map[string]string{"tool": a.Tool, "template": t.Key(), "conversation": conversation, "served": "true"}})
+	return nil
+}
+
+// plain is inputs as JSON reads them back, so the act's shape is the
+// same whether the gate or the hub holds them: a body the gate kept raw
+// and one the hub kept as JSON hash alike.
+func plain(inputs map[string]any) map[string]any {
+	raw, err := json.Marshal(inputs)
+	if err != nil {
+		return inputs
+	}
+	out := map[string]any{}
+	if json.Unmarshal(raw, &out) != nil {
+		return inputs
+	}
+	return out
+}

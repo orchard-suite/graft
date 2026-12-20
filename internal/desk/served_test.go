@@ -168,3 +168,73 @@ func TestAnMCPToolIsRecordedOnlyWhenTheAgentCallsATool(t *testing.T) {
 		t.Fatalf("Annals heard %d tool calls, want the one tools/call: %v", len(called), called)
 	}
 }
+
+// A served act that waits must never reach the product before its person
+// sends it, must go once, and only as the card showed it (GRF-2014).
+func TestAConversationsActThatWaitsGoesOnlyOnItsPersonsSendAndOnlyAsHeld(t *testing.T) {
+	fx, p := servedFixture(t)
+	ctx := context.Background()
+	tmpl := fx.d.prog.Agents[0]
+	tmpl.Tool("files").Changes = true
+	tmpl.WaitsFor = []string{"files"}
+	session := hostOn(fx, "c1", nil)
+	calls := func() int { p.mu.Lock(); defer p.mu.Unlock(); return len(p.calls) }
+
+	// A read of a tool that waits is no act, and goes at once.
+	if got, err := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/drive/root"}); err != nil || got.Error {
+		t.Fatalf("a read: %+v %v", got, err)
+	}
+	before := calls()
+	act := map[string]any{"method": "POST", "path": "/v1.0/me/drive/root/children", "body": map[string]any{"name": "plan.md", "size": 12}}
+	got, err := fx.d.CallServed(ctx, session, "files", act)
+	if err != nil || got.Error || got.Text != heldText || calls() != before {
+		t.Fatalf("an act that waits answered %+v %v, and the product heard %d calls", got, err, calls()-before)
+	}
+	held := fx.vantage.HeldActs("c1")
+	if len(held) != 1 || held[0].Tool != "files" || held[0].Act == "" {
+		t.Fatalf("the hub was told %+v", held)
+	}
+	// The hub keeps the inputs as JSON and hands them back as JSON.
+	raw, _ := json.Marshal(held[0].Inputs)
+	var back map[string]any
+	_ = json.Unmarshal(raw, &back)
+
+	other := plain(back)
+	other["path"] = "/v1.0/me/drive/root/children/x"
+	if _, err := fx.d.SendHeld(ctx, "c1", held[0].Act, "lead@example.com", other); !isRefused(err) || calls() != before {
+		t.Fatalf("other inputs than the card showed: %v", err)
+	}
+	if _, err := fx.d.SendHeld(ctx, "c1", held[0].Act, "someone@example.com", back); !isRefused(err) || calls() != before {
+		t.Fatalf("another person's send: %v", err)
+	}
+	res, err := fx.d.SendHeld(ctx, "c1", held[0].Act, "Lead@example.com", back)
+	if err != nil || res.State != "succeeded" || calls() != before+1 || !strings.Contains(p.bodies[len(p.bodies)-1], "plan.md") {
+		t.Fatalf("the person's send: %+v %v", res, err)
+	}
+	if _, err := fx.d.SendHeld(ctx, "c1", held[0].Act, "lead@example.com", back); !isRefused(err) || calls() != before+1 {
+		t.Fatalf("a second send of one act: %v", err)
+	}
+
+	// Cancel forgets an act, so it can never be sent.
+	if _, err := fx.d.CallServed(ctx, session, "files", act); err != nil {
+		t.Fatal(err)
+	}
+	again := fx.vantage.HeldActs("c1")[1]
+	if err := fx.d.CancelHeld(ctx, "c1", again.Act, "lead@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.d.SendHeld(ctx, "c1", again.Act, "lead@example.com", back); !isRefused(err) || calls() != before+1 {
+		t.Fatalf("a cancelled act sent: %v", err)
+	}
+
+	// A job has nobody to send it, so its act is refused, never held.
+	job := hostOn(fx, "c2", &store.Job{Install: "i1", Run: "r1"})
+	if got, _ := fx.d.CallServed(ctx, job, "files", act); !got.Error || len(fx.vantage.HeldActs("c2")) != 0 || calls() != before+1 {
+		t.Fatalf("a job's act answered %+v", got)
+	}
+}
+
+func isRefused(err error) bool {
+	var refused ErrLiveRefused
+	return errors.As(err, &refused)
+}

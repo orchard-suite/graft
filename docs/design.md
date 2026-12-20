@@ -60,9 +60,10 @@ acts without asking. An act that needs a person's yes gets it in the
 system it lands in. Each tool says whether it changes something, whether
 that can be undone, and whether it sends something out of the estate. A
 template that reads text from strangers and reaches private data may not
-hold a tool that sends something out: Graft refuses to load it. Only a
-`live` template, whose person is there to click, may name such a tool in
-`waits_for`, and each of its acts then waits for the person's Send.
+hold a tool that sends something out: Graft refuses to load it, unless
+the template names it in `waits_for`, and each of its acts then waits
+for the person's Send. Only a template whose person is there to click
+may: a `live` one, or a conversation. A job has nobody to send it.
 
 **Every tool is served** (GRF-2012). A conversation reaches its
 template's tools only on the gate: a plugin's MCP server or a command
@@ -70,8 +71,22 @@ line in the sandbox works as it does on a laptop, with no key there. A
 tool names `serve`, the variable its client reads the address from, and
 the gate gives each call the tool's own authority and holds it to the
 tool's own reach. A template with an agent whose tool names no `serve` is
-refused with why. A machine tool, a tool only the hub reads, and a tool
-that waits for a person belong to live templates alone.
+refused with why. A machine tool and a tool only the hub reads belong to
+live templates alone.
+
+**A served act that waits goes on the person's Send** (GRF-2014). In a
+conversation on the shared host, an act of a served tool that waits (a
+`tools/call` to an MCP server, any call past a read to another product)
+never reaches the product when the agent makes it. The gate keeps only
+its shape, a hash of its inputs, and hands the inputs to the hub, which
+shows the person a card that says what will go, with Send and Cancel.
+The agent hears that it waits. On Send the hub hands the inputs back:
+Graft checks they are the act's shape, lends the call its tool's
+authority from the person's packs again, makes it once, and forgets the
+act. Cancel forgets it. The agent hears how it went with the person's
+next message. A pack's sending tool, which a template with all three
+risks would refuse, waits in a conversation this way, and is left off a
+job.
 
 **The forge, for its repositories alone** (ORC-0077 point 7). Git in the
 sandbox reaches the forge through the gate's forge door, which adds the

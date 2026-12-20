@@ -130,10 +130,14 @@ type Held struct {
 // template names already is its own; a held tool's variable that the
 // template already sets, a level the shelf lacks, and a tool that acts
 // as the person on a template with no identity at the sign-in provider
-// are left off, as is a level that acts beyond the template's risks. t itself is not changed.
+// are left off, as is a level that acts beyond the template's risks. A
+// tool that sends out on a template that reads strangers and private data
+// waits for the person's Send in a conversation (GRF-2014), and is left
+// off a job's. t itself is not changed.
 func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 	out := *t
 	out.Tools = slices.Clone(t.Tools)
+	out.WaitsFor = slices.Clone(t.WaitsFor)
 	envs := map[string]bool{}
 	for _, tool := range t.Tools {
 		if tool.Serve != nil {
@@ -165,9 +169,11 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		case (tool.Changes || tool.SendsOut) && !t.Risks.Acts:
 			off = append(off, h.Tool+" at "+h.Level+": it changes or sends something, and template "+t.Name+" does not declare it can")
 			continue
-		case tool.SendsOut && t.Risks.Strangers && t.Risks.Private:
-			off = append(off, h.Tool+" at "+h.Level+": it sends something out, and template "+t.Name+" reads strangers and private data")
+		case tool.SendsOut && t.Risks.Strangers && t.Risks.Private && t.Job():
+			off = append(off, h.Tool+" at "+h.Level+": it sends something out, template "+t.Name+" reads strangers and private data, and a job has nobody to send it")
 			continue
+		case tool.SendsOut && t.Risks.Strangers && t.Risks.Private:
+			out.WaitsFor = append(out.WaitsFor, tool.ID)
 		}
 		envs[s.Serve.URL], envs[s.Serve.Token] = true, true
 		out.Tools = append(out.Tools, tool)

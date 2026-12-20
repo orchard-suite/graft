@@ -3,6 +3,7 @@ package desk
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -105,6 +106,21 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 		}
 		sent = raw
 	}
+	if d.ActWaits(ctx, session, id, method) {
+		inputs := map[string]any{"method": method, "path": at}
+		if len(query) > 0 {
+			inputs["query"] = query.Encode()
+		}
+		if sent != nil {
+			inputs["body"] = json.RawMessage(sent)
+		}
+		text, err := d.HoldServed(ctx, session, id, inputs)
+		var refused *Refusal
+		if errors.As(err, &refused) {
+			return ServedAnswer{refused.Why, true}, nil
+		}
+		return ServedAnswer{text, false}, err
+	}
 	lent, err := d.Lend(ctx, session, id, method, at, query.Encode())
 	var refused *Refusal
 	if errors.As(err, &refused) {
@@ -113,6 +129,12 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	if err != nil {
 		return ServedAnswer{}, err
 	}
+	return d.callLent(ctx, lent, method, sent)
+}
+
+// callLent makes one call with the authority the gate lent it, and
+// answers what the product said, cut to what the agent reads.
+func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []byte) (ServedAnswer, error) {
 	target := lent.Target.String()
 	// send makes one request to the product with the authority lent.
 	send := func(req *http.Request) (*http.Response, error) {

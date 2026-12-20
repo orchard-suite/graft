@@ -23,6 +23,8 @@ func (s *Server) liveRoutes() []route {
 		{"DELETE /v1/live/{session}", s.liveSender(s.liveEnd)},
 		{"POST /v1/live/{session}/acts/{act}/send", s.liveSender(s.liveActSend)},
 		{"DELETE /v1/live/{session}/acts/{act}", s.liveSender(s.liveActCancel)},
+		{"POST /v1/conversations/{conversation}/acts/{act}/send", s.liveSender(s.heldSend)},
+		{"DELETE /v1/conversations/{conversation}/acts/{act}", s.liveSender(s.heldCancel)},
 	}
 }
 
@@ -92,6 +94,35 @@ func (s *Server) liveActSend(w http.ResponseWriter, r *http.Request) {
 func (s *Server) liveActCancel(w http.ResponseWriter, r *http.Request) {
 	if err := s.desk.CancelLiveAct(r.Context(), r.PathValue("session"), r.PathValue("act")); err != nil {
 		s.liveFailed(w, r, "live act cancel", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"act": r.PathValue("act"), "state": "cancelled"})
+}
+
+// heldSend makes a conversation's act its person sent from its card
+// (GRF-2014): the hub hands back the person and the act's inputs, and
+// Graft answers what the call came to.
+func (s *Server) heldSend(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Person string         `json:"person"`
+		Inputs map[string]any `json:"inputs"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	res, err := s.desk.SendHeld(r.Context(), r.PathValue("conversation"), r.PathValue("act"), in.Person, in.Inputs)
+	if err != nil {
+		s.liveFailed(w, r, "conversation act send", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// heldCancel forgets a conversation's act its person cancelled.
+func (s *Server) heldCancel(w http.ResponseWriter, r *http.Request) {
+	err := s.desk.CancelHeld(r.Context(), r.PathValue("conversation"), r.PathValue("act"), r.URL.Query().Get("person"))
+	if err != nil {
+		s.liveFailed(w, r, "conversation act cancel", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"act": r.PathValue("act"), "state": "cancelled"})

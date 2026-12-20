@@ -236,8 +236,10 @@ again (GRF-5016).
   alone in `paths`, with `changes: true`, since every MCP request is a
   POST, and Claude Code reaches that server through the gate; any other
   tool is an MCP server the gate runs, at `/mcp/<tool>` on the handle
-  port, whose one tool, `call`, makes one call under the tool's paths. A machine tool, a tool in
-  `waits_for`, and a `hub_only` tool belong to live templates alone.
+  port, whose one tool, `call`, makes one call under the tool's paths. A machine tool and a
+  `hub_only` tool belong to live templates alone. A conversation's tool
+  in `waits_for` holds each act for its person's Send on the hub's card
+  (GRF-2014); a job may not serve one.
 - **What a job says to the hub.** A job may name `fits` (the kinds of
   space it may be installed in: `personal`, `team`, `program`,
   `program:<key>`, `scope:<key>`, `workspace:<slug>`), `settings` (what
