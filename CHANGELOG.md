@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.6.2](https://github.com/orchard-suite/graft/compare/v21.6.1...v21.6.2) (2026-12-20)
+
+### Bug Fixes
+
+* **graft:** tell a session its chat draws its words ([089ec7d](https://github.com/orchard-suite/graft/commit/089ec7daf4388eadaa7ff03c49bd4c750f06e68a))
+
 ## [21.6.1](https://github.com/orchard-suite/graft/compare/v21.6.0...v21.6.1) (2026-12-20)
 
 ### Bug Fixes
