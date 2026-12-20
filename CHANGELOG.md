@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.5.0](https://github.com/orchard-suite/graft/compare/v21.4.0...v21.5.0) (2026-12-20)
+
+### Features
+
+* **graft:** a shared chat hears what its chat is ([f3e1c36](https://github.com/orchard-suite/graft/commit/f3e1c365a2071a9cbbe39695f1a9efbe022acb8b))
+
 ## [21.4.0](https://github.com/orchard-suite/graft/compare/v21.3.0...v21.4.0) (2026-12-19)
 
 ### Features
