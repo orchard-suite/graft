@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.6.4](https://github.com/orchard-suite/graft/compare/v21.6.3...v21.6.4) (2026-12-20)
+
+### Bug Fixes
+
+* **graft:** read a tools/call sent as a body ([e916bbf](https://github.com/orchard-suite/graft/commit/e916bbfd777722838d417cc17cc75a3cb4ba0a4a))
+
 ## [21.6.3](https://github.com/orchard-suite/graft/compare/v21.6.2...v21.6.3) (2026-12-20)
 
 ### Bug Fixes
