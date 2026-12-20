@@ -234,6 +234,25 @@ func TestAConversationsActThatWaitsGoesOnlyOnItsPersonsSendAndOnlyAsHeld(t *test
 	}
 }
 
+// An MCP server answers a tool that failed with a 200: a sent card must
+// say it failed, never that it went.
+func TestASentActReadsAsWhatItsMCPToolSaid(t *testing.T) {
+	for _, c := range []struct {
+		raw, kind, text string
+		failed          bool
+	}{
+		{`{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"posted 17"}]}}`, "application/json", "posted 17", false},
+		{"event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"no such chat\"}],\"isError\":true}}\n\n", "text/event-stream", "no such chat", true},
+		{`{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"bad chat_id"}}`, "application/json", "The server refused the call: bad chat_id", true},
+		{`<html>sign in</html>`, "text/html", "", true},
+	} {
+		got := toolAnswer(ServedAnswer{Text: "200 OK\n" + c.raw, raw: []byte(c.raw), kind: c.kind})
+		if got.Error != c.failed || (c.text != "" && got.Text != c.text) {
+			t.Errorf("%s read as %+v", c.raw, got)
+		}
+	}
+}
+
 func isRefused(err error) bool {
 	var refused ErrLiveRefused
 	return errors.As(err, &refused)

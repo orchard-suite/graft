@@ -84,6 +84,10 @@ var ServedSchema = map[string]any{
 type ServedAnswer struct {
 	Text  string
 	Error bool
+	// raw and kind are the product's answer as it came, for a
+	// caller that reads it as more than text.
+	raw  []byte
+	kind string
 }
 
 // CallServed makes the call a served tool's MCP server was asked for, as
@@ -92,17 +96,17 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	method := strings.ToUpper(fmt.Sprint(valueOr(args["method"], http.MethodGet)))
 	at, _ := args["path"].(string)
 	if !strings.HasPrefix(at, "/") {
-		return ServedAnswer{"path is the path under the product, from /, such as " + firstPath(d, session, id), true}, nil
+		return ServedAnswer{Text: "path is the path under the product, from /, such as " + firstPath(d, session, id), Error: true}, nil
 	}
 	query, why := queryOf(args["query"])
 	if why != "" {
-		return ServedAnswer{why, true}, nil
+		return ServedAnswer{Text: why, Error: true}, nil
 	}
 	var sent []byte
 	if b, ok := args["body"]; ok && b != nil {
 		raw, why := bodyOf(b)
 		if why != "" {
-			return ServedAnswer{why, true}, nil
+			return ServedAnswer{Text: why, Error: true}, nil
 		}
 		sent = raw
 	}
@@ -117,14 +121,14 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 		text, err := d.HoldServed(ctx, session, id, inputs)
 		var refused *Refusal
 		if errors.As(err, &refused) {
-			return ServedAnswer{refused.Why, true}, nil
+			return ServedAnswer{Text: refused.Why, Error: true}, nil
 		}
-		return ServedAnswer{text, false}, err
+		return ServedAnswer{Text: text, Error: false}, err
 	}
 	lent, err := d.Lend(ctx, session, id, method, at, query.Encode())
 	var refused *Refusal
 	if errors.As(err, &refused) {
-		return ServedAnswer{refused.Why, true}, nil
+		return ServedAnswer{Text: refused.Why, Error: true}, nil
 	}
 	if err != nil {
 		return ServedAnswer{}, err
@@ -162,7 +166,7 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 	withMCP(req, mcp)
 	resp, err := send(req)
 	if err != nil {
-		return ServedAnswer{"the product did not answer: " + firstLine(err.Error()), true}, nil
+		return ServedAnswer{Text: "the product did not answer: " + firstLine(err.Error()), Error: true}, nil
 	}
 	defer resp.Body.Close()
 	d.mcpAnswered(target, mcp, resp.StatusCode)
@@ -171,7 +175,7 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 	if len(raw) > maxAnswer {
 		raw, text = raw[:maxAnswer], text+"(the answer was cut; ask for less)\n"
 	}
-	return ServedAnswer{text + string(raw), resp.StatusCode >= 300}, nil
+	return ServedAnswer{Text: text + string(raw), Error: resp.StatusCode >= 300, raw: raw, kind: resp.Header.Get("Content-Type")}, nil
 }
 
 // firstPath is a path the tool reads under, for a call that named none.

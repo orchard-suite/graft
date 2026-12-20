@@ -83,7 +83,9 @@ shows the person a card that says what will go, with Send and Cancel.
 The agent hears that it waits. On Send the hub hands the inputs back:
 Graft checks they are the act's shape, lends the call its tool's
 authority from the person's packs again, makes it once, and forgets the
-act. Cancel forgets it. The agent hears how it went with the person's
+act. The card shows what the tool said: an MCP server answers a tool
+that failed with a 200 too, so Graft reads the tool's own answer, and
+one it cannot read failed. Cancel forgets it. The agent hears how it went with the person's
 next message. A pack's sending tool, which a template with all three
 risks would refuse, waits in a conversation this way, and is left off a
 job.
