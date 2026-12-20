@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.6.3](https://github.com/orchard-suite/graft/compare/v21.6.2...v21.6.3) (2026-12-20)
+
+### Bug Fixes
+
+* **graft:** a sent card says what its tool said ([fc53cf5](https://github.com/orchard-suite/graft/commit/fc53cf5e6d75864bba98d7e697cc0df98dba5cb6))
+
 ## [21.6.2](https://github.com/orchard-suite/graft/compare/v21.6.1...v21.6.2) (2026-12-20)
 
 ### Bug Fixes
