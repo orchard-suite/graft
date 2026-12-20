@@ -126,7 +126,8 @@ func (d *Desk) heldAct(ctx context.Context, act, person string) (store.LiveAct, 
 
 // SendHeld makes an act its person sent from its card in conversation:
 // inputs must be the act held, and its tool still theirs. It is made
-// once: the act is forgotten before the call goes.
+// once: the act is forgotten before the call goes. A refused send
+// answers why; a send Graft could not try now leaves the act waiting.
 func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, inputs map[string]any) (*ToolResult, error) {
 	a, t, err := d.heldAct(ctx, act, person)
 	if err != nil {
@@ -142,9 +143,6 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	if tool == nil || tool.Serve == nil || !out.ActWaits(tool) {
 		return nil, ErrLiveRefused(fmt.Sprintf("%s is no longer among this person's tools", a.Tool))
 	}
-	if err := d.store.DropLiveAct(ctx, a.ID); err != nil {
-		return nil, err
-	}
 	step := annals.Step{Verb: "conversation.act_sent", Approval: &kit.Approval{Required: true, By: a.Person},
 		Items:  []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + a.Tool, Access: tool.Authority}},
 		Labels: map[string]string{"tool": a.Tool, "template": t.Key(), "conversation": conversation, "served": "true"}}
@@ -157,13 +155,19 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	at, _ := inputs["path"].(string)
 	query, _ := inputs["query"].(string)
 	r := &store.Run{ID: session, Person: a.Person, State: store.StateWorking, Template: &store.TemplateRef{Name: t.Name, Version: t.Version}}
+	// A lend that fails leaves the act to be sent again; one the gate
+	// refuses ends it, as its card does. Once lent, the act is forgotten
+	// before the call goes, so it goes once.
 	lent, err := d.lend(ctx, r, out, tool, method, at, query)
 	var refused *Refusal
-	if errors.As(err, &refused) {
-		return done(&ToolResult{State: "refused", Text: refused.Why}, annals.Refused, refused.Why)
-	}
-	if err != nil {
+	if err != nil && !errors.As(err, &refused) {
 		return nil, err
+	}
+	if err := d.store.DropLiveAct(ctx, a.ID); err != nil {
+		return nil, err
+	}
+	if refused != nil {
+		return done(&ToolResult{State: "refused", Text: refused.Why}, annals.Refused, refused.Why)
 	}
 	var body []byte
 	if b, ok := inputs["body"]; ok && b != nil {
