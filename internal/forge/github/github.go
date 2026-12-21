@@ -37,3 +37,5 @@ func (f *Forge) Basic(ctx context.Context, repo string) (string, string, error) 
 	tok, err := f.tokens(ctx, repo)
 	return "x-access-token", tok, err
 }
+
+func (f *Forge) AsPerson(token string) (string, string) { return "x-access-token", token }

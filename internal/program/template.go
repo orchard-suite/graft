@@ -97,6 +97,11 @@ const (
 	// with no credential, by GET alone, and only at an address the
 	// conversation already holds (GRF-2015).
 	AsPublic = "public"
+	// AsForge lends git in a conversation the person's own sign-in at the
+	// forge, for every repository the program names: the forge holds the
+	// call to what the person may do there, and the gate to the program's
+	// repositories. A job keeps its template's repositories.
+	AsForge = "forge"
 )
 
 // Template is one kind of agent.
@@ -239,6 +244,12 @@ type TemplateTool struct {
 	CA string `yaml:"ca"`
 }
 
+// ServedAt says the tool is served at an address of its own on the gate.
+// git reaches a forge tool through the forge door instead.
+func (tool *TemplateTool) ServedAt() bool {
+	return tool.Serve != nil && tool.Authority != AsForge
+}
+
 // Serve names the variables that tell a sandbox where a served tool is.
 // URL gets the tool's address on the gate, and Token, where named, the
 // session's own secret, the one thing the sandbox holds (GRF-2009).
@@ -286,7 +297,7 @@ func (t *Template) Hosted() bool { return !t.Live() }
 func (t *Template) Served() []TemplateTool {
 	var out []TemplateTool
 	for _, tool := range t.Tools {
-		if tool.Serve != nil {
+		if tool.ServedAt() {
 			out = append(out, tool)
 		}
 	}
@@ -400,6 +411,18 @@ func (t *Template) PersonTools() bool {
 		}
 	}
 	return false
+}
+
+// ForgesAsPerson says a tool of the template lends git the person's own
+// sign-in at the forge.
+func (t *Template) ForgesAsPerson() bool {
+	return slices.ContainsFunc(t.Tools, func(tool TemplateTool) bool { return tool.Authority == AsForge })
+}
+
+// ChangesRepositories says a conversation on the template pushes: to the
+// repositories it names, or as its person at the forge.
+func (t *Template) ChangesRepositories() bool {
+	return len(t.Repositories) > 0 || t.ForgesAsPerson()
 }
 
 // HubTools says a tool of the template calls the hub as its own agent.
@@ -643,8 +666,19 @@ func (t *Template) checkTools() error {
 			case !t.Risks.Strangers:
 				return fmt.Errorf("tool %s: the public web is strangers' text; declare risks: { strangers: true } (GRF-2010)", tool.ID)
 			}
+		case AsForge:
+			switch {
+			case tool.Product != "" || len(tool.Scopes) > 0 || len(tool.Paths) > 0 || tool.Action != "" || len(tool.Calls) > 0 || tool.CA != "":
+				return fmt.Errorf("tool %s: a tool that lends git the person's sign-in at the forge reaches the program's repositories, so it names no product, scopes, paths, calls, action, or ca", tool.ID)
+			case !tool.Changes || tool.SendsOut || tool.Undo || tool.MCP || tool.HubOnly:
+				return fmt.Errorf("tool %s: a tool that lends git the forge fetches and pushes to the estate's own repositories: name changes: true, and none of sends_out, undo, mcp, or hub_only", tool.ID)
+			case tool.Serve == nil:
+				return fmt.Errorf("tool %s: git reaches the forge through the gate's forge door; name serve: {}", tool.ID)
+			case t.Job():
+				return fmt.Errorf("tool %s: a job pushes to its template's repositories, never as a person; take it off", tool.ID)
+			}
 		default:
-			return fmt.Errorf("tool %s: authority %q: want %s, %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub, AsPublic)
+			return fmt.Errorf("tool %s: authority %q: want %s, %s, %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub, AsPublic, AsForge)
 		}
 		if tool.CA != "" {
 			if tool.Authority != AsPerson {
@@ -711,8 +745,8 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	switch {
 	case t.Runs == RunsLive:
 		return fmt.Errorf("tool %s: serve opens a tool to a client in a sandbox, and a live template has none", tool.ID)
-	case tool.Authority != AsPerson && tool.Authority != AsHub && tool.Authority != AsPublic:
-		return fmt.Errorf("tool %s: serve opens a tool that acts as the person, as the template's agent at the hub, or reads the public web; a machine tool is a live template's", tool.ID)
+	case tool.Authority == AsMachine:
+		return fmt.Errorf("tool %s: serve opens a tool that acts as the person, as the template's agent at the hub, at the forge, or reads the public web; a machine tool is a live template's", tool.ID)
 	case tool.HubOnly:
 		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
 	case slices.Contains(t.WaitsFor, tool.ID) && t.Job():
@@ -732,6 +766,10 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	} else if tool.Authority == AsPublic {
 		if len(tool.Serve.Vars()) > 0 {
 			return fmt.Errorf("tool %s: a tool that reads the public web is the agent's alone, as an MCP server the gate runs, so serve names no variable", tool.ID)
+		}
+	} else if tool.Authority == AsForge {
+		if len(tool.Serve.Vars()) > 0 {
+			return fmt.Errorf("tool %s: git finds the forge door by its own settings, so serve names no variable", tool.ID)
 		}
 	} else if tool.Serve.URL == "" {
 		return fmt.Errorf("tool %s: serve names url, the variable that tells its client where, or kubeconfig, the context a Kubernetes client finds it by", tool.ID)

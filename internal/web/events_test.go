@@ -71,6 +71,28 @@ func TestAHubSendsAPersonThroughTheSignInAndGetsThemBack(t *testing.T) {
 	}
 }
 
+func TestAPersonSignsInToTheForgeBehindTheFrontDoorAndOnlyForThemselves(t *testing.T) {
+	s := newSite(t)
+	if code := s.call(s.session, "GET", "/api/forge/connect", "", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("nobody signed in at the front door: %d", code)
+	}
+	req := httptest.NewRequest("GET", "/api/forge/connect", nil)
+	req.Header.Set("X-Forwarded-Email", "user@example.com")
+	rec := httptest.NewRecorder()
+	s.session.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "for=user@example.com") {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	for who, want := range map[string]int{"user@example.com": http.StatusOK, "other@example.com": http.StatusForbidden} {
+		if code := s.call(s.session, "GET", "/api/forge/callback?state=f1&code=c1", "", map[string]string{"X-Forwarded-Email": who}, nil); code != want {
+			t.Errorf("the forge's answer, back as %s: %d, want %d", who, code, want)
+		}
+	}
+	if code := s.call(s.session, "GET", "/api/forge/callback?state=f1&error=access_denied", "", map[string]string{"X-Forwarded-Email": "user@example.com"}, nil); code != http.StatusForbidden {
+		t.Fatalf("a sign-in the person did not finish: %d", code)
+	}
+}
+
 func TestTheHubAsksOnTheEventsPortWhetherGraftHoldsAPersonsPass(t *testing.T) {
 	s := newSite(t)
 	h := s.events()

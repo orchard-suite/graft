@@ -171,6 +171,9 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 			continue
 		case out.Tool(h.Tool) != nil:
 			continue
+		case s.Authority == AsForge && t.Job():
+			off = append(off, h.Tool+": a job pushes to its template's repositories, never as a person")
+			continue
 		case s.Authority == AsPerson && t.Identity == "":
 			off = append(off, h.Tool+": it acts as the person, and template "+t.Name+" names no identity")
 			continue

@@ -196,6 +196,51 @@ paths:
           content:
             text/plain:
               schema: { type: string }
+  /api/forge/connect:
+    get:
+      operationId: forgeConnect
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: Send the person to sign in at the forge, for git in their conversations
+      description: |
+        Git in a conversation that holds a forge tool reaches the program's
+        repositories as its person, with their own sign-in at the forge. The
+        gate's refusal of a fetch or a push gives this link while Graft holds
+        no such sign-in for them.
+      responses:
+        "302":
+          description: To the forge's sign-in.
+        "503":
+          description: This Graft has no forge sign-in set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/forge/callback:
+    get:
+      operationId: forgeCallback
+      tags: [page]
+      security: [{ frontDoor: [] }]
+      summary: The forge's answer; Graft seals the person's grant there and keeps it
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Signed in, in plain words.
+          content:
+            text/plain:
+              schema: { type: string }
+        "403":
+          description: A sign-in the person did not finish, one Graft did not ask, one too old, or one another person asked.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: This Graft has no forge sign-in set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/people/{person}/pass:
     get:
       operationId: personPass

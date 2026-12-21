@@ -67,8 +67,8 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 		s.Instructions += templateInstructions(t)
 		served := d.servedOn(t, secret)
 		s.Env, s.MCP, s.Kubeconfig, s.Deny = served.Env, served.MCP, served.Kubeconfig, served.Deny
-		if len(t.Repositories) > 0 {
-			s.Instructions += landsItsOwn
+		if t.ChangesRepositories() {
+			s.Instructions += d.landsItsOwn(t)
 			signing, s.Signer = d.lentSigning()
 			signing = append(signing, [2]string{"user.name", d.prog.Committer.Name}, [2]string{"user.email", d.prog.Committer.Email})
 		}
@@ -89,12 +89,28 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 }
 
 // landsItsOwn tells a conversation on a template that changes
-// repositories how its change reaches the forge (ORC-0077 point 7).
-const landsItsOwn = `## How your change lands
+// repositories how its change reaches the forge (ORC-0077 point 7), and
+// which repositories it reaches.
+func (d *Desk) landsItsOwn(t *program.Template) string {
+	reach := strings.Join(t.Repositories, ", ")
+	lends := "the forge's token"
+	if t.ForgesAsPerson() {
+		var all []string
+		for _, r := range d.prog.Repositories {
+			all = append(all, r.Path)
+		}
+		reach = strings.Join(all, ", ")
+		lends = "your person's own sign-in at the forge, so it reaches what they may"
+		if len(t.Repositories) > 0 {
+			lends += ", or the forge's token for " + strings.Join(t.Repositories, ", ")
+		}
+	}
+	return `## How your change lands
 
-You land your own change, the way the repository's own instructions say: its check, its delivery rule, and its landing command. Your git reaches the forge through Graft's gate, which lends each fetch and push the forge's token; you hold no forge credential, and need none. git signs with a key the gate holds: release-damnit's landing proof is signed through the SSH agent in your sandbox, and the gate signs nothing else. Clone a repository by its usual address. A call the gate refuses says why: that is final.
+You reach ` + reach + `. You land your own change, the way the repository's own instructions say: its check, its delivery rule, and its landing command. Your git reaches the forge through Graft's gate, which lends each fetch and push ` + lends + `; you hold no forge credential, and need none. git signs with a key the gate holds: release-damnit's landing proof is signed through the SSH agent in your sandbox, and the gate signs nothing else. Clone a repository by its usual address. A call the gate refuses says why: that is final.
 
 `
+}
 
 // templateInstructions are what a template tells its agent first.
 func templateInstructions(t *program.Template) string {
@@ -120,7 +136,7 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	if t != nil {
 		tool = t.Tool(id)
 	}
-	if tool == nil || tool.Serve == nil {
+	if tool == nil || !tool.ServedAt() {
 		return nil, fmt.Errorf("%w: %s", ErrNotServed, id)
 	}
 	session := hostedSession + conversation

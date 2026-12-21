@@ -17,6 +17,9 @@ type Forge interface {
 	// Basic is the user and token git sends for the repository over
 	// HTTPS, which the gate's forge door adds to a call it lends.
 	Basic(ctx context.Context, repo string) (user, token string, err error)
+	// AsPerson is the user and password git sends with a person's own
+	// token from the forge's sign-in.
+	AsPerson(token string) (user, password string)
 }
 
 // Tokens gives the token that reaches one repository.

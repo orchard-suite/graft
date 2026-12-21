@@ -67,7 +67,7 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	if ok && d.now().Add(passEarly).Before(p.Until) {
 		return p, nil
 	}
-	sealed, err := d.store.Grant(ctx, person)
+	sealed, err := d.store.Grant(ctx, person, estateProvider)
 	if err != nil {
 		return signin.Pass{}, err
 	}
@@ -77,7 +77,7 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	plain, err := seal.Open(ctx, d.sealer, *sealed)
 	if errors.Is(err, seal.ErrOtherKey) {
 		d.log.Warn("a grant sealed under another key; the person passes through the provider again", "template", t.Name)
-		_ = d.store.DropGrant(ctx, person)
+		_ = d.store.DropGrant(ctx, person, estateProvider)
 		return signin.Pass{}, consentNeeded
 	}
 	if err != nil {
@@ -89,14 +89,14 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	}
 	p, renewed, err := d.signin.Pass(ctx, g, t.Identity, tool.Product, tool.Scopes)
 	if errors.Is(err, signin.ErrConsent) {
-		_ = d.store.DropGrant(ctx, person)
+		_ = d.store.DropGrant(ctx, person, estateProvider)
 		return signin.Pass{}, consentNeeded
 	}
 	if err != nil {
 		return signin.Pass{}, err
 	}
 	if renewed.Refresh != g.Refresh {
-		if err := d.keepGrant(ctx, person, renewed); err != nil {
+		if err := d.keepGrant(ctx, person, estateProvider, renewed); err != nil {
 			d.log.Warn("renewed grant not kept", "template", t.Name, "error", err)
 		}
 	}
@@ -112,8 +112,15 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	return p, nil
 }
 
-// keepGrant seals a grant and keeps it.
-func (d *Desk) keepGrant(ctx context.Context, person string, g signin.Grant) error {
+// The providers a person's grant is kept for: the estate's sign-in, and
+// the forge's.
+const (
+	estateProvider = ""
+	forgeProvider  = "forge"
+)
+
+// keepGrant seals a person's grant at a provider and keeps it.
+func (d *Desk) keepGrant(ctx context.Context, person, provider string, g signin.Grant) error {
 	plain, err := json.Marshal(g)
 	if err != nil {
 		return err
@@ -122,7 +129,7 @@ func (d *Desk) keepGrant(ctx context.Context, person string, g signin.Grant) err
 	if err != nil {
 		return err
 	}
-	return d.store.PutGrant(ctx, person, sealed)
+	return d.store.PutGrant(ctx, person, provider, sealed)
 }
 
 // callProduct calls one of a template's tools as a person: with a pass for
@@ -405,7 +412,7 @@ func (d *Desk) ConsentURL(ctx context.Context, a Ask) (string, error) {
 // their next visit through the pass (GRF-5013). A grant the provider took
 // back is dropped when a pass meets it, so it is not held.
 func (d *Desk) Holds(ctx context.Context, person string) (bool, error) {
-	g, err := d.store.Grant(ctx, person)
+	g, err := d.store.Grant(ctx, person, estateProvider)
 	return g != nil, err
 }
 
@@ -458,7 +465,7 @@ func (d *Desk) Declined(ctx context.Context, state string) Consent {
 // the person's runs that waited for it goes on.
 func (d *Desk) Consented(ctx context.Context, state, code string) (Consent, error) {
 	asked, err := d.store.TakeConsent(ctx, state, consentWithin)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && asked.Provider != estateProvider) {
 		return Consent{}, ErrConsentRefused
 	}
 	if err != nil {
@@ -481,7 +488,7 @@ func (d *Desk) Consented(ctx context.Context, state, code string) (Consent, erro
 		return done, fmt.Errorf("%w: the sign-in was someone other than who the pass was for", ErrConsentRefused)
 	}
 	person := strings.ToLower(g.Person)
-	if err := d.keepGrant(ctx, person, g); err != nil {
+	if err := d.keepGrant(ctx, person, estateProvider, g); err != nil {
 		return done, err
 	}
 	d.mu.Lock()

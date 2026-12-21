@@ -117,3 +117,26 @@ func TestAHeldPublicToolMakesATemplateReadStrangers(t *testing.T) {
 		t.Fatalf("a template with no risks: %v %v", got.Tools, off)
 	}
 }
+
+// A pack's forge tool lends a conversation git as its person; a job pushes
+// to its template's repositories alone.
+func TestAPacksForgeToolIsAConversationsAndNeverAJobs(t *testing.T) {
+	dir := t.TempDir()
+	src := "id: git\ndescription: Git as you.\nauthority: forge\nchanges: true\nserve: {}\nlevels:\n  - name: use\n"
+	if err := os.WriteFile(filepath.Join(dir, "git.yaml"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := LoadShelf(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Program{Shelf: tools}
+	chat := &Template{Name: "chat", Risks: Risks{Acts: true}}
+	if got, off := p.Equipped(chat, []Held{{"git", "use"}}); !got.ForgesAsPerson() || len(off) != 0 {
+		t.Fatalf("a conversation: %v %v", got.Tools, off)
+	}
+	job := &Template{Name: "sort", Runs: RunsPersonal, Risks: Risks{Acts: true}}
+	if got, off := p.Equipped(job, []Held{{"git", "use"}}); got.ForgesAsPerson() || len(off) != 1 {
+		t.Fatalf("a job took the forge as its person: %v %v", got.Tools, off)
+	}
+}

@@ -139,7 +139,7 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 	if c, err := fx.d.Consented(ctx, q.Query().Get("state"), "code:lead@example.com"); err != nil || c.Template != "brief-writer" {
 		t.Fatalf("consented: %+v %v", c, err)
 	}
-	sealed, err := fx.st.Grant(ctx, "lead@example.com")
+	sealed, err := fx.st.Grant(ctx, "lead@example.com", "")
 	if err != nil || sealed == nil || strings.Contains(sealed.Data+sealed.Wrap, "refresh") {
 		t.Fatalf("the grant is not kept sealed: %+v %v", sealed, err)
 	}
@@ -152,7 +152,7 @@ func TestAToolActsAsThePersonOnlyAfterTheyConsentOnceAndOnlyWithinItsReach(t *te
 		t.Fatalf("passes %v", provider.Passes)
 	}
 	// The renewed grant is sealed again in its place.
-	again, _ := fx.st.Grant(ctx, "lead@example.com")
+	again, _ := fx.st.Grant(ctx, "lead@example.com", "")
 	if again.Data == sealed.Data {
 		t.Error("the renewed grant was not kept")
 	}
@@ -232,7 +232,7 @@ func TestAGrantTakenBackAtTheProviderAsksForConsentAgain(t *testing.T) {
 	if _, err := asLead(fx, map[string]any{"path": "/v1.0/me/drive/"}); !errors.Is(err, consentNeeded) {
 		t.Fatalf("a grant taken back: %v", err)
 	}
-	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g != nil {
+	if g, _ := fx.st.Grant(ctx, "lead@example.com", ""); g != nil {
 		t.Fatal("a grant taken back is still kept")
 	}
 }
@@ -250,7 +250,7 @@ func TestAnAgentTheOrganizationHasNotGrantedKeepsThePersonsGrant(t *testing.T) {
 	if err != nil || got.State != "refused" || !strings.Contains(got.Text, "An admin grants them") {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if g, _ := fx.st.Grant(ctx, "lead@example.com"); g == nil {
+	if g, _ := fx.st.Grant(ctx, "lead@example.com", ""); g == nil {
 		t.Fatal("the person's grant was dropped for the agent's missing scopes")
 	}
 	if len(p.calls) != 0 {

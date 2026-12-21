@@ -38,7 +38,7 @@ func (d *Desk) ServedTool(session, id string) (*program.TemplateTool, error) {
 		return nil, ErrNoHandle
 	}
 	tool := t.Tool(id)
-	if tool == nil || tool.Serve == nil {
+	if tool == nil || !tool.ServedAt() {
 		return nil, fmt.Errorf("%w: %s", ErrNotServed, id)
 	}
 	return tool, nil

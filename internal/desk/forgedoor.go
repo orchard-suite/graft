@@ -18,11 +18,14 @@ import (
 
 // The forge door lends git in a sandbox the forge, for every repository
 // its program names, as a laptop conversation reaches them: git fetches
-// and pushes through the gate, which adds the forge's token for that
+// and pushes through the gate, which adds a credential for that
 // repository to the one call and keeps it. A conversation on a template
-// that changes repositories is lent fetch and push for those alone, and
-// lands its own change the way its repository says (ORC-0077 point 7); one
-// on any other template is lent nothing.
+// that changes repositories is lent fetch and push for those with the
+// forge's token, and lands its own change the way its repository says
+// (ORC-0077 point 7). One whose person holds a forge tool is lent every
+// repository of the program with the person's own sign-in at the forge,
+// which holds the call to what they may do there. One on any other
+// template is lent nothing.
 
 // forgePath is where on the handle port the forge door is.
 const forgePath = "/forge/"
@@ -87,9 +90,15 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	step := annals.Step{Verb: "conversation.forge", Items: []kit.Item{{System: "graft", Kind: "repository", ID: repo, Access: access}},
 		Labels: map[string]string{"repository": repo, "template": t.Key(), "agent": t.Name, "conversation": conversation}}
 	var lent *Lent
-	if slices.ContainsFunc(t.Repositories, func(r string) bool { return strings.EqualFold(r, strings.Trim(repo, "/")) }) {
-		lent, err = d.forgeLend(ctx, repo, method, at, query, true)
-	} else {
+	switch {
+	case slices.ContainsFunc(t.Repositories, func(r string) bool { return strings.EqualFold(r, strings.Trim(repo, "/")) }):
+		lent, err = d.forgeLend(ctx, repo, method, at, query, true, d.forge.Basic)
+	case t.ForgesAsPerson():
+		step.Labels["as"] = "person"
+		lent, err = d.forgeLend(ctx, repo, method, at, query, true, func(ctx context.Context, _ string) (string, string, error) {
+			return d.forgeAsPerson(ctx, person)
+		})
+	default:
 		err = &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, changes %s alone; the gate lends it no other repository", t.Key(), strings.Join(t.Repositories, ", "))}
 	}
 	if at != "/info/refs" {
@@ -114,12 +123,12 @@ func (d *Desk) hostedChange(conversation string) (*program.Template, string, err
 	if person == "" {
 		return nil, "", ErrNoHandle
 	}
-	if t == nil || len(t.Repositories) == 0 {
+	if t == nil || !t.ChangesRepositories() {
 		name := sharedAgent
 		if t != nil {
 			name = t.Key()
 		}
-		return nil, "", &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, grants no forge: it changes no repository, so the gate lends it no fetch, push, or landing. A person starts a conversation on a template that changes repositories for that", name)}
+		return nil, "", &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, grants no forge: it changes no repository, and its person holds no forge tool, so the gate lends it no fetch, push, or landing. A person starts a conversation on a template that changes repositories for that, or holds the forge in a pack", name)}
 	}
 	return t, person, nil
 }
@@ -154,8 +163,8 @@ func forgeJudged(step annals.Step, err error) annals.Step {
 }
 
 // forgeLend gives a git call to one of the program's repositories the
-// forge's token: a fetch, or a push where push is lent.
-func (d *Desk) forgeLend(ctx context.Context, repo, method, at, query string, push bool) (*Lent, error) {
+// credential basic names: a fetch, or a push where push is lent.
+func (d *Desk) forgeLend(ctx context.Context, repo, method, at, query string, push bool, basic func(context.Context, string) (string, string, error)) (*Lent, error) {
 	if d.prog.Repository(repo) == nil {
 		return nil, &Refusal{http.StatusNotFound, fmt.Sprintf("%s is not a repository of %s", repo, d.prog.Name)}
 	}
@@ -168,7 +177,7 @@ func (d *Desk) forgeLend(ctx context.Context, repo, method, at, query string, pu
 	default:
 		return nil, &Refusal{http.StatusForbidden, "the forge door lends git's fetch and push alone"}
 	}
-	user, token, err := d.forge.Basic(ctx, repo)
+	user, token, err := basic(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

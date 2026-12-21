@@ -48,6 +48,7 @@ import (
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/signin/entra"
+	"github.com/orchard-suite/graft/internal/signin/oauth"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 	"github.com/orchard-suite/graft/internal/web"
@@ -223,7 +224,7 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Doors: doors, SignIn: provider, Seal: sealer, Sandboxes: boxes, Hub: h,
+	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Doors: doors, SignIn: provider, ForgeSignIn: forgeSignIn(cfg), Seal: sealer, Sandboxes: boxes, Hub: h,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Line: vt, Packs: packs(cfg), Log: log})
 
 	// Every copy answers the ports. Only the copy that holds the lead runs
@@ -366,6 +367,20 @@ func gate(cfg config.Config) (signin.Provider, seal.Wrapper, error) {
 		sealer = &seal.KeyVault{KeyURL: cfg.SealKeyURL, Token: wl.Token}
 	}
 	return provider, sealer, nil
+}
+
+// forgeSignIn is the forge's sign-in for people, nil where the estate
+// set none.
+func forgeSignIn(cfg config.Config) signin.Provider {
+	if cfg.ForgeClientID == "" {
+		return nil
+	}
+	web := cfg.Program.Forge.URL
+	ends := oauth.GitLab(web)
+	if cfg.Program.Forge.Kind == "github" {
+		ends = oauth.GitHub(web, github.APIBase(web))
+	}
+	return &oauth.Provider{Endpoints: ends, ClientID: cfg.ForgeClientID, SecretFile: cfg.ForgeClientSecretFile, HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
 // templateDoors signs in, for each job template with a hub tool, its own
