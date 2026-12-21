@@ -218,7 +218,7 @@ func serve(log *slog.Logger) error {
 			return err
 		}
 		boxes = &sandbox.AgentSandbox{Cluster: cluster, Prog: prog, Template: cfg.SandboxTemplate, Image: cfg.SandboxImage,
-			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Spares: cfg.SandboxSpares, Log: log}
+			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Spares: cfg.SandboxSpares, SpareShare: cfg.SandboxSpareShare, Log: log}
 	}
 	provider, sealer, err := gate(cfg)
 	if err != nil {

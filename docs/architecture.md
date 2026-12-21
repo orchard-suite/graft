@@ -180,6 +180,9 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   its version, so two starts never take the same one, and makes a spare
   in its place. A spare holds no token and no secret until it is taken,
   and one made with an older image is ended and made again.
+  With `GRAFT_SANDBOX_SPARE_SHARE`, the number grows to that share of
+  the sandboxes sessions hold, so a spare the nodes cannot place makes
+  the cluster add a node ahead of the starts that need it.
 
 Graft keeps its state in Postgres, so it runs as more than one copy
 (ORC-3002). Every copy answers the three ports. Only the copy that holds

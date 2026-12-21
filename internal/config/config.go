@@ -122,6 +122,11 @@ type Config struct {
 	// SandboxSpares is how many sandboxes of the estate's own template and
 	// image wait ready for a start to take (GRF-1008); zero keeps none.
 	SandboxSpares int
+	// SandboxSpareShare is the share, in percent, of the sandboxes sessions
+	// hold that also wait ready as spares, above SandboxSpares: the spares
+	// grow with use, so the cluster adds a node before a start needs it
+	// (GRF-1008). Zero keeps SandboxSpares alone.
+	SandboxSpareShare int
 
 	// The forge credential: a GitHub App, or one token in a file.
 	GitHubAppID      string
@@ -293,6 +298,9 @@ func FromEnv() (Config, error) {
 	if c.SandboxSpares, err = intEnv("GRAFT_SANDBOX_SPARES", 0); err != nil {
 		return c, err
 	}
+	if c.SandboxSpareShare, err = intEnv("GRAFT_SANDBOX_SPARE_SHARE", 0); err != nil {
+		return c, err
+	}
 	if c.SandboxLives, err = durationEnv("GRAFT_SANDBOX_LIVES", 24*time.Hour); err != nil {
 		return c, err
 	}
@@ -409,6 +417,9 @@ func (c Config) check() error {
 	}
 	if c.SandboxSpares < 0 || (c.SandboxSpares > 0 && c.Sandbox != SandboxAgent) {
 		return fmt.Errorf("GRAFT_SANDBOX_SPARES %d keeps sandboxes ready: it needs GRAFT_SANDBOX=%s and a number from 0", c.SandboxSpares, SandboxAgent)
+	}
+	if c.SandboxSpareShare < 0 || c.SandboxSpareShare > 100 || (c.SandboxSpareShare > 0 && c.Sandbox != SandboxAgent) {
+		return fmt.Errorf("GRAFT_SANDBOX_SPARE_SHARE %d keeps a share of the sandboxes in use ready: it needs GRAFT_SANDBOX=%s and a percent from 0 to 100", c.SandboxSpareShare, SandboxAgent)
 	}
 	switch c.Sandbox {
 	case SandboxShared:

@@ -781,6 +781,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_SANDBOX_IMAGE` | | With `agent-sandbox`: the image a conversation's engine starts from, the estate's own. Unset, the SandboxTemplate's own |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `agent-sandbox`: the longest a conversation's sandbox may live; the cluster deletes it then |
 | `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes of the estate's own template and image, under the ceiling of a conversation on no template, the leader keeps standing ready (GRF-1008). A start of that template under that ceiling, such as a shared host's conversation, takes one with no pod start, and a new one is made in its place. Each spare holds its pod's requests all the time |
+| `GRAFT_SANDBOX_SPARE_SHARE` | `0` | With `agent-sandbox`: the percent of the sandboxes sessions hold that also wait ready as spares, rounded up, when that is more than `GRAFT_SANDBOX_SPARES` (GRF-1008). The spares grow with use: a spare the nodes have no room for waits to be placed, which makes the cluster add a node before a start needs one, and the spares past the share end as use falls, so the node empties |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `agent-sandbox` or `kubernetes`: where the sandboxes are made, and with `agent-sandbox` where the SandboxTemplates are read |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `agent-sandbox` or `kubernetes`: the workspace's port in the sandbox |

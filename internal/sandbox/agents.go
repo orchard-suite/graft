@@ -56,7 +56,10 @@ type AgentSandbox struct {
 	// Spares is how many sandboxes of the estate's own template and image
 	// wait ready for a start to take (GRF-1008); zero keeps none.
 	Spares int
-	Log    *slog.Logger
+	// SpareShare is the percent of the sandboxes sessions hold that also
+	// wait ready, when that is more than Spares (GRF-1008).
+	SpareShare int
+	Log        *slog.Logger
 	// keeping lets one pass keep the spares at a time.
 	keeping sync.Mutex
 	// every is how often a starting sandbox is read, address how a ready
