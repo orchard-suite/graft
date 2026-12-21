@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -117,6 +118,9 @@ func (s *Server) modelDoor() http.Handler {
 			return
 		}
 		up := s.model.Upstream
+		// Each call says how long the model took to begin and to end, so a
+		// conversation that waits can be told from one the model holds.
+		start, status, first := time.Now(), 0, time.Duration(0)
 		proxy := &httputil.ReverseProxy{
 			FlushInterval: -1,
 			Rewrite: func(pr *httputil.ProxyRequest) {
@@ -143,6 +147,7 @@ func (s *Server) modelDoor() http.Handler {
 			// A message's answer is counted against the session's request
 			// as it passes; nothing else the gate passes costs tokens.
 			ModifyResponse: func(resp *http.Response) error {
+				status, first = resp.StatusCode, time.Since(start)
 				if path == "/v1/messages" {
 					var found func([]string)
 					if session != "" {
@@ -153,12 +158,14 @@ func (s *Server) modelDoor() http.Handler {
 				return nil
 			},
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				status = http.StatusBadGateway
 				s.log.WarnContext(r.Context(), "model call failed at the gate", "error", err)
 				writeError(w, http.StatusBadGateway, "the model did not answer")
 			},
 		}
 		count("passed")
 		proxy.ServeHTTP(w, r)
+		s.log.InfoContext(r.Context(), "model call", "path", path, "request", session, "status", status, "first_ms", first.Milliseconds(), "ms", time.Since(start).Milliseconds())
 	})
 }
 
