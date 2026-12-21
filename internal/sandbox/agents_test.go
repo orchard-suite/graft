@@ -416,4 +416,18 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 	if spares() != 2 || len(e.deleted) != 2 {
 		t.Fatalf("the old image's spares were not made again: %d spares, %v ended", spares(), e.deleted)
 	}
+
+	// With a share, the spares grow with the sandboxes sessions hold (three
+	// now), so the cluster adds a node before a start needs it, and shrink
+	// back as use falls.
+	a.Spares, a.SpareShare = 1, 100
+	a.KeepSpares(ctx)
+	if spares() != 3 {
+		t.Fatalf("all three sandboxes in use kept three spares: %d", spares())
+	}
+	a.SpareShare = 50
+	a.KeepSpares(ctx)
+	if spares() != 2 {
+		t.Fatalf("half of three in use, rounded up, kept two spares: %d", spares())
+	}
 }

@@ -35,7 +35,7 @@ func (a *AgentSandbox) spareMark() string {
 // spareFor says a start may take a spare: one of the estate's own
 // template and image, under the ceiling of a conversation on no template.
 func (a *AgentSandbox) spareFor(f desk.BoxFor) bool {
-	return a.Spares > 0 && f.Template == "" && (f.Image == "" || f.Image == a.Image) && f.Ceiling == a.Prog.Ceiling(nil)
+	return (a.Spares > 0 || a.SpareShare > 0) && f.Template == "" && (f.Image == "" || f.Image == a.Image) && f.Ceiling == a.Prog.Ceiling(nil)
 }
 
 // spareSelector picks this program's spares.
@@ -61,14 +61,35 @@ func (a *AgentSandbox) spares(ctx context.Context) ([]spare, error) {
 	return list.Items, err
 }
 
+// wanted is how many spares to keep: the estate's floor, or its share of
+// the sandboxes sessions hold, rounded up, whichever is more. A spare the
+// nodes have no room for waits to be placed, and that is what makes the
+// cluster add a node before a start needs one; when use falls, the spares
+// past the share end and the node empties (GRF-1008).
+func (a *AgentSandbox) wanted(ctx context.Context) (int, error) {
+	if a.SpareShare <= 0 {
+		return a.Spares, nil
+	}
+	held, err := a.Standing(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return max(a.Spares, (len(held)*a.SpareShare+99)/100), nil
+}
+
 // KeepSpares keeps as many spares standing as the estate asks for: it ends
 // one made with another image, or one too many, and makes those missing.
 // A spare is made and not waited for; the cluster starts its pod.
 func (a *AgentSandbox) KeepSpares(ctx context.Context) {
-	if a.Spares <= 0 || !a.keeping.TryLock() {
+	if (a.Spares <= 0 && a.SpareShare <= 0) || !a.keeping.TryLock() {
 		return
 	}
 	defer a.keeping.Unlock()
+	want, err := a.wanted(ctx)
+	if err != nil {
+		a.Log.Warn("sandboxes in use not read; keeping spares on the next pass", "error", err)
+		return
+	}
 	have, err := a.spares(ctx)
 	if err != nil {
 		a.Log.Warn("spare sandboxes not read; reading again on the next pass", "error", err)
@@ -76,7 +97,7 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 	}
 	kept := 0
 	for _, s := range have {
-		if s.Metadata.Annotations[imageMark] != a.spareMark() || kept == a.Spares || s.is("Finished") {
+		if s.Metadata.Annotations[imageMark] != a.spareMark() || kept == want || s.is("Finished") {
 			if err := a.remove(ctx, s.Metadata.Name); err != nil {
 				a.Log.Warn("spare sandbox not ended", "sandbox", s.Metadata.Name, "error", err)
 			}
@@ -84,7 +105,7 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 		}
 		kept++
 	}
-	for ; kept < a.Spares; kept++ {
+	for ; kept < want; kept++ {
 		if err := a.makeSpare(ctx); err != nil {
 			a.Log.Warn("spare sandbox not made; making it on the next pass", "error", err)
 			return
