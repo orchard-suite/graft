@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.8.0](https://github.com/orchard-suite/graft/compare/v21.7.0...v21.8.0) (2026-12-21)
+
+### Features
+
+* **graft:** lend git the person's forge sign-in ([35c6ce2](https://github.com/orchard-suite/graft/commit/35c6ce21ae03760d285b301a9771a93b990ec024))
+
 ## [21.7.0](https://github.com/orchard-suite/graft/compare/v21.6.4...v21.7.0) (2026-12-21)
 
 ### Features
