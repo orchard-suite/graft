@@ -6,6 +6,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -105,6 +106,10 @@ type Config struct {
 	// session of the leading Graft holding it and no waiting run keeping
 	// it, before Graft ends it (GRF-1004).
 	SandboxIdle time.Duration
+	// PrivateRanges are the estate's own ranges in public address space,
+	// such as a cluster's pods: the gate's public web fetch never reaches
+	// them, beside every range kept private (GRF-2015).
+	PrivateRanges []netip.Prefix
 	// With the agent-sandbox kind, Graft makes each sandbox itself, in
 	// SandboxNamespace, from a SandboxTemplate the estate owns there
 	// (GRF-1007): SandboxTemplate names the one for Graft's own sessions
@@ -290,6 +295,13 @@ func FromEnv() (Config, error) {
 	}
 	if c.SandboxIdle <= c.SandboxStartWait {
 		return c, fmt.Errorf("GRAFT_SANDBOX_IDLE (%s) must be longer than GRAFT_SANDBOX_START_WAIT (%s)", c.SandboxIdle, c.SandboxStartWait)
+	}
+	for _, r := range strings.FieldsFunc(os.Getenv("GRAFT_PRIVATE_RANGES"), func(r rune) bool { return r == ',' || r == ' ' }) {
+		p, err := netip.ParsePrefix(r)
+		if err != nil {
+			return c, fmt.Errorf("GRAFT_PRIVATE_RANGES: %q is no range, such as 100.0.0.0/16", r)
+		}
+		c.PrivateRanges = append(c.PrivateRanges, p.Masked())
 	}
 	file := os.Getenv("GRAFT_PROGRAM_FILE")
 	if file == "" {

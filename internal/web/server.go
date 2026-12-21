@@ -37,6 +37,11 @@ type Desk interface {
 	// gate runs, for a product that is not one.
 	ServedTool(session, id string) (*program.TemplateTool, error)
 	CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error)
+	// FetchPublic and Found are a tool that reads the public web, which
+	// fetches only an address the conversation holds from outside its
+	// agent (GRF-2015), and the addresses a model's web search found.
+	FetchPublic(ctx context.Context, session, id, address string, offset int) (desk.ServedAnswer, error)
+	Found(session string, urls []string)
 	// Forge lends a git call the forge: a run's fetch (GRF-2013), or a
 	// conversation's fetch and push (ORC-0077 point 7).
 	Forge(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)

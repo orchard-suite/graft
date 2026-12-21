@@ -2,15 +2,20 @@ package desk
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
@@ -43,7 +48,8 @@ func hostOn(fx *fixture, id string, job *store.Job) string {
 func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(t *testing.T) {
 	fx, p := servedFixture(t)
 	ctx := context.Background()
-	env, servers := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret")
+	served := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret")
+	env, servers := served.Env, served.MCP
 	if env["FILES_URL"] != ServedURL(fx.d.cfg.HandleURL, "files") || env["FILES_TOKEN"] != "s3cret" {
 		t.Fatalf("the agent was told %v", env)
 	}
@@ -92,7 +98,7 @@ func TestAToolWhoseProductIsAnMCPServerIsReachedThroughTheGateAtItsPath(t *testi
 	fx, _ := servedFixture(t)
 	tool := fx.d.prog.Agents[0].Tool("files")
 	tool.MCP, tool.Paths = true, []string{"/mcp"}
-	_, servers := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret")
+	servers := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret").MCP
 	if servers["files"].URL != ServedURL(fx.d.cfg.HandleURL, "files")+"/mcp" {
 		t.Fatalf("its MCP server is %+v", servers["files"])
 	}
@@ -259,4 +265,68 @@ func TestASentActReadsAsWhatItsMCPToolSaid(t *testing.T) {
 func isRefused(err error) bool {
 	var refused ErrLiveRefused
 	return errors.As(err, &refused)
+}
+
+// A cluster is told to kubectl as a context on the gate, under the
+// session's secret, and is no MCP server; Claude Code's own fetch is
+// denied where the gate serves the public web.
+func TestAClusterIsAContextInTheSandboxsKubeconfig(t *testing.T) {
+	fx, _ := servedFixture(t)
+	tmpl := fx.d.prog.Agents[0]
+	tmpl.Tool("files").Serve = &program.Serve{Kubeconfig: "prod"}
+	tmpl.Tools = append(tmpl.Tools, program.TemplateTool{ID: "web", Authority: program.AsPublic, Serve: &program.Serve{}})
+	served := fx.d.servedOn(tmpl, "s3cret")
+	var config struct {
+		Current  string `yaml:"current-context"`
+		Clusters []struct {
+			Name    string `yaml:"name"`
+			Cluster struct {
+				Server string `yaml:"server"`
+			} `yaml:"cluster"`
+		} `yaml:"clusters"`
+		Users []struct {
+			User struct {
+				Token string `yaml:"token"`
+			} `yaml:"user"`
+		} `yaml:"users"`
+	}
+	if err := yaml.Unmarshal([]byte(served.Kubeconfig), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Current != "prod" || len(config.Clusters) != 1 || config.Clusters[0].Cluster.Server != ServedURL(fx.d.cfg.HandleURL, "files") || config.Users[0].User.Token != "s3cret" {
+		t.Fatalf("the kubeconfig is %s", served.Kubeconfig)
+	}
+	if _, ok := served.MCP["files"]; ok {
+		t.Fatal("a cluster was told to Claude Code as an MCP server")
+	}
+	if s := served.MCP["web"]; s.URL != strings.TrimRight(fx.d.cfg.HandleURL, "/")+"/mcp/web" || !slices.Equal(served.Deny, []string{"WebFetch"}) {
+		t.Fatalf("the public web is %+v, denied %v", s, served.Deny)
+	}
+}
+
+// A product its own authority signs is trusted for its tool's calls
+// alone, and by no other.
+func TestAToolsOwnAuthorityIsTrustedForItsCallsAlone(t *testing.T) {
+	fx, p := servedFixture(t)
+	ctx := context.Background()
+	conn, err := tls.Dial("tcp", strings.TrimPrefix(p.url, "https://"), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := conn.ConnectionState().PeerCertificates[0]
+	_ = conn.Close()
+	fx.d.products = &http.Client{}
+	session := hostOn(fx, "c1", nil)
+	call := map[string]any{"path": "/v1.0/me/drive/root"}
+	if got, err := fx.d.CallServed(ctx, session, "files", call); err != nil || !got.Error {
+		t.Fatalf("a product no trusted authority signs answered: %+v %v", got, err)
+	}
+	fx.d.prog.Agents[0].Tool("files").CA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
+	if got, err := fx.d.CallServed(ctx, session, "files", call); err != nil || got.Error {
+		t.Fatalf("a product its tool's authority signs: %+v %v", got, err)
+	}
+	lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", "")
+	if err != nil || lent.Transport == nil {
+		t.Fatalf("lent %+v %v", lent, err)
+	}
 }

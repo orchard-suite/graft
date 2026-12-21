@@ -38,26 +38,61 @@ const servedMCPPath = "/mcp/"
 
 // servedOn tells an agent on template t where each tool it serves is: a
 // plain client by its variables, which hand a tool that wants one the
-// session's secret, and Claude Code by an MCP server of the tool's name,
-// under that secret. No tool is told to the agent as text to call by
-// hand.
-func (d *Desk) servedOn(t *program.Template, secret string) (map[string]string, map[string]claude.MCPServer) {
-	env, servers := map[string]string{}, map[string]claude.MCPServer{}
+// session's secret, a Kubernetes client by a context in its kubeconfig,
+// and Claude Code by an MCP server of the tool's name, under that secret.
+// A cluster's tool is no MCP server: kubectl is its client. No tool is
+// told to the agent as text to call by hand.
+func (d *Desk) servedOn(t *program.Template, secret string) Served {
+	out := Served{Env: map[string]string{}, MCP: map[string]claude.MCPServer{}}
+	var kube []KubeContext
 	for _, tool := range t.Served() {
-		env[tool.Serve.URL] = ServedURL(d.cfg.HandleURL, tool.ID)
-		if tool.Serve.Token != "" {
-			env[tool.Serve.Token] = secret
+		for i, v := range []string{tool.Serve.URL, tool.Serve.Token} {
+			if v != "" {
+				out.Env[v] = []string{ServedURL(d.cfg.HandleURL, tool.ID), secret}[i]
+			}
+		}
+		if tool.Serve.Kubeconfig != "" {
+			kube = append(kube, KubeContext{Name: tool.Serve.Kubeconfig, Server: ServedURL(d.cfg.HandleURL, tool.ID)})
+			continue
+		}
+		if tool.Authority == program.AsPublic {
+			out.Deny = append(out.Deny, claudeWebFetch)
 		}
 		at := strings.TrimRight(d.cfg.HandleURL, "/") + servedMCPPath + tool.ID
 		if tool.MCP {
 			at = ServedURL(d.cfg.HandleURL, tool.ID) + tool.Paths[0]
 		}
-		servers[tool.ID] = claude.MCPServer{URL: at, Headers: map[string]string{"Authorization": "Bearer " + secret}}
+		out.MCP[tool.ID] = claude.MCPServer{URL: at, Headers: map[string]string{"Authorization": "Bearer " + secret}}
 	}
-	if len(env) == 0 {
-		return nil, nil
+	if len(kube) > 0 {
+		out.Kubeconfig = kubeconfig(kube, secret)
 	}
-	return env, servers
+	if len(out.Env) == 0 {
+		out.Env = nil
+	}
+	if len(out.MCP) == 0 {
+		out.MCP = nil
+	}
+	return out
+}
+
+// claudeWebFetch is Claude Code's own fetch, which reaches the web from
+// the sandbox: a sandbox has no route there, so where the gate serves the
+// public web the agent is held to that tool.
+const claudeWebFetch = "WebFetch"
+
+// Served is how a session's sandbox reaches its template's served tools.
+type Served struct {
+	// Env are the variables a plain client reads.
+	Env map[string]string
+	// MCP are the tools Claude Code reaches as MCP servers, by name.
+	MCP map[string]claude.MCPServer
+	// Kubeconfig is the sandbox's kubeconfig, a context for each cluster
+	// a tool serves; empty where none does.
+	Kubeconfig string
+	// Deny are Claude Code's own tools the agent may not use, because a
+	// served tool does their work through the gate.
+	Deny []string
 }
 
 // ErrNotServed is a call to a tool the session's template does not serve.
@@ -77,6 +112,9 @@ func (f *Refusal) Error() string { return f.Why }
 type Lent struct {
 	Target *url.URL
 	Header http.Header
+	// Transport is how the call goes: nil for the default, or one that
+	// trusts the tool's own authority (TemplateTool.CA).
+	Transport http.RoundTripper
 }
 
 // Lend lends a served call its authority: the tool of the session's
@@ -105,6 +143,9 @@ func judged(step annals.Step, err error) annals.Step {
 // authority: the person's pass, or the template's agent at the hub for a
 // workspace job's install.
 func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool *program.TemplateTool, method, at, query string) (*Lent, error) {
+	if tool.Authority == program.AsPublic {
+		return nil, &Refusal{http.StatusNotFound, fmt.Sprintf("%s reads the public web through its MCP server's fetch alone", tool.ID)}
+	}
 	base := strings.TrimRight(tool.Product, "/")
 	if tool.Authority == program.AsHub {
 		rest, ok := strings.CutPrefix(at, "/api/v1")
@@ -149,5 +190,5 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 		return nil, err
 	}
 	target.RawQuery = query
-	return &Lent{Target: target, Header: h}, nil
+	return &Lent{Target: target, Header: h, Transport: transportFor(tool)}, nil
 }

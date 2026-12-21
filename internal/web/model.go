@@ -144,7 +144,11 @@ func (s *Server) modelDoor() http.Handler {
 			// as it passes; nothing else the gate passes costs tokens.
 			ModifyResponse: func(resp *http.Response) error {
 				if path == "/v1/messages" {
-					meterAnswer(resp, func(model string, t store.Tokens, known bool) { s.counted(r.Context(), session, model, t, known) })
+					var found func([]string)
+					if session != "" {
+						found = func(urls []string) { s.desk.Found(session, urls) }
+					}
+					meterAnswer(resp, func(model string, t store.Tokens, known bool) { s.counted(r.Context(), session, model, t, known) }, found)
 				}
 				return nil
 			},

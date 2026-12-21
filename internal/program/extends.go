@@ -141,6 +141,9 @@ func (w *Template) add(upper *Template) error {
 		if err := narrows(tools[i], tool); err != nil {
 			return fmt.Errorf("tool %s: %v", tool.ID, err)
 		}
+		if tool.CA == "" {
+			tool.CA = tools[i].CA
+		}
 		tools[i] = tool
 	}
 	w.Tools = tools
@@ -194,6 +197,8 @@ func narrows(base, tool TemplateTool) error {
 	switch {
 	case tool.Authority != base.Authority || tool.Product != base.Product || tool.Action != base.Action:
 		return fmt.Errorf("its base's tool acts by %s at %s%s; a template above may narrow a tool, never move it", base.Authority, base.Product, base.Action)
+	case tool.CA != "" && tool.CA != base.CA:
+		return fmt.Errorf("ca: its base's tool trusts its own authority for its product, and a template above trusts no other")
 	case tool.Changes && !base.Changes:
 		return fmt.Errorf("changes: its base's tool changes nothing")
 	case base.SendsOut && !tool.SendsOut:

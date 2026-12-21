@@ -74,6 +74,21 @@ tool's own reach. A template with an agent whose tool names no `serve` is
 refused with why. A machine tool and a tool only the hub reads belong to
 live templates alone.
 
+**A cluster is the person's, through the gate** (GRF-2009 point 3).
+kubectl in the sandbox reaches a cluster as on a laptop: its kubeconfig
+names a context at the gate, which lends each call the person's own
+pass for that cluster, so the cluster's own rules decide what they may
+do. The sandbox holds no cluster credential. Who holds the tool is the
+person's packs.
+
+**The public web is read by the gate** (GRF-2015). The sandbox has no
+route out. A conversation reads a public page through its `fetch`
+tool: the gate fetches it, by GET with no credential, from a public
+address, and only an address the conversation was given from outside
+its agent: its person's words, a web search the model ran, or a link
+on a page it read. An address the agent made up, such as one with a
+secret in its query, is never fetched.
+
 **A served act that waits goes on the person's Send** (GRF-2014). In a
 conversation on the shared host, an act of a served tool that waits (a
 `tools/call` to an MCP server, any call past a read to another product)

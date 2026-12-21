@@ -65,7 +65,8 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	var signing [][2]string
 	if t != nil {
 		s.Instructions += templateInstructions(t)
-		s.Env, s.MCP = d.servedOn(t, secret)
+		served := d.servedOn(t, secret)
+		s.Env, s.MCP, s.Kubeconfig, s.Deny = served.Env, served.MCP, served.Kubeconfig, served.Deny
 		if len(t.Repositories) > 0 {
 			s.Instructions += landsItsOwn
 			signing, s.Signer = d.lentSigning()

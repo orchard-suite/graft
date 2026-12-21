@@ -37,11 +37,18 @@ func (s *Server) served() http.Handler {
 		if rpc, ok := rpcCall(r); ok {
 			ctx = desk.WithRPC(ctx, rpc)
 		}
-		if s.desk.ActWaits(ctx, session, id, r.Method) {
+		method := r.Method
+		if r.Header.Get("Upgrade") != "" {
+			// A call that turns into a stream both ways, such as kubectl's
+			// exec, attach, or port-forward, acts on what it reaches,
+			// whatever its method says: it is lent as a change.
+			method = http.MethodPost
+		}
+		if s.desk.ActWaits(ctx, session, id, method) {
 			s.hold(w, r.WithContext(ctx), session, id, at)
 			return
 		}
-		lent, err := s.desk.Lend(ctx, session, id, r.Method, at, r.URL.RawQuery)
+		lent, err := s.desk.Lend(ctx, session, id, method, at, r.URL.RawQuery)
 		if !s.lent(w, r, err) {
 			return
 		}
@@ -176,6 +183,7 @@ func (s *Server) lent(w http.ResponseWriter, r *http.Request, err error) bool {
 func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, what string) {
 	proxy := &httputil.ReverseProxy{
 		FlushInterval: -1,
+		Transport:     lent.Transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL = lent.Target
 			pr.Out.Host = lent.Target.Host

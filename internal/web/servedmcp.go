@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/orchard-suite/graft/internal/desk"
+	"github.com/orchard-suite/graft/internal/program"
 )
 
 // mcpBody is the most one message to a served tool's MCP server may hold.
@@ -33,6 +34,12 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 	tool, err := s.desk.ServedTool(session, id)
 	if !s.lent(w, r, err) {
 		return
+	}
+	// A tool that reads the public web has its fetch; any other, its call.
+	public := tool.Authority == program.AsPublic
+	one := desk.ServedCall
+	if public {
+		one = desk.FetchCall
 	}
 	var m rpcMessage
 	if err := json.NewDecoder(io.LimitReader(r.Body, mcpBody)).Decode(&m); err != nil {
@@ -63,17 +70,27 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		answer(map[string]any{})
 	case "tools/list":
+		if public {
+			answer(map[string]any{"tools": []map[string]any{{"name": desk.FetchCall, "description": desk.FetchBrief(tool), "inputSchema": desk.FetchSchema}}})
+			return
+		}
 		answer(map[string]any{"tools": []map[string]any{{"name": desk.ServedCall, "description": desk.ServedBrief(tool), "inputSchema": desk.ServedSchema}}})
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
 			Arguments map[string]any `json:"arguments"`
 		}
-		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name != desk.ServedCall {
-			fault(-32602, "the one tool is "+desk.ServedCall+", with its arguments")
+		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name != one {
+			fault(-32602, "the one tool is "+one+", with its arguments")
 			return
 		}
-		res, err := s.desk.CallServed(r.Context(), session, id, p.Arguments)
+		var res desk.ServedAnswer
+		if public {
+			address, _ := p.Arguments["url"].(string)
+			res, err = s.desk.FetchPublic(r.Context(), session, id, address, desk.OffsetOf(p.Arguments["offset"]))
+		} else {
+			res, err = s.desk.CallServed(r.Context(), session, id, p.Arguments)
+		}
 		var refused *desk.Refusal
 		switch {
 		case errors.As(err, &refused):

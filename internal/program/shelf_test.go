@@ -79,3 +79,41 @@ func TestAPacksSendingToolWaitsInAConversationAndIsLeftOffAJob(t *testing.T) {
 		t.Fatalf("a job took a sending tool: %v %v", got.Tools, off)
 	}
 }
+
+const shelfWeb = `id: web
+description: Reads public pages.
+authority: public
+serve: {}
+levels:
+  - name: read
+`
+
+// The public web is strangers' text: a conversation that reaches private
+// data and holds it holds each tool that sends out to its person's Send,
+// and a job that sends out is not given it (GRF-2010).
+func TestAHeldPublicToolMakesATemplateReadStrangers(t *testing.T) {
+	dir := t.TempDir()
+	for name, src := range map[string]string{"catalog.yaml": shelfOrrery, "web.yaml": shelfWeb} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tools, err := LoadShelf(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Program{Shelf: tools}
+	mail := TemplateTool{ID: "mail", Authority: AsPerson, SendsOut: true, Serve: &Serve{URL: "MAIL_URL"}}
+	chat := &Template{Name: "chat", Identity: "agent-1", Tools: []TemplateTool{mail}, Risks: Risks{Private: true, Acts: true}}
+	got, off := p.Equipped(chat, []Held{{"web", "read"}})
+	if len(off) != 0 || got.Tool("web") == nil || !got.Risks.Strangers || !got.ActWaits(got.Tool("mail")) || chat.Risks.Strangers {
+		t.Fatalf("a conversation: tools %v, risks %+v, waits %v, off %v", got.Tools, got.Risks, got.WaitsFor, off)
+	}
+	job := &Template{Name: "sort", Identity: "agent-1", Runs: RunsPersonal, Tools: []TemplateTool{mail}, Risks: Risks{Private: true, Acts: true}}
+	if got, off := p.Equipped(job, []Held{{"web", "read"}}); got.Tool("web") != nil || len(off) != 1 {
+		t.Fatalf("a job that sends out took the web: %v %v", got.Tools, off)
+	}
+	if got, off := p.Equipped(&Template{Name: "chat", Identity: "agent-1"}, []Held{{"web", "read"}}); got.Tool("web") == nil || len(off) != 0 {
+		t.Fatalf("a template with no risks: %v %v", got.Tools, off)
+	}
+}

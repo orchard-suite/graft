@@ -52,6 +52,14 @@ type RunnerStart struct {
 	// MCP are the template's served tools as MCP servers, by name: each an
 	// address on the gate and the headers that carry the secret.
 	MCP map[string]MCPServer `json:"mcp,omitempty"`
+	// Kubeconfig is the kubeconfig that reaches each cluster the template
+	// serves through the gate, under the conversation's secret; the runner
+	// writes it outside the conversation's kept folder and points
+	// KUBECONFIG at it. Empty where the template serves no cluster.
+	Kubeconfig string `json:"kubeconfig,omitempty"`
+	// Deny are Claude Code's own tools the agent may not use, because a
+	// served tool does their work through the gate.
+	Deny []string `json:"deny,omitempty"`
 	// Holds keeps the conversation to the plugins and skills its person's
 	// packs hold; nil loads every one the image installs.
 	Holds *Holds `json:"holds,omitempty"`
@@ -133,6 +141,16 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 				return ErrLaunch("the conversation could not be held to its person's packs: " + err.Error())
 			}
 		}
+	}
+	if s.Kubeconfig != "" {
+		at, err := writeKubeconfig(s.Token, s.Kubeconfig)
+		if err != nil {
+			return ErrLaunch("the conversation's kubeconfig could not be written: " + err.Error())
+		}
+		vars = append(vars, "KUBECONFIG="+at)
+	}
+	if settings, err = denied(settings, s.Deny); err != nil {
+		return ErrLaunch("the conversation's settings could not be made: " + err.Error())
 	}
 	if s.Handed {
 		vars = append(vars, "VANTAGE_STACK_HANDED=1")

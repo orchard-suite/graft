@@ -240,6 +240,42 @@ again (GRF-5016).
   `hub_only` tool belong to live templates alone. A conversation's tool
   in `waits_for` holds each act for its person's Send on the hub's card
   (GRF-2014); a job may not serve one.
+- **A cluster** (GRF-2009 point 3). A tool that acts as the person on a
+  Kubernetes API server names `serve: { kubeconfig: <context> }` in
+  place of `url`: the sandbox's kubeconfig (`KUBECONFIG`, written
+  outside the conversation's kept folder) has that context, pointed at
+  the tool's address on the gate, so `kubectl` works as on a laptop.
+  kubectl sends no token without TLS, so the gate knows its calls by the
+  sandbox's bound address, and lends each the person's pass for the
+  product's audience in `scopes`. A product no public authority signs,
+  such as a cluster's own API server, names it in `ca` (PEM), trusted
+  for that tool's calls alone. An exec, attach, or port-forward is lent
+  as a change, so a tool that only reads makes none.
+
+  ```yaml
+  id: kubernetes
+  description: The cluster, as the person.
+  authority: person
+  product: https://cluster.example.com
+  scopes: [00000000-0000-0000-0000-000000000000/user.read]
+  paths: [/]
+  changes: true
+  ca: |
+    -----BEGIN CERTIFICATE-----
+    ...
+  serve: { kubeconfig: example-prod }
+  levels:
+    - name: use
+  ```
+- **The public web** (GRF-2015). A tool with `authority: public` names
+  no product, scopes, paths, or calls, and `serve: {}`: the gate fetches
+  a page for the conversation by GET, with no credential, from a public
+  address on port 80 or 443, and only an address the conversation holds
+  from outside its agent: its person's words, a web search the model
+  ran, or a link on a page it fetched. Claude Code reaches it as an MCP
+  server whose one tool is `fetch`, and its own `WebFetch` is denied. A
+  template that names one declares `strangers`; a held one raises it,
+  so a tool that sends out waits in a conversation and is left off a job.
 - **What a job says to the hub.** A job may name `fits` (the kinds of
   space it may be installed in: `personal`, `team`, `program`,
   `program:<key>`, `scope:<key>`, `workspace:<slug>`), `settings` (what
@@ -587,7 +623,7 @@ shelf tool a pack holds is added to the template's own at its level,
 served like them; a tool the template names already stays the
 template's, and one that would act beyond the template's risks, act as
 the person on a template with no identity, or reuse a variable the
-template sets is left off, with a warning in the log. Its Claude Code
+template sets or a context it names is left off, with a warning in the log. Its Claude Code
 loads only the plugins and skills the packs hold, among those the image
 installs, so the image installs every one a session pack hands out. A
 Toolshed with no answer gives the person's last one; with none, the
@@ -727,6 +763,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `agent-sandbox` or `kubernetes`: where the sandboxes are made, and with `agent-sandbox` where the SandboxTemplates are read |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `agent-sandbox` or `kubernetes`: the workspace's port in the sandbox |
 | `GRAFT_SANDBOX_START_WAIT` | `5m` | With `agent-sandbox` or `kubernetes`: how long a sandbox may take to be ready |
+| `GRAFT_PRIVATE_RANGES` | none | Ranges in public address space the estate uses privately, such as a cluster's pods (`100.0.0.0/16`), comma separated: the gate's public web fetch never reaches them, beside every range kept private (GRF-2015) |
 | `GRAFT_SANDBOX_IDLE` | `15m`, or `GRAFT_SANDBOX_START_WAIT` and `5m` when that is longer | With `agent-sandbox` or `kubernetes`: how long a conversation may rest before its sandbox ends, and how long a sandbox Graft asked for may stand with no session holding it before the leading Graft ends it (GRF-1004). Longer than `GRAFT_SANDBOX_START_WAIT` |
 | `GRAFT_WORKSPACE_URL` | `http://127.0.0.1:8090` | With `shared`: where Graft reaches the workspace |
 | `GRAFT_WORKSPACE_LISTEN` | `127.0.0.1:8090` | Where `graft workspace` listens. Graft sets it in a sandbox pod |

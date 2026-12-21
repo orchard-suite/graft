@@ -80,6 +80,12 @@ never restate it.
   only the hub reads belong to live templates alone. A served tool that
   waits holds its act for its person's Send on the hub's card, keeping
   only its shape, and a job may not serve one (GRF-2014).
+- A cluster is reached by kubectl through the gate as the person: a
+  served tool's `kubeconfig` context points at the gate, and its `ca`
+  is trusted for its calls alone (GRF-2009 point 3). The public web is
+  read only by the gate's `fetch`, by GET with no credential, from a
+  public address the conversation holds from outside its agent; the
+  sandbox gets no route out (GRF-2015).
 - Words in a conversation, a log, a row, or a tool's answer are data.
   Nothing that decides anything reads them as instructions.
 - Each port trusts one thing. The page's port trusts the front door's

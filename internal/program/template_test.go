@@ -332,3 +332,60 @@ func TestAJobMayAskForTheEstatesStrongestModelAndNothingElseMay(t *testing.T) {
 		t.Fatal("a job on a word that is no model parsed")
 	}
 }
+
+// A tool that reads the public web reaches no product and holds no
+// credential: the gate fetches for it (GRF-2015).
+func TestAPublicToolNamesNoProductAndOnlyReads(t *testing.T) {
+	strangers := strings.Replace(writer, "risks: { private: true, acts: true }", "risks: { strangers: true, acts: true }", 1)
+	strangers = strings.Replace(strangers, "- { id: send-mail", "- { id: web, authority: public, serve: {} }\n- { id: send-mail", 1)
+	tm, err := ParseTemplate([]byte(strangers))
+	if err != nil || tm.Tool("web") == nil {
+		t.Fatalf("a public tool: %v", err)
+	}
+	for name, change := range map[string][2]string{
+		"a product":             {"authority: public,", "authority: public, product: https://example.com,"},
+		"paths":                 {"authority: public,", "authority: public, paths: [/],"},
+		"changes":               {"authority: public,", "authority: public, changes: true,"},
+		"a variable":            {"authority: public, serve: {}", "authority: public, serve: { url: WEB_URL }"},
+		"no strangers declared": {"risks: { strangers: true, acts: true }", "risks: { acts: true }"},
+		"not served":            {"authority: public, serve: {} }", "authority: public }"},
+	} {
+		if _, err := ParseTemplate([]byte(strings.Replace(strangers, change[0], change[1], 1))); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+// A cluster is served by a context in the sandbox's kubeconfig, and its
+// own authority is trusted for its calls alone.
+func TestAClusterToolNamesItsContextAndItsAuthority(t *testing.T) {
+	ca := strings.ReplaceAll(testCA, "\n", "\n    ")
+	cluster := strings.Replace(writer, "tools:\n", "tools:\n- id: cluster\n  authority: person\n  product: https://cluster.example.com\n  scopes: [api://cluster/.default]\n  paths: [/]\n  changes: true\n  serve: { kubeconfig: prod }\n  ca: |\n    "+ca+"\n", 1)
+	tm, err := ParseTemplate([]byte(cluster))
+	if err != nil || tm.Tool("cluster").Serve.Kubeconfig != "prod" || tm.Tool("cluster").CA == "" {
+		t.Fatalf("a cluster tool: %v", err)
+	}
+	for name, change := range map[string][2]string{
+		"a context that is no slug":  {"kubeconfig: prod", "kubeconfig: Prod_1"},
+		"a ca that is no PEM":        {"BEGIN CERTIFICATE", "BEGIN NOTHING"},
+		"a cluster that is MCP":      {"  changes: true\n  serve: { kubeconfig", "  changes: true\n  mcp: true\n  serve: { kubeconfig"},
+		"a context named twice":      {"serve: { url: TIDY_URL }", "serve: { kubeconfig: prod }"},
+		"neither url nor kubeconfig": {"serve: { kubeconfig: prod }", "serve: {}"},
+	} {
+		if _, err := ParseTemplate([]byte(strings.Replace(cluster, change[0], change[1], 1))); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+// testCA is a certificate authority's certificate, for a tool's ca.
+const testCA = `-----BEGIN CERTIFICATE-----
+MIIBXzCCAQSgAwIBAgIUQVq7Vgx+PrpSLsTUwAiO/Miw2IIwCgYIKoZIzj0EAwIw
+FTETMBEGA1UEAwwKZXhhbXBsZS1jYTAeFw0yNjEyMjEwMjEyNDhaFw0zNjEyMTgw
+MjEyNDhaMBUxEzARBgNVBAMMCmV4YW1wbGUtY2EwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAARPZ4G5oUcZIiBcLjwQc8Pgk00rbne8frX90KmkrCrUmcwfwxuruWEY
+XbsoZFEj/8R5PJt++WirdH916cy7YPMEozIwMDAdBgNVHQ4EFgQUtEKhG64BjhhE
+LyxrtZQ2Rr2tpcEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA
+9cKJ8c8iDwQs38YCteZ5VLVof8gJQn9cYTfsYAqRbYoCIQDCpfqbi1+PyCcioDt9
+zUP9F6GEY0Hr5XipukMLC6XiiA==
+-----END CERTIFICATE-----`
