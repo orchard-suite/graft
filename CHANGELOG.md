@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.7.0](https://github.com/orchard-suite/graft/compare/v21.6.4...v21.7.0) (2026-12-21)
+
+### Features
+
+* **graft:** reach clusters and the web via gate ([596b0e1](https://github.com/orchard-suite/graft/commit/596b0e146908b08fefda8c2d71d7eccb54c030a2))
+
 ## [21.6.4](https://github.com/orchard-suite/graft/compare/v21.6.3...v21.6.4) (2026-12-20)
 
 ### Bug Fixes
