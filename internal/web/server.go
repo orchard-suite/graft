@@ -53,6 +53,11 @@ type Desk interface {
 	Consented(ctx context.Context, state, code string) (desk.Consent, error)
 	Declined(ctx context.Context, state string) desk.Consent
 	Holds(ctx context.Context, person string) (bool, error)
+	// ForgeConnect, ForgeConnected, and ForgeDeclined are a person's sign-in
+	// at the forge, for git in their conversations.
+	ForgeConnect(ctx context.Context, person string) (string, error)
+	ForgeConnected(ctx context.Context, person, state, code string) error
+	ForgeDeclined(ctx context.Context, state string)
 	LiveSender(sender string) bool
 	OpenLive(ctx context.Context, session, person string) (*desk.LiveOpened, error)
 	EndLive(ctx context.Context, session string) (bool, error)
@@ -106,6 +111,8 @@ func (s *Server) sessionRoutes() []route {
 		{"GET /api/floor", s.floor},
 		{"POST /api/templates/{name}/tests", s.askTests},
 		{"POST /api/telemetry", s.telemetry},
+		{"GET " + desk.ForgeConnectPath, s.forgeConnect},
+		{"GET /api/forge/callback", s.forgeCallback},
 	}
 }
 

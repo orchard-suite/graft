@@ -50,7 +50,7 @@ func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
 		return false
 	}
 	tool := t.Tool(id)
-	if tool == nil || tool.Serve == nil || !t.ActWaits(tool) {
+	if tool == nil || !tool.ServedAt() || !t.ActWaits(tool) {
 		return false
 	}
 	if tool.MCP {
@@ -142,7 +142,7 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	session := hostedSession + conversation
 	out, _ := d.equip(ctx, session, a.Person, t, nil)
 	tool := out.Tool(a.Tool)
-	if tool == nil || tool.Serve == nil || !out.ActWaits(tool) {
+	if tool == nil || !tool.ServedAt() || !out.ActWaits(tool) {
 		return nil, ErrLiveRefused(fmt.Sprintf("%s is no longer among this person's tools", a.Tool))
 	}
 	step := annals.Step{Verb: "conversation.act_sent", Approval: &kit.Approval{Required: true, By: a.Person},

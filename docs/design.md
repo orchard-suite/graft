@@ -109,8 +109,12 @@ job.
 **The forge, for its repositories alone** (ORC-0077 point 7). Git in the
 sandbox reaches the forge through the gate's forge door, which adds the
 forge's token. A conversation on a template that names `repositories` is
-lent fetch and push for those alone; one on any other template is lent
-nothing, and a refusal says why. A conversation that lands signs its
+lent fetch and push for those with the forge's token. One whose
+template or person's pack holds a forge tool is lent every repository
+the program names with its person's own sign-in at the forge, which they
+give once on Graft's page, so the forge holds each push to what they may
+do (GRF-2016). One on any other template is lent nothing, and a refusal
+says why. A conversation that lands signs its
 landing proof through the gate's sign door, so the key stays in Graft.
 Who protects a branch or a path is the forge's own rules, never Graft's.
 

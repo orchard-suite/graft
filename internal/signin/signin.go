@@ -34,10 +34,14 @@ type Consent struct {
 }
 
 // Grant is what a person's consent yields: the renewing grant, and who the
-// provider says consented.
+// provider says consented. A provider whose renewing grant is good for
+// one use keeps the token it last gave beside it, and its end, to use
+// until then.
 type Grant struct {
-	Refresh string `json:"refresh"`
-	Person  string `json:"person"`
+	Refresh string    `json:"refresh"`
+	Person  string    `json:"person"`
+	Access  string    `json:"access,omitempty"`
+	Until   time.Time `json:"until,omitzero"`
 }
 
 // Pass is a token that names the agent and the person, for one product,

@@ -196,6 +196,16 @@ func (f *fakeDesk) ConsentURL(_ context.Context, a desk.Ask) (string, error) {
 func (f *fakeDesk) Holds(_ context.Context, person string) (bool, error) {
 	return person == "user@example.com", nil
 }
+func (f *fakeDesk) ForgeConnect(_ context.Context, person string) (string, error) {
+	return "https://forge.example.com/login/oauth/authorize?state=f1&for=" + person, nil
+}
+func (f *fakeDesk) ForgeConnected(_ context.Context, person, state, _ string) error {
+	if state != "f1" || person != "user@example.com" {
+		return desk.ErrConsentRefused
+	}
+	return nil
+}
+func (f *fakeDesk) ForgeDeclined(context.Context, string) {}
 func (f *fakeDesk) Consented(_ context.Context, state, code string) (desk.Consent, error) {
 	if state != "s1" || code != "c1" {
 		return desk.Consent{Back: f.back}, desk.ErrConsentRefused

@@ -50,6 +50,7 @@ func (f *fakeForge) CloneURL(string) string { return f.remote }
 func (f *fakeForge) Basic(context.Context, string) (string, string, error) {
 	return "oauth2", "forge-token", nil
 }
+func (f *fakeForge) AsPerson(token string) (string, string) { return "oauth2", token }
 
 // fakeRuntime runs a scripted function in place of an agent.
 type fakeRuntime struct {

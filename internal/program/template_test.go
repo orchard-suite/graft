@@ -3,6 +3,7 @@ package program
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -351,6 +352,32 @@ func TestAPublicToolNamesNoProductAndOnlyReads(t *testing.T) {
 		"not served":            {"authority: public, serve: {} }", "authority: public }"},
 	} {
 		if _, err := ParseTemplate([]byte(strings.Replace(strangers, change[0], change[1], 1))); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+// A forge tool lends git the person's sign-in at the forge, for the
+// program's repositories: it names no product, changes, sends nothing out
+// of the estate, is served by the forge door alone, and is no job's.
+func TestAForgeToolNamesNoProductAndIsNoJobs(t *testing.T) {
+	forge := strings.Replace(writer, "tools:\n", "tools:\n- { id: git, authority: forge, changes: true, serve: {} }\n", 1)
+	tm, err := ParseTemplate([]byte(forge))
+	if err != nil || !tm.ForgesAsPerson() || !tm.ChangesRepositories() {
+		t.Fatalf("a forge tool: %v", err)
+	}
+	if slices.ContainsFunc(tm.Served(), func(tool TemplateTool) bool { return tool.ID == "git" }) {
+		t.Fatal("a forge tool is served at an address of its own")
+	}
+	for name, change := range map[string][2]string{
+		"a product":  {"authority: forge,", "authority: forge, product: https://example.com,"},
+		"no change":  {"authority: forge, changes: true,", "authority: forge,"},
+		"sends out":  {"authority: forge,", "authority: forge, sends_out: true,"},
+		"a variable": {"changes: true, serve: {} }", "changes: true, serve: { url: GIT_URL } }"},
+		"not served": {"changes: true, serve: {} }", "changes: true }"},
+		"a job's":    {"identity: agent-writer", "identity: agent-writer\nruns: personal"},
+	} {
+		if _, err := ParseTemplate([]byte(strings.Replace(forge, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
 	}

@@ -58,9 +58,13 @@ never restate it.
   conversation whose first message is the item.
 - An agent never holds a forge credential. Git in a sandbox reaches the
   forge through the gate's forge door, which lends a conversation fetch
-  and push for its template's repositories alone, and refuses any other
-  with why (ORC-0077 point 7). Its landing proof is signed through the
-  gate's sign door; the key stays in Graft's container.
+  and push for its template's repositories with the forge's token, and
+  refuses any other with why (ORC-0077 point 7). A conversation whose
+  template or person's pack holds a forge tool (`authority: forge`) is
+  lent the program's repositories with its person's own sign-in at the
+  forge, which they give once on Graft's page; a job never holds one
+  (GRF-2016). Its landing proof is signed through the gate's sign door;
+  the key stays in Graft's container.
 - An agent session's sandbox is opened for that session and shut after it.
   Only the package caches under `/cache` outlive one (GRF-1001). A sandbox
   no session holds is ended by the leading Graft past

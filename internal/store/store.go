@@ -331,6 +331,13 @@ CREATE INDEX sandbox_records_request ON sandbox_records (request);`,
   kept JSONB NOT NULL,
   kept_at TIMESTAMPTZ NOT NULL
 );`,
+	// A person's grant at each sign-in provider: the estate's, named '',
+	// and the forge's, which lends git the person's own sign-in there. A
+	// consent asked names which one it asked.
+	`ALTER TABLE person_grants ADD COLUMN provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE person_grants DROP CONSTRAINT person_grants_pkey;
+ALTER TABLE person_grants ADD PRIMARY KEY (person, provider);
+ALTER TABLE consents ADD COLUMN provider TEXT NOT NULL DEFAULT '';`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

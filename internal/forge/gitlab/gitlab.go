@@ -28,3 +28,5 @@ func (f *Forge) Basic(ctx context.Context, repo string) (string, string, error) 
 	tok, err := f.tokens(ctx, repo)
 	return "oauth2", tok, err
 }
+
+func (f *Forge) AsPerson(token string) (string, string) { return "oauth2", token }

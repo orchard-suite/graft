@@ -84,11 +84,14 @@ type Deps struct {
 	// SignIn is the estate's sign-in provider, and Seal what seals the
 	// grants a person's consent gives (GRF-2009). Either nil, no tool acts
 	// as a person.
-	SignIn    signin.Provider
-	Seal      seal.Wrapper
-	Sandboxes Sandboxes
-	Hub       Hub
-	Annals    *annals.Client
+	SignIn signin.Provider
+	// ForgeSignIn is the forge's own sign-in, which lends git in a
+	// conversation its person's sign-in there; nil, none is.
+	ForgeSignIn signin.Provider
+	Seal        seal.Wrapper
+	Sandboxes   Sandboxes
+	Hub         Hub
+	Annals      *annals.Client
 	// Line is the hub's shared line, which the shared host holds where
 	// GRAFT_SHARED_HOST is set (ORC-0077 point 4).
 	Line SharedLine
@@ -107,6 +110,12 @@ type Desk struct {
 	doors   map[string]vantage.Door
 	signin  signin.Provider
 	sealer  seal.Wrapper
+	// forgeSignIn is the forge's sign-in; forgePasses each person's pass
+	// there, traded one at a time under forgeTrade, since the forge's
+	// renewing token is good for one use.
+	forgeSignIn signin.Provider
+	forgePasses map[string]signin.Pass
+	forgeTrade  sync.Mutex
 	// passes are the passes the gate holds, until shortly before each ends;
 	// products is the client the gate calls a product with.
 	passes   map[passKey]signin.Pass
@@ -155,6 +164,7 @@ type Desk struct {
 
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
+		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
 		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
 		askWent: map[string]int64{}, unasked: map[string]time.Time{}}

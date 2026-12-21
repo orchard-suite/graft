@@ -267,6 +267,23 @@ again (GRF-5016).
   levels:
     - name: use
   ```
+- **The forge, as the person** (GRF-2016). A tool with `authority:
+  forge` names no product, scopes, paths, or calls, declares `changes:
+  true`, and `serve: {}`: git in the conversation fetches and pushes
+  every repository the program names with its person's own sign-in at
+  the forge. The person signs in once at `/api/forge/connect` on
+  Graft's page, which the gate's refusal links; set
+  `GRAFT_FORGE_CLIENT_ID` and `GRAFT_FORGE_CLIENT_SECRET_FILE`. A job
+  never holds one.
+  ```yaml
+  id: forge
+  description: The program's repositories, through git, as you.
+  authority: forge
+  changes: true
+  serve: {}
+  levels:
+    - name: use
+  ```
 - **The public web** (GRF-2015). A tool with `authority: public` names
   no product, scopes, paths, or calls, and `serve: {}`: the gate fetches
   a page for the conversation by GET, with no credential, from a public
@@ -771,6 +788,8 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_FORGE_TOKEN_FILE` | | A file holding the forge token the forge door lends: a GitLab project or group access token, or a GitHub token. Read on every use. Set this or the GitHub App, not both |
 | `GRAFT_GITHUB_APP_ID` | | A GitHub App, for a GitHub forge |
 | `GRAFT_GITHUB_APP_KEY_FILE` | | The App's private key (PEM) |
+| `GRAFT_FORGE_CLIENT_ID` | | The forge's sign-in for people: the GitHub App's client id, or a GitLab application's id. Its callback is `GRAFT_PUBLIC_URL` with `/api/forge/callback`. Unset, git in a conversation reaches the forge as no person, and a forge tool's fetch or push is refused |
+| `GRAFT_FORGE_CLIENT_SECRET_FILE` | | With `GRAFT_FORGE_CLIENT_ID`: a file holding its client secret, read on each use |
 | `GRAFT_MODEL_URL` | `https://api.anthropic.com` | The model provider's API the gate passes a sandbox's model calls to |
 | `GRAFT_MODEL_KEY_FILE` | required | The model's credential, mounted in Graft's container alone; read on each call |
 | `GRAFT_MODEL_KEY_HEADER` | `x-api-key` | Where the gate puts the credential: `x-api-key`, or `authorization` as a bearer token |
@@ -1045,7 +1064,19 @@ template that names the repository (GRF-2013). No agent ever holds it.
   (write). Or a token in `GRAFT_FORGE_TOKEN_FILE` with the same reach.
 
 A repository the program file lists that no template names is lent to
-nobody.
+nobody with this credential.
+
+**As the person** (GRF-2016). A conversation that holds a forge tool
+pushes with its person's own token from the forge's sign-in:
+
+- **GitHub.** The same GitHub App's user sign-in: its client id in
+  `GRAFT_FORGE_CLIENT_ID`, a client secret in
+  `GRAFT_FORGE_CLIENT_SECRET_FILE`, and the callback URL
+  `<GRAFT_PUBLIC_URL>/api/forge/callback`. A token reaches what both the
+  person and the App may, so the App is installed on each repository,
+  with Contents (write).
+- **GitLab.** An application with the scopes `read_user`,
+  `read_repository`, and `write_repository`, and the same callback.
 
 ## The landing key
 
