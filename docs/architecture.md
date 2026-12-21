@@ -297,6 +297,19 @@ at the handle port's `/model`.
   tool with `mcp` at `/serve/<tool><path>`, its product's own server;
   any other at `/mcp/<tool>` (`desk/servedmcp.go`, `web/servedmcp.go`),
   a server the gate runs whose one tool, `call`, goes through `Lend`.
+  A tool that names `serve.kubeconfig` is no MCP server: it is a context
+  in the kubeconfig the runner writes (`desk/kubeconfig.go`,
+  `runtime/claude/served.go`). A tool's `ca` gives its calls a
+  transport that trusts that authority alone (`desk/trust.go`), in
+  `Lend`, `callLent`, and `callProduct`. A call with an `Upgrade`
+  header is lent as a POST. A public tool (GRF-2015,
+  `desk/webfetch.go`) is lent nothing: its MCP server's one tool,
+  `fetch`, has the gate fetch the page with `Desk.web`, whose dial
+  refuses every address that is not public and the estate's
+  `GRAFT_PRIVATE_RANGES`, and only an address in the conversation's
+  ledger. The ledger holds the addresses in a send's or a steer's words
+  (`desk/shared.go`), each a web search found (the model door's meter,
+  `web/meter.go`), and the links on each page fetched.
 - **A machine tool** goes through the hub's tool door, lent to the
   person on the template's action (`hub.CallTool`): only a live session
   holds one.

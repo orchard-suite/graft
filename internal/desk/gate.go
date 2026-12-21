@@ -160,7 +160,7 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	send := func(req *http.Request) (*http.Response, error) {
 		req.Header.Set("Authorization", "Bearer "+pass.Token)
 		stamp(req)
-		return d.products.Do(req)
+		return d.clientFor(transportFor(tool)).Do(req)
 	}
 	if change, err := file.labelChange(ctx, target, send); err != nil {
 		return nil, "", err

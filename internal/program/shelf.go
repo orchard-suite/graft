@@ -68,7 +68,7 @@ func (s *ShelfTool) check() error {
 	}
 	top, _ := s.At(s.Levels[len(s.Levels)-1].Name)
 	acts := top.Changes || top.SendsOut
-	probe := &Template{Name: "shelf", Identity: "shelf", Tools: []TemplateTool{top}, Risks: Risks{Acts: acts}}
+	probe := &Template{Name: "shelf", Identity: "shelf", Tools: []TemplateTool{top}, Risks: Risks{Acts: acts, Strangers: top.Authority == AsPublic}}
 	return probe.checkTools()
 }
 
@@ -127,21 +127,39 @@ type Held struct {
 
 // Equipped is t with the shelf tools held added to its own, each at its
 // level, and why each that was not added was left off. A tool the
-// template names already is its own; a held tool's variable that the
-// template already sets, a level the shelf lacks, and a tool that acts
+// template names already is its own; a held tool's variable or
+// kubeconfig context that the template already sets, a level the shelf
+// lacks, and a tool that acts
 // as the person on a template with no identity at the sign-in provider
 // are left off, as is a level that acts beyond the template's risks. A
 // tool that sends out on a template that reads strangers and private data
 // waits for the person's Send in a conversation (GRF-2014), and is left
-// off a job's. t itself is not changed.
+// off a job's. A held tool that reads the public web makes the template
+// read strangers, with the same waits (GRF-2015). t itself is not changed.
 func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 	out := *t
 	out.Tools = slices.Clone(t.Tools)
 	out.WaitsFor = slices.Clone(t.WaitsFor)
 	envs := map[string]bool{}
+	taken := func(s *Serve) bool {
+		for _, v := range s.Vars() {
+			if envs[v] {
+				return true
+			}
+		}
+		return s.Kubeconfig != "" && envs["kubeconfig:"+s.Kubeconfig]
+	}
+	take := func(s *Serve) {
+		for _, v := range s.Vars() {
+			envs[v] = true
+		}
+		if s.Kubeconfig != "" {
+			envs["kubeconfig:"+s.Kubeconfig] = true
+		}
+	}
 	for _, tool := range t.Tools {
 		if tool.Serve != nil {
-			envs[tool.Serve.URL], envs[tool.Serve.Token] = true, true
+			take(tool.Serve)
 		}
 	}
 	var off []string
@@ -156,8 +174,8 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		case s.Authority == AsPerson && t.Identity == "":
 			off = append(off, h.Tool+": it acts as the person, and template "+t.Name+" names no identity")
 			continue
-		case envs[s.Serve.URL] || (s.Serve.Token != "" && envs[s.Serve.Token]):
-			off = append(off, h.Tool+": template "+t.Name+" sets its variable already")
+		case taken(s.Serve):
+			off = append(off, h.Tool+": template "+t.Name+" sets its variable or names its context already")
 			continue
 		}
 		tool, ok := s.At(h.Level)
@@ -165,17 +183,34 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 			off = append(off, fmt.Sprintf("%s: it has no level %s (%s)", h.Tool, h.Level, levelNames(s)))
 			continue
 		}
+		// The public web is strangers' text: a template that reaches
+		// private data and holds it holds each tool that sends out to its
+		// person's Send (GRF-2010).
+		strangers := out.Risks.Strangers || tool.Authority == AsPublic
+		var sends []string
+		if strangers && !out.Risks.Strangers && out.Risks.Private {
+			for _, own := range out.Tools {
+				if own.SendsOut && !slices.Contains(out.WaitsFor, own.ID) {
+					sends = append(sends, own.ID)
+				}
+			}
+		}
 		switch {
-		case (tool.Changes || tool.SendsOut) && !t.Risks.Acts:
+		case (tool.Changes || tool.SendsOut) && !out.Risks.Acts:
 			off = append(off, h.Tool+" at "+h.Level+": it changes or sends something, and template "+t.Name+" does not declare it can")
 			continue
-		case tool.SendsOut && t.Risks.Strangers && t.Risks.Private && t.Job():
+		case len(sends) > 0 && t.Job():
+			off = append(off, h.Tool+" at "+h.Level+": it reads strangers' text, template "+t.Name+" reaches private data and sends out by "+strings.Join(sends, ", ")+", and a job has nobody to send it")
+			continue
+		case tool.SendsOut && strangers && out.Risks.Private && t.Job():
 			off = append(off, h.Tool+" at "+h.Level+": it sends something out, template "+t.Name+" reads strangers and private data, and a job has nobody to send it")
 			continue
-		case tool.SendsOut && t.Risks.Strangers && t.Risks.Private:
-			out.WaitsFor = append(out.WaitsFor, tool.ID)
+		case tool.SendsOut && strangers && out.Risks.Private:
+			sends = append(sends, tool.ID)
 		}
-		envs[s.Serve.URL], envs[s.Serve.Token] = true, true
+		out.WaitsFor = append(out.WaitsFor, sends...)
+		out.Risks.Strangers = strangers
+		take(s.Serve)
 		out.Tools = append(out.Tools, tool)
 	}
 	return &out, off

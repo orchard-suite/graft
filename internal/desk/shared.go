@@ -89,6 +89,9 @@ type hosted struct {
 	job *store.Job
 	// over says it took its last command: one that comes now is refused.
 	over bool
+	// seen are the web addresses it holds from outside its agent, which
+	// its public tool may fetch (GRF-2015); nil until one is.
+	seen *ledger
 }
 
 // command is the part of a command the shared host reads itself: the rest
@@ -101,6 +104,9 @@ type command struct {
 	// Template is the agent template the conversation runs on, which the
 	// hub held to one its person may use; empty for none.
 	Template string `json:"template"`
+	// Words are a send's or a steer's words from its person, whose web
+	// addresses the conversation then holds.
+	Words string `json:"words"`
 }
 
 // HostShared holds the hub's shared line until ctx ends. Its hello goes
@@ -197,6 +203,14 @@ func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
 	d.mu.Lock()
 	h := d.hosted[c.Conversation]
 	if h != nil && !h.over {
+		if c.Do == "send" || c.Do == "steer" {
+			for _, a := range addresses(c.Words) {
+				if h.seen == nil {
+					h.seen = &ledger{}
+				}
+				h.seen.add(a)
+			}
+		}
 		select {
 		case h.in <- frame:
 		default:

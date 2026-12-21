@@ -3,12 +3,14 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,6 +52,10 @@ type fakeDesk struct {
 	live fakeLive
 	// tests are the templates whose tests an admin asked to run again.
 	tests []string
+	// found are the addresses a model's web search found for r1.
+	found []string
+	// lent are the methods each served call was lent as.
+	lent []string
 	// product is where a served tool's calls go.
 	product string
 }
@@ -79,6 +85,9 @@ func (f *fakeDesk) ServedTool(session, id string) (*program.TemplateTool, error)
 	if session != "r1" {
 		return nil, desk.ErrNoHandle
 	}
+	if id == "web" {
+		return &program.TemplateTool{ID: "web", Description: "Reads public pages.", Authority: program.AsPublic, Serve: &program.Serve{}}, nil
+	}
 	if id != "files" {
 		return nil, desk.ErrNotServed
 	}
@@ -93,7 +102,26 @@ func (f *fakeDesk) CallServed(ctx context.Context, session, id string, args map[
 	return desk.ServedAnswer{Text: "200 OK\n{}"}, nil
 }
 
+// FetchPublic fetches for session r1 by its tool web an address its
+// search found, and nothing else.
+func (f *fakeDesk) FetchPublic(_ context.Context, session, id, address string, offset int) (desk.ServedAnswer, error) {
+	if session != "r1" || id != "web" {
+		return desk.ServedAnswer{}, desk.ErrNotServed
+	}
+	if !slices.Contains(f.found, address) {
+		return desk.ServedAnswer{Text: "not held", Error: true}, nil
+	}
+	return desk.ServedAnswer{Text: fmt.Sprintf("%s from %d", address, offset)}, nil
+}
+
+func (f *fakeDesk) Found(session string, urls []string) {
+	if session == "r1" {
+		f.found = append(f.found, urls...)
+	}
+}
+
 func (f *fakeDesk) Lend(_ context.Context, session, tool, method, at, query string) (*desk.Lent, error) {
+	f.lent = append(f.lent, method)
 	if session != "r1" {
 		return nil, desk.ErrNoHandle
 	}

@@ -145,7 +145,7 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 		for k, v := range lent.Header {
 			req.Header[k] = v
 		}
-		return d.products.Do(req)
+		return d.clientFor(lent.Transport).Do(req)
 	}
 	var body io.Reader
 	var mcp http.Header

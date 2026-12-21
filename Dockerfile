@@ -7,7 +7,8 @@
 # triage. It is published as ghcr.io/orchard-suite/graft-runtime.
 #
 # `engineering` builds on runtime and adds the toolchains the repositories
-# Graft works in build and test with (Go, .NET, Python with uv, Rust, Bun).
+# Graft works in build and test with (Go, .NET, Python with uv, Rust, Bun),
+# and kubectl.
 # Every builder starts here. It is published as ghcr.io/orchard-suite/graft,
 # and the release builds it on the runtime image it just published, by
 # digest (RUNTIME), so its base layers are that image's.
@@ -101,6 +102,8 @@ ARG RUST_VERSION=1.97.1
 ARG UV_VERSION=0.13.5
 ARG BUN_VERSION=1.4.4
 ARG SCCACHE_VERSION=0.21.0
+ARG KUBECTL_VERSION=1.37.4
+ARG KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -141,6 +144,14 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERS
  && rm /tmp/bun.zip \
  && ln -s /usr/local/bin/bun /usr/local/bin/bunx \
  && bun --version
+
+# kubectl, for a conversation whose template serves a cluster: its
+# kubeconfig points each context at the gate, which lends the call the
+# person's own pass, so the sandbox holds no cluster credential.
+RUN curl -fsSL "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl \
+ && echo "${KUBECTL_SHA256}  /usr/local/bin/kubectl" | sha256sum -c - \
+ && chmod +x /usr/local/bin/kubectl \
+ && kubectl version --client
 
 # A repository's own Playwright installs the browser it wants into the
 # cache, at run time.

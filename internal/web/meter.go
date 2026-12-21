@@ -65,16 +65,21 @@ type meter struct {
 	started, ended bool
 	model          string
 	usage          answerUsage
+	// found is told the addresses each web search the model ran found
+	// (GRF-2015); nil where nobody listens.
+	found func(urls []string)
 }
 
 // meterAnswer wraps an answer's body, or answers false for one that is not
 // the model's: an error status carries no usage and is no model call.
-func meterAnswer(resp *http.Response, done func(model string, t store.Tokens, known bool)) bool {
+// found, where set, is told the addresses each web search in the answer
+// found.
+func meterAnswer(resp *http.Response, done func(model string, t store.Tokens, known bool), found func(urls []string)) bool {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return false
 	}
 	kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	resp.Body = &meter{body: resp.Body, stream: kind == "text/event-stream", done: done}
+	resp.Body = &meter{body: resp.Body, stream: kind == "text/event-stream", done: done, found: found}
 	return true
 }
 
@@ -122,6 +127,15 @@ func (m *meter) take(b []byte) {
 // model and the input's usage, and each message_delta the usage so far.
 func (m *meter) event(line []byte) {
 	data, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("data:"))
+	if ok && bytes.Contains(data, []byte(`"web_search_tool_result"`)) {
+		var ev struct {
+			Block searchBlock `json:"content_block"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(data), &ev) == nil {
+			m.tell(ev.Block)
+		}
+		return
+	}
 	if !ok || (!bytes.Contains(data, []byte(`"message_start"`)) && !bytes.Contains(data, []byte(`"message_delta"`))) {
 		return
 	}
@@ -160,13 +174,49 @@ func (m *meter) finish() {
 			return
 		}
 		var answer struct {
-			Model string       `json:"model"`
-			Usage *answerUsage `json:"usage"`
+			Model   string        `json:"model"`
+			Usage   *answerUsage  `json:"usage"`
+			Content []searchBlock `json:"content"`
 		}
-		if m.over || json.Unmarshal(m.plain.Bytes(), &answer) != nil || answer.Usage == nil || answer.Usage.Input == nil || answer.Usage.Output == nil {
+		read := !m.over && json.Unmarshal(m.plain.Bytes(), &answer) == nil
+		for _, b := range answer.Content {
+			m.tell(b)
+		}
+		if !read || answer.Usage == nil || answer.Usage.Input == nil || answer.Usage.Output == nil {
 			m.done(answer.Model, store.Tokens{}, false)
 			return
 		}
 		m.done(answer.Model, answer.Usage.tokens(), true)
 	})
+}
+
+// searchBlock is a block of an answer as far as a web search's results
+// go: a web_search_tool_result's content is its results, or an error.
+type searchBlock struct {
+	Type    string          `json:"type"`
+	Content json.RawMessage `json:"content"`
+}
+
+// tell tells found the addresses a web search's results block holds. The
+// results are the search provider's, never the agent's words, so the
+// conversation may then fetch them (GRF-2015).
+func (m *meter) tell(b searchBlock) {
+	if m.found == nil || b.Type != "web_search_tool_result" {
+		return
+	}
+	var results []struct {
+		URL string `json:"url"`
+	}
+	if json.Unmarshal(b.Content, &results) != nil {
+		return
+	}
+	urls := make([]string, 0, len(results))
+	for _, r := range results {
+		if r.URL != "" {
+			urls = append(urls, r.URL)
+		}
+	}
+	if len(urls) > 0 {
+		m.found(urls)
+	}
 }

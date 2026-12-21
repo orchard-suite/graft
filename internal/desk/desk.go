@@ -111,12 +111,14 @@ type Desk struct {
 	// products is the client the gate calls a product with.
 	passes   map[passKey]signin.Pass
 	products *http.Client
-	boxes    Sandboxes
-	hub      Hub
-	annals   *annals.Client
-	packs    Packs
-	log      *slog.Logger
-	now      func() time.Time
+	// web is the client the gate fetches the public web with (GRF-2015).
+	web    *http.Client
+	boxes  Sandboxes
+	hub    Hub
+	annals *annals.Client
+	packs  Packs
+	log    *slog.Logger
+	now    func() time.Time
 
 	mu sync.Mutex
 	// loose are the sandboxes no conversation holds, by their id at the
@@ -153,7 +155,7 @@ type Desk struct {
 
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
-		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, boxes: deps.Sandboxes, hub: deps.Hub,
+		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
 		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
 		askWent: map[string]int64{}, unasked: map[string]time.Time{}}
 }

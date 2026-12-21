@@ -2,6 +2,7 @@ package program
 
 import (
 	"bytes"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -92,6 +93,10 @@ const (
 	// and work the items of the workspace its install is in, and no other
 	// (GRF-5012).
 	AsHub = "hub"
+	// AsPublic reads the public web for nobody: the gate fetches a page
+	// with no credential, by GET alone, and only at an address the
+	// conversation already holds (GRF-2015).
+	AsPublic = "public"
 )
 
 // Template is one kind of agent.
@@ -228,14 +233,33 @@ type TemplateTool struct {
 	// an MCP server the gate runs, whose one tool makes a call the tool's
 	// grant holds.
 	MCP bool `yaml:"mcp"`
+	// CA is the certificate, as PEM, that signs an AsPerson tool's product
+	// where no public authority does, such as a cluster's own API server.
+	// The gate trusts it for that product alone.
+	CA string `yaml:"ca"`
 }
 
 // Serve names the variables that tell a sandbox where a served tool is.
 // URL gets the tool's address on the gate, and Token, where named, the
 // session's own secret, the one thing the sandbox holds (GRF-2009).
+// Kubeconfig names the context a Kubernetes client finds the tool by
+// instead: the sandbox's kubeconfig points that context at the tool's
+// address on the gate, with the session's secret as its token.
 type Serve struct {
-	URL   string `yaml:"url"`
-	Token string `yaml:"token"`
+	URL        string `yaml:"url"`
+	Token      string `yaml:"token"`
+	Kubeconfig string `yaml:"kubeconfig"`
+}
+
+// Vars are the variables the tool sets in the sandbox.
+func (s *Serve) Vars() []string {
+	var out []string
+	for _, v := range []string{s.URL, s.Token} {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // serveEnv is a variable a served tool may set: upper case, and none that
@@ -608,8 +632,27 @@ func (t *Template) checkTools() error {
 					return fmt.Errorf("tool %s: path %q: a path under the hub's /api/v1, starting with /, such as /items", tool.ID, p)
 				}
 			}
+		case AsPublic:
+			switch {
+			case tool.Product != "" || len(tool.Scopes) > 0 || len(tool.Paths) > 0 || tool.Action != "" || len(tool.Calls) > 0:
+				return fmt.Errorf("tool %s: a tool that reads the public web reaches any public address the conversation holds, so it names no product, scopes, paths, calls, or action", tool.ID)
+			case tool.Changes || tool.Undo || tool.SendsOut || tool.MCP || tool.HubOnly:
+				return fmt.Errorf("tool %s: a tool that reads the public web only reads, by GET with no credential, so it names none of changes, undo, sends_out, mcp, or hub_only", tool.ID)
+			case tool.Serve == nil:
+				return fmt.Errorf("tool %s: a tool that reads the public web is a conversation's, served on the gate; name serve: {}", tool.ID)
+			case !t.Risks.Strangers:
+				return fmt.Errorf("tool %s: the public web is strangers' text; declare risks: { strangers: true } (GRF-2010)", tool.ID)
+			}
 		default:
-			return fmt.Errorf("tool %s: authority %q: want %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub)
+			return fmt.Errorf("tool %s: authority %q: want %s, %s, %s, or %s", tool.ID, tool.Authority, AsPerson, AsMachine, AsHub, AsPublic)
+		}
+		if tool.CA != "" {
+			if tool.Authority != AsPerson {
+				return fmt.Errorf("tool %s: ca is the authority that signs a product's certificate, for a tool that acts as the person", tool.ID)
+			}
+			if !x509.NewCertPool().AppendCertsFromPEM([]byte(tool.CA)) {
+				return fmt.Errorf("tool %s: ca holds no certificate in PEM", tool.ID)
+			}
 		}
 		if tool.HubOnly && (tool.Authority != AsPerson || tool.SendsOut) {
 			return fmt.Errorf("tool %s: hub_only is a tool that acts as the person and sends nothing out, whose answer only the hub reads", tool.ID)
@@ -668,8 +711,8 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	switch {
 	case t.Runs == RunsLive:
 		return fmt.Errorf("tool %s: serve opens a tool to a client in a sandbox, and a live template has none", tool.ID)
-	case tool.Authority != AsPerson && tool.Authority != AsHub:
-		return fmt.Errorf("tool %s: serve opens a tool that acts as the person or as the template's agent at the hub; a machine tool is a live template's", tool.ID)
+	case tool.Authority != AsPerson && tool.Authority != AsHub && tool.Authority != AsPublic:
+		return fmt.Errorf("tool %s: serve opens a tool that acts as the person, as the template's agent at the hub, or reads the public web; a machine tool is a live template's", tool.ID)
 	case tool.HubOnly:
 		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
 	case slices.Contains(t.WaitsFor, tool.ID) && t.Job():
@@ -678,11 +721,22 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
 		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)
 	}
-	names := []string{tool.Serve.URL}
-	if tool.Serve.Token != "" {
-		names = append(names, tool.Serve.Token)
+	if k := tool.Serve.Kubeconfig; k != "" {
+		switch {
+		case tool.Authority != AsPerson || tool.MCP:
+			return fmt.Errorf("tool %s: kubeconfig serves a Kubernetes cluster's API, which acts as the person and is no MCP server", tool.ID)
+		case !slug.MatchString(k) || envs["kubeconfig:"+k]:
+			return fmt.Errorf("tool %s: kubeconfig %q: a context name, lowercase letters, digits, and -, once across the template", tool.ID, k)
+		}
+		envs["kubeconfig:"+k] = true
+	} else if tool.Authority == AsPublic {
+		if len(tool.Serve.Vars()) > 0 {
+			return fmt.Errorf("tool %s: a tool that reads the public web is the agent's alone, as an MCP server the gate runs, so serve names no variable", tool.ID)
+		}
+	} else if tool.Serve.URL == "" {
+		return fmt.Errorf("tool %s: serve names url, the variable that tells its client where, or kubeconfig, the context a Kubernetes client finds it by", tool.ID)
 	}
-	for _, name := range names {
+	for _, name := range tool.Serve.Vars() {
 		if !serveEnv.MatchString(name) || reserved(name) || envs[name] {
 			return fmt.Errorf("tool %s: serve variable %q: an upper-case name, once across the template, and none the engine runs by (ANTHROPIC_, CLAUDE_, GIT_, GRAFT_, HOME, PATH, SHELL, USER)", tool.ID, name)
 		}
