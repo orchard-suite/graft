@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.8.1](https://github.com/orchard-suite/graft/compare/v21.8.0...v21.8.1) (2026-12-21)
+
+### Bug Fixes
+
+* **graft:** log each model call's time ([2b8723d](https://github.com/orchard-suite/graft/commit/2b8723d66c5c7107825b56a6cbb6d293ce161bcd))
+
 ## [21.8.0](https://github.com/orchard-suite/graft/compare/v21.7.0...v21.8.0) (2026-12-21)
 
 ### Features
