@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.9.0](https://github.com/orchard-suite/graft/compare/v21.8.1...v21.9.0) (2026-12-21)
+
+### Features
+
+* **graft:** grow spare sandboxes with use ([6a6d482](https://github.com/orchard-suite/graft/commit/6a6d4828bb3761c353f2a60f39f99749618aac8b))
+
 ## [21.8.1](https://github.com/orchard-suite/graft/compare/v21.8.0...v21.8.1) (2026-12-21)
 
 ### Bug Fixes
