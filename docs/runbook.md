@@ -678,6 +678,11 @@ from it:
   to speak (`CLAUDE_CODE_SILENT_TURN_REMINDER=0`, ORC-0082), so a quiet
   run writes no lines, and spends no tokens, that its layers did not ask
   for.
+- **Time, at the gate.** Every model call writes one `model call` log
+  line: its path, the request it counts against, the provider's status,
+  `first_ms` until the answer began, and `ms` until it ended. A
+  conversation that sits silent between steps reads here as one slow
+  call, as several calls, or as no call at all.
 - **Cost.** The tokens are priced from each model's entry in the
   catalog blueprint `models.blueprint` names: its
   `input_usd_per_million_tokens`, `output_usd_per_million_tokens`,
