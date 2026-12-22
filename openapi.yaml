@@ -572,6 +572,7 @@ components:
             type: object
             properties:
               id: { type: string }
+              level: { type: string, description: The shelf level the template holds the tool at. }
               description: { type: string }
               authority: { type: string }
               product: { type: string }

@@ -20,6 +20,7 @@ import (
 	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/runtime"
 	"github.com/orchard-suite/graft/internal/shell"
 	"github.com/orchard-suite/graft/internal/store"
@@ -328,14 +329,25 @@ instructions: Write briefs from what the person gives you.
 budget: { run: 2, window: 10, per: 7d }
 lives: 1h
 identity: agent-writer
-tools:
-- { id: lookup, authority: person, product: https://crm.example.com, scopes: [Customers.Read], paths: [/customers], description: Looks a customer up., serve: { url: LOOKUP_URL } }
-- { id: send-mail, authority: person, product: https://mail.example.com, scopes: [Mail.Send], paths: [/send], changes: true, sends_out: true, description: Sends a mail., serve: { url: MAIL_URL } }
+tools: { lookup: read, send-mail: send }
 risks: { acts: true }
 release: [{ values: [first@example.com] }]
 tests:
 - { task: Say hello., expect: [hello] }
 `
+
+// writerShelf holds the brief writer's tools.
+const writerShelf = `
+- { id: lookup, authority: person, product: https://crm.example.com, description: Looks a customer up., serve: { url: LOOKUP_URL }, levels: [{ name: read, scopes: [Customers.Read], paths: [/customers] }] }
+- { id: send-mail, authority: person, product: https://mail.example.com, description: Sends a mail., serve: { url: MAIL_URL }, levels: [{ name: send, scopes: [Mail.Send], paths: [/send], changes: true, sends_out: true }] }
+`
+
+// writerWith is the brief writer holding one more tool, at level, from
+// the line that puts it on the shelf.
+func writerWith(t *testing.T, tool, level, line string) *program.Template {
+	t.Helper()
+	return programtest.Template(t, strings.Replace(briefWriter, "tools: { ", "tools: { "+tool+": "+level+", ", 1), writerShelf+line+"\n")
+}
 
 // anyImage opens every box in the shared sandbox, whatever image it asks
 // for, and keeps the images asked.
@@ -355,10 +367,7 @@ func (a anyImage) Open(ctx context.Context, f BoxFor) (*Box, error) {
 func workFixture(t *testing.T, tested bool) (*fixture, *[]string) {
 	t.Helper()
 	fx := newFixture(t)
-	tmpl, err := program.ParseTemplate([]byte(briefWriter))
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := programtest.Template(t, briefWriter, writerShelf)
 	if err := fx.d.prog.UseTemplates([]*program.Template{tmpl}); err != nil {
 		t.Fatal(err)
 	}

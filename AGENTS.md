@@ -78,8 +78,15 @@ never restate it.
   trades for their consent, or as the template's agent at the hub for a
   workspace job. The sandbox adapter refuses a manifest that mounts a
   secret. A person's grant is kept sealed with the estate's vault key.
+- A tool is declared once, one file in the program's shelf folder, with
+  its levels (ORC-1023). A template names tools from the shelf by name
+  and level (`tools: { mail: draft }`) and writes none out; one that does
+  is refused with where its tools go. A person's pack names them the same
+  way. A shelf tool that does not load stops Graft; a template that names
+  a tool or a level the shelf lacks is set aside.
 - A conversation reaches its template's tools only served on the gate
-  (GRF-2012): every tool of a template with an agent names `serve`, the
+  (GRF-2012): every shelf tool but a machine tool and a `hub_only` one
+  names `serve`, the
   variable its client reads the address from. A machine tool and a tool
   only the hub reads belong to live templates alone. A served tool that
   waits holds its act for its person's Send on the hub's card, keeping
@@ -141,9 +148,9 @@ never restate it.
   waits (ORC-0068). An act that waits is held by its shape until the hub
   says its person clicked Send, goes through once, and nothing remembers
   the yes; a scheduled turn's session sends none.
-- A tool that acts as the person reads under its `paths`. Past a read
-  it makes any call there when it says it `changes` something, or only
-  the calls it names in `calls`, each a method and a path. Where a
+- A tool that acts as the person reads under its level's `paths`. Past
+  a read it makes any call there when its level says it `changes`
+  something, or only the calls its level names in `calls`, each a method and a path. Where a
   product puts a safe call and one that reaches other people under one
   path, such as a draft and its send, the tool names its calls: scopes
   alone do not hold it, because one pass may carry every scope the

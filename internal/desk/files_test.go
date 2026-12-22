@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -109,11 +110,7 @@ func driveCall(t *testing.T, d *drive) func(inputs map[string]any) (*ToolResult,
 	fx, _ := workFixture(t, true)
 	srv := httptest.NewTLSServer(d)
 	t.Cleanup(srv.Close)
-	src := strings.Replace(briefWriter, "tools:\n", "tools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [PUT /v1.0/me/drive/items/*/content], description: Your files., serve: { url: FILES_URL } }\n", 1)
-	tmpl, err := program.ParseTemplate([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := writerWith(t, "files", "save", "- { id: files, authority: person, product: "+srv.URL+", description: Your files., serve: { url: FILES_URL }, levels: [{ name: save, scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [PUT /v1.0/me/drive/items/*/content] }] }")
 	fx.d.prog.Agents = []*program.Template{tmpl}
 	key := filepath.Join(t.TempDir(), "seal")
 	if err := os.WriteFile(key, []byte(strings.Repeat("ab", 32)), 0o600); err != nil {
@@ -238,18 +235,19 @@ owner: lead@example.com
 runs: live
 covers: personal
 identity: agent-files
-tools:
-- { id: read, authority: person, product: PRODUCT, scopes: [Files.Read.All], paths: [/v1.0/me/drive], description: Reads your files. }
-- { id: preview, authority: person, product: PRODUCT, scopes: [Files.Read.All], paths: [/v1.0/me/drive/items], calls: [POST /v1.0/me/drive/items/*/preview], hub_only: true, description: A link that shows a file. }
+tools: { read: use, preview: use }
 risks: { private: true }
+`
+
+// filesShelf holds the files template's tools.
+const filesShelf = `
+- { id: read, authority: person, product: PRODUCT, description: Reads your files., serve: { url: READ_URL }, levels: [{ name: use, scopes: [Files.Read.All], paths: [/v1.0/me/drive] }] }
+- { id: preview, authority: person, product: PRODUCT, hub_only: true, description: A link that shows a file., levels: [{ name: use, scopes: [Files.Read.All], paths: [/v1.0/me/drive/items], calls: [POST /v1.0/me/drive/items/*/preview] }] }
 `
 
 func TestAToolWhoseAnswerIsTheHubsAloneIsOfferedToNoAgentAndTheHubCallsIt(t *testing.T) {
 	fx, p := liveFixture(t)
-	tmpl, err := program.ParseTemplate([]byte(strings.ReplaceAll(filesLive, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := programtest.Template(t, filesLive, strings.ReplaceAll(filesShelf, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product))
 	fx.d.prog.Agents = append(fx.d.prog.Agents, tmpl)
 	fx.vantage.PutSwitch(vantage.Switch{Template: "files", Version: 1, On: true})
 	fx.consents("user@example.com")

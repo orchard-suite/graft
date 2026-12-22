@@ -31,7 +31,8 @@ knows an item, a stage, an approver, or a landing rule.
 - `cmd/graft-runner`, `internal/host`: the runner of the host contract,
   alone, for a person's own machine (below, The runner).
 - `internal/program`: the program file and the agent templates in the
-  folder it names (`template.go`), their layers (`extends.go`), the
+  folder it names (`template.go`), the shelf of tools they name by name
+  and level (`shelf.go`), their layers (`extends.go`), the
   catalog blueprints a template's model and image link to (`links.go`),
   the price sheet (`prices.go`), and the ceiling (`ceiling.go`), parsed
   strictly. An unknown key is an error, so a typo cannot switch a fence

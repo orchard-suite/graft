@@ -105,7 +105,9 @@ type RisksView struct {
 }
 
 type ToolView struct {
-	ID          string `json:"id"`
+	ID string `json:"id"`
+	// Level is the shelf level the template holds the tool at.
+	Level       string `json:"level"`
 	Description string `json:"description"`
 	Authority   string `json:"authority"`
 	Product     string `json:"product,omitempty"`
@@ -260,7 +262,7 @@ func (s *Server) templateView(ctx context.Context, t *program.Template, asks []s
 		RunUSD: t.Budget.Run, WindowUSD: t.Budget.Window, WindowHours: window.Hours(), LivesMinutes: t.RunLives().Minutes(),
 		Risks: RisksView{Strangers: t.Risks.Strangers, Private: t.Risks.Private, Acts: t.Risks.Acts}, Fits: t.Fits, Fence: t.Fence, Tools: []ToolView{}}
 	for _, tool := range t.Tools {
-		v.Tools = append(v.Tools, ToolView{ID: tool.ID, Description: tool.Description, Authority: tool.Authority, Product: tool.Product, Changes: tool.Changes, SendsOut: tool.SendsOut, Undo: tool.Undo})
+		v.Tools = append(v.Tools, ToolView{ID: tool.ID, Level: tool.Level, Description: tool.Description, Authority: tool.Authority, Product: tool.Product, Changes: tool.Changes, SendsOut: tool.SendsOut, Undo: tool.Undo})
 	}
 	if window > 0 {
 		spent, err := s.store.TemplateSpend(ctx, t.Name, now.Add(-window))

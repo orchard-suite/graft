@@ -18,6 +18,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -30,11 +31,15 @@ owner: lead@example.com
 runs: live
 covers: workspace
 identity: agent-desk
-tools:
-- { id: files, authority: person, product: PRODUCT, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files. }
-- { id: send, authority: person, product: PRODUCT, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true, description: Sends a mail. }
-- { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up. }
+tools: { files: read, send: send, lookup: use }
 risks: { private: true, acts: true }
+`
+
+// deskShelf holds the desk's tools.
+const deskShelf = `
+- { id: files, authority: person, product: PRODUCT, description: Reads your files., serve: { url: FILES_URL }, levels: [{ name: read, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }] }
+- { id: send, authority: person, product: PRODUCT, description: Sends a mail., serve: { url: SEND_URL }, levels: [{ name: send, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true }] }
+- { id: lookup, authority: machine, action: acme_lookup, description: Looks a customer up., levels: [{ name: use }] }
 `
 
 // liveFixture is the gate's fixture with the desk template in place of
@@ -43,11 +48,7 @@ risks: { private: true, acts: true }
 func liveFixture(t *testing.T) (*fixture, *product) {
 	t.Helper()
 	fx, _, p := gateFixture(t)
-	src := strings.ReplaceAll(deskLive, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product)
-	tmpl, err := program.ParseTemplate([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := programtest.Template(t, deskLive, strings.ReplaceAll(deskShelf, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product))
 	fx.d.prog.Agents = []*program.Template{tmpl}
 	fx.vantage.PutInstall(vantage.Install{ID: "ins_live", Template: "desk", Workspace: "sales", Mode: vantage.ModeLive, On: true, By: "admin@example.com"},
 		map[string]bool{"user@example.com": true, "other@example.com": true, "off@example.com": false})
@@ -491,22 +492,29 @@ owner: lead@example.com
 runs: live
 covers: personal
 identity: agent-mail
-tools:
-- { id: read, authority: person, product: PRODUCT, scopes: [Mail.Read], paths: [/v1.0/me/messages, /v1.0/me/mailFolders], description: Reads and searches your mail. }
+tools: { read: use, draft: use, calendar: use, free-time: use, invite: use }
+risks: { strangers: true, private: true, acts: true }
+waits_for: [invite]
+`
+
+// mailShelf holds the mail template's tools.
+const mailShelf = `
+- { id: read, authority: person, product: PRODUCT, description: Reads and searches your mail., serve: { url: READ_URL }, levels: [{ name: use, scopes: [Mail.Read], paths: [/v1.0/me/messages, /v1.0/me/mailFolders] }] }
 - id: draft
   authority: person
   product: PRODUCT
-  scopes: [Mail.ReadWrite]
-  paths: [/v1.0/me/messages]
-  changes: true
   undo: true
-  calls: [POST /v1.0/me/messages, PATCH /v1.0/me/messages/*, POST /v1.0/me/messages/*/createReply]
   description: Writes a draft in your mailbox. It cannot send.
-- { id: calendar, authority: person, product: PRODUCT, scopes: [Calendars.Read], paths: [/v1.0/me/calendarView, /v1.0/me/events], description: Reads your calendar. }
-- { id: free-time, authority: person, product: PRODUCT, scopes: [Calendars.Read], paths: [/v1.0/me/findMeetingTimes], calls: [POST /v1.0/me/findMeetingTimes], description: Finds a time that is free. }
-- { id: invite, authority: person, product: PRODUCT, scopes: [Calendars.ReadWrite], paths: [/v1.0/me/events], changes: true, sends_out: true, calls: [POST /v1.0/me/events], description: Invites people to a meeting. }
-risks: { strangers: true, private: true, acts: true }
-waits_for: [invite]
+  serve: { url: DRAFT_URL }
+  levels:
+  - name: use
+    scopes: [Mail.ReadWrite]
+    paths: [/v1.0/me/messages]
+    changes: true
+    calls: [POST /v1.0/me/messages, PATCH /v1.0/me/messages/*, POST /v1.0/me/messages/*/createReply]
+- { id: calendar, authority: person, product: PRODUCT, description: Reads your calendar., serve: { url: CALENDAR_URL }, levels: [{ name: use, scopes: [Calendars.Read], paths: [/v1.0/me/calendarView, /v1.0/me/events] }] }
+- { id: free-time, authority: person, product: PRODUCT, description: Finds a time that is free., serve: { url: FREE_URL }, levels: [{ name: use, scopes: [Calendars.Read], paths: [/v1.0/me/findMeetingTimes], calls: [POST /v1.0/me/findMeetingTimes] }] }
+- { id: invite, authority: person, product: PRODUCT, description: Invites people to a meeting., serve: { url: INVITE_URL }, levels: [{ name: use, scopes: [Calendars.ReadWrite], paths: [/v1.0/me/events], changes: true, sends_out: true, calls: [POST /v1.0/me/events] }] }
 `
 
 // setFixture is the live fixture with the mail template beside desk: a
@@ -515,11 +523,7 @@ waits_for: [invite]
 func setFixture(t *testing.T) (*fixture, *product) {
 	t.Helper()
 	fx, p := liveFixture(t)
-	src := strings.ReplaceAll(mailLive, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product)
-	tmpl, err := program.ParseTemplate([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := programtest.Template(t, mailLive, strings.ReplaceAll(mailShelf, "PRODUCT", fx.d.prog.Agents[0].Tool("files").Product))
 	fx.d.prog.Agents = append(fx.d.prog.Agents, tmpl)
 	return fx, p
 }

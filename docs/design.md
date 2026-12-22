@@ -54,6 +54,17 @@ install fires for each person it names, acting for that person; or
 agent a conversation runs on. Where a job runs is never the template's:
 the Vantage hub holds each install (GRF-5010).
 
+**A tool is declared once, on the shelf** (ORC-1023). Each tool is one
+file in the program's shelf folder: its product, how it gets its
+authority, and its levels, lowest first. A level is a name in plain
+words and what it may do, and holds every level below it. A template
+names tools from the shelf by name and level, and writes none out; so
+does a person's pack. A live session, a run on an item, and a job hold a
+tool the same way, so a tool given to one is a tool every kind of agent
+can hold. A tool's reach lives in one place: a change to it vets again
+every template that names it, and a tool taken off the shelf sets aside
+each template that names it, saying which.
+
 **The grant is the boundary** (GRF-2010). A template's tools, with their
 authority and scopes, are everything its agent may do, and inside them it
 acts without asking. An act that needs a person's yes gets it in the
@@ -68,7 +79,7 @@ may: a `live` one, or a conversation. A job has nobody to send it.
 **Every tool is served** (GRF-2012). A conversation reaches its
 template's tools only on the gate: a plugin's MCP server or a command
 line in the sandbox works as it does on a laptop, with no key there. A
-tool names `serve`, the variable its client reads the address from, and
+shelf tool names `serve`, the variable its client reads the address from, and
 the gate gives each call the tool's own authority and holds it to the
 tool's own reach. A template with an agent whose tool names no `serve` is
 refused with why. A machine tool and a tool only the hub reads belong to

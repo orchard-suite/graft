@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
@@ -43,14 +43,8 @@ func TestAConversationOnAChangeTemplateFetchesPushesAndLandsWithAProofAndNoOther
 	realReleaseDamnit(t, fx)
 	key, allowed := landingKey(t)
 	fx.d.cfg.SigningKeyFile = key
-	change, err := program.ParseTemplate([]byte(strings.NewReplacer("name: brief-writer", "name: fixer", "model:", "repositories: [acme/api]\nmodel:").Replace(briefWriter)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	work, err := program.ParseTemplate([]byte(briefWriter))
-	if err != nil {
-		t.Fatal(err)
-	}
+	change := programtest.Template(t, strings.NewReplacer("name: brief-writer", "name: fixer", "model:", "repositories: [acme/api]\nmodel:").Replace(briefWriter), writerShelf)
+	work := programtest.Template(t, briefWriter, writerShelf)
 	fx.d.hosted["c-change"] = &hosted{id: "c-change", person: "ana@example.com", template: change, box: &Box{}}
 	fx.d.hosted["c-work"] = &hosted{id: "c-work", person: "ana@example.com", template: work, box: &Box{}}
 

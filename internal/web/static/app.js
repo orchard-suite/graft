@@ -389,7 +389,7 @@
       for (const x of t.tools) {
         const tr = el("tr");
         const name = el("td");
-        name.append(el("div", "mono", x.id), el("div", "muted", x.description));
+        name.append(el("div", "mono", `${x.id}, ${x.level}`), el("div", "muted", x.description));
         const does = [x.changes ? "changes" : "reads", x.sendsOut ? "sends out" : "", x.undo ? "undoes" : ""].filter(Boolean).join(", ");
         tr.append(name, el("td", "", `${x.authority}${x.product ? `, ${x.product}` : ""}`), el("td", "", does));
         tb.append(tr);

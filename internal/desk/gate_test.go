@@ -82,11 +82,7 @@ func gateFixture(t *testing.T) (*fixture, *signin.Fake, *product) {
 	srv := httptest.NewTLSServer(p)
 	t.Cleanup(srv.Close)
 	p.url = srv.URL
-	src := strings.Replace(briefWriter, "tools:\n", "tools:\n- { id: files, authority: person, product: "+srv.URL+", scopes: [Files.Read.All], paths: [/v1.0/me/drive/], description: Reads your files., serve: { url: FILES_URL } }\n", 1)
-	tmpl, err := program.ParseTemplate([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := writerWith(t, "files", "read", "- { id: files, authority: person, product: "+srv.URL+", description: Reads your files., serve: { url: FILES_URL }, levels: [{ name: read, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }] }")
 	fx.d.prog.Agents = []*program.Template{tmpl}
 	key := filepath.Join(t.TempDir(), "seal")
 	if err := os.WriteFile(key, []byte(strings.Repeat("ab", 32)), 0o600); err != nil {
