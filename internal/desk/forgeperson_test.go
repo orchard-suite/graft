@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 )
@@ -33,11 +32,7 @@ func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t 
 	}
 	forge := &signin.Fake{}
 	fx.d.forgeSignIn, fx.d.sealer = forge, sealer
-	src := strings.Replace(briefWriter, "tools:\n", "tools:\n- { id: forge, authority: forge, changes: true, description: Git as you., serve: {} }\n", 1)
-	mine, err := program.ParseTemplate([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mine := writerWith(t, "forge", "use", "- { id: forge, authority: forge, description: Git as you., serve: {}, levels: [{ name: use, changes: true }] }")
 	fx.d.hosted["c-mine"] = &hosted{id: "c-mine", person: "ana@example.com", template: mine, box: &Box{}}
 	push := func(repo string) (*Lent, error) {
 		return fx.d.Forge(ctx, hostedSession+"c-mine", repo, "POST", "/git-receive-pack", "")

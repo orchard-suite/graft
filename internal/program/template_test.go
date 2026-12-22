@@ -1,11 +1,14 @@
 package program
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const writer = `
@@ -19,21 +22,55 @@ instructions: Write briefs.
 budget: { run: 4, window: 200, per: 7d }
 lives: 2h
 reach: [registry.npmjs.org]
-tools:
-` + personTools + `risks: { private: true, acts: true }
+tools: { files: read, tidy: tidy, send-mail: send }
+risks: { private: true, acts: true }
 tests:
 - { task: Say hello., expect: [hello] }
 `
 
-// personTools are the writer's tools: each acts as the person, served on
-// the gate, as every tool of a template with an agent is.
-const personTools = `- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], serve: { url: DRIVE_URL, token: DRIVE_TOKEN } }
-- { id: tidy, authority: person, product: https://graph.example.com, scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, undo: true, serve: { url: TIDY_URL } }
-- { id: send-mail, authority: person, product: https://graph.example.com, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true, serve: { url: MAIL_URL } }
+// shelf holds the writer's tools: each acts as the person, served on the
+// gate, as every tool of a template with an agent is; the rest are on it
+// for the templates the tests write.
+const shelf = `
+- { id: files, authority: person, product: https://graph.example.com, serve: { url: DRIVE_URL, token: DRIVE_TOKEN }, levels: [{ name: read, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }] }
+- { id: tidy, authority: person, product: https://graph.example.com, undo: true, serve: { url: TIDY_URL }, levels: [{ name: tidy, scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true }] }
+- { id: send-mail, authority: person, product: https://graph.example.com, serve: { url: MAIL_URL }, levels: [{ name: send, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true }] }
+- { id: hub, authority: hub, undo: true, serve: { url: HUB_URL, token: HUB_TOKEN }, levels: [{ name: work, paths: [/items, /kinds/], changes: true }] }
+- { id: web, authority: public, serve: {}, levels: [{ name: read }] }
+- { id: git, authority: forge, serve: {}, levels: [{ name: use, changes: true }] }
+- { id: lookup, authority: machine, action: acme_lookup, levels: [{ name: use }] }
 `
 
+// personTools are the writer's picks of the tools that act as the person.
+const personTools = "files: read, tidy: tidy, send-mail: send"
+
+// writeShelf writes each tool of a shelf, a YAML list, to its own file in
+// dir, as an estate keeps them.
+func writeShelf(t *testing.T, dir, raw string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var nodes []yaml.Node
+	if err := yaml.Unmarshal([]byte(raw), &nodes); err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range nodes {
+		b, err := yaml.Marshal(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("tool-%d.yaml", i)), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// parseWriter reads a template on the tests' shelf.
+func parseWriter(template string) (*Template, error) { return parseOn(template, shelf) }
+
 func TestATemplateIsParsedStrictly(t *testing.T) {
-	tm, err := ParseTemplate([]byte(writer))
+	tm, err := parseWriter(writer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,14 +82,11 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 		"a repository that is no path":       {"reach:", "repositories: [api]\nreach:"},
 		"no version":                         {"version: 3", "version: 0"},
 		"a window below one run":             {"window: 200", "window: 1"},
-		"a person's tool with no scopes":     {"scopes: [Files.Read.All], ", ""},
-		"a person's tool with no paths":      {", paths: [/v1.0/me/drive/]", ""},
 		"a person's tool and no identity":    {"identity: agent-writer\n", ""},
-		"a product that is no address":       {"product: https://graph.example.com", "product: files"},
-		"a machine tool":                     {"tools:\n", "tools:\n- { id: lookup, authority: machine, action: acme_lookup }\n"},
-		"a tool it does not serve":           {", serve: { url: TIDY_URL }", ""},
-		"an authority it does not know":      {"authority: person", "authority: anyone"},
-		"undo on a tool that changes nought": {"paths: [/v1.0/me/drive/], serve", "paths: [/v1.0/me/drive/], undo: true, serve"},
+		"a machine tool":                     {"tools: {", "tools: { lookup: use,"},
+		"a tool the shelf lacks":             {"tools: {", "tools: { calendar: read,"},
+		"a level the shelf lacks":            {"files: read", "files: write"},
+		"a tool named twice":                 {"tidy: tidy,", "tidy: tidy, files: read,"},
 		"acts it does not declare":           {"risks: { private: true, acts: true }", "risks: { private: true }"},
 		"a held tool it does not have":       {"risks:", "waits_for: [nope]\nrisks:"},
 		"no test task":                       {"- { task: Say hello., expect: [hello] }", ""},
@@ -60,19 +94,149 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 		"a sandbox that is no template name": {"reach:", "sandbox: Graft Work\nreach:"},
 		"a way to run it does not know":      {"reach:", "runs: nightly\nreach:"},
 	} {
-		if _, err := ParseTemplate([]byte(strings.Replace(writer, change[0], change[1], 1))); err == nil {
+		if _, err := parseWriter(strings.Replace(writer, change[0], change[1], 1)); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
 	}
 }
 
+// A shelf tool is checked as it loads, at every level, so a template that
+// names it holds only a tool that would have passed in the template itself.
+func TestAShelfToolIsCheckedAtEveryLevel(t *testing.T) {
+	for name, change := range map[string][2]string{
+		"a person's tool with no scopes":     {"scopes: [Files.Read.All], ", ""},
+		"a person's tool with no paths":      {", paths: [/v1.0/me/drive/]", ""},
+		"a product that is no address":       {"product: https://graph.example.com", "product: files"},
+		"a tool it does not serve":           {", serve: { url: TIDY_URL }", ""},
+		"an authority it does not know":      {"authority: person", "authority: anyone"},
+		"undo on a tool that changes nought": {"serve: { url: DRIVE_URL", "undo: true, serve: { url: DRIVE_URL"},
+		"no levels":                          {", levels: [{ name: read }] }", " }"},
+		"a level named twice":                {"levels: [{ name: read }]", "levels: [{ name: read }, { name: read }]"},
+		"a level that is no slug":            {"levels: [{ name: read }]", "levels: [{ name: Read All }]"},
+		"a call under none of its paths":     {"paths: [/v1.0/me/sendMail], changes", "paths: [/v1.0/me/sendMail], calls: [POST /v1.0/me/events], changes"},
+		"a key it does not know":             {"undo: true, serve: { url: TIDY_URL }", "undo: true, reach: [x], serve: { url: TIDY_URL }"},
+	} {
+		if _, err := shelfOf(strings.Replace(shelf, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
+// A template names its tools from the shelf and writes none out (ORC-1023
+// point 5): one that does is refused, with where its tools go.
+func TestATemplateThatWritesAToolOutIsRefused(t *testing.T) {
+	full := strings.Replace(writer, "tools: { files: read, tidy: tidy, send-mail: send }", "tools:\n- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/], serve: { url: DRIVE_URL } }", 1)
+	if _, err := parseWriter(full); err == nil || !strings.Contains(err.Error(), "ORC-1023") || !strings.Contains(err.Error(), "shelf folder") {
+		t.Fatalf("a tool written out in full: %v", err)
+	}
+}
+
+// A level holds what every level below it holds, and what it adds: its
+// scopes, paths, calls, and whether it changes or sends out.
+func TestALevelHoldsEveryLevelBelowIt(t *testing.T) {
+	mail := mustShelf(t, `
+- id: mail
+  description: The person's mail.
+  authority: person
+  product: https://graph.example.com
+  undo: true
+  serve: { url: MAIL_URL }
+  levels:
+  - { name: read, description: Reads it., scopes: [Mail.Read], paths: [/v1.0/me/messages] }
+  - { name: draft, description: Writes drafts., scopes: [Mail.ReadWrite], calls: [POST /v1.0/me/messages], changes: true }
+  - { name: send, description: Sends them., scopes: [Mail.Send], paths: [/v1.0/me/sendMail], calls: [POST /v1.0/me/sendMail], sends_out: true }
+`)[0]
+	read, _ := mail.At("read")
+	draft, _ := mail.At("draft")
+	send, _ := mail.At("send")
+	switch {
+	case read.Changes || read.Undo || read.SendsOut || len(read.Calls) != 0 || read.Level != "read":
+		t.Fatalf("read %+v", read)
+	case !draft.Changes || !draft.Undo || draft.SendsOut || !slices.Equal(draft.Scopes, []string{"Mail.Read", "Mail.ReadWrite"}) || !slices.Equal(draft.Calls, []string{"POST /v1.0/me/messages"}):
+		t.Fatalf("draft %+v", draft)
+	case draft.NamesCall("POST", "/v1.0/me/sendMail"):
+		t.Fatal("a draft level may send")
+	case !send.SendsOut || !slices.Equal(send.Paths, []string{"/v1.0/me/messages", "/v1.0/me/sendMail"}) || !send.NamesCall("POST", "/v1.0/me/sendMail"):
+		t.Fatalf("send %+v", send)
+	case send.Description != "The person's mail. Reads it. Writes drafts. Sends them.":
+		t.Fatalf("description %q", send.Description)
+	}
+	if _, ok := mail.At("admin"); ok {
+		t.Fatal("a level the tool lacks")
+	}
+}
+
+// A live session, a run on an item, and a job hold a shelf tool the same
+// way (ORC-1023 point 6): the one declaration, at the level each names. A
+// live template has no sandbox, so it holds the tool unserved.
+func TestALiveSessionAnItemsRunAndAJobHoldAShelfToolTheSameWay(t *testing.T) {
+	conversation, err := parseWriter(writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal, err := parseWriter(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := parseWriter(liveOn(personTools))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tm := range []*Template{personal, live} {
+		for _, want := range conversation.Tools {
+			got := tm.Tool(want.ID)
+			if got == nil || got.Product != want.Product || !slices.Equal(got.Scopes, want.Scopes) || !slices.Equal(got.Paths, want.Paths) || got.Changes != want.Changes || got.Level != want.Level {
+				t.Fatalf("%s holds %s as %+v, the conversation as %+v", tm.Name, want.ID, got, want)
+			}
+		}
+	}
+	if live.Tool("files").Serve != nil || conversation.Tool("files").Serve == nil {
+		t.Fatal("a live template holds its tools unserved, and a conversation's served")
+	}
+}
+
+// A change to a shelf tool's reach changes the reach of every template
+// that names it, so each is vetted again (ORC-1023 point 9, GRF-5016);
+// a change to its words does not.
+func TestAShelfToolsNewReachVetsEveryTemplateThatNamesIt(t *testing.T) {
+	before, _ := parseWriter(writer)
+	words, err := parseOn(writer, strings.Replace(shelf, "id: tidy,", "id: tidy, description: Tidies the drive.,", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Reaches() != words.Reaches() {
+		t.Fatal("a shelf tool's new words changed the reach of a template that names it")
+	}
+	wider, err := parseOn(writer, strings.Replace(shelf, "paths: [/v1.0/me/drive/items]", "paths: [/v1.0/me/drive]", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Reaches() == wider.Reaches() {
+		t.Fatal("a shelf tool that reaches more left the reach of a template that names it unchanged")
+	}
+}
+
+// A tool taken off the shelf fails the load of each template that names
+// it, and the load says which (ORC-1023).
+func TestATemplateWhoseToolLeftTheShelfIsSetAsideSayingWhich(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "writer.yaml"), []byte(writer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tools := mustShelf(t, shelf)
+	tools = slices.DeleteFunc(tools, func(s ShelfTool) bool { return s.ID == "tidy" })
+	ts, broken, err := LoadTemplates(dir, tools)
+	if err != nil || len(ts) != 0 || len(broken) != 1 || !strings.Contains(broken[0].Why, "tool tidy: the shelf holds no such tool") {
+		t.Fatalf("templates %v, set aside %+v, %v", ts, broken, err)
+	}
+}
+
 func TestAnAgentThatReadsStrangersAndPrivateDataMayNotSendOut(t *testing.T) {
 	strangers := strings.Replace(writer, "risks: { private: true", "risks: { strangers: true, private: true", 1)
-	if _, err := ParseTemplate([]byte(strangers)); err == nil || !strings.Contains(err.Error(), "send-mail") {
+	if _, err := parseWriter(strangers); err == nil || !strings.Contains(err.Error(), "send-mail") {
 		t.Fatalf("parsed: %v", err)
 	}
-	drafts := strings.Replace(strangers, "changes: true, sends_out: true", "changes: true, undo: true", 1)
-	if _, err := ParseTemplate([]byte(drafts)); err != nil {
+	if _, err := parseOn(strangers, strings.Replace(shelf, "changes: true, sends_out: true", "changes: true", 1)); err != nil {
 		t.Fatalf("a tool that keeps its writes in the estate was refused: %v", err)
 	}
 }
@@ -89,9 +253,10 @@ func TestTheProgramReadsItsTemplatesFromTheFolderItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "program.yaml")
-	if err := os.WriteFile(file, []byte(sample+"templates: agents\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(sample+"templates: agents\nshelf: shelf\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeShelf(t, filepath.Join(dir, "shelf"), shelf)
 	p, err := Load(file)
 	if err != nil {
 		t.Fatal(err)
@@ -126,9 +291,10 @@ func TestATemplateFileThatDoesNotParseStopsOnlyItself(t *testing.T) {
 		}
 	}
 	file := filepath.Join(dir, "program.yaml")
-	if err := os.WriteFile(file, []byte(sample+"templates: agents\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(sample+"templates: agents\nshelf: shelf\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeShelf(t, filepath.Join(dir, "shelf"), shelf)
 	p, err := Load(file)
 	if err != nil {
 		t.Fatalf("one bad file stopped the program: %v", err)
@@ -146,7 +312,7 @@ func TestATemplateFileThatDoesNotParseStopsOnlyItself(t *testing.T) {
 }
 
 func TestATemplateChangesOnlyRepositoriesTheProgramLists(t *testing.T) {
-	tm, err := ParseTemplate([]byte(strings.Replace(writer, "reach:", "repositories: [acme/billing]\nreach:", 1)))
+	tm, err := parseWriter(strings.Replace(writer, "reach:", "repositories: [acme/billing]\nreach:", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +337,7 @@ func TestATemplateThatNamesAKindOfRunIsRefusedWithWhy(t *testing.T) {
 		"a cap on a person":    {"reach:", "runs_per_person: 2\nreach:", "runs_per_person is gone"},
 		"a wait for a person":  {"reach:", "waits: 3d\nreach:", "waits is gone"},
 	} {
-		_, err := ParseTemplate([]byte(strings.Replace(writer, c.from, c.to, 1)))
+		_, err := parseWriter(strings.Replace(writer, c.from, c.to, 1))
 		if err == nil || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "ORC-0077") {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -180,12 +346,12 @@ func TestATemplateThatNamesAKindOfRunIsRefusedWithWhy(t *testing.T) {
 
 func TestATemplateWhoseModelIsNotAClaudeModelRefusesToLoad(t *testing.T) {
 	for _, model := range []string{"gpt-5", "gemini-3-pro", "sonnet"} {
-		_, err := ParseTemplate([]byte(strings.Replace(writer, "model: claude-sonnet-5-5", "model: "+model, 1)))
+		_, err := parseWriter(strings.Replace(writer, "model: claude-sonnet-5-5", "model: "+model, 1))
 		if err == nil || !strings.Contains(err.Error(), "is not a Claude model") || !strings.Contains(err.Error(), "Claude Code") {
 			t.Errorf("%s: %v", model, err)
 		}
 	}
-	if _, err := ParseTemplate([]byte(writer)); err != nil {
+	if _, err := parseWriter(writer); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -195,7 +361,7 @@ func TestATemplateWhoseModelIsNotAClaudeModelRefusesToLoad(t *testing.T) {
 var job = strings.Replace(writer, "identity: agent-writer", "identity: agent-writer\nruns: personal", 1)
 
 func TestATemplateSaysHowItRunsAndAJobNamesNoItemsOrWorkspaces(t *testing.T) {
-	tm, err := ParseTemplate([]byte(job))
+	tm, err := parseWriter(job)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,40 +372,45 @@ func TestATemplateSaysHowItRunsAndAJobNamesNoItemsOrWorkspaces(t *testing.T) {
 		"a job that changes a repository":     strings.Replace(job, "tests:", "repositories: [acme/api]\ntests:", 1),
 		"a workspace job that acts as people": strings.Replace(job, "runs: personal", "runs: workspace", 1),
 	} {
-		if _, err := ParseTemplate([]byte(src)); err == nil {
+		if _, err := parseWriter(src); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
 	}
 	ws := strings.NewReplacer("runs: personal", "runs: workspace", personTools, "").Replace(job)
-	if tm, err := ParseTemplate([]byte(ws)); err != nil || tm.Runs != RunsWorkspace {
+	if tm, err := parseWriter(ws); err != nil || tm.Runs != RunsWorkspace {
 		t.Fatalf("a workspace job: %v", err)
 	}
 }
 
 func TestOnlyAWorkspaceJobCallsTheHubAsItsOwnAgentWithinThePathsItNames(t *testing.T) {
-	ws := strings.NewReplacer("runs: personal", "runs: workspace", personTools,
-		"- { id: hub, authority: hub, paths: [/items, /kinds/], changes: true, undo: true, serve: { url: HUB_URL, token: HUB_TOKEN } }\n").Replace(job)
-	tm, err := ParseTemplate([]byte(ws))
+	ws := strings.NewReplacer("runs: personal", "runs: workspace", personTools, "hub: work").Replace(job)
+	tm, err := parseWriter(ws)
 	if err != nil || !tm.HubTools() || tm.Tool("hub").Authority != AsHub {
 		t.Fatalf("a workspace job with a hub tool: %v", err)
 	}
 	for name, src := range map[string]string{
 		"a personal job":         strings.Replace(ws, "runs: workspace", "runs: personal", 1),
 		"a conversation's agent": strings.Replace(ws, "runs: workspace\n", "", 1),
-		"no paths":               strings.Replace(ws, "paths: [/items, /kinds/]", "paths: []", 1),
-		"a path with the api":    strings.Replace(ws, "paths: [/items, /kinds/]", "paths: [/api/v1/items]", 1),
-		"a product":              strings.Replace(ws, "authority: hub,", "authority: hub, product: https://vantage.example.com,", 1),
-		"an action":              strings.Replace(ws, "authority: hub,", "authority: hub, action: acme_x,", 1),
 	} {
-		if _, err := ParseTemplate([]byte(src)); err == nil {
+		if _, err := parseWriter(src); err == nil {
 			t.Errorf("%s: parsed", name)
+		}
+	}
+	for name, change := range map[string][2]string{
+		"no paths":            {"paths: [/items, /kinds/]", "paths: []"},
+		"a path with the api": {"paths: [/items, /kinds/]", "paths: [/api/v1/items]"},
+		"a product":           {"authority: hub,", "authority: hub, product: https://vantage.example.com,"},
+		"an action":           {"authority: hub,", "authority: hub, action: acme_x,"},
+	} {
+		if _, err := shelfOf(strings.Replace(shelf, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
 		}
 	}
 }
 
 func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
 	said := strings.Replace(job, "tests:", "fits: [personal, 'program:SHOP']\nsettings:\n- { name: times, choices: [morning 07:00, end of day 17:00] }\n- { name: tone, choices: [short, full] }\nwork: each\nfence: own\ntests:", 1)
-	tm, err := ParseTemplate([]byte(said))
+	tm, err := parseWriter(said)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +427,7 @@ func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
 		"a fenced workspace job":         strings.NewReplacer("runs: personal", "runs: workspace", personTools, "").Replace(said),
 		"a template run on items fenced": strings.Replace(writer, "tests:", "fence: own\ntests:", 1),
 	} {
-		if _, err := ParseTemplate([]byte(src)); err == nil {
+		if _, err := parseWriter(src); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
 	}
@@ -265,14 +436,14 @@ func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
 // A template's sandbox starts from the program's SandboxTemplate, unless
 // it names its own (GRF-6010).
 func TestATemplatesSandboxIsTheProgramsUnlessItNamesOne(t *testing.T) {
-	tm, err := ParseTemplate([]byte(writer))
+	tm, err := parseWriter(writer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := tm.SandboxTemplate("graft-work"); got != "graft-work" {
 		t.Fatalf("default sandbox %q", got)
 	}
-	tm, err = ParseTemplate([]byte(strings.Replace(writer, "reach:", "sandbox: graft-mail\nreach:", 1)))
+	tm, err = parseWriter(strings.Replace(writer, "reach:", "sandbox: graft-mail\nreach:", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +453,7 @@ func TestATemplatesSandboxIsTheProgramsUnlessItNamesOne(t *testing.T) {
 }
 
 func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
-	tm, err := ParseTemplate([]byte(writer))
+	tm, err := parseWriter(writer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,8 +463,14 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 	if !strings.Contains(tm.Reaches(), `"Served":true`) {
 		t.Errorf("serving a tool is reach: %s", tm.Reaches())
 	}
+	if _, err := parseWriter(strings.Replace(writer, "tools: {", "tools: { lookup: use,", 1)); err == nil {
+		t.Error("a conversation's template holds a machine tool")
+	}
+	if _, err := parseOn(writer, strings.Replace(shelf, "url: TIDY_URL", "url: DRIVE_URL", 1)); err == nil {
+		t.Error("two tools of one template set one variable")
+	}
 	for name, change := range map[string][2]string{
-		"a machine tool":            {"tools:\n", "tools:\n- { id: lookup, authority: machine, action: acme_lookup, serve: { url: LOOKUP_URL } }\n"},
+		"a machine tool served":     {"action: acme_lookup,", "action: acme_lookup, serve: { url: LOOKUP_URL },"},
 		"no url":                    {"url: DRIVE_URL, ", ""},
 		"a lower-case name":         {"url: DRIVE_URL", "url: drive_url"},
 		"a credential's name":       {"url: DRIVE_URL", "url: ANTHROPIC_BASE_URL"},
@@ -301,8 +478,8 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 		"one name twice":            {"token: DRIVE_TOKEN", "token: DRIVE_URL"},
 		"a tool only the hub reads": {"serve: { url: DRIVE_URL", "hub_only: true, serve: { url: DRIVE_URL"},
 	} {
-		if _, err := ParseTemplate([]byte(strings.Replace(writer, change[0], change[1], 1))); err == nil {
-			t.Errorf("%s: parsed", name)
+		if _, err := shelfOf(strings.Replace(shelf, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
 		}
 	}
 }
@@ -311,25 +488,25 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 // job has nobody to send it (GRF-2014).
 func TestAConversationServesAToolThatWaitsAndAJobDoesNot(t *testing.T) {
 	waits := func(src string) string { return strings.Replace(src, "risks:", "waits_for: [files]\nrisks:", 1) }
-	if tm, err := ParseTemplate([]byte(waits(writer))); err != nil || !tm.ActWaits(tm.Tool("files")) {
+	if tm, err := parseWriter(waits(writer)); err != nil || !tm.ActWaits(tm.Tool("files")) {
 		t.Fatalf("a conversation serving a tool that waits: %v", err)
 	}
-	if _, err := ParseTemplate([]byte(waits(job))); err == nil || !strings.Contains(err.Error(), "a job has nobody to send it") {
+	if _, err := parseWriter(waits(job)); err == nil || !strings.Contains(err.Error(), "a job has nobody to send it") {
 		t.Fatalf("a job serving a tool that waits: %v", err)
 	}
 }
 
 func TestAJobMayAskForTheEstatesStrongestModelAndNothingElseMay(t *testing.T) {
 	strongest := strings.Replace(job, "model: claude-sonnet-5-5", "model: strongest", 1)
-	tm, err := ParseTemplate([]byte(strongest))
+	tm, err := parseWriter(strongest)
 	if err != nil || tm.Model != Strongest {
 		t.Fatalf("a job on the estate's strongest model: %+v %v", tm, err)
 	}
 	conversation := strings.Replace(writer, "model: claude-sonnet-5-5", "model: strongest", 1)
-	if _, err := ParseTemplate([]byte(conversation)); err == nil || !strings.Contains(err.Error(), "only a job names strongest") {
+	if _, err := parseWriter(conversation); err == nil || !strings.Contains(err.Error(), "only a job names strongest") {
 		t.Fatalf("a conversation's agent on the word strongest: %v", err)
 	}
-	if _, err := ParseTemplate([]byte(strings.Replace(job, "model: claude-sonnet-5-5", "model: strong", 1))); err == nil {
+	if _, err := parseWriter(strings.Replace(job, "model: claude-sonnet-5-5", "model: strong", 1)); err == nil {
 		t.Fatal("a job on a word that is no model parsed")
 	}
 }
@@ -338,21 +515,23 @@ func TestAJobMayAskForTheEstatesStrongestModelAndNothingElseMay(t *testing.T) {
 // credential: the gate fetches for it (GRF-2015).
 func TestAPublicToolNamesNoProductAndOnlyReads(t *testing.T) {
 	strangers := strings.Replace(writer, "risks: { private: true, acts: true }", "risks: { strangers: true, acts: true }", 1)
-	strangers = strings.Replace(strangers, "- { id: send-mail", "- { id: web, authority: public, serve: {} }\n- { id: send-mail", 1)
-	tm, err := ParseTemplate([]byte(strangers))
+	strangers = strings.Replace(strangers, "tools: {", "tools: { web: read,", 1)
+	tm, err := parseWriter(strangers)
 	if err != nil || tm.Tool("web") == nil {
 		t.Fatalf("a public tool: %v", err)
 	}
+	if _, err := parseWriter(strings.Replace(strangers, "risks: { strangers: true, acts: true }", "risks: { acts: true }", 1)); err == nil {
+		t.Error("no strangers declared: parsed")
+	}
 	for name, change := range map[string][2]string{
-		"a product":             {"authority: public,", "authority: public, product: https://example.com,"},
-		"paths":                 {"authority: public,", "authority: public, paths: [/],"},
-		"changes":               {"authority: public,", "authority: public, changes: true,"},
-		"a variable":            {"authority: public, serve: {}", "authority: public, serve: { url: WEB_URL }"},
-		"no strangers declared": {"risks: { strangers: true, acts: true }", "risks: { acts: true }"},
-		"not served":            {"authority: public, serve: {} }", "authority: public }"},
+		"a product":  {"authority: public,", "authority: public, product: https://example.com,"},
+		"paths":      {"levels: [{ name: read }] }\n- { id: git", "levels: [{ name: read, paths: [/] }] }\n- { id: git"},
+		"changes":    {"levels: [{ name: read }] }\n- { id: git", "levels: [{ name: read, changes: true }] }\n- { id: git"},
+		"a variable": {"authority: public, serve: {}", "authority: public, serve: { url: WEB_URL }"},
+		"not served": {"authority: public, serve: {},", "authority: public,"},
 	} {
-		if _, err := ParseTemplate([]byte(strings.Replace(strangers, change[0], change[1], 1))); err == nil {
-			t.Errorf("%s: parsed", name)
+		if _, err := shelfOf(strings.Replace(shelf, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
 		}
 	}
 }
@@ -361,24 +540,26 @@ func TestAPublicToolNamesNoProductAndOnlyReads(t *testing.T) {
 // program's repositories: it names no product, changes, sends nothing out
 // of the estate, is served by the forge door alone, and is no job's.
 func TestAForgeToolNamesNoProductAndIsNoJobs(t *testing.T) {
-	forge := strings.Replace(writer, "tools:\n", "tools:\n- { id: git, authority: forge, changes: true, serve: {} }\n", 1)
-	tm, err := ParseTemplate([]byte(forge))
+	forge := strings.Replace(writer, "tools: {", "tools: { git: use,", 1)
+	tm, err := parseWriter(forge)
 	if err != nil || !tm.ForgesAsPerson() || !tm.ChangesRepositories() {
 		t.Fatalf("a forge tool: %v", err)
 	}
 	if slices.ContainsFunc(tm.Served(), func(tool TemplateTool) bool { return tool.ID == "git" }) {
 		t.Fatal("a forge tool is served at an address of its own")
 	}
+	if _, err := parseWriter(strings.Replace(forge, "identity: agent-writer", "identity: agent-writer\nruns: personal", 1)); err == nil {
+		t.Error("a job's: parsed")
+	}
 	for name, change := range map[string][2]string{
 		"a product":  {"authority: forge,", "authority: forge, product: https://example.com,"},
-		"no change":  {"authority: forge, changes: true,", "authority: forge,"},
-		"sends out":  {"authority: forge,", "authority: forge, sends_out: true,"},
-		"a variable": {"changes: true, serve: {} }", "changes: true, serve: { url: GIT_URL } }"},
-		"not served": {"changes: true, serve: {} }", "changes: true }"},
-		"a job's":    {"identity: agent-writer", "identity: agent-writer\nruns: personal"},
+		"no change":  {"name: use, changes: true }", "name: use }"},
+		"sends out":  {"name: use, changes: true }", "name: use, changes: true, sends_out: true }"},
+		"a variable": {"authority: forge, serve: {}", "authority: forge, serve: { url: GIT_URL }"},
+		"not served": {"authority: forge, serve: {},", "authority: forge,"},
 	} {
-		if _, err := ParseTemplate([]byte(strings.Replace(forge, change[0], change[1], 1))); err == nil {
-			t.Errorf("%s: parsed", name)
+		if _, err := shelfOf(strings.Replace(shelf, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
 		}
 	}
 }
@@ -387,20 +568,23 @@ func TestAForgeToolNamesNoProductAndIsNoJobs(t *testing.T) {
 // own authority is trusted for its calls alone.
 func TestAClusterToolNamesItsContextAndItsAuthority(t *testing.T) {
 	ca := strings.ReplaceAll(testCA, "\n", "\n    ")
-	cluster := strings.Replace(writer, "tools:\n", "tools:\n- id: cluster\n  authority: person\n  product: https://cluster.example.com\n  scopes: [api://cluster/.default]\n  paths: [/]\n  changes: true\n  serve: { kubeconfig: prod }\n  ca: |\n    "+ca+"\n", 1)
-	tm, err := ParseTemplate([]byte(cluster))
+	cluster := shelf + "- id: cluster\n  authority: person\n  product: https://cluster.example.com\n  serve: { kubeconfig: prod }\n  ca: |\n    " + ca + "\n  levels:\n  - { name: use, scopes: [api://cluster/.default], paths: [/], changes: true }\n"
+	template := strings.Replace(writer, "tools: {", "tools: { cluster: use,", 1)
+	tm, err := parseOn(template, cluster)
 	if err != nil || tm.Tool("cluster").Serve.Kubeconfig != "prod" || tm.Tool("cluster").CA == "" {
 		t.Fatalf("a cluster tool: %v", err)
+	}
+	if _, err := parseOn(template, strings.Replace(cluster, "serve: { url: TIDY_URL }", "serve: { kubeconfig: prod }", 1)); err == nil {
+		t.Error("a context named twice: parsed")
 	}
 	for name, change := range map[string][2]string{
 		"a context that is no slug":  {"kubeconfig: prod", "kubeconfig: Prod_1"},
 		"a ca that is no PEM":        {"BEGIN CERTIFICATE", "BEGIN NOTHING"},
-		"a cluster that is MCP":      {"  changes: true\n  serve: { kubeconfig", "  changes: true\n  mcp: true\n  serve: { kubeconfig"},
-		"a context named twice":      {"serve: { url: TIDY_URL }", "serve: { kubeconfig: prod }"},
+		"a cluster that is MCP":      {"  serve: { kubeconfig", "  mcp: true\n  serve: { kubeconfig"},
 		"neither url nor kubeconfig": {"serve: { kubeconfig: prod }", "serve: {}"},
 	} {
-		if _, err := ParseTemplate([]byte(strings.Replace(cluster, change[0], change[1], 1))); err == nil {
-			t.Errorf("%s: parsed", name)
+		if _, err := shelfOf(strings.Replace(cluster, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
 		}
 	}
 }

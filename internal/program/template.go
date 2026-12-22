@@ -146,8 +146,11 @@ type Template struct {
 	Ceiling Ceiling `yaml:"ceiling"`
 	// Reach are the hosts its sandbox reaches besides Graft, such as the
 	// package registries a build needs. None of them gets a credential.
-	Reach []string       `yaml:"reach"`
-	Tools []TemplateTool `yaml:"tools"`
+	Reach []string `yaml:"reach"`
+	// Picks are the shelf tools it names, each at a level; it writes no
+	// tool out (ORC-1023 point 5). Tools are those tools as it holds them.
+	Picks Picks          `yaml:"tools"`
+	Tools []TemplateTool `yaml:"-"`
 	// WaitsFor are the tools whose every act waits for a person; no other
 	// act does (GRF-2010).
 	WaitsFor []string `yaml:"waits_for"`
@@ -191,57 +194,60 @@ type TemplateBudget struct {
 	Per    Wait    `yaml:"per"`
 }
 
-// TemplateTool is one tool a template's agent may call.
+// TemplateTool is one tool a template's agent may call: a shelf tool at
+// the level the template or its person's pack names (ORC-1023).
 type TemplateTool struct {
-	ID          string `yaml:"id"`
-	Description string `yaml:"description"`
+	ID string
+	// Level is the shelf level it is held at.
+	Level       string
+	Description string
 	// Authority is AsPerson or AsMachine.
-	Authority string `yaml:"authority"`
+	Authority string
 	// Product is the address of what an AsPerson tool's pass is for, as
 	// the sign-in provider names it; Scopes are what the pass may do there,
 	// and Paths the paths under the product a call may reach. An AsHub
 	// tool's Paths are under the hub's API, /api/v1.
-	Product string   `yaml:"product"`
-	Scopes  []string `yaml:"scopes"`
-	Paths   []string `yaml:"paths"`
+	Product string
+	Scopes  []string
+	Paths   []string
 	// Calls names each call past a read that an AsPerson tool may make,
 	// exactly: a method and a path, as `POST /v1.0/me/messages`, where `*`
 	// stands for one part of the path. A tool that names any makes no other
 	// call that is not a read, so a tool that writes a draft cannot send it.
 	// A call named here may be a read the product takes as a POST, on a
 	// tool that changes nothing.
-	Calls []string `yaml:"calls"`
+	Calls []string
 	// Action is the hub action an AsMachine tool calls through the door.
-	Action string `yaml:"action"`
+	Action string
 	// Changes says the tool changes something outside the hub; Undo that
 	// what it changes can be undone; SendsOut that it sends something out
 	// of the estate.
-	Changes  bool `yaml:"changes"`
-	Undo     bool `yaml:"undo"`
-	SendsOut bool `yaml:"sends_out"`
+	Changes  bool
+	Undo     bool
+	SendsOut bool
 	// HubOnly says the tool's answer is the hub's alone, such as a link
 	// that opens a file in the person's browser, which is a key (VAN-5028
 	// point 10): no agent's list names the tool, and the hub calls it for
 	// its person.
-	HubOnly bool `yaml:"hub_only"`
+	HubOnly bool
 	// Inputs names the tool's inputs, for the agent.
-	Inputs map[string]string `yaml:"inputs"`
+	Inputs map[string]string
 	// Serve opens the tool to a plain client in the sandbox, such as a
 	// plugin's MCP server or a command line, at an address on the gate:
 	// the tool's grant, held by the gate (GRF-2012). Every tool of a
 	// template with an agent is served: it is how a conversation reaches
 	// one.
-	Serve *Serve `yaml:"serve"`
+	Serve *Serve
 	// MCP says an AsPerson tool's product is one MCP server, Streamable
 	// HTTP at the tool's one path: the session's Claude Code reaches it
 	// through the gate as that server. Any other served tool reaches it as
 	// an MCP server the gate runs, whose one tool makes a call the tool's
 	// grant holds.
-	MCP bool `yaml:"mcp"`
+	MCP bool
 	// CA is the certificate, as PEM, that signs an AsPerson tool's product
 	// where no public authority does, such as a cluster's own API server.
 	// The gate trusts it for that product alone.
-	CA string `yaml:"ca"`
+	CA string
 }
 
 // ServedAt says the tool is served at an address of its own on the gate.
@@ -473,20 +479,22 @@ func (t *Template) Key() string { return fmt.Sprintf("%s@%d", t.Name, t.Version)
 // RunLives is how long one run may work.
 func (t *Template) RunLives() time.Duration { return time.Duration(t.Lives) }
 
-// ParseTemplate reads and checks one template. A key it does not know is
-// an error.
-func ParseTemplate(raw []byte) (*Template, error) {
+// ParseTemplate reads and checks one template, holding the tools it names
+// from shelf. A key it does not know is an error.
+func ParseTemplate(raw []byte, shelf []ShelfTool) (*Template, error) {
 	t, err := decodeTemplate(raw)
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case t.Base:
-		err = t.baseOnly()
+		err = t.baseOnly(shelf)
 	case t.Extends != "":
 		err = fmt.Errorf("extends %s: a template on a base loads with its folder", t.Extends)
 	default:
-		err = t.check()
+		if err = t.equip(shelf); err == nil {
+			err = t.check()
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("template %s: %w", t.Name, err)
@@ -822,7 +830,7 @@ func (t *Template) checkJobFields() error {
 // set aside with why, so one bad file stops only itself and what stands
 // on it; only a folder that cannot be read is an error. A base is never
 // among the templates it returns.
-func LoadTemplates(dir string) ([]*Template, []Broken, error) {
+func LoadTemplates(dir string, shelf []ShelfTool) ([]*Template, []Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("templates: %w", err)
@@ -855,7 +863,7 @@ func LoadTemplates(dir string) ([]*Template, []Broken, error) {
 		t.File = path
 		out = append(out, t)
 	}
-	run, set := resolve(out)
+	run, set := resolve(out, shelf)
 	return run, append(broken, set...), nil
 }
 
@@ -869,6 +877,56 @@ func nameIn(raw []byte, file string) string {
 		return top.Name
 	}
 	return file
+}
+
+// Pick is a shelf tool a template names, at a level (ORC-1023 point 5).
+type Pick struct {
+	Tool, Level string
+}
+
+// Picks are a template's tools, written as a map from each shelf tool's
+// name to its level, as `tools: { mail: draft, files: read }`. A tool
+// written out in full is refused with where it goes.
+type Picks []Pick
+
+func (p *Picks) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.SequenceNode {
+		return fmt.Errorf("tools: a template names each tool from the shelf by name and level, as tools: { mail: draft }, and writes none out (ORC-1023 point 5); move each tool to a file in the program's shelf folder")
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("tools: name each tool from the shelf by name and level, as tools: { mail: draft }")
+	}
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		k, v := node.Content[i], node.Content[i+1]
+		if v.Kind != yaml.ScalarNode || !slug.MatchString(k.Value) || !slug.MatchString(v.Value) || seen[k.Value] {
+			return fmt.Errorf("tools: %q: a shelf tool's name, once, and one of its levels, as mail: draft", k.Value)
+		}
+		seen[k.Value] = true
+		*p = append(*p, Pick{Tool: k.Value, Level: v.Value})
+	}
+	return nil
+}
+
+// equip holds each tool the template names, from shelf, at its level. A
+// live template has no sandbox, so it holds its tools unserved.
+func (t *Template) equip(shelf []ShelfTool) error {
+	t.Tools = nil
+	for _, p := range t.Picks {
+		s := onShelf(shelf, p.Tool)
+		if s == nil {
+			return fmt.Errorf("tool %s: the shelf holds no such tool", p.Tool)
+		}
+		tool, ok := s.At(p.Level)
+		if !ok {
+			return fmt.Errorf("tool %s: it has no level %s (%s)", p.Tool, p.Level, levelNames(s))
+		}
+		if t.Live() {
+			tool.Serve = nil
+		}
+		t.Tools = append(t.Tools, tool)
+	}
+	return nil
 }
 
 // Wait is a span of time in a template: whole days, as 7d, or a Go

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 )
 
 const tmpl = `
@@ -23,15 +24,22 @@ budget: { run: 2, window: 10, per: 7d }
 lives: 1h
 reach: [registry.npmjs.org]
 identity: agent-writer
-tools:
-- { id: send-mail, authority: person, product: https://mail.example.com, scopes: [Mail.Send], paths: [/send], changes: true, sends_out: true, serve: { url: MAIL_URL } }
+tools: { send-mail: send }
 risks: { acts: true }
 tests: [{ task: Say hi., expect: [hi] }]
 `
 
+// shelf holds the tools the tests' templates name.
+const shelf = `
+- { id: send-mail, authority: person, product: https://mail.example.com, serve: { url: MAIL_URL }, levels: [{ name: send, scopes: [Mail.Send], paths: [/send], changes: true, sends_out: true }] }
+- { id: lookup, authority: machine, action: acme_lookup, levels: [{ name: use }] }
+`
+
+func parse(template string) (*program.Template, error) { return programtest.Parse(template, shelf) }
+
 func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T) {
 	h, fk, _ := setup(t, nil)
-	tm, err := program.ParseTemplate([]byte(tmpl))
+	tm, err := parse(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +50,7 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
 	fields, _ := put["fields"].(map[string]any)
 	if put["vet"] != true || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
-		fields["tools"] != "send-mail: person" || fields["tested"] != "not yet run" || fields["runs"] != "" || fields["hosted"] != true {
+		fields["tools"] != "send-mail at send: person" || fields["tested"] != "not yet run" || fields["runs"] != "" || fields["hosted"] != true {
 		t.Fatalf("the entry: %v", put)
 	}
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
@@ -65,15 +73,14 @@ func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T
 
 func TestALiveTemplatesEntrySaysWhoseToolsItNames(t *testing.T) {
 	h, fk, _ := setup(t, nil)
-	tm, err := program.ParseTemplate([]byte(`
+	tm, err := parse(`
 name: mail
 version: 1
 owner: lead@example.com
 runs: live
 covers: personal
-tools:
-- { id: lookup, authority: machine, action: acme_lookup }
-`))
+tools: { lookup: use }
+`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,11 +88,11 @@ tools:
 		t.Fatal(err)
 	}
 	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/mail"]["fields"].(map[string]any)
-	if fields["runs"] != "live" || fields["covers"] != "personal" || fields["tools"] != "lookup: machine" {
+	if fields["runs"] != "live" || fields["covers"] != "personal" || fields["tools"] != "lookup at use: machine" {
 		t.Fatalf("the entry: %v", fields)
 	}
 	// A template with an agent of its own says nothing here.
-	other, _ := program.ParseTemplate([]byte(tmpl))
+	other, _ := parse(tmpl)
 	if err := h.PutTemplate(context.Background(), other, Entry{Tested: "passed"}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +221,7 @@ func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWri
 	fk.answers = map[string]string{modelPath: `{"blueprint":"llm_model","key":"claude-sonnet-5-5","fields":{"input_usd_per_million_tokens":3,"output_usd_per_million_tokens":15,"cache_read_usd_per_million_tokens":0.3,"cache_write_usd_per_million_tokens":3.75}}`,
 		imagePath: `{"blueprint":"container_image","key":"registry.example.com/agents/brief-writer:1"}`}
 	// The template pins a digest after its tag; the catalog keys the tag.
-	tm, err := program.ParseTemplate([]byte(strings.Replace(tmpl, "brief-writer:1\n", "brief-writer:1@sha256:0f1e2d\n", 1)))
+	tm, err := parse(strings.Replace(tmpl, "brief-writer:1\n", "brief-writer:1@sha256:0f1e2d\n", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +260,7 @@ func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWri
 func TestATemplateWhoseModelOrImageHasNoEntryStillRunsAndItsTestSaysSo(t *testing.T) {
 	h, fk, _ := setupFile(t, linked, nil)
 	fk.codes[modelPath], fk.codes[imagePath] = http.StatusNotFound, http.StatusNotFound
-	tm, err := program.ParseTemplate([]byte(tmpl))
+	tm, err := parse(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +281,7 @@ func TestATemplateWhoseModelOrImageHasNoEntryStillRunsAndItsTestSaysSo(t *testin
 
 func TestAProgramThatNamesNoBlueprintsSaysTheModelAndImageAsText(t *testing.T) {
 	h, fk, _ := setup(t, nil)
-	tm, err := program.ParseTemplate([]byte(tmpl))
+	tm, err := parse(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +393,7 @@ func TestAJobsRunNamesItsWorkspaceInstallPersonAndModel(t *testing.T) {
 func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	src := strings.NewReplacer("lives: 1h\n", "lives: 1h\nruns: personal\nfits: [personal]\nsettings: [{ name: times, choices: [morning 07:00, end of day 17:00] }]\nwork: each\nfence: own\n").Replace(tmpl)
-	tm, err := program.ParseTemplate([]byte(src))
+	tm, err := parse(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +436,7 @@ func TestATemplateSetAsideSaysWhyOnItsEntryAndANewOneIsVetted(t *testing.T) {
 // writes, and the entry lists the setup it needs (GRF-6010).
 func TestATemplatesEntryNamesItsSandboxInLockedFieldsAndItsSetup(t *testing.T) {
 	h, fk, _ := setup(t, nil)
-	tm, err := program.ParseTemplate([]byte(tmpl))
+	tm, err := parse(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +467,7 @@ func TestATemplatesEntryNamesItsSandboxInLockedFieldsAndItsSetup(t *testing.T) {
 
 func TestATemplateOnTheStrongestModelSaysTheWordAndReadsNoPrice(t *testing.T) {
 	h, fk, _ := setupFile(t, linked, nil)
-	tm, err := program.ParseTemplate([]byte(strings.Replace(tmpl, "identity: agent-writer\n", "identity: agent-writer\nruns: personal\n", 1)))
+	tm, err := parse(strings.Replace(tmpl, "identity: agent-writer\n", "identity: agent-writer\nruns: personal\n", 1))
 	if err != nil {
 		t.Fatal(err)
 	}

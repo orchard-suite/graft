@@ -11,16 +11,15 @@ const shelfOrrery = `id: catalog
 description: The catalog, as the person.
 authority: person
 product: https://catalog.example.com
-scopes: [api://catalog/.default]
-paths: [/mcp]
 mcp: true
-changes: true
 serve: {url: CATALOG_URL}
 levels:
   - name: read
-    calls: []
+    scopes: [api://catalog/.default]
+    paths: [/mcp]
   - name: write
     calls: [POST /mcp]
+    changes: true
 `
 
 func shelfProgram(t *testing.T) *Program {
@@ -67,7 +66,7 @@ func TestAPackNeverEquipsATemplateBeyondItsOwnRisksOrWithoutIdentity(t *testing.
 // has nobody to send it (GRF-2014).
 func TestAPacksSendingToolWaitsInAConversationAndIsLeftOffAJob(t *testing.T) {
 	p := shelfProgram(t)
-	p.Shelf[0].SendsOut = true
+	p.Shelf[0].Levels[1].SendsOut = true
 	risky := Risks{Acts: true, Strangers: true, Private: true}
 	chat := &Template{Name: "chat", Identity: "agent-1", Risks: risky}
 	got, off := p.Equipped(chat, []Held{{"catalog", "write"}})
@@ -122,7 +121,7 @@ func TestAHeldPublicToolMakesATemplateReadStrangers(t *testing.T) {
 // to its template's repositories alone.
 func TestAPacksForgeToolIsAConversationsAndNeverAJobs(t *testing.T) {
 	dir := t.TempDir()
-	src := "id: git\ndescription: Git as you.\nauthority: forge\nchanges: true\nserve: {}\nlevels:\n  - name: use\n"
+	src := "id: git\ndescription: Git as you.\nauthority: forge\nserve: {}\nlevels:\n  - { name: use, changes: true }\n"
 	if err := os.WriteFile(filepath.Join(dir, "git.yaml"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

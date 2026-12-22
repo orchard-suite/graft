@@ -79,7 +79,7 @@ limits:
   tokens: 10000000        # tokens of every kind one session may spend on models with no price in the catalog; ten million when left out
   ceiling: { memory: 1Gi, cpu: "1" }   # a conversation's sandbox on a template that names no ceiling; left out, 1Gi and one core
 templates: agents         # the folder of agent templates, one file each, beside this file when relative (GRF-5009)
-shelf: shelf              # the folder of shelf tools, one file each, that a person's packs hold by name and level (ORC-1023, ORC-0080)
+shelf: shelf              # the folder of shelf tools, one file each, that templates and a person's packs name by name and level (ORC-1023, ORC-0080)
 models:
   blueprint: llm_model     # the catalog blueprint whose entities are the models, keyed by the id a caller sends (GRF-6007)
 images:
@@ -98,10 +98,10 @@ Each file in the program file's `templates` folder is one agent template
 (ORC-0077 point 10): a person picks a template in the hub, and any item
 they hand an agent enters at build, as a conversation on that template
 whose first message is the item. Graft reads the folder at start. A file
-it cannot parse (a key it does not know, a tool id that is not lowercase
-letters, digits, and `-`), the second file of one name, a template that
-does not fit the program, and one whose agent cannot sign in are set
-aside: Graft starts and runs the rest, logs each at start as `agent
+it cannot parse (a key it does not know, a tool written out in full), one
+that names a tool or a level the shelf lacks, the second file of one
+name, a template that does not fit the program, and one whose agent
+cannot sign in are set aside: Graft starts and runs the rest, logs each at start as `agent
 template set aside`, and says why on its catalog entry, in `problem`
 (GRF-6009). A key that named a kind of run (`discipline`, `offered`,
 `handed_by`, `proof`, `runs: item`, `runs_per_person`, `waits`) is
@@ -122,17 +122,7 @@ reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets
 ceiling: { memory: 1Gi, cpu: "1" }   # the most a conversation's sandbox on it may use; a part left out is limits.ceiling's, else 1Gi and one core. Past its memory every process in the agent's container is killed, the person reads why, and its next sandbox's agent is told first (ORC-0077 point 15). A template never raises its base's
 sandbox: graft-mail         # with agent-sandbox: the estate's SandboxTemplate its tests start from; left out, GRAFT_SANDBOX_TEMPLATE (GRF-6010)
 repositories: [acme/web]    # the program's repositories its conversations may fetch and push through the forge door, and land in; none, and it is lent no forge
-tools:
-- id: send-mail
-  description: Sends mail as the person.
-  authority: person         # person: a pass from the sign-in provider; hub: a workspace job's own agent at the Vantage hub; machine: a live template's, through the hub's tool door
-  product: https://graph.example.com   # person: the product the pass is for, as the sign-in provider names it
-  scopes: [Mail.Send]       # what the pass may do there
-  paths: [/v1.0/me/sendMail]          # where under the product a call may reach
-  changes: true             # it changes something outside the hub
-  undo: false               # what it changes cannot be undone
-  sends_out: true           # it sends something out of the estate
-  serve: { url: MAIL_URL }  # every tool of a template with an agent is served (GRF-2012)
+tools: { files: read, mail: send }   # tools from the shelf, each by its name and a level (ORC-1023); a template writes no tool out
 risks: { strangers: false, private: true, acts: true }   # with strangers and private data, a tool that sends out must wait, so only a live template may hold one
 release: [{ values: [lead@example.com] }]                   # who a version serves until its tests pass
 tests:
@@ -209,10 +199,9 @@ home, as on a laptop.
 
 A higher layer never loosens a lower one. The folder sets aside, with
 the line that loosens, a template that raises a budget or how long a
-test task lives, or names one of its base's tools again with more reach:
-another authority or product, a scope or path its base lacks, a change
-or a serve its base's tool does not make, or a limit dropped. Naming a
-base's tool again with less reach narrows it. A base that does not load,
+test task lives, or names one of its base's tools again at a higher
+level on the shelf. Naming a base's tool again at a lower level narrows
+it. A base that does not load,
 a base that is missing, a chain that comes back to itself, and a
 template that extends one that runs set aside every template on them.
 
@@ -223,21 +212,24 @@ version vets again every template on it only when it changes what they
 reach: a base that only moves its image or its words vets none of them
 again (GRF-5016).
 
-- **A served tool** (GRF-2012). Every tool of a template with an agent
-  names `serve: { url: ORRERY_MCP_URL }`, and a plain client in the
-  sandbox reaches it at the address that variable holds, as it would
+- **A served tool** (GRF-2012). Every shelf tool but a machine tool and a
+  `hub_only` one names `serve: { url: ORRERY_MCP_URL }`, and a plain
+  client in a sandbox reaches it at the address that variable holds, as it would
   reach the product. Name `token:` too when the client needs a key to
   send: it gets the session's secret, which reaches nothing but Graft.
-  The names are upper case, once across the template, and never
+  The names are upper case, once across each template that names the
+  tool, and never
   `ANTHROPIC_`, `CLAUDE_`, `GIT_`, `GRAFT_`, `HOME`, `PATH`, `SHELL`, or
   `USER`. The session's Claude Code reaches every served tool as an
   MCP server named for the tool, under the session's secret: a tool
   whose product is one MCP server names `mcp: true` and its endpoint
-  alone in `paths`, with `changes: true`, since every MCP request is a
-  POST, and Claude Code reaches that server through the gate; any other
-  tool is an MCP server the gate runs, at `/mcp/<tool>` on the handle
-  port, whose one tool, `call`, makes one call under the tool's paths. A machine tool and a
-  `hub_only` tool belong to live templates alone. A conversation's tool
+  alone in its levels' `paths`, with the POST to it in `calls`, since
+  every MCP request is a POST, and Claude Code reaches that server
+  through the gate; any other tool is an MCP server the gate runs, at
+  `/mcp/<tool>` on the handle port, whose one tool, `call`, makes one
+  call under the tool's paths. A machine tool and a `hub_only` tool
+  belong to live templates alone, and a live template holds every tool
+  unserved, since it has no sandbox. A conversation's tool
   in `waits_for` holds each act for its person's Send on the hub's card
   (GRF-2014); a job may not serve one.
 - **A cluster** (GRF-2009 point 3). A tool that acts as the person on a
@@ -253,36 +245,38 @@ again (GRF-5016).
   as a change, so a tool that only reads makes none.
 
   ```yaml
+  # shelf/kubernetes.yaml
   id: kubernetes
   description: The cluster, as the person.
   authority: person
   product: https://cluster.example.com
-  scopes: [00000000-0000-0000-0000-000000000000/user.read]
-  paths: [/]
-  changes: true
   ca: |
     -----BEGIN CERTIFICATE-----
     ...
   serve: { kubeconfig: example-prod }
   levels:
     - name: use
+      description: Every kubectl verb, as the person's own role allows.
+      scopes: [00000000-0000-0000-0000-000000000000/user.read]
+      paths: [/]
+      changes: true
   ```
 - **The forge, as the person** (GRF-2016). A tool with `authority:
-  forge` names no product, scopes, paths, or calls, declares `changes:
-  true`, and `serve: {}`: git in the conversation fetches and pushes
+  forge` names no product, scopes, paths, or calls, a level with
+  `changes: true`, and `serve: {}`: git in the conversation fetches and pushes
   every repository the program names with its person's own sign-in at
   the forge. The person signs in once at `/api/forge/connect` on
   Graft's page, which the gate's refusal links; set
   `GRAFT_FORGE_CLIENT_ID` and `GRAFT_FORGE_CLIENT_SECRET_FILE`. A job
   never holds one.
   ```yaml
+  # shelf/forge.yaml
   id: forge
   description: The program's repositories, through git, as you.
   authority: forge
-  changes: true
   serve: {}
   levels:
-    - name: use
+    - { name: use, changes: true }
   ```
 - **The public web** (GRF-2015). A tool with `authority: public` names
   no product, scopes, paths, or calls, and `serve: {}`: the gate fetches
@@ -315,8 +309,8 @@ again (GRF-5016).
   answer the word does not start, and says why.
 - **A live template** (`runs: live`, ORC-0063) is tools for the hub's
   own agent to call for a person who is there. It names `covers`,
-  `tools`, each with `authority: person` or `machine`, `identity` when a
-  tool acts as the person, `risks`, `waits_for`, and `fits`, and
+  `tools`, each a shelf tool that acts as the person or a machine tool,
+  `identity` when a tool acts as the person, `risks`, `waits_for`, and `fits`, and
   nothing else: no `image`, `model`, `instructions`, `budget`, `lives`,
   `reach`, `repositories`, `tests`, `release`, `settings`, `work`, or
   `fence`, and no tool with `authority: hub`. It needs no agent token.
@@ -324,8 +318,8 @@ again (GRF-5016).
   `GRAFT_EVENTS_TOKEN_DIR`, required once a template runs live). A new
   version is vetted in the catalog like any other, and a session opened
   on the version before is refused its calls until the hub opens it
-  again. A machine tool names the hub `action` it calls and its
-  `inputs`.
+  again. A machine tool on the shelf names the hub `action` it calls and
+  its `inputs`.
 
   `covers` says whose tools it names (ORC-0067). `covers: workspace` is
   a system a team uses: an admin installs it into a workspace in
@@ -336,9 +330,9 @@ again (GRF-5016).
   personal template loads, nobody holds it until the admin switches that
   version on.
 
-  A tool that acts as the person reads under its `paths`. Past a read,
-  it makes any call under them when it says `changes: true`, or only the
-  calls it names in `calls`: each a method and a path, where `*` stands
+  A tool that acts as the person reads under its level's `paths`. Past a
+  read, it makes any call under them when its level says `changes:
+  true`, or only the calls its level names in `calls`: each a method and a path, where `*` stands
   for one part of the path. Name the calls wherever the product puts a
   call that reaches other people under the same path as one that does
   not. A call named there may be a read the product takes as a POST, on
@@ -347,68 +341,89 @@ again (GRF-5016).
   Mail and calendar on Microsoft Graph, as one personal template: mail
   is read and searched, a draft is written and never sent, the calendar
   is read, a meeting and its transcripts are read, a free time is found,
-  and an invite waits for the person's Send. The template's agent
+  and an invite waits for the person's Send. Mail's `draft` level holds
+  its `read` level and cannot send; the invite is a tool of its own,
+  since every act of a tool in `waits_for` waits. The template's agent
   identity needs these delegated scopes, consented by the tenant's
   admin; a transcript is read only once the tenant's admin allows Graph
   to reach transcripts. A live session lists each tool's product host
   and whether it changes anything, so the hub finds its reads by them.
+  Each `---` part is its own file.
 
   ```yaml
-  name: mail
-  version: 1
-  owner: lead@example.com
-  runs: live
-  covers: personal
-  identity: 00000000-0000-0000-0000-000000000002
-  tools:
-  - id: read
-    authority: person
-    product: https://graph.microsoft.com
+  # shelf/mail.yaml
+  id: mail
+  description: Your mail.
+  authority: person
+  product: https://graph.microsoft.com
+  undo: true
+  serve: { url: MAIL_URL }
+  levels:
+  - name: read
+    description: Reads and searches it. Send $search, $filter, $select, and $top in query.
     scopes: [Mail.Read]
     paths: [/v1.0/me/messages, /v1.0/me/mailFolders]
-    description: Reads and searches your mail. Send $search, $filter, $select, and $top in query.
-  - id: draft
-    authority: person
-    product: https://graph.microsoft.com
+  - name: draft
+    description: Writes a draft in your mailbox, new or as a reply. It cannot send; you send it from your mail.
     scopes: [Mail.ReadWrite]
-    paths: [/v1.0/me/messages]
     changes: true
-    undo: true
     calls:
     - POST /v1.0/me/messages
     - PATCH /v1.0/me/messages/*
     - POST /v1.0/me/messages/*/createReply
     - POST /v1.0/me/messages/*/createReplyAll
     - POST /v1.0/me/messages/*/createForward
-    description: Writes a draft in your mailbox, new or as a reply. It cannot send; you send it from your mail.
-  - id: calendar
-    authority: person
-    product: https://graph.microsoft.com
+  ---
+  # shelf/calendar.yaml
+  id: calendar
+  description: Your calendar.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { url: CALENDAR_URL }
+  levels:
+  - name: read
+    description: Reads it. Send startDateTime and endDateTime in query to /v1.0/me/calendarView.
     scopes: [Calendars.Read]
     paths: [/v1.0/me/calendarView, /v1.0/me/events, /v1.0/me/calendars]
-    description: Reads your calendar. Send startDateTime and endDateTime in query to /v1.0/me/calendarView.
-  - id: meetings
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [OnlineMeetings.Read, OnlineMeetingTranscript.Read.All]
-    paths: [/v1.0/me/onlineMeetings]
-    description: Reads your online meetings and their transcripts. Find a meeting by its join link with $filter JoinWebUrl eq '<link>' in query to /v1.0/me/onlineMeetings, then list /v1.0/me/onlineMeetings/{id}/transcripts and read one's content.
-  - id: free-time
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Calendars.Read.Shared, Calendars.Read]
+  - name: free-time
+    description: Finds a time that is free for you and the people you name. It changes nothing.
+    scopes: [Calendars.Read.Shared]
     paths: [/v1.0/me/findMeetingTimes, /v1.0/me/calendar/getSchedule]
     calls: [POST /v1.0/me/findMeetingTimes, POST /v1.0/me/calendar/getSchedule]
-    description: Finds a time that is free for you and the people you name. It changes nothing.
-  - id: invite
-    authority: person
-    product: https://graph.microsoft.com
+  ---
+  # shelf/meetings.yaml
+  id: meetings
+  description: Reads your online meetings and their transcripts. Find a meeting by its join link with $filter JoinWebUrl eq '<link>' in query to /v1.0/me/onlineMeetings, then list /v1.0/me/onlineMeetings/{id}/transcripts and read one's content.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { url: MEETINGS_URL }
+  levels:
+  - name: read
+    scopes: [OnlineMeetings.Read, OnlineMeetingTranscript.Read.All]
+    paths: [/v1.0/me/onlineMeetings]
+  ---
+  # shelf/invite.yaml
+  id: invite
+  description: Puts a meeting on your calendar and invites the people you name. It waits for your Send.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { url: INVITE_URL }
+  levels:
+  - name: send
     scopes: [Calendars.ReadWrite]
     paths: [/v1.0/me/events]
     changes: true
     sends_out: true
     calls: [POST /v1.0/me/events]
-    description: Puts a meeting on your calendar and invites the people you name. It waits for your Send.
+  ---
+  # agents/mail.yaml
+  name: mail
+  version: 1
+  owner: lead@example.com
+  runs: live
+  covers: personal
+  identity: 00000000-0000-0000-0000-000000000002
+  tools: { mail: draft, calendar: free-time, meetings: read, invite: send }
   risks: { strangers: true, private: true, acts: true }
   waits_for: [invite]
   ```
@@ -424,68 +439,81 @@ again (GRF-5016).
   browser and is a key, so the hub calls it, and no agent is offered it.
   `share` is `hub_only` too: the hub shares only a file it made to show
   colleagues, a deck made into PowerPoint, with a view link scoped to the
-  person's organization; no agent widens who reads a file.
+  person's organization; no agent widens who reads a file. The hub calls
+  these tools by their names, so the shelf keeps them.
 
   ```yaml
+  # shelf/read.yaml
+  id: read
+  description: Finds and reads your files. Search with /v1.0/me/drive/root/search(q='words'). A file's content is /v1.0/me/drive/items/{id}/content, with save to take the file and format=pdf in query for a PDF copy. Its versions are /v1.0/me/drive/items/{id}/versions.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { url: FILES_URL }
+  levels:
+  - { name: use, scopes: [Files.Read.All], paths: [/v1.0/me/drive, /v1.0/drives] }
+  ---
+  # shelf/save.yaml
+  id: save
+  description: Saves a file to your store with file. Over a file, send the eTag you read as stamp, at /v1.0/me/drive/items/{id}/content; a new file goes to /v1.0/me/drive/items/{folder-id}:/{name}:/content. A save keeps the file's label, and the version before it stays in its history.
+  authority: person
+  product: https://graph.microsoft.com
+  undo: true
+  serve: { url: SAVE_URL }
+  levels:
+  - name: use
+    scopes: [Files.ReadWrite]
+    paths: [/v1.0/me/drive/items]
+    changes: true
+    calls:
+    - PUT /v1.0/me/drive/items/*/content
+    - PUT /v1.0/me/drive/items/*/*/content
+  ---
+  # shelf/cells.yaml
+  id: cells
+  description: Changes cells and formulas in a workbook, also while it is open, at /v1.0/me/drive/items/{id}/workbook/worksheets/{name}/range(address='A1:B2') with values or formulas in body.
+  authority: person
+  product: https://graph.microsoft.com
+  undo: true
+  serve: { url: CELLS_URL }
+  levels:
+  - { name: use, scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [PATCH /v1.0/me/drive/items/*/workbook/worksheets/*/*] }
+  ---
+  # shelf/restore.yaml
+  id: restore
+  description: Puts a file back to one of its versions, which undoes a change. The version it had stays in its history.
+  authority: person
+  product: https://graph.microsoft.com
+  undo: true
+  serve: { url: RESTORE_URL }
+  levels:
+  - { name: use, scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [POST /v1.0/me/drive/items/*/versions/*/restoreVersion] }
+  ---
+  # shelf/preview.yaml
+  id: preview
+  description: A link that shows a file in the person's browser, fresh each time.
+  authority: person
+  product: https://graph.microsoft.com
+  hub_only: true
+  levels:
+  - { name: use, scopes: [Files.Read.All], paths: [/v1.0/me/drive/items], calls: [POST /v1.0/me/drive/items/*/preview] }
+  ---
+  # shelf/share.yaml
+  id: share
+  description: A view link anyone in the person's organization opens a file with, for a file the hub made to share.
+  authority: person
+  product: https://graph.microsoft.com
+  hub_only: true
+  levels:
+  - { name: use, scopes: [Files.ReadWrite], paths: [/v1.0/me/drive/items], changes: true, calls: [POST /v1.0/me/drive/items/*/createLink] }
+  ---
+  # agents/files.yaml
   name: files
   version: 1
   owner: lead@example.com
   runs: live
   covers: personal
   identity: 00000000-0000-0000-0000-000000000002
-  tools:
-  - id: read
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Files.Read.All]
-    paths: [/v1.0/me/drive, /v1.0/drives]
-    description: Finds and reads your files. Search with /v1.0/me/drive/root/search(q='words'). A file's content is /v1.0/me/drive/items/{id}/content, with save to take the file and format=pdf in query for a PDF copy. Its versions are /v1.0/me/drive/items/{id}/versions.
-  - id: save
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Files.ReadWrite]
-    paths: [/v1.0/me/drive/items]
-    changes: true
-    undo: true
-    calls:
-    - PUT /v1.0/me/drive/items/*/content
-    - PUT /v1.0/me/drive/items/*/*/content
-    description: Saves a file to your store with file. Over a file, send the eTag you read as stamp, at /v1.0/me/drive/items/{id}/content; a new file goes to /v1.0/me/drive/items/{folder-id}:/{name}:/content. A save keeps the file's label, and the version before it stays in its history.
-  - id: cells
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Files.ReadWrite]
-    paths: [/v1.0/me/drive/items]
-    changes: true
-    undo: true
-    calls: [PATCH /v1.0/me/drive/items/*/workbook/worksheets/*/*]
-    description: Changes cells and formulas in a workbook, also while it is open, at /v1.0/me/drive/items/{id}/workbook/worksheets/{name}/range(address='A1:B2') with values or formulas in body.
-  - id: restore
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Files.ReadWrite]
-    paths: [/v1.0/me/drive/items]
-    changes: true
-    undo: true
-    calls: [POST /v1.0/me/drive/items/*/versions/*/restoreVersion]
-    description: Puts a file back to one of its versions, which undoes a change. The version it had stays in its history.
-  - id: preview
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Files.Read.All]
-    paths: [/v1.0/me/drive/items]
-    calls: [POST /v1.0/me/drive/items/*/preview]
-    hub_only: true
-    description: A link that shows a file in the person's browser, fresh each time.
-  - id: share
-    authority: person
-    product: https://graph.microsoft.com
-    scopes: [Files.ReadWrite]
-    paths: [/v1.0/me/drive/items]
-    changes: true
-    calls: [POST /v1.0/me/drive/items/*/createLink]
-    hub_only: true
-    description: A view link anyone in the person's organization opens a file with, for a file the hub made to share.
+  tools: { read: use, save: use, cells: use, restore: use, preview: use, share: use }
   risks: { strangers: true, private: true, acts: true }
   ```
 
@@ -494,22 +522,25 @@ again (GRF-5016).
   Send.
 
   ```yaml
-  name: chat
-  version: 1
-  owner: lead@example.com
-  runs: live
-  covers: personal
-  identity: 00000000-0000-0000-0000-000000000002
-  tools:
-  - id: read
-    authority: person
-    product: https://graph.microsoft.com
+  # shelf/chat.yaml
+  id: chat
+  description: Reads your chats and your teams' channels. Your chats are /v1.0/me/chats, a chat's messages /v1.0/chats/{id}/messages, your teams /v1.0/me/joinedTeams, and a channel's messages /v1.0/teams/{team}/channels/{channel}/messages.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { url: CHAT_URL }
+  levels:
+  - name: read
     scopes: [Chat.Read, ChannelMessage.Read.All, Team.ReadBasic.All, Channel.ReadBasic.All]
     paths: [/v1.0/me/chats, /v1.0/chats, /v1.0/me/joinedTeams, /v1.0/teams]
-    description: Reads your chats and your teams' channels. Your chats are /v1.0/me/chats, a chat's messages /v1.0/chats/{id}/messages, your teams /v1.0/me/joinedTeams, and a channel's messages /v1.0/teams/{team}/channels/{channel}/messages.
-  - id: post
-    authority: person
-    product: https://graph.microsoft.com
+  ---
+  # shelf/chat-post.yaml
+  id: chat-post
+  description: Posts a message in a chat or a channel, or replies in a thread. It waits for your Send.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { url: CHAT_POST_URL }
+  levels:
+  - name: send
     scopes: [ChatMessage.Send, ChannelMessage.Send]
     paths: [/v1.0/chats, /v1.0/teams]
     changes: true
@@ -518,9 +549,17 @@ again (GRF-5016).
     - POST /v1.0/chats/*/messages
     - POST /v1.0/teams/*/channels/*/messages
     - POST /v1.0/teams/*/channels/*/messages/*/replies
-    description: Posts a message in a chat or a channel, or replies in a thread. It waits for your Send.
+  ---
+  # agents/chat.yaml
+  name: chat
+  version: 1
+  owner: lead@example.com
+  runs: live
+  covers: personal
+  identity: 00000000-0000-0000-0000-000000000002
+  tools: { chat: read, chat-post: send }
   risks: { strangers: true, private: true, acts: true }
-  waits_for: [post]
+  waits_for: [chat-post]
   ```
 
   Orrery's catalog, as one personal template: what exists, where it
@@ -530,29 +569,38 @@ again (GRF-5016).
   decides what the person sees, and records the caller as the
   person's agent. The template's identity needs that scope, consented
   by the tenant's admin. Being part of the suite earns Orrery this
-  sample and nothing else: an estate copies it into its own templates
-  folder with its own product address and identity.
+  sample and nothing else: an estate copies it into its own shelf and
+  templates folders with its own product address and identity. The
+  same shelf tool serves a conversation that names it at `use`.
 
   ```yaml
+  # shelf/orrery.yaml
+  id: orrery
+  description: The estate's catalog in Orrery, as you. POST /mcp a JSON-RPC body; tools/list names Orrery's tools, and tools/call runs one, such as search_entities or get_entity.
+  authority: person
+  product: https://orrery-machine.example.com
+  mcp: true
+  serve: { url: ORRERY_MCP_URL }
+  levels:
+  - name: read
+    scopes: [api://00000000-0000-0000-0000-000000000003/access_as_user]
+    paths: [/mcp]
+    calls: [POST /mcp]
+  - { name: use, description: It changes the catalog too as your own access allows., changes: true }
+  ---
+  # agents/orrery.yaml
   name: orrery
   version: 1
   owner: lead@example.com
   runs: live
   covers: personal
   identity: 00000000-0000-0000-0000-000000000002
-  tools:
-  - id: catalog
-    authority: person
-    product: https://orrery-machine.example.com
-    scopes: [api://00000000-0000-0000-0000-000000000003/access_as_user]
-    paths: [/mcp]
-    calls: [POST /mcp]
-    description: Reads the estate's catalog in Orrery, as you. POST /mcp a JSON-RPC body; tools/list names Orrery's tools, and tools/call runs one, such as search_entities or get_entity.
+  tools: { orrery: read }
   risks: { strangers: true, private: true, acts: false }
   ```
-- **A workspace job that works the hub's items** (GRF-5012) names a tool
-  with `authority: hub` and the `paths` under the hub's `/api/v1` it may
-  call; `changes: true` lets it write. Its agent signs in with a token an
+- **A workspace job that works the hub's items** (GRF-5012) names a
+  shelf tool with `authority: hub`, whose levels name the `paths` under
+  the hub's `/api/v1` it may call; `changes: true` lets it write. Its agent signs in with a token an
   org admin makes with `workspace: installs` (`POST /api/v1/tokens` with
   `kind: automation`, `workspace: installs`, `role: author`, and `agent:
   <template name>`), mounted in `GRAFT_VANTAGE_AGENT_TOKEN_DIR`, one file
@@ -565,15 +613,19 @@ again (GRF-5016).
   call carries a file each way, at most 10 MB.
 
   ```yaml
+  # shelf/hub.yaml
+  id: hub
+  description: The hub, as the job's own agent, in its install's workspace.
+  authority: hub
+  undo: true
+  serve: { url: VANTAGE_HUB_URL, token: VANTAGE_HUB_TOKEN }
+  levels:
+  - { name: work, description: Reads and works the workspace's items., paths: [/text/read, /items], changes: true }   # under /api/v1
+  - { name: plan, description: Reads its kinds and installs too., paths: [/kinds, /installs] }
+  ---
+  # agents/<job>.yaml, in part
   runs: workspace
-  tools:
-  - id: hub
-    authority: hub
-    paths: [/items, /kinds]   # under /api/v1
-    serve: { url: VANTAGE_HUB_URL, token: VANTAGE_HUB_TOKEN }
-    changes: true
-    undo: true
-    description: Reads and works the workspace's items.
+  tools: { hub: work }
   ```
 - **Its model and image in the catalog** (GRF-5009). Where the program
   file names `models.blueprint`, a template's `model` names an entity
@@ -615,24 +667,62 @@ again (GRF-5016).
 
 ### The shelf and a person's packs
 
-A shelf tool is declared once, one file in the program's `shelf` folder
-(ORC-1023): a template tool whose calls are its levels', lowest first,
-each holding the calls of the one before it. Graft refuses to start on a
-shelf tool that does not load.
+Every tool an agent holds is declared once, one file in the program's
+`shelf` folder (ORC-1023). A template names tools from it by name and
+level, and so does a person's pack: a live session, a conversation on an
+item, and a job hold a tool the same way. A template writes no tool out:
+one that does is set aside, and says where its tools go.
+
+A shelf tool says what it is: its `id`, its `description`, how it gets
+its authority (`authority`: `person`, `machine`, `hub`, `public`, or
+`forge`), its `product` or hub `action`, and how a sandbox reaches it
+(`serve`, `mcp`, `ca`). Its `levels`, lowest first, say what it may do.
+A level is a name in plain words, a `description` of what it adds, and
+what it adds to the level below it: `scopes` at the product, `paths` it
+reads under, `calls` past a read, and `changes` and `sends_out`. A level
+holds everything below it, so a draft level that names its calls holds
+the read below it and never the send above it.
 
 ```yaml
+# shelf/catalog.yaml
 id: catalog
 description: The catalog, as the person.
 authority: person
 product: https://catalog.example.com
-scopes: [api://catalog/.default]
-paths: [/mcp]
 mcp: true
 serve: { url: CATALOG_URL }
 levels:
-  - name: use
+  - name: read
+    scopes: [api://catalog/.default]
+    paths: [/mcp]
     calls: [POST /mcp]
+  - name: use
+    description: It changes the catalog too.
+    changes: true
 ```
+
+```yaml
+# agents/brief-writer.yaml, in part
+tools: { catalog: read }
+```
+
+To add a tool:
+
+1. Write its file in the shelf folder, and add the file to what the
+   deployment mounts there. Graft checks each level as it starts, as it
+   would check the tool in a template, and refuses to start on a shelf
+   tool that does not load.
+2. Name it from a template, `tools: { catalog: read }`, or from a
+   person's pack in Toolshed. A template on a base may name a base's
+   tool again at a lower level, never a higher one.
+3. Raise the template's `version`. Its catalog entry lists its tools by
+   name and level, as `catalog at read: person`.
+
+A change to a shelf tool's reach (its product, a level's scopes, paths,
+or calls, or what it changes or sends) changes the reach of every
+template that names it, so each is vetted again (GRF-5016); a change to
+its words vets none. A tool taken off the shelf, or a level renamed,
+sets aside each template that names it, and its entry says which tool.
 
 Where `GRAFT_TOOLSHED_URL` is set, a person's conversation reads
 `/v1/people/<person>/packs?target=session` as it starts (ORC-0080). Each

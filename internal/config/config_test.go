@@ -109,11 +109,12 @@ func TestAJobWithAHubToolNeedsItsAgentsToken(t *testing.T) {
 	}
 	tmpl := "name: writer\nversion: 1\nowner: lead@example.com\nruns: workspace\nimage: registry.example.com/writer:1\nmodel: claude-sonnet-5-5\ninstructions: Write.\n" +
 		"budget: { run: 1, window: 5, per: 7d }\nlives: 1h\ntests: [{ task: Say hi., expect: [hi] }]\n" +
-		"tools:\n- { id: hub, authority: hub, paths: [/items], description: Reads items., serve: { url: HUB_URL, token: HUB_TOKEN } }\n"
+		"tools: { hub: read }\n"
 	if err := os.WriteFile(filepath.Join(dir, "agents", "writer.yaml"), []byte(tmpl), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(os.Getenv("GRAFT_PROGRAM_FILE"), []byte(file+"templates: agents\n"), 0o600); err != nil {
+	shelve(t, dir, "hub", "id: hub\nauthority: hub\ndescription: Reads items.\nserve: { url: HUB_URL, token: HUB_TOKEN }\nlevels: [{ name: read, paths: [/items] }]\n")
+	if err := os.WriteFile(os.Getenv("GRAFT_PROGRAM_FILE"), []byte(file+"templates: agents\nshelf: shelf\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GRAFT_EVENTS_TOKEN_DIR", "/run/secrets/events")
@@ -127,17 +128,30 @@ func TestAJobWithAHubToolNeedsItsAgentsToken(t *testing.T) {
 	}
 }
 
+// shelve writes one shelf tool into the shelf folder beside the program
+// file.
+func shelve(t *testing.T, dir, id, src string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "shelf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shelf", id+".yaml"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestALiveTemplateNeedsTheSenderThatOpensItsSessions(t *testing.T) {
 	set(t)
 	dir := filepath.Dir(os.Getenv("GRAFT_PROGRAM_FILE"))
 	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tmpl := "name: desk\nversion: 1\nowner: lead@example.com\nruns: live\ncovers: workspace\ntools:\n- { id: lookup, authority: machine, action: acme_lookup }\n"
+	tmpl := "name: desk\nversion: 1\nowner: lead@example.com\nruns: live\ncovers: workspace\ntools: { lookup: use }\n"
 	if err := os.WriteFile(filepath.Join(dir, "agents", "desk.yaml"), []byte(tmpl), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(os.Getenv("GRAFT_PROGRAM_FILE"), []byte(file+"templates: agents\n"), 0o600); err != nil {
+	shelve(t, dir, "lookup", "id: lookup\nauthority: machine\naction: acme_lookup\nlevels: [{ name: use }]\n")
+	if err := os.WriteFile(os.Getenv("GRAFT_PROGRAM_FILE"), []byte(file+"templates: agents\nshelf: shelf\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A live template signs in as no agent of its own, so it needs no token.

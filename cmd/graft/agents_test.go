@@ -12,6 +12,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/config"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 )
 
 const itemTemplate = `
@@ -45,12 +46,8 @@ func TestAJobWithAHubToolOpensItsAgentsTokenAsItsDoorAndOneWithNoTokenIsSetAside
 	}))
 	defer hub.Close()
 	var ts []*program.Template
-	for _, src := range []string{itemTemplate, job("triage", "tools:\n- { id: hub, authority: hub, paths: [/items], description: Reads items., serve: { url: HUB_URL, token: HUB_TOKEN } }\n"), job("tidy", "")} {
-		tm, err := program.ParseTemplate([]byte(src))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ts = append(ts, tm)
+	for _, src := range []string{itemTemplate, job("triage", "tools: { hub: read }\n"), job("tidy", "")} {
+		ts = append(ts, programtest.Template(t, src, "- { id: hub, authority: hub, description: Reads items., serve: { url: HUB_URL, token: HUB_TOKEN }, levels: [{ name: read, paths: [/items] }] }"))
 	}
 	dir := t.TempDir()
 	for _, name := range []string{"triage"} {

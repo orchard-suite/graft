@@ -13,48 +13,91 @@ import (
 
 // A shelf tool is declared once, in the runtime's config (ORC-1023 point
 // 1): its product, how it gets its authority, and its levels. A level is
-// a name and the calls it may make, each holding the calls of the one
-// before it (point 2). A person's packs name shelf tools by name and
-// level (ORC-0080), and a session of theirs holds each one so, beside its
-// template's own tools.
+// a name in plain words and what it may do, each holding all of the one
+// before it (point 2). A template names shelf tools by name and level and
+// writes none out (point 5), and so does a person's pack (ORC-0080): a
+// live session, a run on an item, and a job hold a tool the same way
+// (point 6).
 
-// ShelfTool is one tool on the shelf: a template tool whose calls its
-// levels say.
+// ShelfTool is one tool on the shelf.
 type ShelfTool struct {
-	TemplateTool `yaml:",inline"`
-	Levels       []Level `yaml:"levels"`
-	File         string  `yaml:"-"`
+	ID          string `yaml:"id"`
+	Description string `yaml:"description"`
+	// Authority is how its calls get their authority, as a template tool's.
+	Authority string `yaml:"authority"`
+	// Product is the address of what an AsPerson tool's pass is for.
+	Product string `yaml:"product"`
+	// Action is the hub action an AsMachine tool calls through the door.
+	Action string `yaml:"action"`
+	// Undo says what any level changes can be undone.
+	Undo    bool              `yaml:"undo"`
+	HubOnly bool              `yaml:"hub_only"`
+	Inputs  map[string]string `yaml:"inputs"`
+	// Serve opens the tool to a client in a sandbox. Every tool but a
+	// machine tool and one only the hub reads names it; a live template,
+	// which has no sandbox, holds the tool unserved.
+	Serve *Serve `yaml:"serve"`
+	MCP   bool   `yaml:"mcp"`
+	CA    string `yaml:"ca"`
+	// Levels are lowest first.
+	Levels []Level `yaml:"levels"`
+	File   string  `yaml:"-"`
 }
 
-// Level is a level of a shelf tool: its name, and the calls it adds to
-// the level before it.
+// Level is one level of a shelf tool: its name, what it adds in plain
+// words, and what it adds to the level before it: scopes at the product,
+// paths it reads under, calls past a read, and whether it changes or
+// sends something out. What a level below holds, it holds too.
 type Level struct {
-	Name  string   `yaml:"name"`
-	Calls []string `yaml:"calls"`
+	Name        string   `yaml:"name"`
+	Description string   `yaml:"description"`
+	Scopes      []string `yaml:"scopes"`
+	Paths       []string `yaml:"paths"`
+	Calls       []string `yaml:"calls"`
+	Changes     bool     `yaml:"changes"`
+	SendsOut    bool     `yaml:"sends_out"`
 }
 
-// At is the tool as a session holds it at level: its calls are those of
-// that level and every one before it. False when the tool has no such
+// At is the tool as a template or a pack holds it at level: what that
+// level and every one before it hold. False when the tool has no such
 // level.
 func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 	at := slices.IndexFunc(s.Levels, func(l Level) bool { return l.Name == level })
 	if at < 0 {
 		return TemplateTool{}, false
 	}
-	tool := s.TemplateTool
-	tool.Calls = nil
-	for _, l := range s.Levels[:at+1] {
-		tool.Calls = append(tool.Calls, l.Calls...)
+	tool := TemplateTool{ID: s.ID, Level: level, Authority: s.Authority, Product: s.Product, Action: s.Action, HubOnly: s.HubOnly, Inputs: s.Inputs, MCP: s.MCP, CA: s.CA}
+	if s.Serve != nil {
+		serve := *s.Serve
+		tool.Serve = &serve
 	}
+	words := []string{strings.TrimSpace(s.Description)}
+	add := func(to []string, more []string) []string {
+		for _, m := range more {
+			if !slices.Contains(to, m) {
+				to = append(to, m)
+			}
+		}
+		return to
+	}
+	for _, l := range s.Levels[:at+1] {
+		tool.Scopes, tool.Paths, tool.Calls = add(tool.Scopes, l.Scopes), add(tool.Paths, l.Paths), add(tool.Calls, l.Calls)
+		tool.Changes, tool.SendsOut = tool.Changes || l.Changes, tool.SendsOut || l.SendsOut
+		words = append(words, strings.TrimSpace(l.Description))
+	}
+	tool.Undo = s.Undo && tool.Changes
+	tool.Description = strings.Join(slices.DeleteFunc(words, func(w string) bool { return w == "" }), " ")
 	return tool, true
 }
 
+// rank is the place of level among the tool's levels, lowest first, or -1.
+func (s *ShelfTool) rank(level string) int {
+	return slices.IndexFunc(s.Levels, func(l Level) bool { return l.Name == level })
+}
+
 func (s *ShelfTool) check() error {
-	if len(s.Calls) > 0 {
-		return fmt.Errorf("tool %s: a shelf tool's calls are its levels'", s.ID)
-	}
-	if s.Serve == nil {
-		return fmt.Errorf("tool %s: a shelf tool is served on the gate; name serve, with the variable that tells its client where", s.ID)
+	if !slug.MatchString(s.ID) {
+		return fmt.Errorf("id %q: want a slug", s.ID)
 	}
 	if len(s.Levels) == 0 {
 		return fmt.Errorf("tool %s: name its levels, lowest first", s.ID)
@@ -66,15 +109,33 @@ func (s *ShelfTool) check() error {
 		}
 		names[l.Name] = true
 	}
-	top, _ := s.At(s.Levels[len(s.Levels)-1].Name)
-	acts := top.Changes || top.SendsOut
-	probe := &Template{Name: "shelf", Identity: "shelf", Tools: []TemplateTool{top}, Risks: Risks{Acts: acts, Strangers: top.Authority == AsPublic}}
-	return probe.checkTools()
+	if s.Undo {
+		if top, _ := s.At(s.Levels[len(s.Levels)-1].Name); !top.Changes {
+			return fmt.Errorf("tool %s: undo says what it changes can be undone, and no level changes anything", s.ID)
+		}
+	}
+	unserved := s.Authority == AsMachine || s.HubOnly
+	if s.Serve == nil && !unserved {
+		return fmt.Errorf("tool %s: a shelf tool is served on the gate; name serve, with the variable that tells its client where", s.ID)
+	}
+	// Each level is checked as the one tool of a template that holds it:
+	// a live one where the tool is never served.
+	for _, l := range s.Levels {
+		tool, _ := s.At(l.Name)
+		probe := &Template{Name: "shelf", Identity: "shelf", Tools: []TemplateTool{tool}, Risks: Risks{Acts: tool.Changes || tool.SendsOut, Strangers: tool.Authority == AsPublic}}
+		if unserved {
+			probe.Runs = RunsLive
+		}
+		if err := probe.checkTools(); err != nil {
+			return fmt.Errorf("level %s: %w", l.Name, err)
+		}
+	}
+	return nil
 }
 
 // LoadShelf reads every shelf tool in dir, one .yaml or .yml file each.
-// Unlike a template, a tool that does not load stops Graft: a pack that
-// names it would hold less than the shelf says.
+// Unlike a template, a tool that does not load stops Graft: a template or
+// a pack that names it would hold less than the shelf says.
 func LoadShelf(dir string) ([]ShelfTool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -92,29 +153,41 @@ func LoadShelf(dir string) ([]ShelfTool, error) {
 		if err != nil {
 			return nil, fmt.Errorf("shelf: %w", err)
 		}
-		var s ShelfTool
-		dec := yaml.NewDecoder(bytes.NewReader(raw))
-		dec.KnownFields(true)
-		if err := dec.Decode(&s); err != nil {
-			return nil, fmt.Errorf("shelf %s: %w", path, err)
-		}
-		if err := s.check(); err != nil {
+		s, err := ParseShelfTool(raw)
+		if err != nil {
 			return nil, fmt.Errorf("shelf %s: %w", path, err)
 		}
 		if other, ok := ids[s.ID]; ok {
 			return nil, fmt.Errorf("shelf: tool %s is in both %s and %s", s.ID, other, path)
 		}
 		ids[s.ID], s.File = path, path
-		out = append(out, s)
+		out = append(out, *s)
 	}
 	return out, nil
 }
 
+// ParseShelfTool reads and checks one shelf tool. A key it does not know
+// is an error.
+func ParseShelfTool(raw []byte) (*ShelfTool, error) {
+	var s ShelfTool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s); err != nil {
+		return nil, err
+	}
+	if err := s.check(); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
 // ShelfTool is the shelf's tool named id, or nil.
-func (p *Program) ShelfTool(id string) *ShelfTool {
-	for i := range p.Shelf {
-		if p.Shelf[i].ID == id {
-			return &p.Shelf[i]
+func (p *Program) ShelfTool(id string) *ShelfTool { return onShelf(p.Shelf, id) }
+
+func onShelf(shelf []ShelfTool, id string) *ShelfTool {
+	for i := range shelf {
+		if shelf[i].ID == id {
+			return &shelf[i]
 		}
 	}
 	return nil

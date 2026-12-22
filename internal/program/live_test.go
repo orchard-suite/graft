@@ -16,23 +16,25 @@ runs: live
 covers: workspace
 identity: agent-desk
 fits: [personal, team]
-tools:
-- { id: files, authority: person, product: https://graph.example.com, scopes: [Files.Read.All], paths: [/v1.0/me/drive/] }
-- { id: send, authority: person, product: https://graph.example.com, scopes: [Mail.Send], paths: [/v1.0/me/sendMail], changes: true, sends_out: true }
-- { id: lookup, authority: machine, action: acme_lookup }
+tools: { files: read, send-mail: send, lookup: use }
 risks: { strangers: true, private: true, acts: true }
-waits_for: [send]
+waits_for: [send-mail]
 `
 
+// liveOn is a workspace live template that names these tools.
+func liveOn(tools string) string {
+	return strings.Replace(live, "tools: { files: read, send-mail: send, lookup: use }", "tools: { "+tools+" }", 1)
+}
+
 func TestALiveTemplateNamesToolsAndNothingAnAgentOfItsOwnWouldNeed(t *testing.T) {
-	tmpl, err := ParseTemplate([]byte(live))
+	tmpl, err := parseWriter(live)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !tmpl.Live() || tmpl.Job() || tmpl.Fenced() || !tmpl.PersonTools() || tmpl.Image != "" || tmpl.Model != "" || len(tmpl.Tests) != 0 {
 		t.Fatalf("parsed: %+v", tmpl)
 	}
-	if !tmpl.ActWaits(tmpl.Tool("send")) || tmpl.ActWaits(tmpl.Tool("files")) {
+	if !tmpl.ActWaits(tmpl.Tool("send-mail")) || tmpl.ActWaits(tmpl.Tool("files")) {
 		t.Error("only the tool it holds waits")
 	}
 	for name, c := range map[string]struct{ add, want string }{
@@ -48,32 +50,32 @@ func TestALiveTemplateNamesToolsAndNothingAnAgentOfItsOwnWouldNeed(t *testing.T)
 		"a job's settings": {"settings: [{ name: tone, choices: [plain] }]\n", "are a job's"},
 		"a fence":          {"fence: own\n", "are a job's"},
 	} {
-		if _, err := ParseTemplate([]byte(live + c.add)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := parseWriter(live + c.add); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
 	noTools := live[:strings.Index(live, "tools:")] + "risks: { private: true }\n"
-	if _, err := ParseTemplate([]byte(noTools)); err == nil || !strings.Contains(err.Error(), "at least one") {
+	if _, err := parseWriter(noTools); err == nil || !strings.Contains(err.Error(), "at least one") {
 		t.Errorf("no tools: %v", err)
 	}
-	hub := strings.Replace(live, "- { id: lookup, authority: machine, action: acme_lookup }", "- { id: items, authority: hub, paths: [/items] }", 1)
-	if _, err := ParseTemplate([]byte(hub)); err == nil || !strings.Contains(err.Error(), "no tool here calls the hub") {
+	hub := strings.Replace(live, "lookup: use", "hub: work", 1)
+	if _, err := parseWriter(hub); err == nil || !strings.Contains(err.Error(), "no tool here calls the hub") {
 		t.Errorf("a hub tool: %v", err)
 	}
-	if _, err := ParseTemplate([]byte(strings.Replace(live, "fits: [personal, team]", "fits: [everywhere]", 1))); err == nil || !strings.Contains(err.Error(), "fits") {
+	if _, err := parseWriter(strings.Replace(live, "fits: [personal, team]", "fits: [everywhere]", 1)); err == nil || !strings.Contains(err.Error(), "fits") {
 		t.Errorf("a fit that is none: %v", err)
 	}
 }
 
 func TestALiveTemplatesOwnThreeRisksAreCheckedWhenItLoads(t *testing.T) {
-	if _, err := ParseTemplate([]byte(strings.Replace(live, "waits_for: [send]\n", "", 1))); err == nil || !strings.Contains(err.Error(), "name it in waits_for") {
+	if _, err := parseWriter(strings.Replace(live, "waits_for: [send-mail]\n", "", 1)); err == nil || !strings.Contains(err.Error(), "name it in waits_for") {
 		t.Fatalf("a live template with all three risks and a send nobody holds: %v", err)
 	}
-	if _, err := ParseTemplate([]byte(strings.Replace(live, "risks: { strangers: true, private: true, acts: true }", "risks: { private: true }", 1))); err == nil || !strings.Contains(err.Error(), "risks.acts") {
+	if _, err := parseWriter(strings.Replace(live, "risks: { strangers: true, private: true, acts: true }", "risks: { private: true }", 1)); err == nil || !strings.Contains(err.Error(), "risks.acts") {
 		t.Fatalf("a tool that sends, and no risks.acts: %v", err)
 	}
 	noIdentity := strings.Replace(live, "identity: agent-desk\n", "", 1)
-	if _, err := ParseTemplate([]byte(noIdentity)); err == nil || !strings.Contains(err.Error(), "identity") {
+	if _, err := parseWriter(noIdentity); err == nil || !strings.Contains(err.Error(), "identity") {
 		t.Fatalf("a tool as the person and no identity: %v", err)
 	}
 }
@@ -87,28 +89,37 @@ owner: lead@example.com
 runs: live
 covers: personal
 identity: agent-mail
-tools:
-- { id: read, authority: person, product: https://graph.example.com, scopes: [Mail.Read], paths: [/v1.0/me/messages, /v1.0/me/mailFolders] }
-- id: draft
-  authority: person
-  product: https://graph.example.com
-  scopes: [Mail.ReadWrite]
-  paths: [/v1.0/me/messages]
-  changes: true
-  undo: true
-  calls: [POST /v1.0/me/messages, PATCH /v1.0/me/messages/*, POST /v1.0/me/messages/*/createReply]
-- { id: free-time, authority: person, product: https://graph.example.com, scopes: [Calendars.Read], paths: [/v1.0/me/findMeetingTimes], calls: [POST /v1.0/me/findMeetingTimes] }
-- { id: invite, authority: person, product: https://graph.example.com, scopes: [Calendars.ReadWrite], paths: [/v1.0/me/events], changes: true, sends_out: true, calls: [POST /v1.0/me/events] }
+tools: { mail: draft, free-time: find, invite: send }
 risks: { strangers: true, private: true, acts: true }
 waits_for: [invite]
 `
 
+// mailShelf holds the mailbox's tools: mail reads, then drafts, and never
+// sends; an invite sends, and waits.
+const mailShelf = `
+- id: mail
+  authority: person
+  product: https://graph.example.com
+  undo: true
+  serve: { url: MAIL_URL }
+  levels:
+  - { name: read, scopes: [Mail.Read], paths: [/v1.0/me/messages, /v1.0/me/mailFolders] }
+  - name: draft
+    scopes: [Mail.ReadWrite]
+    changes: true
+    calls: [POST /v1.0/me/messages, PATCH /v1.0/me/messages/*, POST /v1.0/me/messages/*/createReply]
+- { id: free-time, authority: person, product: https://graph.example.com, serve: { url: FREE_URL }, levels: [{ name: find, scopes: [Calendars.Read], paths: [/v1.0/me/findMeetingTimes], calls: [POST /v1.0/me/findMeetingTimes] }] }
+- { id: invite, authority: person, product: https://graph.example.com, serve: { url: INVITE_URL }, levels: [{ name: send, scopes: [Calendars.ReadWrite], paths: [/v1.0/me/events], changes: true, sends_out: true, calls: [POST /v1.0/me/events] }] }
+`
+
+func parseMailbox(template string) (*Template, error) { return parseOn(template, mailShelf) }
+
 func TestALiveTemplateSaysWhoseToolsItNames(t *testing.T) {
-	personal, err := ParseTemplate([]byte(mailbox))
+	personal, err := parseMailbox(mailbox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace, err := ParseTemplate([]byte(live))
+	workspace, err := parseWriter(live)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,21 +129,21 @@ func TestALiveTemplateSaysWhoseToolsItNames(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
 		"a live template that does not say":  {strings.Replace(live, "covers: workspace\n", "", 1), "says whose tools it names"},
 		"a kind that is none":                {strings.Replace(live, "covers: workspace", "covers: team", 1), "says whose tools it names"},
-		"a personal template with fits":      {mailbox + "fits: [team]\n", "names no fits"},
+		"a personal template with fits":      {strings.Replace(live, "covers: workspace", "covers: personal", 1), "names no fits"},
 		"a template with an agent that says": {strings.Replace(job, "runs: personal", "runs: personal\ncovers: personal", 1), "only a template that runs live"},
 	} {
-		if _, err := ParseTemplate([]byte(c.src)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := parseWriter(c.src); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
 }
 
 func TestAToolThatNamesItsCallsMakesNoOtherPastARead(t *testing.T) {
-	tmpl, err := ParseTemplate([]byte(mailbox))
+	tmpl, err := parseMailbox(mailbox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft := tmpl.Tool("draft")
+	draft := tmpl.Tool("mail")
 	for call, want := range map[string]bool{
 		"POST /v1.0/me/messages":                         true,
 		"POST /v1.0/me/messages/":                        true,
@@ -159,7 +170,7 @@ func TestAToolThatNamesItsCallsMakesNoOtherPastARead(t *testing.T) {
 		}
 	}
 	// A tool that names no call names none: the gate then goes by `changes`.
-	if tmpl.Tool("read").NamesCall("POST", "/v1.0/me/messages") {
+	if read, _ := mustShelf(t, mailShelf)[0].At("read"); read.NamesCall("POST", "/v1.0/me/messages") {
 		t.Error("a tool with no calls named one")
 	}
 	for name, c := range map[string]struct{ old, new, want string }{
@@ -170,54 +181,68 @@ func TestAToolThatNamesItsCallsMakesNoOtherPastARead(t *testing.T) {
 		"a path that ends open":    {"POST /v1.0/me/events]", "POST /v1.0/me/events/]", "ending in a name"},
 		"a query":                  {"POST /v1.0/me/events]", `"POST /v1.0/me/events?send=1"]`, "ending in a name"},
 	} {
-		if _, err := ParseTemplate([]byte(strings.Replace(mailbox, c.old, c.new, 1))); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := shelfOf(strings.Replace(mailShelf, c.old, c.new, 1)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
 	// A call a tool gains is more reach, so the version is vetted again
 	// (GRF-5016); so is a template that moves from a workspace to everyone.
-	wider, err := ParseTemplate([]byte(strings.Replace(mailbox, "POST /v1.0/me/messages/*/createReply]", "POST /v1.0/me/messages/*/createReply, POST /v1.0/me/messages/*/send]", 1)))
+	wider, err := parseOn(mailbox, strings.Replace(mailShelf, "POST /v1.0/me/messages/*/createReply]", "POST /v1.0/me/messages/*/createReply, POST /v1.0/me/messages/*/send]", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if wider.Reaches() == tmpl.Reaches() {
 		t.Error("a tool that gained a call reaches what it did")
 	}
-	team, err := ParseTemplate([]byte(strings.Replace(mailbox, "covers: personal", "covers: workspace", 1)))
+	team, err := parseMailbox(strings.Replace(mailbox, "covers: personal", "covers: workspace", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if team.Reaches() == tmpl.Reaches() {
 		t.Error("a template that covers everyone reaches what a workspace's did")
 	}
-	if agent, err := ParseTemplate([]byte(job)); err != nil || strings.Contains(agent.Reaches(), "Calls") || strings.Contains(agent.Reaches(), "Covers") {
+	if agent, err := parseWriter(job); err != nil || strings.Contains(agent.Reaches(), "Calls") || strings.Contains(agent.Reaches(), "Covers") {
 		t.Errorf("a template that names neither keeps the reach it had: %v", err)
 	}
-	machine := strings.Replace(live, "- { id: lookup, authority: machine, action: acme_lookup }", "- { id: lookup, authority: machine, action: acme_lookup, calls: [POST /lookup] }", 1)
-	if _, err := ParseTemplate([]byte(machine)); err == nil || !strings.Contains(err.Error(), "acts as the person") {
+	machine := strings.Replace(shelf, "action: acme_lookup, levels: [{ name: use }]", "action: acme_lookup, levels: [{ name: use, calls: [POST /lookup] }]", 1)
+	if _, err := shelfOf(machine); err == nil || !strings.Contains(err.Error(), "acts as the person") {
 		t.Errorf("a machine tool that names calls: %v", err)
 	}
 }
 
-// The runbook's mail and calendar template is what an estate copies, so it
-// loads as it is written there, and holds what the runbook says it holds.
-// runbookTemplate is the runbook's template of this name, as it is written there.
+// runbookTemplate is the runbook's template of this name, loaded on the
+// shelf tools written beside it there, as an estate copies them.
 func runbookTemplate(t *testing.T, name string) *Template {
 	t.Helper()
 	doc, err := os.ReadFile("../../docs/runbook.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rest, found := strings.Cut(string(doc), "  ```yaml\n  name: "+name+"\n")
-	block, _, closed := strings.Cut(rest, "  ```\n")
-	if !found || !closed {
+	text := string(doc)
+	at := strings.Index(text, "  # agents/"+name+".yaml\n")
+	start := strings.LastIndex(text[:max(at, 0)], "  ```yaml\n")
+	end := strings.Index(text[max(at, 0):], "  ```\n")
+	if at < 0 || start < 0 || end < 0 {
 		t.Fatalf("the runbook has no %s template", name)
 	}
 	var src strings.Builder
-	for _, line := range strings.Split("  name: "+name+"\n"+block, "\n") {
+	for _, line := range strings.Split(text[start+len("  ```yaml\n"):at+end], "\n") {
 		src.WriteString(strings.TrimPrefix(line, "  ") + "\n")
 	}
-	tmpl, err := ParseTemplate([]byte(src.String()))
+	var shelf []ShelfTool
+	var template string
+	for _, part := range strings.Split(src.String(), "\n---\n") {
+		if strings.Contains(part, "# agents/") {
+			template = part
+			continue
+		}
+		s, err := ParseShelfTool([]byte(part))
+		if err != nil {
+			t.Fatalf("the runbook's shelf tool: %v\n%s", err, part)
+		}
+		shelf = append(shelf, *s)
+	}
+	tmpl, err := ParseTemplate([]byte(template), shelf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,13 +251,13 @@ func runbookTemplate(t *testing.T, name string) *Template {
 
 func TestTheRunbooksMailAndCalendarTemplateLoads(t *testing.T) {
 	tmpl := runbookTemplate(t, "mail")
-	if !tmpl.LivePersonal() || len(tmpl.Tools) != 6 {
+	if !tmpl.LivePersonal() || len(tmpl.Tools) != 4 {
 		t.Fatalf("parsed: %+v", tmpl)
 	}
 	if m := tmpl.Tool("meetings"); m == nil || m.Changes || m.SendsOut || len(m.Calls) != 0 {
 		t.Error("the meetings tool reads meetings and transcripts and changes nothing")
 	}
-	draft, free, invite := tmpl.Tool("draft"), tmpl.Tool("free-time"), tmpl.Tool("invite")
+	draft, free, invite := tmpl.Tool("mail"), tmpl.Tool("calendar"), tmpl.Tool("invite")
 	if !draft.NamesCall("POST", "/v1.0/me/messages/AAA/createForward") || draft.NamesCall("POST", "/v1.0/me/messages/AAA/send") || draft.SendsOut {
 		t.Error("the draft tool writes a draft and cannot send one")
 	}
@@ -277,7 +302,7 @@ func TestTheRunbooksFilesTemplateLoads(t *testing.T) {
 // for the person's Send.
 func TestTheRunbooksChatTemplateLoads(t *testing.T) {
 	tmpl := runbookTemplate(t, "chat")
-	read, post := tmpl.Tool("read"), tmpl.Tool("post")
+	read, post := tmpl.Tool("chat"), tmpl.Tool("chat-post")
 	if !tmpl.LivePersonal() || read.Changes || !tmpl.ActWaits(post) || tmpl.ActWaits(read) || !post.SendsOut {
 		t.Fatalf("parsed: %+v", tmpl)
 	}
@@ -286,13 +311,22 @@ func TestTheRunbooksChatTemplateLoads(t *testing.T) {
 	}
 }
 
+// The runbook's Orrery template reads the catalog as the person, and the
+// same shelf tool is what a conversation holds to change it.
+func TestTheRunbooksOrreryTemplateLoads(t *testing.T) {
+	tmpl := runbookTemplate(t, "orrery")
+	o := tmpl.Tool("orrery")
+	if !tmpl.LivePersonal() || o == nil || o.Changes || o.Serve != nil || !o.NamesCall("POST", "/mcp") || o.Level != "read" {
+		t.Fatalf("parsed: %+v", o)
+	}
+}
+
 func TestOnlyAToolThatActsAsThePersonAndSendsNothingOutIsTheHubsAlone(t *testing.T) {
 	for _, tool := range []string{
-		"- { id: look, authority: machine, action: acme_lookup, hub_only: true, description: x }",
-		"- { id: look, authority: person, product: https://p.example.com, scopes: [A], paths: [/a], changes: true, sends_out: true, hub_only: true, description: x }",
+		"- { id: look, authority: machine, action: acme_lookup, hub_only: true, description: x, levels: [{ name: use }] }",
+		"- { id: look, authority: person, product: https://p.example.com, hub_only: true, description: x, levels: [{ name: use, scopes: [A], paths: [/a], changes: true, sends_out: true }] }",
 	} {
-		src := "name: t\nversion: 1\nowner: lead@example.com\nruns: live\ncovers: personal\nidentity: agent\ntools:\n" + tool + "\nrisks: { acts: true }\nwaits_for: [look]\n"
-		if _, err := ParseTemplate([]byte(src)); err == nil || !strings.Contains(err.Error(), "hub_only") {
+		if _, err := shelfOf(tool); err == nil || !strings.Contains(err.Error(), "hub_only") {
 			t.Errorf("%s: %v", tool, err)
 		}
 	}

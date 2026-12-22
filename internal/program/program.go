@@ -201,7 +201,7 @@ func Load(file string) (*Program, error) {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(filepath.Dir(file), dir)
 		}
-		ts, broken, err := LoadTemplates(dir)
+		ts, broken, err := LoadTemplates(dir, p.Shelf)
 		if err != nil {
 			return nil, err
 		}

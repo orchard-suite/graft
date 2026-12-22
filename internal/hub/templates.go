@@ -52,7 +52,7 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"hosted":       map[string]any{"type": "boolean", "title": "Hosted", "description": "Whether a fired job of it runs as a conversation on the shared host: every template with an agent. A live template has none."},
 			"covers":       text("Covers", "Whose tools a live template names: personal, one person's own things, which an admin switches on for the whole organization; workspace, a system a team uses, which an admin installs into a workspace."),
 			"reach":        text("Reach", "The hosts its sandbox may reach besides Graft. None of them is given a credential."),
-			"tools":        text("Tools", "Each tool, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
+			"tools":        text("Tools", "Each tool by its name on the shelf and the level it holds, how it gets its authority (as the person, or a machine identity through the tool door), and whether its acts wait for a person."),
 			"fits":         text("Fits", "The kinds of space a job may be installed in; none fits anywhere."),
 			"settings":     text("Settings", "What each person picks for a job, and the choices of each."),
 			"work":         text("Work", "each: a job runs at every time its person picked. Empty: only when something changed."),
@@ -189,7 +189,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 	}
 	var tools []string
 	for _, tool := range t.Tools {
-		line := tool.ID + ": " + tool.Authority
+		line := tool.ID + " at " + tool.Level + ": " + tool.Authority
 		if t.ActWaits(&tool) {
 			line += ", every act waits for a person"
 		}
