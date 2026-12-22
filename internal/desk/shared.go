@@ -388,6 +388,35 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 	}
 }
 
+// testsWaitMost is how long a job's open waits for its version's tests
+// to run.
+const testsWaitMost = 30 * time.Minute
+
+// awaitTests holds a job's open while its template's version has no test
+// that ran: a new version is tested soon after Graft starts, and a run
+// fired in that window waits for its result rather than fail. A version
+// whose tests ran is judged at once, and the wait ends at testsWaitMost.
+func (d *Desk) awaitTests(ctx context.Context, id string, t *program.Template) {
+	if t.Live() {
+		return
+	}
+	until := d.now().Add(testsWaitMost)
+	for told := false; ; told = true {
+		res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
+		if err != nil || (res != nil && res.Unstarted == "") || d.now().After(until) {
+			return
+		}
+		if !told {
+			d.log.Info("a job waits for its version's tests", "conversation", id, "template", t.Key())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(d.testsWait):
+		}
+	}
+}
+
 // openHosted reads the conversation back, and opens its sandbox, held to
 // its person's budget at the gate.
 func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner string) (string, error) {
@@ -407,6 +436,9 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", errors.New("the hub says that conversation is another person's")
 	case got.BudgetUSD <= 0:
 		return "", errors.New("its person has no budget left")
+	}
+	if t != nil && jobOf(got) != nil {
+		d.awaitTests(ctx, h.id, t)
 	}
 	if t != nil {
 		// A template's version runs for its first group alone until its

@@ -160,6 +160,9 @@ type Desk struct {
 	// templates runs beside the main loop.
 	testing sync.Mutex
 	keeping atomic.Bool
+	// testsWait is how often a job's open looks again for its version's
+	// tests, while it waits for them.
+	testsWait time.Duration
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
@@ -167,7 +170,7 @@ func New(cfg config.Config, deps Deps) *Desk {
 		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
 		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
 		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
-		askWent: map[string]int64{}, unasked: map[string]time.Time{}}
+		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second}
 }
 
 // Admin says the person is one of the program's admins: its admins'
