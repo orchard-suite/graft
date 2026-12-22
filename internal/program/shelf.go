@@ -321,6 +321,53 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 	return &out, off
 }
 
+// LivePacks is what a live session holds of the shelf tools held, and
+// why each it does not hold was left off (GRF-2017). It is a template of
+// the pack tools alone: the template live.packs_as names, with its
+// identity and risks and none of its own tools, equipped as a
+// conversation on it would be, so a pack tool is left off or waits in a
+// live session as it would there. A live session has no sandbox, so it
+// holds only a tool that acts as the person on a product, unserved; a
+// tool that reaches a cluster, the forge, or the public web, a machine
+// tool, and one whose answer is the hub's alone are left off. Nil, with
+// why, where live.packs_as names no template Graft runs.
+func (p *Program) LivePacks(held []Held) (*Template, []string) {
+	if len(held) == 0 {
+		return nil, nil
+	}
+	if p.Live.PacksAs == "" {
+		return nil, []string{"the program file names no live.packs_as, so a live session holds no pack tools"}
+	}
+	as := p.Template(p.Live.PacksAs)
+	if as == nil {
+		return nil, []string{"live.packs_as names " + p.Live.PacksAs + ", which Graft set aside, so a live session holds no pack tools"}
+	}
+	base := *as
+	base.Tools, base.Picks, base.WaitsFor = nil, nil, slices.Clone(as.WaitsFor)
+	out, off := p.Equipped(&base, held)
+	kept := out.Tools[:0]
+	for _, tool := range out.Tools {
+		switch {
+		case tool.Authority != AsPerson:
+			off = append(off, tool.ID+": a live session has no sandbox, and only a tool that acts as the person on a product reaches one")
+			continue
+		case tool.HubOnly:
+			off = append(off, tool.ID+": its answer is the hub's alone")
+			continue
+		case tool.Serve != nil && tool.Serve.Kubeconfig != "":
+			off = append(off, tool.ID+": it serves kubectl in a sandbox, and a live session has none")
+			continue
+		}
+		tool.Serve = nil
+		kept = append(kept, tool)
+	}
+	out.Tools = kept
+	if len(kept) == 0 {
+		return nil, off
+	}
+	return out, off
+}
+
 func levelNames(s *ShelfTool) string {
 	var names []string
 	for _, l := range s.Levels {

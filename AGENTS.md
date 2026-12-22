@@ -154,7 +154,11 @@ never restate it.
   keeps no evidence; Annals gets each call's shape. The three risks are
   checked on the session's whole set, the hub's own tools included: a
   set with all three is never refused, and each tool that sends out
-  waits (ORC-0068). An act that waits is held by its shape until the hub
+  waits (ORC-0068). A live session also holds the shelf tools its
+  person's packs name, listed as `<packs_as>.<tool>` and acting through
+  the identity of the template `live.packs_as` names; a pack only adds,
+  and a Toolshed with no answer leaves the templates' tools alone
+  (GRF-2017). An act that waits is held by its shape until the hub
   says its person clicked Send, goes through once, and nothing remembers
   the yes; a scheduled turn's session sends none.
 - A tool that acts as the person reads under its level's `paths`. Past

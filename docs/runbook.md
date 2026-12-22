@@ -177,6 +177,8 @@ prices:                   # list prices a sandbox's cost is read from (GRF-6007)
     hour: 0.12            # every template's sandbox
     templates:            # a template's own, where its size differs; each must be a template in the folder
       brief-writer: 0.48
+live:
+  packs_as: brief-writer  # the template whose agent identity a live session's pack tools act through (GRF-2017); left out, a live session holds no pack tools
 ```
 
 ### Agent templates
@@ -868,6 +870,27 @@ installs, so the image installs every one a session pack hands out. A
 Toolshed with no answer gives the person's last one; with none, the
 session holds its template alone and none of the image's plugins or
 skills. A job's run loads no packs.
+
+A live session holds a person's pack tools too (GRF-2017). As it opens,
+Graft reads the same `/v1/people/<person>/packs?target=session` and adds
+each shelf tool a pack names, at its level, beside its live templates'
+tools. The pack is the person's grant, so no install or switch stands
+behind it. Each pack tool acts as the person through the agent identity
+of the template the program file's `live.packs_as` names: the template a
+person's conversation runs on, whose identity already holds the scopes of
+every shelf tool a pack hands out. Name it there, or a live session
+holds no pack tools; it must be a template in the folder that runs no
+`live` and names an `identity`, or Graft refuses to start. A pack tool is
+listed as `<packs_as>.<tool>`, such as `brief-writer.notes`, and called,
+gated, and held for the person's Send like a live template's tool. A
+pack only adds: a tool a live template of the session holds stays that
+template's. A live session has no sandbox, so it holds only a pack tool
+that acts as the person on a product; a cluster, forge, public web, or
+machine tool, and one that would act beyond the `packs_as` template's
+risks, is left off with a warning in the log. A Toolshed with no answer,
+now or kept, opens the session with its templates' tools alone. The tools
+are read once, as the session opens. `live session opened` logs
+`packTools`, and Annals `live.opened` carries `pack_tools`.
 
 A person's own conversation also takes three things the hub hands it as
 it reads the conversation back (ORC-0080). Its model: the hub orders an

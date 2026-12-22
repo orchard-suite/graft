@@ -54,7 +54,9 @@ type LiveOpened struct {
 	// acts as the person is refused until the hub sends them through the
 	// sign-in provider (GRF-5013).
 	Grant bool `json:"grant"`
-	// Tools are the session's tools, each named `<template>.<tool>`.
+	// Tools are the session's tools, each named `<template>.<tool>`; a
+	// tool a person's packs name is named by the template live.packs_as
+	// names, whose identity it acts through (GRF-2017).
 	Tools []ToolInfo `json:"tools"`
 	// HubTools are the session's tools whose answer is the hub's alone,
 	// named the same way: the hub calls them, and offers them to no agent.
@@ -137,6 +139,12 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 		ls.Grants = append(ls.Grants, kept)
 		risks.Strangers, risks.Private, risks.Acts = risks.Strangers || t.Risks.Strangers, risks.Private || t.Risks.Private, risks.Acts || t.Risks.Acts
 	}
+	if pt := d.openPacks(ctx, &ls); pt != nil {
+		risks.Strangers, risks.Private = risks.Strangers || pt.Risks.Strangers, risks.Private || pt.Risks.Private
+		for _, tool := range pt.Tools {
+			risks.Acts = risks.Acts || tool.Changes || tool.SendsOut
+		}
+	}
 	ls.AllRisks = risks.All()
 	out.AllRisks = ls.AllRisks
 	out.Tools = d.LiveTools(&ls).Tools
@@ -159,10 +167,74 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 	if err := d.store.OpenLive(ctx, ls, HashSecret(out.Secret)); err != nil {
 		return nil, err
 	}
-	d.log.Info("live session opened", "session", session, "templates", len(ls.Grants), "skipped", len(out.Skipped), "scheduled", ls.Scheduled, "allRisks", ls.AllRisks, "grant", out.Grant)
+	d.log.Info("live session opened", "session", session, "templates", len(ls.Grants), "packTools", len(ls.Packs), "skipped", len(out.Skipped), "scheduled", ls.Scheduled, "allRisks", ls.AllRisks, "grant", out.Grant)
 	d.annals.PostLive(ctx, session, person, d.liveStep(), annals.Step{Verb: "live.opened", Labels: map[string]string{
-		"templates": liveTemplates(&ls), "scheduled": strconv.FormatBool(ls.Scheduled), "all_risks": strconv.FormatBool(ls.AllRisks)}})
+		"templates": liveTemplates(&ls), "pack_tools": strconv.Itoa(len(ls.Packs)), "scheduled": strconv.FormatBool(ls.Scheduled), "all_risks": strconv.FormatBool(ls.AllRisks)}})
 	return out, nil
+}
+
+// openPacks puts on a live session the shelf tools its person's packs
+// name, as Toolshed answers for their sessions, and is the template they
+// are held on, or nil where it holds none (GRF-2017). The pack is the
+// person's grant, so no switch or install stands behind it. A pack only
+// adds: a tool a template of the session holds stays the template's. A
+// Toolshed with no answer, now or kept, leaves the session its
+// templates' tools alone, and never stops it opening.
+func (d *Desk) openPacks(ctx context.Context, ls *store.LiveSession) *program.Template {
+	if d.packs == nil {
+		return nil
+	}
+	p, stale, err := d.packs.For(ctx, ls.Person)
+	if err != nil {
+		d.log.Warn("a live session opens with its templates' tools alone: Toolshed did not answer", "session", ls.ID, "error", err)
+		return nil
+	}
+	shelf, _, _ := p.Loads()
+	held := make([]program.Held, 0, len(shelf))
+	for _, s := range shelf {
+		if g := d.liveHolder(ls, s.Tool); g != "" {
+			d.log.Info("a pack's shelf tool is its live template's already", "session", ls.ID, "tool", s.Tool, "template", g)
+			continue
+		}
+		held = append(held, program.Held{Tool: s.Tool, Level: s.Level})
+	}
+	pt, off := d.prog.LivePacks(held)
+	for _, why := range off {
+		d.log.Warn("a pack's shelf tool is left off a live session", "session", ls.ID, "why", why)
+	}
+	if pt == nil {
+		return nil
+	}
+	for _, tool := range pt.Tools {
+		ls.Packs = append(ls.Packs, store.LivePack{Tool: tool.ID, Level: tool.Level})
+	}
+	d.log.Info("live session holds its person's pack tools", "session", ls.ID, "as", pt.Name, "tools", len(ls.Packs), "packs", strings.Join(p.Names(), ","), "stale", stale)
+	return pt
+}
+
+// liveHolder is the live template of the session that holds the tool,
+// or nothing.
+func (d *Desk) liveHolder(ls *store.LiveSession, tool string) string {
+	for _, g := range ls.Grants {
+		if t := d.prog.Template(g.Template); t != nil && t.Tool(tool) != nil {
+			return t.Name
+		}
+	}
+	return ""
+}
+
+// livePacks is the template a live session's pack tools are held on, as
+// the shelf and live.packs_as stand now, or nil where it holds none.
+func (d *Desk) livePacks(ls *store.LiveSession) *program.Template {
+	if len(ls.Packs) == 0 {
+		return nil
+	}
+	held := make([]program.Held, 0, len(ls.Packs))
+	for _, p := range ls.Packs {
+		held = append(held, program.Held{Tool: p.Tool, Level: p.Level})
+	}
+	pt, _ := d.prog.LivePacks(held)
+	return pt
 }
 
 // liveGrant says why a live session does not hold a template the hub
@@ -268,7 +340,9 @@ func liveWaits(ls *store.LiveSession, t *program.Template, tool *program.Templat
 
 // LiveTools lists a live session's tools: every tool of each template it
 // holds, named `<template>.<tool>`, but one whose answer is the hub's
-// alone, which the hub calls by name and no agent is offered.
+// alone, which the hub calls by name and no agent is offered; and each
+// tool its person's packs name, named by the template whose identity it
+// acts through (GRF-2017).
 func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
 	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
 	for _, g := range ls.Grants {
@@ -279,6 +353,13 @@ func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
 		for _, info := range templateTools(t).Tools {
 			tool := t.Tool(info.ID)
 			info.ID, info.Title, info.Waits = t.Name+"."+tool.ID, t.Name+"."+tool.ID, liveWaits(ls, t, tool)
+			list.Tools = append(list.Tools, info)
+		}
+	}
+	if pt := d.livePacks(ls); pt != nil {
+		for _, info := range templateTools(pt).Tools {
+			tool := pt.Tool(info.ID)
+			info.ID, info.Title, info.Waits = pt.Name+"."+tool.ID, pt.Name+"."+tool.ID, liveWaits(ls, pt, tool)
 			list.Tools = append(list.Tools, info)
 		}
 	}

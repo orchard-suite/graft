@@ -331,3 +331,47 @@ func TestOnlyAToolThatActsAsThePersonAndSendsNothingOutIsTheHubsAlone(t *testing
 		}
 	}
 }
+
+// live.packs_as names the template whose identity a live session's pack
+// tools act through: one in the folder, a conversation's, with an
+// identity (GRF-2017).
+func TestLivePacksAsNamesAConversationsTemplateWithAnIdentity(t *testing.T) {
+	conv, err := parseWriter(writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk, err := parseWriter(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anon := *conv
+	anon.Name, anon.Identity = "anon", ""
+	for name, c := range map[string]struct {
+		as     string
+		broken bool
+		want   string
+	}{
+		"a conversation's template": {as: "brief-writer"},
+		"one Graft set aside":       {as: "garbled", broken: true},
+		"none":                      {},
+		"no such template":          {as: "nobody", want: "not a template in the program's folder"},
+		"a live template":           {as: "desk", want: "a live template"},
+		"one with no identity":      {as: "anon", want: "names no identity"},
+	} {
+		p := parse(t, sample)
+		p.Live.PacksAs = c.as
+		if c.broken {
+			p.Broken = []Broken{{Name: "garbled", Why: "it does not parse"}}
+		}
+		err := p.UseTemplates([]*Template{conv, desk, &anon})
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+	if _, err := Parse([]byte(sample + "live: { packs_as: Not A Name }\n")); err == nil || !strings.Contains(err.Error(), "live.packs_as") {
+		t.Errorf("a packs_as that is no template's name: %v", err)
+	}
+}

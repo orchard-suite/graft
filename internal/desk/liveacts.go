@@ -24,7 +24,9 @@ import (
 // remembers the yes.
 
 // liveTool finds the template and tool a live session's tool id names, or
-// nothing when the session does not hold it.
+// nothing when the session does not hold it. A tool its person's packs
+// name is found under the template whose identity it acts through
+// (GRF-2017), with the grant its pack stands for.
 func (d *Desk) liveTool(ls *store.LiveSession, id string) (*store.LiveGrant, *program.Template, *program.TemplateTool) {
 	name, toolID, ok := strings.Cut(id, ".")
 	if !ok {
@@ -41,6 +43,9 @@ func (d *Desk) liveTool(ls *store.LiveSession, id string) (*store.LiveGrant, *pr
 		}
 		return g, t, t.Tool(toolID)
 	}
+	if pt := d.livePacks(ls); pt != nil && pt.Name == name {
+		return &store.LiveGrant{Template: pt.Name, Version: pt.Version}, pt, pt.Tool(toolID)
+	}
 	return nil, nil, nil
 }
 
@@ -56,7 +61,7 @@ func (d *Desk) CallLive(ctx context.Context, ls *store.LiveSession, id string, i
 		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
 	}
 	step := annals.Step{Verb: "live.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + tool.ID, Access: tool.Authority}},
-		Labels: map[string]string{"tool": tool.ID, "template": t.Key(), "authority": tool.Authority, "install": g.Install, "workspace": g.Workspace, "scheduled": strconv.FormatBool(ls.Scheduled)}}
+		Labels: map[string]string{"tool": tool.ID, "template": t.Key(), "authority": tool.Authority, "install": g.Install, "workspace": g.Workspace, "scheduled": strconv.FormatBool(ls.Scheduled), "pack": strconv.FormatBool(!t.Live())}}
 	done := func(res *ToolResult, outcome, reason string) (*ToolResult, error) {
 		step.Outcome, step.Reason = outcome, reason
 		d.annals.PostLive(ctx, ls.ID, ls.Person, d.liveStep(), step)

@@ -26,6 +26,13 @@ type LiveGrant struct {
 	Workspace string `json:"workspace,omitempty"`
 }
 
+// LivePack is a shelf tool a person's packs name that a live session
+// holds, at the level they name it (GRF-2017).
+type LivePack struct {
+	Tool  string `json:"tool"`
+	Level string `json:"level"`
+}
+
 // LiveSession is one live session.
 type LiveSession struct {
 	// ID is the hub's own id for the session.
@@ -35,6 +42,9 @@ type LiveSession struct {
 	// are away (ORC-0066): nobody is there to send an act that waits.
 	Scheduled bool        `json:"scheduled,omitempty"`
 	Grants    []LiveGrant `json:"grants"`
+	// Packs are the shelf tools the person's packs name that the session
+	// holds, read as it opens (GRF-2017).
+	Packs []LivePack `json:"packs,omitempty"`
 	// AllRisks says the whole set, the hub's own tools included, reads text
 	// from strangers, reaches private data, and can act: every tool that
 	// sends out waits (ORC-0068).

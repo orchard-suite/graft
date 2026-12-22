@@ -80,7 +80,9 @@ words and what it may do, and holds every level below it. A template
 names tools from the shelf by name and level, and writes none out; so
 does a person's pack. A live session, a run on an item, and a job hold a
 tool the same way, so a tool given to one is a tool every kind of agent
-can hold. A tool's reach lives in one place: a change to it vets again
+can hold. A live session holds what its person's packs name beside its
+live templates' tools, each acting through the agent identity of the
+template a person's conversation runs on (GRF-2017). A tool's reach lives in one place: a change to it vets again
 every template that names it, and a tool taken off the shelf sets aside
 each template that names it, saying which.
 

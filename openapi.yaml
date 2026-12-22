@@ -285,7 +285,10 @@ paths:
         answer carries the session's secret, once: the hub's agent calls
         the session's tools on the gate's port with it. The three risks
         are checked on the whole set, the hub's own tools included
-        (ORC-0068). Only the sender `GRAFT_LIVE_SENDER` names may call
+        (ORC-0068). The session also holds the shelf tools the person's
+        Toolshed packs name, each acting through the identity of the
+        template the program file's `live.packs_as` names (GRF-2017).
+        Only the sender `GRAFT_LIVE_SENDER` names may call
         this.
       requestBody:
         required: true
@@ -454,7 +457,7 @@ components:
             type: object
             required: [id, tier]
             properties:
-              id: { type: string, description: "`<template>.<tool>`." }
+              id: { type: string, description: "`<template>.<tool>`; a tool the person's packs name is `<packs_as>.<tool>`, by the template whose identity it acts through (GRF-2017)." }
               description: { type: string }
               tier: { type: string, enum: [person, machine], description: How the tool gets its authority. }
               inputs: { type: object }

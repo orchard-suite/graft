@@ -65,6 +65,17 @@ type Program struct {
 	// Prices is the price sheet a run's sandbox cost is read from
 	// (GRF-6007).
 	Prices Prices `yaml:"prices"`
+	// Live is how a live session holds what a person's packs name.
+	Live Live `yaml:"live"`
+}
+
+// Live is how a live session holds the shelf tools a person's packs
+// name (GRF-2017).
+type Live struct {
+	// PacksAs names the template whose agent identity a live session's
+	// pack tools act through: a template a conversation runs on, which
+	// names an identity. Left out, a live session holds no pack tools.
+	PacksAs string `yaml:"packs_as"`
 }
 
 // Template is the agent template named name, or nil.
@@ -97,6 +108,31 @@ func (p *Program) UseTemplates(ts []*Template) error {
 		}
 	}
 	p.Agents = use
+	return p.checkLive(ts)
+}
+
+// checkLive checks live.packs_as against the templates read: it names a
+// template in the folder, and one that loaded is a conversation's
+// template that names an identity. One set aside is no error here: a
+// live session then holds no pack tools, and says why (GRF-2017).
+func (p *Program) checkLive(ts []*Template) error {
+	name := p.Live.PacksAs
+	if name == "" {
+		return nil
+	}
+	i := slices.IndexFunc(ts, func(t *Template) bool { return t.Name == name })
+	if i < 0 {
+		if slices.ContainsFunc(p.Broken, func(b Broken) bool { return b.Name == name }) {
+			return nil
+		}
+		return fmt.Errorf("live.packs_as names %s, which is not a template in the program's folder", name)
+	}
+	switch t := ts[i]; {
+	case t.Live():
+		return fmt.Errorf("live.packs_as names %s, a live template; name the template a person's conversation runs on, whose identity holds the scopes of the shelf tools their packs name", name)
+	case t.Identity == "":
+		return fmt.Errorf("live.packs_as names %s, which names no identity; a pack's tools act as the person through a template's agent identity", name)
+	}
 	return nil
 }
 
@@ -263,6 +299,8 @@ func LoadFrom(file string, fetch Fetch, at Folders) (*Program, error) {
 		if err := p.UseTemplates(ts); err != nil {
 			return nil, err
 		}
+	} else if p.Live.PacksAs != "" {
+		return nil, fmt.Errorf("program file %s: live.packs_as names a template, and the program names no templates folder", file)
 	} else if len(p.Prices.Sandbox.Templates) > 0 {
 		return nil, fmt.Errorf("program file %s: prices.sandbox.templates prices templates, and the program names no templates folder", file)
 	}
@@ -311,6 +349,9 @@ func (p *Program) check() error {
 	}
 	if err := p.Prices.check(); err != nil {
 		return err
+	}
+	if p.Live.PacksAs != "" && !slug.MatchString(p.Live.PacksAs) {
+		return fmt.Errorf("live.packs_as %q: a template's name", p.Live.PacksAs)
 	}
 	for i, product := range p.Ships {
 		if !slug.MatchString(product) || slices.Contains(p.Ships[:i], product) {
