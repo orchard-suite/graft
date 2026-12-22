@@ -198,6 +198,18 @@ var (
 // stops only the files that wire what it ships: each is set aside with
 // why.
 func Load(file string, fetch Fetch) (*Program, error) {
+	return LoadFrom(file, fetch, Folders{})
+}
+
+// Folders reads the templates and the shelf from folders other than the
+// program file names, as a check of an estate's files where they are kept
+// rather than where Graft mounts them does. An empty one is the file's.
+type Folders struct {
+	Templates, Shelf string
+}
+
+// LoadFrom is Load, with the templates and the shelf read from at.
+func LoadFrom(file string, fetch Fetch, at Folders) (*Program, error) {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("program file: %w", err)
@@ -219,6 +231,9 @@ func Load(file string, fetch Fetch) (*Program, error) {
 		}
 		p.Shipped[product] = Ship{Got: got}
 	}
+	if at.Shelf != "" {
+		p.ShelfDir = at.Shelf
+	}
 	if p.ShelfDir != "" {
 		dir := p.ShelfDir
 		if !filepath.IsAbs(dir) {
@@ -231,6 +246,9 @@ func Load(file string, fetch Fetch) (*Program, error) {
 		var unwired []Broken
 		p.Shelf, unwired = wireShelf(tools, p.Shipped)
 		p.ShelfAside = append(aside, unwired...)
+	}
+	if at.Templates != "" {
+		p.Templates = at.Templates
 	}
 	if p.Templates != "" {
 		dir := p.Templates

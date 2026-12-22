@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,10 @@ func shelfProgram(t *testing.T) *Program {
 	tools, aside, err := LoadShelf(dir)
 	if err != nil || len(tools) != 1 || len(aside) != 1 || aside[0].Name != "hunt" {
 		t.Fatalf("a bad tool file: tools %v, set aside %v, %v", tools, aside, err)
+	}
+	// It says where its reach goes, so an estate moves it from the message.
+	if !strings.Contains(aside[0].Why, "scopes is gone") || !strings.Contains(aside[0].Why, "move it under levels") {
+		t.Fatalf("an old tool file does not say how to move it: %s", aside[0].Why)
 	}
 	return &Program{Shelf: tools}
 }

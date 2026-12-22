@@ -332,6 +332,9 @@ func levelNames(s *ShelfTool) string {
 // decodeShelfTool reads one shelf tool, unchecked. A key it does not know
 // is an error.
 func decodeShelfTool(raw []byte) (*ShelfTool, error) {
+	if err := refuseGoneShelfTool(raw); err != nil {
+		return nil, err
+	}
 	var s ShelfTool
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
