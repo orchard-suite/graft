@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.4.1](https://github.com/orchard-suite/graft/compare/v22.4.0...v22.4.1) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** restart the runner on a new release ([f70a8a0](https://github.com/orchard-suite/graft/commit/f70a8a0552e7366546e7c185ab7b9fd8deb1c593))
+
 ## [22.4.0](https://github.com/orchard-suite/graft/compare/v22.3.1...v22.4.0) (2026-12-22)
 
 ### Features
