@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.3.0](https://github.com/orchard-suite/graft/compare/v22.2.2...v22.3.0) (2026-12-22)
+
+### Features
+
+* **graft:** let a job start after another job ([6dea7a9](https://github.com/orchard-suite/graft/commit/6dea7a9e5d5ca81daad07bc8ca3713fd9cc179e2))
+
 ## [22.2.2](https://github.com/orchard-suite/graft/compare/v22.2.1...v22.2.2) (2026-12-22)
 
 ### Bug Fixes
