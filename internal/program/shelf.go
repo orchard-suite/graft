@@ -134,14 +134,17 @@ func (s *ShelfTool) check() error {
 }
 
 // LoadShelf reads every shelf tool in dir, one .yaml or .yml file each.
-// Unlike a template, a tool that does not load stops Graft: a template or
-// a pack that names it would hold less than the shelf says.
-func LoadShelf(dir string) ([]ShelfTool, error) {
+// A file that does not load is set aside with why, as a template is
+// (GRF-6009): it stops only itself. A template that names its tool is set
+// aside in turn, and a pack that holds it holds it no more, each saying
+// so, so nothing holds less than it says.
+func LoadShelf(dir string) ([]ShelfTool, []Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("shelf: %w", err)
+		return nil, nil, fmt.Errorf("shelf: %w", err)
 	}
 	var out []ShelfTool
+	var aside []Broken
 	ids := map[string]string{}
 	for _, e := range entries {
 		ext := filepath.Ext(e.Name())
@@ -149,21 +152,37 @@ func LoadShelf(dir string) ([]ShelfTool, error) {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
+		stem := strings.TrimSuffix(e.Name(), ext)
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("shelf: %w", err)
+			aside = append(aside, Broken{Name: stem, File: path, Why: err.Error()})
+			continue
 		}
 		s, err := ParseShelfTool(raw)
 		if err != nil {
-			return nil, fmt.Errorf("shelf %s: %w", path, err)
+			aside = append(aside, Broken{Name: idIn(raw, stem), File: path, Why: err.Error()})
+			continue
 		}
 		if other, ok := ids[s.ID]; ok {
-			return nil, fmt.Errorf("shelf: tool %s is in both %s and %s", s.ID, other, path)
+			aside = append(aside, Broken{Name: s.ID, File: path, Why: fmt.Sprintf("tool %s is in both %s and %s", s.ID, other, path)})
+			continue
 		}
 		ids[s.ID], s.File = path, path
 		out = append(out, *s)
 	}
-	return out, nil
+	return out, aside, nil
+}
+
+// idIn is the id a shelf file gives its tool, where its top level reads
+// as YAML with an id that is a slug, else its file's.
+func idIn(raw []byte, file string) string {
+	var top struct {
+		ID string `yaml:"id"`
+	}
+	if yaml.Unmarshal(raw, &top) == nil && slug.MatchString(top.ID) {
+		return top.ID
+	}
+	return file
 }
 
 // ParseShelfTool reads and checks one shelf tool. A key it does not know
@@ -240,7 +259,7 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		s := p.ShelfTool(h.Tool)
 		switch {
 		case s == nil:
-			off = append(off, h.Tool+": the shelf holds no such tool")
+			off = append(off, h.Tool+": the shelf holds no such tool, or Graft set its file aside")
 			continue
 		case out.Tool(h.Tool) != nil:
 			continue

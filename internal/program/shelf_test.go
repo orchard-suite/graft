@@ -25,12 +25,17 @@ levels:
 func shelfProgram(t *testing.T) *Program {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "catalog.yaml"), []byte(shelfOrrery), 0o600); err != nil {
-		t.Fatal(err)
+	// A tool file in the old shape, scopes on the tool, is set aside and
+	// stops only itself: Graft and the rest of the shelf run (GRF-6009).
+	old := "id: hunt\ndescription: Hunting.\nauthority: person\nproduct: https://hunt.example.com\nscopes: [Hunt.Read]\nserve: {url: HUNT_URL}\nlevels:\n  - name: use\n"
+	for name, src := range map[string]string{"catalog.yaml": shelfOrrery, "hunt.yaml": old} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	tools, err := LoadShelf(dir)
-	if err != nil {
-		t.Fatal(err)
+	tools, aside, err := LoadShelf(dir)
+	if err != nil || len(tools) != 1 || len(aside) != 1 || aside[0].Name != "hunt" {
+		t.Fatalf("a bad tool file: tools %v, set aside %v, %v", tools, aside, err)
 	}
 	return &Program{Shelf: tools}
 }
@@ -97,7 +102,7 @@ func TestAHeldPublicToolMakesATemplateReadStrangers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tools, err := LoadShelf(dir)
+	tools, _, err := LoadShelf(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +130,7 @@ func TestAPacksForgeToolIsAConversationsAndNeverAJobs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "git.yaml"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tools, err := LoadShelf(dir)
+	tools, _, err := LoadShelf(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

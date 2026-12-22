@@ -187,8 +187,11 @@ func serve(log *slog.Logger) error {
 		return fmt.Errorf("vantage: %w", err)
 	}
 	doors := templateDoors(ctx, cfg)
-	// A template set aside stops only itself: the rest run, and its
-	// catalog entry says why (GRF-6009).
+	// A shelf tool or a template set aside stops only itself: the rest
+	// run, and a template's catalog entry says why (GRF-6009).
+	for _, b := range prog.ShelfAside {
+		log.Error("shelf tool set aside", "tool", b.Name, "file", b.File, "why", b.Why)
+	}
 	for _, b := range prog.Broken {
 		log.Error("agent template set aside", "template", b.Name, "file", b.File, "why", b.Why)
 	}
@@ -304,7 +307,7 @@ func serve(log *slog.Logger) error {
 	}
 	log.Info("listening", "session", cfg.Listen, "handle", cfg.HandleListen,
 		"events", cfg.EventsTokenDir != "", "eventsAddr", cfg.EventsListen, "version", version,
-		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "templates", len(prog.Agents), "templatesSetAside", len(prog.Broken), "sandbox", cfg.Sandbox)
+		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "templates", len(prog.Agents), "templatesSetAside", len(prog.Broken), "toolsSetAside", len(prog.ShelfAside), "sandbox", cfg.Sandbox)
 	if prog.Models.Blueprint == "" {
 		log.Warn("model costs unknown: the program file names no models.blueprint, whose entries carry each model's prices")
 	}

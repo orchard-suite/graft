@@ -710,8 +710,10 @@ To add a tool:
 
 1. Write its file in the shelf folder, and add the file to what the
    deployment mounts there. Graft checks each level as it starts, as it
-   would check the tool in a template, and refuses to start on a shelf
-   tool that does not load.
+   would check the tool in a template. A tool file that does not load is
+   set aside and stops only itself (GRF-6009): Graft starts, logs it as
+   `shelf tool set aside` with why, sets aside each template that names
+   it, and leaves it off each pack that holds it.
 2. Name it from a template, `tools: { catalog: read }`, or from a
    person's pack in Toolshed. A template on a base may name a base's
    tool again at a lower level, never a higher one.

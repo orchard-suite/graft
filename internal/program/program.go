@@ -43,6 +43,9 @@ type Program struct {
 	// the program file when relative (ORC-1023); Shelf are those tools.
 	ShelfDir string      `yaml:"shelf"`
 	Shelf    []ShelfTool `yaml:"-"`
+	// ShelfAside are the shelf's tool files Graft set aside, each with
+	// why, so one bad file stops only itself (GRF-6009).
+	ShelfAside []Broken `yaml:"-"`
 	// Agents are the templates read from it that Graft runs; Broken are
 	// those it set aside, each with why, so one bad file stops only itself.
 	Agents []*Template `yaml:"-"`
@@ -192,7 +195,7 @@ func Load(file string) (*Program, error) {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(filepath.Dir(file), dir)
 		}
-		if p.Shelf, err = LoadShelf(dir); err != nil {
+		if p.Shelf, p.ShelfAside, err = LoadShelf(dir); err != nil {
 			return nil, err
 		}
 	}
