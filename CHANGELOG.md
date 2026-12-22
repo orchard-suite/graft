@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.0.1](https://github.com/orchard-suite/graft/compare/v22.0.0...v22.0.1) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** a bad tool file stops only itself ([69aa2bf](https://github.com/orchard-suite/graft/commit/69aa2bff091f8d090f4d4ac2f33133e0ce9d2ad6))
+
 ## [22.0.0](https://github.com/orchard-suite/graft/compare/v21.9.1...v22.0.0) (2026-12-22)
 
 ### ⚠ BREAKING CHANGES
