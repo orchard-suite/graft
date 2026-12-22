@@ -299,6 +299,30 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	// While a new version waits to be vetted, the version released before
+	// it runs, from the copy Graft kept when it declared it (ORY-2005 point 5).
+	if err := fx.d.keepVersion(ctx, tmpl); err != nil {
+		t.Fatal(err)
+	}
+	entity, released := program.TemplateEntity(tmpl.Name), &hub.Released{Known: true, Version: tmpl.Version, Mark: hub.Mark(tmpl)}
+	tmpl.Version, tmpl.Instructions = 4, "Write poems."
+	fx.hub.hidden, fx.hub.released = map[string]bool{entity: true}, map[string]*hub.Released{entity: {Known: true, Version: 1, Mark: "gone"}}
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-v", Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus"})
+	line.down <- `{"id":"c4","do":"start","conversation":"conv-v","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("c4")); r["ok"] != false || !strings.Contains(r["says"].(string), "keeps no copy") {
+		t.Fatalf("a version released before that Graft never kept ran: %v", r)
+	}
+	fx.hub.released[entity] = released
+	line.down <- `{"id":"c5","do":"start","conversation":"conv-v","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("c5")); r["ok"] != true {
+		t.Fatalf("the version released before did not run while the new one waits: %v", r)
+	}
+	boxes.mu.Lock()
+	st = boxes.runners[len(boxes.runners)-1]
+	boxes.mu.Unlock()
+	if !strings.Contains(st.Instructions, "Write briefs") || strings.Contains(st.Instructions, "Write poems.") {
+		t.Fatalf("the conversation ran the version that waits: %s", st.Instructions)
+	}
 }
 
 // A conversation the hub fired for an install's run is that run: the gate

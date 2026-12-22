@@ -443,14 +443,16 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if t != nil {
 		// A template's version runs for its first group alone until its
 		// tests pass, and for nobody the catalog does not offer it to yet
-		// (GRF-5009, ORY-2005).
-		why, err := d.jobServes(ctx, t, got.Person)
+		// (GRF-5009, ORY-2005); while a new version waits, the version
+		// released before it runs (point 5).
+		run, why, err := d.offered(ctx, t, got.Person)
 		if err != nil {
 			return "", fmt.Errorf("read whether %s serves its person: %w", t.Name, err)
 		}
 		if why != "" {
 			return "", errors.New(why)
 		}
+		t = run
 	}
 	model, err := d.hostedModel(ctx, t, got)
 	if err != nil {

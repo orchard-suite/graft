@@ -327,12 +327,43 @@ var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
 // held for vetting runs only for its vetting audience (ORY-2005), and its
 // version serves them (GRF-5009). The install stands in for handed_by.
 func (d *Desk) jobServes(ctx context.Context, t *program.Template, who string) (string, error) {
-	sees, err := d.hub.Sees(ctx, who, program.TemplateEntity(t.Name))
+	run, why, err := d.offered(ctx, t, who)
+	if err != nil || why != "" {
+		return why, err
+	}
+	if run != t {
+		// A live template's version is the one its organization switched
+		// on; its version before is never lent here.
+		return fmt.Sprintf("version %d of %s waits until a person who vets it releases it", t.Version, t.Name), nil
+	}
+	return "", nil
+}
+
+// offered is the version of a template that serves a person, and why
+// none does when none does. A new version that waits to be vetted is kept
+// from the person, and the version released to them before it serves in
+// its place, from the copy Graft kept when it declared it (ORY-2005
+// point 5).
+func (d *Desk) offered(ctx context.Context, t *program.Template, who string) (*program.Template, string, error) {
+	seen, err := d.hub.Sees(ctx, who, program.TemplateEntity(t.Name))
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	if !sees {
-		return fmt.Sprintf("the catalog does not offer %s to %s yet: a new template, or a new version of one, waits until a person who vets it releases it", t.Name, who), nil
+	if seen.LetsIn {
+		why, err := d.serves(ctx, t, who)
+		return t, why, err
 	}
-	return d.serves(ctx, t, who)
+	if seen.Released == nil {
+		return nil, fmt.Sprintf("the catalog does not offer %s to %s yet: a new template, or a new version of one, waits until a person who vets it releases it", t.Name, who), nil
+	}
+	old, err := d.keptVersion(ctx, t, seen.Released)
+	if err != nil {
+		return nil, "", err
+	}
+	if old == nil {
+		return nil, fmt.Sprintf("version %d of %s waits until a person who vets it releases it, and this Graft keeps no copy of the version released to %s before it", t.Version, t.Name, who), nil
+	}
+	d.log.Info("a template serves the version released before the one that waits", "template", t.Key(), "serves", old.Key(), "person", who)
+	why, err := d.serves(ctx, old, who)
+	return old, why, err
 }

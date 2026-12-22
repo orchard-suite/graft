@@ -115,6 +115,9 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		if err := d.hub.PutTemplate(ctx, t, e, vet); err != nil {
 			return err
 		}
+		if err := d.keepVersion(ctx, t); err != nil {
+			return err
+		}
 		if was != int64(t.Version) || reach != sum {
 			if err := d.store.SetMark(ctx, catalogMark(t.Name), int64(t.Version)); err != nil {
 				return err

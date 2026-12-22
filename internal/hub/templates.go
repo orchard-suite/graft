@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"net/http"
@@ -187,22 +189,12 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 	if err := h.source.PutAction(ctx, id, action); err != nil {
 		return fmt.Errorf("template action %s: %w", id, err)
 	}
-	var tools []string
-	for _, tool := range t.Tools {
-		line := tool.ID + " at " + tool.Level + ": " + tool.Authority
-		if t.ActWaits(&tool) {
-			line += ", every act waits for a person"
-		}
-		tools = append(tools, line)
-	}
-	reach := append([]string(nil), t.Reach...)
-	sort.Strings(reach)
 	state := e.Tested
 	if !t.Live() {
 		state += h.missingLinks(ctx, t)
 	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "runs": t.Runs, "repositories": strings.Join(t.Repositories, ", "),
-		"reach": strings.Join(reach, ", "), "tools": strings.Join(tools, "; "), "tested": state,
+		"reach": reachLine(t), "tools": toolsLine(t), "tested": state,
 		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "covers": t.Covers, "setup": e.Setup, "hosted": t.Hosted()}
 	if e.Sandbox != "" && !t.Live() {
 		fields[SandboxField], fields[SandboxImageField] = e.Sandbox, t.Image
@@ -352,16 +344,80 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 		Relations: map[string]any{"template": program.TemplateEntity(r.Template)}}, opts...)
 }
 
+// reachLine is a template's reach as its catalog entry says it.
+func reachLine(t *program.Template) string {
+	reach := append([]string(nil), t.Reach...)
+	sort.Strings(reach)
+	return strings.Join(reach, ", ")
+}
+
+// toolsLine is a template's tools as its catalog entry says them.
+func toolsLine(t *program.Template) string {
+	var tools []string
+	for _, tool := range t.Tools {
+		line := tool.ID + " at " + tool.Level + ": " + tool.Authority
+		if t.ActWaits(&tool) {
+			line += ", every act waits for a person"
+		}
+		tools = append(tools, line)
+	}
+	return strings.Join(tools, "; ")
+}
+
+// Mark names what a template reaches, as its catalog entry says it: two
+// copies of one version with one mark are the copy a person vetted.
+func Mark(t *program.Template) string { return markOf(reachLine(t), toolsLine(t)) }
+
+func markOf(reach, tools string) string {
+	sum := sha256.Sum256([]byte(reach + "\x00" + tools))
+	return hex.EncodeToString(sum[:])
+}
+
+// Seen is whether a person sees an entity, and, kept from a version that
+// waits to be vetted again, the version released to them before it.
+type Seen struct {
+	LetsIn bool
+	// Released is the version the catalog still serves them (ORY-2005
+	// point 5), nil when it serves them none.
+	Released *Released
+}
+
+// Released is the version released before one that waits: its version
+// and mark, as a person released them, or Known false when the catalog
+// kept none (one open before it was ever held).
+type Released struct {
+	Known   bool
+	Version int
+	Mark    string
+}
+
 // Sees asks the hub whether a person sees an entity as it would show it to
 // them: its blueprint's rule, and no hold on it they are kept from
 // (ORY-2005). A template held for vetting is seen by its vetting audience
-// alone.
-func (h *Hub) Sees(ctx context.Context, address, entity string) (bool, error) {
+// alone, and its version released before still serves whoever it was
+// released to.
+func (h *Hub) Sees(ctx context.Context, address, entity string) (Seen, error) {
 	var out struct {
-		LetsIn bool `json:"letsIn"`
+		LetsIn   bool `json:"letsIn"`
+		Released *struct {
+			Values *struct {
+				Version float64 `json:"version"`
+				Reach   string  `json:"reach"`
+				Tools   string  `json:"tools"`
+			} `json:"values"`
+		} `json:"released"`
 	}
 	if err := h.machine.Call(ctx, http.MethodPost, "/v1/access/lets-in", map[string]any{"address": address, "entity": entity}, &out); err != nil {
-		return false, err
+		return Seen{}, err
 	}
-	return out.LetsIn, nil
+	seen := Seen{LetsIn: out.LetsIn}
+	switch {
+	case out.Released == nil:
+	case out.Released.Values == nil:
+		seen.Released = &Released{}
+	default:
+		v := out.Released.Values
+		seen.Released = &Released{Known: true, Version: int(v.Version), Mark: markOf(v.Reach, v.Tools)}
+	}
+	return seen, nil
 }

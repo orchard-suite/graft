@@ -130,6 +130,8 @@ type fakeHub struct {
 	templates  []string
 	runEntries []hub.Run
 	hidden     map[string]bool
+	// released is the version the catalog still serves for a hidden entity.
+	released map[string]*hub.Released
 	// models are the models' entries in the catalog, by id; modelErr is
 	// what a read of any model answers, while it is set.
 	models   map[string]hub.ModelPrice
@@ -203,10 +205,13 @@ func (h *fakeHub) PutRun(_ context.Context, r hub.Run) error {
 	return nil
 }
 
-func (h *fakeHub) Sees(_ context.Context, _ string, entity string) (bool, error) {
+func (h *fakeHub) Sees(_ context.Context, _ string, entity string) (hub.Seen, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return !h.hidden[entity], nil
+	if !h.hidden[entity] {
+		return hub.Seen{LetsIn: true}, nil
+	}
+	return hub.Seen{Released: h.released[entity]}, nil
 }
 
 func (h *fakeHub) RunURL(run string) string { return "https://hub.example.com/actions/runs/" + run }

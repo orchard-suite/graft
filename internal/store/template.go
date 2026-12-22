@@ -108,3 +108,36 @@ func (s *Store) TemplateSpend(ctx context.Context, name string, since time.Time)
 		WHERE at >= $1 AND request = $2`, since.UTC(), TemplateRequest(name)).Scan(&usd)
 	return usd, err
 }
+
+// PutTemplateVersion keeps one version of a template as Graft declared
+// it, by its version and the mark of what it reaches: what runs when the
+// catalog serves that version while a newer one waits to be vetted
+// (ORY-2005 point 5).
+func (s *Store) PutTemplateVersion(ctx context.Context, name string, version int, mark string, doc []byte, at time.Time) error {
+	_, err := s.exec(ctx, `INSERT INTO template_versions (name, version, mark, doc, declared_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (name, version, mark) DO UPDATE SET doc = excluded.doc`,
+		name, version, mark, jsonText(doc), at)
+	return err
+}
+
+// TemplateVersion is the kept copy of one version of a template, at this
+// mark, or nil when Graft never declared it.
+func (s *Store) TemplateVersion(ctx context.Context, name string, version int, mark string) ([]byte, error) {
+	return s.templateVersion(ctx, `SELECT doc FROM template_versions WHERE name=$1 AND version=$2 AND mark=$3`, name, version, mark)
+}
+
+// TemplateVersionBefore is the newest kept copy of a template declared
+// before the version and mark named, or nil when none was.
+func (s *Store) TemplateVersionBefore(ctx context.Context, name string, version int, mark string) ([]byte, error) {
+	return s.templateVersion(ctx, `SELECT doc FROM template_versions WHERE name=$1 AND NOT (version=$2 AND mark=$3)
+  AND declared_at <= COALESCE((SELECT declared_at FROM template_versions WHERE name=$1 AND version=$2 AND mark=$3), now())
+  ORDER BY declared_at DESC LIMIT 1`, name, version, mark)
+}
+
+func (s *Store) templateVersion(ctx context.Context, query string, args ...any) ([]byte, error) {
+	var raw []byte
+	err := s.queryRow(ctx, query, args...).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return raw, err
+}
