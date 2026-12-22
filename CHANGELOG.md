@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.3.1](https://github.com/orchard-suite/graft/compare/v22.3.0...v22.3.1) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** mark conversations the hub starts ([d14c23d](https://github.com/orchard-suite/graft/commit/d14c23d6bc40cf8afcd27a431361af04f3e298a5))
+
 ## [22.3.0](https://github.com/orchard-suite/graft/compare/v22.2.2...v22.3.0) (2026-12-22)
 
 ### Features
