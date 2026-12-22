@@ -408,7 +408,7 @@ func TestAJobsRunNamesItsWorkspaceInstallPersonAndModel(t *testing.T) {
 
 func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 	h, fk, _ := setup(t, nil)
-	src := strings.NewReplacer("lives: 1h\n", "lives: 1h\nruns: personal\nfits: [personal]\nsettings: [{ name: times, choices: [morning 07:00, end of day 17:00] }]\nwork: each\nfence: own\n").Replace(tmpl)
+	src := strings.NewReplacer("lives: 1h\n", "lives: 1h\nruns: personal\nfits: [personal]\nsettings: [{ name: times, choices: [morning 07:00, end of day 17:00] }]\nwork: each\nfence: own\nafter: inbox-sort\n").Replace(tmpl)
 	tm, err := parse(src)
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +417,7 @@ func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
-	if f["fits"] != "personal" || f["settings"] != "times: morning 07:00, end of day 17:00" || f["work"] != "each" || f["fence"] != "own" {
+	if f["fits"] != "personal" || f["settings"] != "times: morning 07:00, end of day 17:00" || f["work"] != "each" || f["fence"] != "own" || f["after"] != "inbox-sort" {
 		t.Fatalf("the job's entry says %v", f)
 	}
 }

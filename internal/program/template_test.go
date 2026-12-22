@@ -409,13 +409,20 @@ func TestOnlyAWorkspaceJobCallsTheHubAsItsOwnAgentWithinThePathsItNames(t *testi
 }
 
 func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
-	said := strings.Replace(job, "tests:", "fits: [personal, 'program:SHOP']\nsettings:\n- { name: times, choices: [morning 07:00, end of day 17:00] }\n- { name: tone, choices: [short, full] }\nwork: each\nfence: own\ntests:", 1)
+	said := strings.Replace(job, "tests:", "fits: [personal, 'program:SHOP']\nsettings:\n- { name: times, choices: [morning 07:00, end of day 17:00] }\n- { name: tone, choices: [short, full] }\nwork: each\nfence: own\nafter: inbox-sort\ntests:", 1)
 	tm, err := parseWriter(said)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(tm.Fits, "; ") != "personal; program:SHOP" || tm.SettingsLine() != "times: morning 07:00, end of day 17:00; tone: short, full" || tm.Work != WorkEach || tm.Fence != FenceOwn {
+	if strings.Join(tm.Fits, "; ") != "personal; program:SHOP" || tm.SettingsLine() != "times: morning 07:00, end of day 17:00; tone: short, full" || tm.Work != WorkEach || tm.Fence != FenceOwn || tm.After != "inbox-sort" {
 		t.Fatalf("the job says %+v", tm)
+	}
+	// A job that starts after one no template here runs would wait on a run that never comes.
+	if kept, aside := afterJobs([]*Template{tm}, nil); len(kept) != 0 || len(aside) != 1 {
+		t.Errorf("a job after one that is not here: kept %d", len(kept))
+	}
+	if kept, _ := afterJobs([]*Template{tm, {Name: "inbox-sort", Runs: RunsPersonal}}, nil); len(kept) != 2 {
+		t.Errorf("a job after one that is here: kept %d", len(kept))
 	}
 	for name, src := range map[string]string{
 		"a kind of space nobody has":     strings.Replace(said, "fits: [personal,", "fits: [everywhere,", 1),
@@ -425,6 +432,7 @@ func TestAJobSaysWhereItFitsWhatEachPersonPicksAndItsFence(t *testing.T) {
 		"work nobody counts":             strings.Replace(said, "work: each", "work: often", 1),
 		"a fence nobody holds":           strings.Replace(said, "fence: own", "fence: team", 1),
 		"a fenced workspace job":         strings.NewReplacer("runs: personal", "runs: workspace", personTools, "").Replace(said),
+		"a job after itself":             strings.Replace(said, "after: inbox-sort", "after: "+tm.Name, 1),
 		"a template run on items fenced": strings.Replace(writer, "tests:", "fence: own\ntests:", 1),
 	} {
 		if _, err := parseWriter(src); err == nil {

@@ -182,6 +182,11 @@ type Template struct {
 	// Fence says where a job's runs may write: FenceOwn, or left out for
 	// wherever its person may.
 	Fence string `yaml:"fence"`
+	// After names the personal job of the same person a personal job
+	// starts after: at a time its person picked, the hub waits for their
+	// run of that job at the time of the same name to end. Left out, it
+	// runs on the clock alone.
+	After string `yaml:"after"`
 	// Sandbox names the estate's SandboxTemplate its sandbox starts from,
 	// where Graft makes its sandboxes from one (GRF-1007). Left out, it is
 	// the program's base; a template names its own only when its sandbox
@@ -615,8 +620,8 @@ func (t *Template) checkLive() error {
 		return fmt.Errorf("runs %s: it has no agent to change a repository, so it names no repositories", t.Runs)
 	case len(t.Tests) > 0 || len(t.Release) > 0:
 		return fmt.Errorf("runs %s: it has no agent to test, so it names no tests and no release group; the catalog's vetting holds a new version", t.Runs)
-	case len(t.Settings) > 0 || t.Work != "" || t.Fence != "":
-		return fmt.Errorf("runs %s: settings, work, and fence are a job's", t.Runs)
+	case len(t.Settings) > 0 || t.Work != "" || t.Fence != "" || t.After != "":
+		return fmt.Errorf("runs %s: settings, work, fence, and after are a job's", t.Runs)
 	case t.Sandbox != "":
 		return fmt.Errorf("runs %s: it has no sandbox, so it names no sandbox", t.Runs)
 	case len(t.Tools) == 0:
@@ -805,8 +810,11 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 // checkJobFields checks what a job says of itself to the hub: where it
 // fits, what each person picks, what counts as work, and its fence.
 func (t *Template) checkJobFields() error {
-	if !t.Job() && (len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "") {
-		return fmt.Errorf("runs %s: fits, settings, work, and fence are a job's", t.Runs)
+	if !t.Job() && (len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "" || t.After != "") {
+		return fmt.Errorf("runs %s: fits, settings, work, fence, and after are a job's", t.Runs)
+	}
+	if t.After != "" && (t.Runs != RunsPersonal || !slug.MatchString(t.After) || t.After == t.Name) {
+		return fmt.Errorf("after %q: want another personal job's name, on a personal job", t.After)
 	}
 	for _, f := range t.Fits {
 		if !fitKind.MatchString(f) {

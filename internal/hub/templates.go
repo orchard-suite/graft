@@ -59,6 +59,7 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 			"settings":     text("Settings", "What each person picks for a job, and the choices of each."),
 			"work":         text("Work", "each: a job runs at every time its person picked. Empty: only when something changed."),
 			"fence":        text("Fence", "own: a job's runs write only in its person's own space, which the hub that holds the install enforces. Empty: wherever its person may."),
+			"after":        text("After", "The personal job of the same person this one starts after: at a time its person picked, it waits for their run of that job at the time of the same name to end. Empty: it runs on the clock alone."),
 			"tested":       text("Tests", "Whether this version's test tasks passed; until they do it serves only its first group. Says why when they could not start, and when its model has no entry or no price in the catalog."),
 			"setup":        map[string]any{"type": "markdown", "title": "Setup", "description": "Every piece the estate gives this template, each with whether Graft found it and how to give it: its agent's token, the SandboxTemplate its sandbox starts from, its sandbox record's action, and its tools' tiers."},
 			SandboxField: map[string]any{"type": "string", "title": "Sandbox", "overridable": false,
@@ -195,7 +196,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "runs": t.Runs, "repositories": strings.Join(t.Repositories, ", "),
 		"reach": reachLine(t), "tools": toolsLine(t), "tested": state,
-		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "covers": t.Covers, "setup": e.Setup, "hosted": t.Hosted()}
+		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "after": t.After, "covers": t.Covers, "setup": e.Setup, "hosted": t.Hosted()}
 	if e.Sandbox != "" && !t.Live() {
 		fields[SandboxField], fields[SandboxImageField] = e.Sandbox, t.Image
 	}

@@ -193,8 +193,8 @@ func wireJob(w *Template, ships Ships) (*Template, error) {
 		return nil, fmt.Errorf("name %s: it wires %s, so it is that job", w.Name, job.Name)
 	case w.Base || w.Extends != "":
 		return nil, fmt.Errorf("a wiring lies on the job it wires and builds on no base")
-	case w.Runs != "" || w.Covers != "" || len(w.Repositories) > 0 || len(w.Picks) > 0 || len(w.WaitsFor) > 0 || w.Risks != (Risks{}) || len(w.Fits) > 0 || len(w.Settings) > 0 || w.Work != "" || w.Fence != "" || w.Judge:
-		return nil, fmt.Errorf("runs, covers, repositories, tools, waits_for, risks, fits, settings, work, fence, and judge are the job's own; a wiring says who runs it, on what, and for how much")
+	case w.Runs != "" || w.Covers != "" || len(w.Repositories) > 0 || len(w.Picks) > 0 || len(w.WaitsFor) > 0 || w.Risks != (Risks{}) || len(w.Fits) > 0 || len(w.Settings) > 0 || w.Work != "" || w.Fence != "" || w.After != "" || w.Judge:
+		return nil, fmt.Errorf("runs, covers, repositories, tools, waits_for, risks, fits, settings, work, fence, after, and judge are the job's own; a wiring says who runs it, on what, and for how much")
 	case w.Model != "" && job.Model != "":
 		return nil, fmt.Errorf("model %s: the job runs on %s; a wiring names a model only for a job that names none", w.Model, job.Model)
 	}

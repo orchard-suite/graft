@@ -30,8 +30,8 @@ func (t *Template) baseOnly(shelf []ShelfTool) error {
 		return fmt.Errorf("runs: a base is never run; the template on it says how it runs")
 	case len(t.Release) > 0:
 		return fmt.Errorf("release: a base is never run; the template on it names its release group")
-	case len(t.Tests) > 0 || len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "":
-		return fmt.Errorf("tests, fits, settings, work, and fence belong to the template that runs, not its base")
+	case len(t.Tests) > 0 || len(t.Fits) > 0 || len(t.Settings) > 0 || t.Work != "" || t.Fence != "" || t.After != "":
+		return fmt.Errorf("tests, fits, settings, work, fence, and after belong to the template that runs, not its base")
 	case t.Model != "" && t.Model != Strongest && ClaudeModel(t.Model) != nil:
 		return fmt.Errorf("model: %w", ClaudeModel(t.Model))
 	}
@@ -75,7 +75,25 @@ func resolve(read []*Template, shelf []ShelfTool, ships Ships) ([]*Template, []B
 		}
 		out = append(out, whole)
 	}
-	return out, broken
+	return afterJobs(out, broken)
+}
+
+// afterJobs sets aside a job that starts after a job no template here
+// runs as a personal job: the hub would wait on a run that never comes.
+func afterJobs(out []*Template, broken []Broken) ([]*Template, []Broken) {
+	personal := map[string]bool{}
+	for _, t := range out {
+		personal[t.Name] = t.Runs == RunsPersonal
+	}
+	kept := out[:0:0]
+	for _, t := range out {
+		if t.After != "" && !personal[t.After] {
+			broken = append(broken, Broken{Name: t.Name, File: t.File, Why: fmt.Sprintf("template %s: after %s: no personal job of that name runs here", t.Name, t.After)})
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept, broken
 }
 
 // stack is t on its chain of bases: a copy, the lowest base first, each
@@ -155,6 +173,7 @@ func (w *Template) add(upper *Template, shelf []ShelfTool) error {
 	set(&w.Covers, upper.Covers)
 	set(&w.Work, upper.Work)
 	set(&w.Fence, upper.Fence)
+	set(&w.After, upper.After)
 	w.Release, w.Tests, w.Fits, w.Settings = upper.Release, upper.Tests, upper.Fits, upper.Settings
 	w.Name = upper.Name
 	return nil
