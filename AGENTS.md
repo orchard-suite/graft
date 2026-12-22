@@ -113,6 +113,14 @@ never restate it.
   that reads text from strangers and reaches private data holds no tool
   that sends out (GRF-2010). A version serves its first group until its
   test tasks pass (GRF-5009).
+- An estate takes a release only once it reads the estate's files:
+  `graft check` runs the loader alone on them and names each file the
+  release would set aside, with how to move it (`docs/runbook.md`,
+  "Taking a new release"). A change that stops reading a file in the
+  shape an estate wrote it is a `feat!`, and its `BREAKING CHANGE:`
+  footer says how to move each such file; the release notes print it.
+  A retired key of a file is refused with where it went (`gone.go`),
+  never only as an unknown field.
 - A template that cannot run stops only itself: a file that does not
   parse, one that does not fit the program, and one whose agent cannot
   sign in are set aside, and Graft runs the rest. Its catalog entry says

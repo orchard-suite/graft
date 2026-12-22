@@ -59,6 +59,29 @@ var goneTemplateKeys = map[string]string{
 	"waits":           "a conversation waits for its person in the hub, not in Graft (ORC-0077 point 7); drop it",
 }
 
+// onLevels is where a shelf tool's reach went in Graft 22 (ORC-1023).
+const onLevels = "a shelf tool's reach is on its levels (ORC-1023): move it under levels, onto the lowest level that needs it, as each level holds every level below it"
+
+// goneShelfKeys are a shelf tool's keys that said its reach before its
+// reach moved onto its levels.
+var goneShelfKeys = map[string]string{
+	"scopes":    onLevels,
+	"paths":     onLevels,
+	"calls":     onLevels,
+	"changes":   onLevels,
+	"sends_out": onLevels,
+}
+
+// refuseGoneShelfTool refuses a shelf tool in the shape before its reach
+// moved onto its levels, with where it goes.
+func refuseGoneShelfTool(raw []byte) error {
+	var keys map[string]yaml.Node
+	if err := yaml.Unmarshal(raw, &keys); err != nil {
+		return err
+	}
+	return named("", keys, goneShelfKeys)
+}
+
 // refuseGoneTemplate refuses a template that names a kind of run, with why.
 func refuseGoneTemplate(raw []byte) error {
 	var keys map[string]yaml.Node

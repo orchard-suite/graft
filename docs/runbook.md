@@ -52,6 +52,36 @@ template that does no building names the runtime image. A pull request
 runs `make check` too. A change to Markdown or `docs/` alone cuts no
 release.
 
+A release that stops reading a file in the shape an estate wrote it is a
+`feat!`, and its `BREAKING CHANGE:` footer says, for each file that
+changed shape, how to move it. The release's notes print the footer.
+
+### Taking a new release
+
+An estate takes a release only once it reads the estate's own files.
+`graft check` runs Graft's own loader on the program file, the shelf, and
+the templates, and opens nothing else: no database, no sandbox, no
+sign-in. Run it from the release's own image, on the files the estate
+would mount:
+
+```sh
+graft check -json -templates config/agents -shelf config/shelf config/program.yaml
+```
+
+`-templates` and `-shelf` read the folders where the estate keeps them,
+in place of the mount paths the program file names. With
+`GRAFT_VANTAGE_URL` and `GRAFT_VANTAGE_TOKEN` set, it reads the jobs a
+member ships too; without them, a file that wires one is set aside, saying
+so. It exits 0 when every file loads and 1 when Graft would not start
+(`stops`) or would set a file aside (`aside`: each file's kind, name, file
+name, and why, which says how to move it). It exits 2 when called wrong.
+
+A deploy runs it from the release it would take and from the release it
+runs, and holds the new release when it sets aside a file the running one
+loads, naming each file. A file the running release already sets aside
+does not hold a release. A release older than the check has none, so the
+first check compares with nothing set aside.
+
 ## The program file
 
 `GRAFT_PROGRAM_FILE` names it. The platform admin owns it. Graft reads

@@ -7,6 +7,7 @@
 //	graft workspace        serve a sandbox's work folder to Graft
 //	graft engine ...       the agents' engine: Claude Code behind a socket
 //	graft runner ...       the host contract's runner, in a sandbox
+//	graft check ...        what this release would set aside of an estate's files
 //	graft version
 package main
 
@@ -74,10 +75,20 @@ func main() {
 		// The runner of the host contract (ORC-0077), as it is in a sandbox;
 		// a person's own machine has it as graft-runner.
 		err = host.Run(os.Args[2:], os.Stdin, os.Stdout)
+	case "check":
+		err = checkCommand(os.Args[2:], os.Stdout)
 	case "version":
 		fmt.Println(version)
 	default:
 		err = fmt.Errorf("unknown command %q", cmd)
+	}
+	var usage usageError
+	switch {
+	case errors.Is(err, errCheckFound):
+		os.Exit(1)
+	case errors.As(err, &usage):
+		fmt.Fprintln(os.Stderr, usage.error)
+		os.Exit(2)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
