@@ -1078,8 +1078,9 @@ release publishes it as the signed artifact
 `ghcr.io/orchard-suite/graft-runner:cli-<version>` and among the release's
 files. Where T3 Code is on the machine (the `t3` command on the path or
 in `~/.t3/bin`, or `GRAFT_T3` naming one), each conversation is a thread
-of T3 Code, named for what it is, and T3 Code must be open when one
-starts. Elsewhere it needs the `claude` command on the machine's path,
+of T3 Code, named for what it is behind a 🤖, and T3 Code must be open
+when one starts. A thread whose run ends done is settled, and comes back
+with the next message. Elsewhere it needs the `claude` command on the machine's path,
 signed in as the person, or `GRAFT_CLAUDE` naming one. `--agent t3-code`
 or `--agent claude-code` picks one; `auto` is the default.
 
