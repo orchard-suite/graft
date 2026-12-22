@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.2.2](https://github.com/orchard-suite/graft/compare/v22.2.1...v22.2.2) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** run the released version while one waits ([f53b6b8](https://github.com/orchard-suite/graft/commit/f53b6b81c74888a5e1932ae5491760e2775cbf37))
+
 ## [22.2.1](https://github.com/orchard-suite/graft/compare/v22.2.0...v22.2.1) (2026-12-22)
 
 ### Bug Fixes
