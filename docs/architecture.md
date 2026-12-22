@@ -600,8 +600,12 @@ the suite every host passes.
   A steer is written with `priority: next`, as Claude Code takes a
   message typed while it works. `T3Code` (`t3code.go`) runs each session
   as a thread of T3 Code, the agent app its person uses on the machine
-  (ORC-0077 point 5), named as the hub named the conversation, so its
-  person finds it among their own and may type into it there. The runner
+  (ORC-0077 point 5), named as the hub named the conversation behind a
+  mark, so its person finds it among their own and tells it from those
+  they started, and may type into it there. A thread whose run ends done,
+  with nothing left under way, is settled, so finished hand-outs leave
+  the person's list; T3 Code brings one back with the next message, and
+  a run that stopped or failed stays in sight. The runner
   keeps no process for it: it holds one socket to T3 Code's server on the
   machine (`t3line.go`), sends each message, steer, and interrupt as T3
   Code's own commands, and reads the thread's live events back as the

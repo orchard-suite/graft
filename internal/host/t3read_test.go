@@ -92,3 +92,24 @@ func TestT3CodeRunTheHubDidNotSendIsTheAgentsOwnTurn(t *testing.T) {
 		t.Errorf("an interrupted run ended as %+v", end)
 	}
 }
+
+func TestT3CodeOnlyARunThatEndedDoneClosesItsThread(t *testing.T) {
+	for _, c := range []struct{ status, settles string }{{"completed", "run1"}, {"interrupted", ""}, {"failed", ""}} {
+		r := &t3Reader{now: time.Now, output: func(string) string { return "" }}
+		r.begin("trn_1", "msg_1", "m1")
+		t3Events(t, r, `{"type":"run.created","payload":{"id":"run1","status":"running","userMessageId":"m1"}}`)
+		end := `{"type":"run.updated","payload":{"id":"run1","status":"` + c.status + `"}}`
+		var ev t3Event
+		_ = json.Unmarshal([]byte(end), &ev)
+		if got := finished(ev, r.take(ev)); got != c.settles {
+			t.Errorf("a run that ended %s closed %q, and %q was expected: a stopped or failed run stays in its person's sight", c.status, got, c.settles)
+		}
+	}
+	// A run the reader never followed is not its to close.
+	r := &t3Reader{now: time.Now, output: func(string) string { return "" }}
+	var ev t3Event
+	_ = json.Unmarshal([]byte(`{"type":"run.updated","payload":{"id":"old","status":"completed"}}`), &ev)
+	if got := finished(ev, r.take(ev)); got != "" {
+		t.Errorf("a run from before the reader began closed its thread (%q)", got)
+	}
+}
