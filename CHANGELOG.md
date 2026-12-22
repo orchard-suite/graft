@@ -1,5 +1,11 @@
 # Changelog
 
+## [21.9.1](https://github.com/orchard-suite/graft/compare/v21.9.0...v21.9.1) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** keep spare sandboxes for each template ([cdcd675](https://github.com/orchard-suite/graft/commit/cdcd6753cee74722982e568bd237e37bc1bfcead))
+
 ## [21.9.0](https://github.com/orchard-suite/graft/compare/v21.8.1...v21.9.0) (2026-12-21)
 
 ### Features
