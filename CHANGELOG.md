@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.5.0](https://github.com/orchard-suite/graft/compare/v22.4.2...v22.5.0) (2026-12-22)
+
+### Features
+
+* **graft:** live sessions hold their packs' tools ([920e2e1](https://github.com/orchard-suite/graft/commit/920e2e1b9e021a4790e82bdcb9be97f5a92d24f1))
+
 ## [22.4.2](https://github.com/orchard-suite/graft/compare/v22.4.1...v22.4.2) (2026-12-22)
 
 ### Bug Fixes
