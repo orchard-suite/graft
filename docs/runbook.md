@@ -133,6 +133,11 @@ loads, naming each file. A file the running release already sets aside
 does not hold a release. A release older than the check has none, so the
 first check compares with nothing set aside.
 
+Give the deploy its own key to the hub, at viewer: reading shipped jobs
+needs nothing more, and Graft's own key can write. Without one, both
+releases set aside every file that wires a shipped job alike, so a
+release that breaks one of those files is never held.
+
 ## The program file
 
 `GRAFT_PROGRAM_FILE` names it. The platform admin owns it. Graft reads
