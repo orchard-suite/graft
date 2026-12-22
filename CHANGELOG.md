@@ -1,5 +1,12 @@
 # Changelog
 
+## [22.4.0](https://github.com/orchard-suite/graft/compare/v22.3.1...v22.4.0) (2026-12-22)
+
+### Features
+
+* **graft:** share spares across alike sandboxes ([0cd1f53](https://github.com/orchard-suite/graft/commit/0cd1f53d1795a8290bf9e3cb810099c105468b14))
+* **graft:** run as many copies with no data disk ([818faf7](https://github.com/orchard-suite/graft/commit/818faf7ceb126986fdb12f4cff31c02dac28e931))
+
 ## [22.3.1](https://github.com/orchard-suite/graft/compare/v22.3.0...v22.3.1) (2026-12-22)
 
 ### Bug Fixes
