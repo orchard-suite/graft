@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.4.2](https://github.com/orchard-suite/graft/compare/v22.4.1...v22.4.2) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** settle a hand-out whose run ended done ([5d57e3a](https://github.com/orchard-suite/graft/commit/5d57e3a10a33792f4fe84e39edfc69991fc90530))
+
 ## [22.4.1](https://github.com/orchard-suite/graft/compare/v22.4.0...v22.4.1) (2026-12-22)
 
 ### Bug Fixes
