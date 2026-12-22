@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,6 +19,8 @@ import (
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/shell"
+	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/store/storetest"
 	"github.com/orchard-suite/graft/internal/workspace"
 )
 
@@ -161,9 +165,33 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 	prog := &program.Program{Name: "acme", Agents: []*program.Template{{Name: "brief-writer", Version: 1, Sandbox: "graft-work", Image: "registry.example.com/briefs:3"}, {Name: "helper", Version: 1}}}
 	a := &AgentSandbox{Cluster: Cluster{API: api.URL, Token: func() (string, error) { return "cluster-token", nil }, HTTP: api.Client(), Namespace: "graft-sandboxes"},
 		Prog: prog, Template: "graft", Image: "registry.example.com/graft:19", Port: 8090, StartWait: 5 * time.Second, Lives: 24 * time.Hour, WorkDir: e.work,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), every: time.Millisecond, address: func(string, int) string { return pod.URL },
+		Uses: &uses{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), every: time.Millisecond, address: func(string, int) string { return pod.URL },
 		now: func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }}
 	return a, e
+}
+
+// uses is a database of last uses that stands in for Graft's own.
+type uses struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (u *uses) Used(_ context.Context, agent string, at time.Time) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.last == nil {
+		u.last = map[string]time.Time{}
+	}
+	if at.After(u.last[agent]) {
+		u.last[agent] = at
+	}
+	return nil
+}
+
+func (u *uses) LastUses(context.Context) (map[string]time.Time, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return maps.Clone(u.last), nil
 }
 
 // at reads a nested value of a decoded object.
@@ -343,17 +371,41 @@ func TestWhatASandboxUsesIsReadFromTheClustersPodMetrics(t *testing.T) {
 	}
 }
 
-// spareCount is how many spares of an agent template stand, the estate's
-// own for none.
-func (e *estate) spareCount(agent string) (n int) {
+// spareCount is how many spares stand of the shape a conversation on an
+// agent template, the estate's own for none, would start.
+func (e *estate) spareCount(t *testing.T, a *AgentSandbox, agent string) (n int) {
+	t.Helper()
+	f, _ := a.conversationOn(agent)
+	s, err := a.shapeOf(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, sb := range e.sandboxes {
-		if at(sb, "metadata", "labels", spareLabel) == "true" && at(sb, "metadata", "annotations", agentMark) == agent {
+		if at(sb, "metadata", "labels", spareLabel) == "true" && at(sb, "metadata", "annotations", kindMark) == s.mark {
 			n++
 		}
 	}
 	return n
+}
+
+// sparesOf are the spares that stand of the shape a conversation on agent
+// would start.
+func (e *estate) sparesOf(t *testing.T, a *AgentSandbox, agent string) map[string]bool {
+	t.Helper()
+	f, _ := a.conversationOn(agent)
+	s, err := a.shapeOf(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for n := range e.spareNames() {
+		if at(e.sandbox(n), "metadata", "annotations", kindMark) == s.mark {
+			out[n] = true
+		}
+	}
+	return out
 }
 
 // spareNames are the spares that stand.
@@ -401,9 +453,9 @@ func conversation(t *testing.T, a *AgentSandbox, agent, id string) desk.BoxFor {
 func settled(t *testing.T, a *AgentSandbox, e *estate, agent string, want int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for e.spareCount(agent) != want {
+	for e.spareCount(t, a, agent) != want {
 		if time.Now().After(deadline) {
-			t.Fatalf("the spare taken was not made again: %d of %q stand", e.spareCount(agent), agent)
+			t.Fatalf("the spare taken was not made again: %d of %q stand", e.spareCount(t, a, agent), agent)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -446,12 +498,12 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.KeepSpares(ctx)
-	if e.spareCount("") != 2 || len(e.made) != 3 {
-		t.Fatalf("two spares of the estate's own: %d, %d made", e.spareCount(""), len(e.made))
+	if e.spareCount(t, a, "") != 2 || len(e.made) != 3 {
+		t.Fatalf("two spares of the estate's own: %d, %d made", e.spareCount(t, a, ""), len(e.made))
 	}
 	spare := e.made[1]
 	engine, _ := container(at(spare, "spec", "podTemplate").(map[string]any), EngineContainer)
-	if at(spare, "metadata", "annotations", kindMark) == nil || at(spare, "metadata", "annotations", startedMark) != nil || at(spare, "metadata", "annotations", usedMark) != "2026-01-02T03:04:05Z" ||
+	if at(spare, "metadata", "annotations", kindMark) == nil || at(spare, "metadata", "annotations", startedMark) != nil || at(spare, "metadata", "annotations", agentMark) != nil ||
 		engine["image"] != a.Image || at(engine, "resources", "limits", "memory") != program.DefaultMemory {
 		t.Fatalf("a spare as the conversation's own was made: %+v", spare)
 	}
@@ -537,8 +589,8 @@ func TestAConversationOnAnAgentTemplateTakesASpareOfThatTemplate(t *testing.T) {
 	}
 	a.KeepSpares(ctx)
 	// Only the template in use keeps spares.
-	if e.spareCount("brief-writer") != 1 || e.spareCount("") != 0 || e.spareCount("helper") != 0 {
-		t.Fatalf("spares %d of brief-writer, %d of the estate's own, %d of helper", e.spareCount("brief-writer"), e.spareCount(""), e.spareCount("helper"))
+	if e.spareCount(t, a, "brief-writer") != 1 || e.spareCount(t, a, "") != 0 || e.spareCount(t, a, "helper") != 0 {
+		t.Fatalf("spares %d of brief-writer, %d of the estate's own, %d of helper", e.spareCount(t, a, "brief-writer"), e.spareCount(t, a, ""), e.spareCount(t, a, "helper"))
 	}
 	spare := e.made[1]
 	engine, _ := container(at(spare, "spec", "podTemplate").(map[string]any), EngineContainer)
@@ -552,8 +604,8 @@ func TestAConversationOnAnAgentTemplateTakesASpareOfThatTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !was[box.Run] {
-		t.Fatalf("the conversation started its own: %s: %s", box.Run, log.String())
+	if !was[box.Run] || at(e.sandbox(box.Run), "metadata", "annotations", agentMark) != "brief-writer" {
+		t.Fatalf("the conversation did not take the spare and name its template on it: %s: %s", box.Run, log.String())
 	}
 	if !strings.Contains(log.String(), `msg="sandbox taken ready"`) || !strings.Contains(log.String(), "agent=brief-writer") {
 		t.Fatalf("the take is not logged with its template: %s", log.String())
@@ -569,10 +621,18 @@ func TestAConversationOnAnAgentTemplateTakesASpareOfThatTemplate(t *testing.T) {
 		t.Fatalf("helper took brief-writer's spare: %v", err)
 	}
 
-	// A new version of the template, a new image, and a new SandboxTemplate
-	// each end its spares and make them again.
+	// A new version that makes the same sandbox keeps its spare.
+	a.KeepSpares(ctx)
+	before := e.spareNames()
+	a.Prog.Template("brief-writer").Version = 2
+	a.KeepSpares(ctx)
+	if after := e.spareNames(); !maps.Equal(before, after) {
+		t.Fatalf("a new version of the same shape made its spare again: %v, %v", before, after)
+	}
+
+	// A new image and a new SandboxTemplate each are a new shape: its
+	// spares end and are made again.
 	for i, change := range []func(){
-		func() { a.Prog.Template("brief-writer").Version = 2 },
 		func() { a.Prog.Template("brief-writer").Image = "registry.example.com/briefs:4" },
 		func() {
 			e.mu.Lock()
@@ -580,11 +640,9 @@ func TestAConversationOnAnAgentTemplateTakesASpareOfThatTemplate(t *testing.T) {
 			e.templates["graft-work"] = podTemplate(map[string]any{"name": "engine", "image": "registry.example.com/graft:2"}, map[string]any{"name": "workspace", "image": "registry.example.com/graft:2"})
 		},
 	} {
-		before := map[string]bool{}
-		for n := range e.spareNames() {
-			if at(e.sandbox(n), "metadata", "annotations", agentMark) == "brief-writer" {
-				before[n] = true
-			}
+		before := e.sparesOf(t, a, "brief-writer")
+		if len(before) != 1 {
+			t.Fatalf("change %d: brief-writer's spares before: %v", i, before)
 		}
 		change()
 		a.KeepSpares(ctx)
@@ -594,22 +652,21 @@ func TestAConversationOnAnAgentTemplateTakesASpareOfThatTemplate(t *testing.T) {
 				t.Fatalf("change %d: an old spare stands: %s", i, n)
 			}
 		}
-		if e.spareCount("brief-writer") != 1 {
-			t.Fatalf("brief-writer's spare made again: %d", e.spareCount("brief-writer"))
+		if e.spareCount(t, a, "brief-writer") != 1 {
+			t.Fatalf("brief-writer's spare made again: %d", e.spareCount(t, a, "brief-writer"))
 		}
 	}
-	for n := range e.spareNames() {
+	for n := range e.sparesOf(t, a, "brief-writer") {
 		engine, _ := container(at(e.sandbox(n), "spec", "podTemplate").(map[string]any), EngineContainer)
-		if at(e.sandbox(n), "metadata", "annotations", agentMark) == "brief-writer" && engine["image"] != "registry.example.com/briefs:4" {
+		if engine["image"] != "registry.example.com/briefs:4" {
 			t.Fatalf("brief-writer's spare runs %v", engine["image"])
 		}
 	}
 }
 
-// Each template's spares grow with its own use, shrink as it falls, and end
-// once nobody has started on it for spareUse, read from the cluster alone,
-// so a Graft that leads after reads the same (GRF-1008).
-func TestEachTemplatesSparesFollowItsOwnUse(t *testing.T) {
+// Each shape's spares grow with its own use, shrink as it falls, and end
+// once nobody has started on it for spareUse (GRF-1008).
+func TestEachShapesSparesFollowItsOwnUse(t *testing.T) {
 	a, e := newEstate(t)
 	ctx := context.Background()
 	a.Spares, a.SpareShare = 1, 50
@@ -629,16 +686,16 @@ func TestEachTemplatesSparesFollowItsOwnUse(t *testing.T) {
 	}
 	a.KeepSpares(ctx)
 	// Half of brief-writer's three, rounded up, is two; helper's one keeps
-	// the floor; the estate's own is not used.
-	if e.spareCount("brief-writer") != 2 || e.spareCount("helper") != 1 || e.spareCount("") != 0 {
-		t.Fatalf("spares %d of brief-writer, %d of helper, %d of the estate's own", e.spareCount("brief-writer"), e.spareCount("helper"), e.spareCount(""))
+	// the floor, and is the estate's own shape too.
+	if e.spareCount(t, a, "brief-writer") != 2 || e.spareCount(t, a, "helper") != 1 || len(e.spareNames()) != 3 {
+		t.Fatalf("spares %d of brief-writer, %d of helper, %d of the estate's own", e.spareCount(t, a, "brief-writer"), e.spareCount(t, a, "helper"), e.spareCount(t, a, ""))
 	}
 	// Use falls: the spares past the share end.
 	held[0].Close(ctx)
 	held[1].Close(ctx)
 	a.KeepSpares(ctx)
-	if e.spareCount("brief-writer") != 1 {
-		t.Fatalf("one in use keeps the floor: %d", e.spareCount("brief-writer"))
+	if e.spareCount(t, a, "brief-writer") != 1 {
+		t.Fatalf("one in use keeps the floor: %d", e.spareCount(t, a, "brief-writer"))
 	}
 	// A spare the cluster ended is made again.
 	for n := range e.spareNames() {
@@ -647,21 +704,142 @@ func TestEachTemplatesSparesFollowItsOwnUse(t *testing.T) {
 		e.mu.Unlock()
 	}
 	a.KeepSpares(ctx)
-	if e.spareCount("brief-writer") != 1 || e.spareCount("helper") != 1 || len(e.deleted) < 3 {
-		t.Fatalf("ended spares made again: %d, %d, ended %v", e.spareCount("brief-writer"), e.spareCount("helper"), e.deleted)
+	if e.spareCount(t, a, "brief-writer") != 1 || e.spareCount(t, a, "helper") != 1 || len(e.deleted) < 3 {
+		t.Fatalf("ended spares made again: %d, %d, ended %v", e.spareCount(t, a, "brief-writer"), e.spareCount(t, a, "helper"), e.deleted)
 	}
-	// Every conversation ends: the last start, kept on the spares, keeps
+	// Every conversation ends: the last start, kept in the database, keeps
 	// the floor for a day.
 	held[2].Close(ctx)
 	helper.Close(ctx)
 	a.now = func() time.Time { return time.Date(2026, 1, 3, 2, 0, 0, 0, time.UTC) }
 	a.KeepSpares(ctx)
-	if e.spareCount("brief-writer") != 1 || e.spareCount("helper") != 1 {
-		t.Fatalf("a template used within the day keeps its floor: %d, %d", e.spareCount("brief-writer"), e.spareCount("helper"))
+	if e.spareCount(t, a, "brief-writer") != 1 || e.spareCount(t, a, "helper") != 1 {
+		t.Fatalf("a template used within the day keeps its floor: %d, %d", e.spareCount(t, a, "brief-writer"), e.spareCount(t, a, "helper"))
 	}
 	a.now = func() time.Time { return time.Date(2026, 1, 3, 4, 0, 0, 0, time.UTC) }
 	a.KeepSpares(ctx)
 	if len(e.spareNames()) != 0 {
 		t.Fatalf("templates nobody started on for a day keep spares: %v", e.spareNames())
+	}
+}
+
+func TestMain(m *testing.M) { os.Exit(storetest.Main(m)) }
+
+// Agent templates whose conversations make the same sandbox share its
+// spares: a spare names no agent until a conversation takes it, and the
+// take names the conversation's. A template whose sandbox differs keeps
+// its own.
+func TestTemplatesWhoseSandboxesAreTheSameShareOneSpare(t *testing.T) {
+	a, e := newEstate(t)
+	ctx := context.Background()
+	a.Prog.Agents = append(a.Prog.Agents, &program.Template{Name: "reviewer", Version: 3})
+	a.Spares = 1
+	for _, agent := range []string{"helper", "reviewer"} {
+		e.fresh()
+		box, err := a.Open(ctx, conversation(t, a, agent, "conv-"+agent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		box.Close(ctx)
+	}
+	a.KeepSpares(ctx)
+	spares := e.spareNames()
+	if len(spares) != 1 {
+		t.Fatalf("two templates of one shape keep %d spares", len(spares))
+	}
+	for n := range spares {
+		if note := at(e.sandbox(n), "metadata", "annotations", agentMark); note != nil {
+			t.Fatalf("a shared spare names an agent: %v", note)
+		}
+	}
+	e.fresh()
+	box, err := a.Open(ctx, conversation(t, a, "reviewer", "conv-b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !spares[box.Run] || at(e.sandbox(box.Run), "metadata", "annotations", agentMark) != "reviewer" {
+		t.Fatalf("reviewer did not take helper's spare and name itself on it: %s %+v", box.Run, e.sandbox(box.Run)["metadata"])
+	}
+	settled(t, a, e, "reviewer", 1)
+
+	// brief-writer's sandbox starts from its own SandboxTemplate and image:
+	// it keeps a spare of its own beside the shared one.
+	e.fresh()
+	if _, err := a.Open(ctx, conversation(t, a, "brief-writer", "conv-c")); err != nil {
+		t.Fatal(err)
+	}
+	a.KeepSpares(ctx)
+	if e.spareCount(t, a, "brief-writer") != 1 || e.spareCount(t, a, "helper") != 1 || len(e.spareNames()) != 2 {
+		t.Fatalf("spares: %d of brief-writer's shape, %d of the shared one, %d in all", e.spareCount(t, a, "brief-writer"), e.spareCount(t, a, "helper"), len(e.spareNames()))
+	}
+}
+
+// A template's last use is kept in Graft's database: a Graft that starts
+// again after its spares and its conversations' sandboxes are all gone
+// still knows the shape is in use, and makes its spare.
+func TestALastUseOutlivesARestartWithNoSpareLeft(t *testing.T) {
+	url := storetest.URL(t)
+	open := func() *store.Store {
+		st, err := store.Open(context.Background(), store.Options{URL: url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { st.Close() })
+		return st
+	}
+	a, e := newEstate(t)
+	ctx := context.Background()
+	a.Spares, a.Uses = 1, open()
+	box, err := a.Open(ctx, conversation(t, a, "brief-writer", "conv-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box.Close(ctx)
+	a.KeepSpares(ctx)
+	if e.spareCount(t, a, "brief-writer") != 1 {
+		t.Fatalf("brief-writer's spare: %d", e.spareCount(t, a, "brief-writer"))
+	}
+
+	// Graft stops for hours; the cluster ends every spare at its shutdown
+	// time. A new Graft, on its own connection, starts.
+	for n := range e.spareNames() {
+		if err := a.remove(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := &AgentSandbox{Cluster: a.Cluster, Prog: a.Prog, Template: a.Template, Image: a.Image, Port: a.Port, StartWait: a.StartWait, Lives: a.Lives, WorkDir: a.WorkDir,
+		Spares: 1, Uses: open(), Log: a.Log, every: a.every, address: a.address,
+		now: func() time.Time { return time.Date(2026, 1, 2, 12, 4, 5, 0, time.UTC) }}
+	again.KeepSpares(ctx)
+	if e.spareCount(t, again, "brief-writer") != 1 {
+		t.Fatalf("the shape in use was forgotten: %d spares", e.spareCount(t, again, "brief-writer"))
+	}
+	// A day past that last start, it keeps none.
+	again.now = func() time.Time { return time.Date(2026, 1, 3, 3, 4, 6, 0, time.UTC) }
+	again.KeepSpares(ctx)
+	if len(e.spareNames()) != 0 {
+		t.Fatalf("a shape nobody started on for a day keeps spares: %v", e.spareNames())
+	}
+}
+
+// A spare a release before shapes made names its template's last start:
+// the first pass keeps it in the database, so taking this release forgets
+// no use.
+func TestALastUseOnAnOlderSpareIsKept(t *testing.T) {
+	a, e := newEstate(t)
+	ctx := context.Background()
+	a.Spares = 1
+	e.mu.Lock()
+	e.sandboxes["graft-old"] = map[string]any{"metadata": map[string]any{"name": "graft-old",
+		"labels":      map[string]any{programLabel: "acme", spareLabel: "true"},
+		"annotations": map[string]any{agentMark: "brief-writer", kindMark: "an-older-kind", usedMark: "2026-01-02T01:00:00Z"}}, "spec": map[string]any{}}
+	e.mu.Unlock()
+	a.KeepSpares(ctx)
+	got, _ := a.Uses.LastUses(ctx)
+	if !got["brief-writer"].Equal(time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC)) {
+		t.Fatalf("the older spare's last use: %v", got)
+	}
+	if e.sandbox("graft-old") != nil || e.spareCount(t, a, "brief-writer") != 1 {
+		t.Fatalf("the older spare stands, or the shape's was not made: %v", e.spareNames())
 	}
 }
