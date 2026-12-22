@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.2.1](https://github.com/orchard-suite/graft/compare/v22.2.0...v22.2.1) (2026-12-22)
+
+### Bug Fixes
+
+* **graft:** let a job wait for its version's tests ([8f52242](https://github.com/orchard-suite/graft/commit/8f5224239f23fe021ba272de35312b31f67127fa))
+
 ## [22.2.0](https://github.com/orchard-suite/graft/compare/v22.1.0...v22.2.0) (2026-12-22)
 
 ### Features
