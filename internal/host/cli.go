@@ -17,6 +17,8 @@ this computer. The hub's commands are read from its input, one JSON frame
 to a line, and its replies and each conversation's events are written to
 its output the same way. It runs only its own person's conversations,
 each in an agent session of its own, and ends them when its input ends.
+When a new release replaces its program, it ends once no turn is under
+way, so the host's listener starts the new one.
 
   --person  who the runner runs for, by sign-in address
   --agent   auto (the default): t3-code where T3 Code is on this
@@ -56,7 +58,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	if *state == "" {
 		*state = filepath.Join(home, ".config", "graft", "runner")
 	}
-	h := &Host{Person: *person, Kept: &Kept{Dir: *state}, Idle: *idle}
+	h := &Host{Person: *person, Kept: &Kept{Dir: *state}, Idle: *idle, Program: program()}
 	if *agent == "auto" {
 		*agent = "claude-code"
 		if _, _, err := findT3(); err == nil {
@@ -82,6 +84,18 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		return errors.New(usage)
 	}
 	return h.Serve(in, out)
+}
+
+// program is the runner's own program on disk, through any link, or empty.
+func program() string {
+	p, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	return p
 }
 
 // scriptedLater is how long the scripted agent's left-running work takes:

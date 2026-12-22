@@ -577,7 +577,10 @@ the suite every host passes.
   stops the turn and leaves the session open; a turn that does not stop
   within `Halt` is ended with its session. A session no turn ran in for
   `--idle` is ended, and the hub resumes it for the next message. When
-  the runner's input ends, every session ends with it.
+  the runner's input ends, every session ends with it. When a new
+  release replaces the runner's program on disk, it ends the same way once
+  no turn is under way (`update.go`), and the listener that started it
+  starts the new release; the hub resumes each session.
 - **What it keeps.** Each conversation's session id, on disk under
   `--state` (`kept.go`), so a resume works in a new process of the runner
   and one of a session it never held is refused. It keeps a

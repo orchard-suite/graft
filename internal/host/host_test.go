@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -326,5 +327,35 @@ func TestASendTakenAgainBeginsNothing(t *testing.T) {
 	}
 	if began != 1 {
 		t.Fatalf("the turn began %d times, want once", began)
+	}
+}
+
+func TestARunnerWhoseProgramIsReplacedEndsAfterTheTurnUnderWay(t *testing.T) {
+	h, _ := scripted(t)
+	program := filepath.Join(t.TempDir(), "graft-runner")
+	if err := os.WriteFile(program, []byte("the old release"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.Program, h.Look = program, time.Millisecond
+	b := serve(t, h)
+	b.start("cnv_new")
+	b.send("cnv_new", "trn_1", "Write the whole numbers from 1 to 100 in order, one on each line, and nothing else.")
+	next := program + ".new"
+	if err := os.WriteFile(next, []byte("the new release"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, program); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-b.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the runner kept going on a replaced program")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	last := b.frames[len(b.frames)-1]
+	if e, _ := last["event"].(map[string]any); e == nil || e["kind"] != "turn.ended" || e["outcome"] != "done" {
+		t.Fatalf("the runner ended before the turn under way did; its last frame was %v", last)
 	}
 }

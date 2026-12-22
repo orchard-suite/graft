@@ -82,6 +82,13 @@ type Host struct {
 	// Keep is how many of a conversation's newest events a stream can send
 	// again.
 	Keep int
+	// Program is the runner's own program on disk. When a new release
+	// replaces it, the runner ends once no turn is under way, as if its
+	// input had ended, so whatever starts it again starts the new release.
+	// Empty watches nothing.
+	Program string
+	// Look is how often the runner looks at its program; 30s when 0.
+	Look time.Duration
 
 	out  sync.Mutex
 	w    io.Writer
@@ -122,8 +129,8 @@ type conversation struct {
 	began time.Time
 }
 
-// Serve speaks the contract on in and out until in ends, then ends every
-// session it holds.
+// Serve speaks the contract on in and out until in ends, or its program is
+// replaced and no turn is under way, then ends every session it holds.
 func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	if h.Person == "" || h.Agent == nil || h.Kept == nil {
 		return errors.New("host: a runner needs its person, an agent, and a place to keep sessions")
@@ -140,11 +147,34 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 		cannot = append(cannot, "answer")
 	}
 	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Cannot: cannot})
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 64<<10), 64<<20)
-	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
-			h.handle([]byte(line))
+	lines, failed := make(chan string), make(chan error, 1)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(in)
+		sc.Buffer(make([]byte, 64<<10), 64<<20)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		failed <- sc.Err()
+	}()
+	var err error
+	replaced, look := h.watch()
+	defer look.Stop()
+serving:
+	for {
+		select {
+		case text, ok := <-lines:
+			if !ok {
+				err = <-failed
+				break serving
+			}
+			if line := strings.TrimSpace(text); line != "" {
+				h.handle([]byte(line))
+			}
+		case <-look.C:
+			if replaced() && h.still() {
+				break serving
+			}
 		}
 	}
 	h.mu.Lock()
@@ -157,7 +187,7 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	for _, c := range all {
 		c.shut()
 	}
-	return sc.Err()
+	return err
 }
 
 // write puts one frame on the wire, whole.
