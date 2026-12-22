@@ -186,8 +186,10 @@ func (d *Desk) hostedModel(ctx context.Context, t *program.Template, got vantage
 	switch {
 	case model == program.Strongest:
 		return "", errors.New("its template runs on the estate's strongest model, and the hub names none: an admin sets one in the hub's job settings")
-	case model != "" && program.ClaudeModel(model) != nil:
-		return "", fmt.Errorf("its model: %w", program.ClaudeModel(model))
+	case model != "":
+		if err := d.prog.Serves(t, model); err != nil {
+			return "", fmt.Errorf("its model: %w", err)
+		}
 	}
 	return model, nil
 }

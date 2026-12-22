@@ -50,6 +50,14 @@ type Program struct {
 	// those it set aside, each with why, so one bad file stops only itself.
 	Agents []*Template `yaml:"-"`
 	Broken []Broken    `yaml:"-"`
+	// Ships names the suite members whose shipped jobs and shelf tools the
+	// estate's files wire (ORC-0060 point 5), such as vantage; Shipped is
+	// what each answered at load.
+	Ships   []string `yaml:"ships"`
+	Shipped Ships    `yaml:"-"`
+	// Judges are models of other makers the estate's model gateway serves
+	// on Claude's wire, which a judge may run on (GRF-4001 point 4).
+	Judges []string `yaml:"judges"`
 	// Models and Images name the catalog blueprints of the models and the
 	// images its templates use (GRF-5009, GRF-6007).
 	Models Link `yaml:"models"`
@@ -94,6 +102,11 @@ func (p *Program) UseTemplates(ts []*Template) error {
 
 // misfit says why a template does not fit the program, or nothing.
 func (p *Program) misfit(t *Template) string {
+	if t.Model != "" && t.Model != Strongest {
+		if err := p.Serves(t, t.Model); err != nil {
+			return fmt.Sprintf("model: %v", err)
+		}
+	}
 	for _, r := range t.Repositories {
 		if p.Repository(r) == nil {
 			return fmt.Sprintf("it changes %s, which the program file's repositories do not list", r)
@@ -180,8 +193,11 @@ var (
 	email    = regexp.MustCompile(`^[^\s@<>"']+@[^\s@<>"']+$`)
 )
 
-// Load reads and checks the program file at file.
-func Load(file string) (*Program, error) {
+// Load reads and checks the program file at file, and reads what each
+// member it names in ships ships with fetch. A member that cannot be read
+// stops only the files that wire what it ships: each is set aside with
+// why.
+func Load(file string, fetch Fetch) (*Program, error) {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("program file: %w", err)
@@ -190,21 +206,38 @@ func Load(file string) (*Program, error) {
 	if err != nil {
 		return nil, fmt.Errorf("program file %s: %w", file, err)
 	}
+	p.Shipped = Ships{}
+	for _, product := range p.Ships {
+		if fetch == nil {
+			p.Shipped[product] = Ship{Why: "this Graft reads no member's shipped jobs"}
+			continue
+		}
+		got, err := fetch(product)
+		if err != nil {
+			p.Shipped[product] = Ship{Why: err.Error()}
+			continue
+		}
+		p.Shipped[product] = Ship{Got: got}
+	}
 	if p.ShelfDir != "" {
 		dir := p.ShelfDir
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(filepath.Dir(file), dir)
 		}
-		if p.Shelf, p.ShelfAside, err = LoadShelf(dir); err != nil {
+		tools, aside, err := LoadShelf(dir)
+		if err != nil {
 			return nil, err
 		}
+		var unwired []Broken
+		p.Shelf, unwired = wireShelf(tools, p.Shipped)
+		p.ShelfAside = append(aside, unwired...)
 	}
 	if p.Templates != "" {
 		dir := p.Templates
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(filepath.Dir(file), dir)
 		}
-		ts, broken, err := LoadTemplates(dir, p.Shelf)
+		ts, broken, err := LoadTemplates(dir, p.Shelf, p.Shipped)
 		if err != nil {
 			return nil, err
 		}
@@ -260,6 +293,16 @@ func (p *Program) check() error {
 	}
 	if err := p.Prices.check(); err != nil {
 		return err
+	}
+	for i, product := range p.Ships {
+		if !slug.MatchString(product) || slices.Contains(p.Ships[:i], product) {
+			return fmt.Errorf("ships %q: a member, by its product's slug, once", product)
+		}
+	}
+	for _, m := range p.Judges {
+		if ClaudeModel(m) == nil {
+			return fmt.Errorf("judges %q: a judge runs on any Claude model already; judges names models of other makers", m)
+		}
 	}
 	if err := p.Models.check("models"); err != nil {
 		return err

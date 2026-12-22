@@ -5,6 +5,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/auth"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // How Graft signs in to its database.
@@ -324,10 +326,37 @@ func FromEnv() (Config, error) {
 	if file == "" {
 		return c, fmt.Errorf("GRAFT_PROGRAM_FILE is required: the program file's path")
 	}
-	if c.Program, err = program.Load(file); err != nil {
+	if c.Program, err = program.Load(file, c.FetchShipped); err != nil {
 		return c, err
 	}
 	return c, c.check()
+}
+
+// FetchShipped reads what a member ships, for the program's ships. Graft
+// reads Vantage's from the hub it holds; it tries for half a minute, so a
+// hub that restarts beside it does not set the estate's jobs aside.
+func (c Config) FetchShipped(product string) (*program.Shipped, error) {
+	if product != "vantage" {
+		return nil, fmt.Errorf("Graft reads shipped jobs from vantage alone")
+	}
+	if c.VantageURL == "" || c.VantageToken == "" {
+		return nil, fmt.Errorf("GRAFT_VANTAGE_URL and GRAFT_VANTAGE_TOKEN name no hub to read them from")
+	}
+	hub := vantage.New(c.VantageURL, c.VantageToken)
+	var err error
+	for try := 0; try < 6; try++ {
+		if try > 0 {
+			time.Sleep(5 * time.Second)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		var got *program.Shipped
+		got, err = hub.Shipped(ctx)
+		cancel()
+		if err == nil {
+			return got, nil
+		}
+	}
+	return nil, err
 }
 
 // check refuses a setup Graft cannot work in.

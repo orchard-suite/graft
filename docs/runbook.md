@@ -80,6 +80,8 @@ limits:
   ceiling: { memory: 1Gi, cpu: "1" }   # a conversation's sandbox on a template that names no ceiling; left out, 1Gi and one core
 templates: agents         # the folder of agent templates, one file each, beside this file when relative (GRF-5009)
 shelf: shelf              # the folder of shelf tools, one file each, that templates and a person's packs name by name and level (ORC-1023, ORC-0080)
+ships: [vantage]          # the members whose shipped jobs and shelf tools the folders wire (ORC-0060 point 5); read from GRAFT_VANTAGE_URL at start
+judges: [gpt-5]           # models of other makers the model gateway serves on Claude's wire, which a judge (judge: true) may run on (GRF-4001 point 4)
 models:
   blueprint: llm_model     # the catalog blueprint whose entities are the models, keyed by the id a caller sends (GRF-6007)
 images:
@@ -204,6 +206,44 @@ level on the shelf. Naming a base's tool again at a lower level narrows
 it. A base that does not load,
 a base that is missing, a chain that comes back to itself, and a
 template that extends one that runs set aside every template on them.
+
+### Wiring a shipped job
+
+A member the program file names in `ships` ships jobs and the shelf
+tools they name (ORC-0060 point 5). Graft reads Vantage's at
+`GET /api/v1/jobs/shipped` with its own token at start, trying for half a
+minute, and logs `shipped jobs read` or `shipped jobs unread`. Each runs
+only where a file of the estate wires it:
+
+```yaml
+# shelf/hub.yaml: how the shipped tool hub is served
+wires: vantage/hub
+authority: hub
+serve: { url: VANTAGE_HUB_URL, token: VANTAGE_HUB_TOKEN }
+levels:                   # optional: each level's scopes, by the shipped level's name
+  - { name: work, scopes: [api://hub/access] }
+```
+
+```yaml
+# agents/triage.yaml: who runs the shipped job triage, on what, for how much
+wires: vantage/triage
+name: triage
+version: 1                # the wiring's own; the job's version is the shipped one plus this
+owner: lead@example.com
+model: claude-sonnet-5-5  # only where the shipped job names none
+budget: { run: 1, window: 40, per: 7d }   # no more than the shipped job's
+instructions: |           # added after the shipped job's
+  Requests here come from the shop floor.
+```
+
+A wiring may also set `identity`, `image`, `sandbox`, `ceiling`,
+`lives` (no longer than the job's), `reach`, `release`, and `tests`
+(added to the job's). It may not set `runs`, `tools`, `risks`, `fits`,
+`settings`, `work`, `fence`, `judge`, or anything else the job owns. An
+estate's own tool with the id of a shipped one is set aside: wire it
+instead. A template's catalog entry names the shipped job it stands on,
+as `vantage/triage@3`. Every five minutes Graft reads what Vantage ships
+again, and stops when it changed, so its next start loads the new jobs.
 
 A template's catalog entry names each base it stands on, as
 `name@version`. Its reach names each base by name alone, and holds

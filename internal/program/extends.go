@@ -42,7 +42,7 @@ func (t *Template) baseOnly(shelf []ShelfTool) error {
 // templates that run, each whole, and sets aside a base that does not
 // load, every template on a broken chain, and a template that loosens its
 // base, each with why.
-func resolve(read []*Template, shelf []ShelfTool) ([]*Template, []Broken) {
+func resolve(read []*Template, shelf []ShelfTool, ships Ships) ([]*Template, []Broken) {
 	byName := map[string]*Template{}
 	for _, t := range read {
 		byName[t.Name] = t
@@ -56,7 +56,13 @@ func resolve(read []*Template, shelf []ShelfTool) ([]*Template, []Broken) {
 			}
 			continue
 		}
-		whole, err := stack(t, byName, shelf)
+		var whole *Template
+		var err error
+		if t.Wires != "" {
+			whole, err = wireJob(t, ships)
+		} else {
+			whole, err = stack(t, byName, shelf)
+		}
 		if err == nil {
 			err = whole.equip(shelf)
 		}
@@ -113,22 +119,8 @@ func stack(t *Template, byName map[string]*Template, shelf []ShelfTool) (*Templa
 // left out; and it never loosens what they set: a tool they named it may
 // name again only at the same level or one below it on the shelf.
 func (w *Template) add(upper *Template, shelf []ShelfTool) error {
-	switch {
-	case w.Budget.Run > 0 && upper.Budget.Run > w.Budget.Run:
-		return fmt.Errorf("budget.run %g: raises its base's %g", upper.Budget.Run, w.Budget.Run)
-	case w.Budget.Window > 0 && upper.Budget.Window > w.Budget.Window:
-		return fmt.Errorf("budget.window %g: raises its base's %g", upper.Budget.Window, w.Budget.Window)
-	case w.Lives > 0 && upper.Lives > w.Lives:
-		return fmt.Errorf("lives: longer than its base's")
-	}
-	if err := w.Ceiling.loosens(upper.Ceiling); err != nil {
+	if err := w.bounds(upper); err != nil {
 		return err
-	}
-	if upper.Ceiling.Memory != "" {
-		w.Ceiling.Memory = upper.Ceiling.Memory
-	}
-	if upper.Ceiling.CPU != "" {
-		w.Ceiling.CPU = upper.Ceiling.CPU
 	}
 	for _, r := range upper.Repositories {
 		if len(w.Repositories) > 0 && !slices.Contains(w.Repositories, r) {
@@ -151,31 +143,55 @@ func (w *Template) add(upper *Template, shelf []ShelfTool) error {
 		picks[i] = p
 	}
 	w.Picks = picks
-	w.Instructions = strings.TrimSpace(strings.Join(slices.DeleteFunc([]string{strings.TrimSpace(w.Instructions), strings.TrimSpace(upper.Instructions)}, func(s string) bool { return s == "" }), "\n\n"))
-	for _, h := range upper.Reach {
-		if !slices.Contains(w.Reach, h) {
-			w.Reach = append(slices.Clone(w.Reach), h)
-		}
-	}
+	w.Instructions = joined(w.Instructions, upper.Instructions)
 	for _, id := range upper.WaitsFor {
 		if !slices.Contains(w.WaitsFor, id) {
 			w.WaitsFor = append(slices.Clone(w.WaitsFor), id)
 		}
 	}
 	w.Risks = Risks{Strangers: w.Risks.Strangers || upper.Risks.Strangers, Private: w.Risks.Private || upper.Risks.Private, Acts: w.Risks.Acts || upper.Risks.Acts}
-	set := func(dst *string, v string) {
-		if v != "" {
-			*dst = v
-		}
-	}
-	set(&w.Identity, upper.Identity)
-	set(&w.Image, upper.Image)
-	set(&w.Model, upper.Model)
-	set(&w.Sandbox, upper.Sandbox)
+	w.setRun(upper)
 	set(&w.Runs, upper.Runs)
 	set(&w.Covers, upper.Covers)
 	set(&w.Work, upper.Work)
 	set(&w.Fence, upper.Fence)
+	w.Release, w.Tests, w.Fits, w.Settings = upper.Release, upper.Tests, upper.Fits, upper.Settings
+	w.Name = upper.Name
+	return nil
+}
+
+// bounds refuses an upper layer that raises a budget, lengthens lives, or
+// loosens the ceiling of the layers below it, and takes the ceiling it
+// tightens.
+func (w *Template) bounds(upper *Template) error {
+	switch {
+	case w.Budget.Run > 0 && upper.Budget.Run > w.Budget.Run:
+		return fmt.Errorf("budget.run %g: raises its base's %g", upper.Budget.Run, w.Budget.Run)
+	case w.Budget.Window > 0 && upper.Budget.Window > w.Budget.Window:
+		return fmt.Errorf("budget.window %g: raises its base's %g", upper.Budget.Window, w.Budget.Window)
+	case w.Lives > 0 && upper.Lives > w.Lives:
+		return fmt.Errorf("lives: longer than its base's")
+	}
+	if err := w.Ceiling.loosens(upper.Ceiling); err != nil {
+		return err
+	}
+	if upper.Ceiling.Memory != "" {
+		w.Ceiling.Memory = upper.Ceiling.Memory
+	}
+	if upper.Ceiling.CPU != "" {
+		w.Ceiling.CPU = upper.Ceiling.CPU
+	}
+	return nil
+}
+
+// setRun takes what an upper layer sets of how a run runs: who its agent
+// signs in as, its image, model, and sandbox, its budget and lives, and
+// the hosts it reaches.
+func (w *Template) setRun(upper *Template) {
+	set(&w.Identity, upper.Identity)
+	set(&w.Image, upper.Image)
+	set(&w.Model, upper.Model)
+	set(&w.Sandbox, upper.Sandbox)
 	if upper.Budget.Run > 0 {
 		w.Budget.Run = upper.Budget.Run
 	}
@@ -188,7 +204,16 @@ func (w *Template) add(upper *Template, shelf []ShelfTool) error {
 	if upper.Lives > 0 {
 		w.Lives = upper.Lives
 	}
-	w.Release, w.Tests, w.Fits, w.Settings = upper.Release, upper.Tests, upper.Fits, upper.Settings
-	w.Name = upper.Name
-	return nil
+	for _, h := range upper.Reach {
+		if !slices.Contains(w.Reach, h) {
+			w.Reach = append(slices.Clone(w.Reach), h)
+		}
+	}
+}
+
+// set takes v where it is not empty.
+func set(dst *string, v string) {
+	if v != "" {
+		*dst = v
+	}
 }
