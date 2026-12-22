@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.2.0](https://github.com/orchard-suite/graft/compare/v22.1.0...v22.2.0) (2026-12-22)
+
+### Features
+
+* **graft:** check an estate's files before a deploy ([ba033f8](https://github.com/orchard-suite/graft/commit/ba033f8d2cd2a50ddda5980e5b3f65b2e505c1b8))
+
 ## [22.1.0](https://github.com/orchard-suite/graft/compare/v22.0.1...v22.1.0) (2026-12-22)
 
 ### Features
