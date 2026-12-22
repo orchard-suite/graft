@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.1.0](https://github.com/orchard-suite/graft/compare/v22.0.1...v22.1.0) (2026-12-22)
+
+### Features
+
+* **graft:** run the jobs a suite member ships ([cd26124](https://github.com/orchard-suite/graft/commit/cd26124d407e22a2b41c665c70aba9f20d188efa))
+
 ## [22.0.1](https://github.com/orchard-suite/graft/compare/v22.0.0...v22.0.1) (2026-12-22)
 
 ### Bug Fixes
