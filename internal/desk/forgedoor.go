@@ -77,7 +77,7 @@ func (d *Desk) Forge(ctx context.Context, session, repo, method, at, query strin
 // forgeHosted lends a shared conversation's git call the forge, when its
 // template changes repositories.
 func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, query string) (*Lent, error) {
-	t, person, err := d.hostedChange(conversation)
+	t, person, err := d.hostedChange(ctx, conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -111,18 +111,12 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 // hostedChange is the template and person of a conversation open on the
 // shared host whose template changes repositories. Any other is refused,
 // in words its agent reads.
-func (d *Desk) hostedChange(conversation string) (*program.Template, string, error) {
-	d.mu.Lock()
-	h := d.hosted[conversation]
-	var t *program.Template
-	person := ""
-	if h != nil && h.box != nil && !h.over {
-		t, person = h.template, h.person
+func (d *Desk) hostedChange(ctx context.Context, conversation string) (*program.Template, string, error) {
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil {
+		return nil, "", err
 	}
-	d.mu.Unlock()
-	if person == "" {
-		return nil, "", ErrNoHandle
-	}
+	t, person := v.template, v.person
 	if t == nil || !t.ChangesRepositories() {
 		name := sharedAgent
 		if t != nil {

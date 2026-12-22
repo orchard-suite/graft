@@ -89,9 +89,6 @@ type hosted struct {
 	job *store.Job
 	// over says it took its last command: one that comes now is refused.
 	over bool
-	// seen are the web addresses it holds from outside its agent, which
-	// its public tool may fetch (GRF-2015); nil until one is.
-	seen *ledger
 }
 
 // command is the part of a command the shared host reads itself: the rest
@@ -204,12 +201,7 @@ func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
 	h := d.hosted[c.Conversation]
 	if h != nil && !h.over {
 		if c.Do == "send" || c.Do == "steer" {
-			for _, a := range addresses(c.Words) {
-				if h.seen == nil {
-					h.seen = &ledger{}
-				}
-				h.seen.add(a)
-			}
+			d.holdAddresses(ctx, c.Conversation, addresses(c.Words))
 		}
 		select {
 		case h.in <- frame:
@@ -314,6 +306,10 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		d.mu.Unlock()
 		if left {
 			return
+		}
+		// The gate lends it nothing more, on any copy.
+		if err := d.store.EndHosted(done, h.id); err != nil {
+			d.log.Warn("a shared conversation's gate view not forgotten; its session's end takes it", "conversation", h.id, "error", err)
 		}
 		// The sandbox ends; the conversation's files go to the hub first, for
 		// the next one (ORC-0077 point 9).
@@ -484,6 +480,13 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	d.mu.Lock()
 	h.box, h.person, h.template, h.model, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, jobOf(got), holds, got.Chat, stack
 	d.mu.Unlock()
+	if err := d.keepGateView(ctx, h, HashSecret(secret)); err != nil {
+		done := context.WithoutCancel(ctx)
+		d.releaseBudget(done, owner)
+		_ = d.store.CloseSession(done, HashSecret(secret))
+		box.Close(done)
+		return "", fmt.Errorf("keep what the gate lends it: %w", err)
+	}
 	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil
 }
@@ -638,6 +641,7 @@ func (d *Desk) pickUp(ctx context.Context) []pickedUp {
 			d.log.Warn("a conversation left going could not be picked up; it ends", "conversation", k.ID, "error", err)
 			owner := "conversation:" + k.ID
 			done := context.WithoutCancel(ctx)
+			_ = d.store.EndHosted(done, k.ID)
 			_ = d.store.CloseSession(done, k.Session)
 			d.releaseBudget(done, owner)
 			_ = d.store.ForgetUsage(done, owner)
@@ -677,6 +681,10 @@ func (d *Desk) rejoin(ctx context.Context, k store.KeptConversation) (pickedUp, 
 		t, _ = d.equip(ctx, "conversation:"+k.ID, k.Person, t, nil)
 	}
 	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: t, model: k.Model, job: k.Job}
+	if err := d.keepGateView(ctx, h, k.Session); err != nil {
+		box.Close(context.WithoutCancel(ctx))
+		return pickedUp{}, fmt.Errorf("keep what the gate lends it: %w", err)
+	}
 	d.mu.Lock()
 	d.hosted[k.ID] = h
 	d.mu.Unlock()

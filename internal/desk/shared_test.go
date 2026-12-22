@@ -455,11 +455,13 @@ func TestATemplateOnTheStrongestModelIsTestedOnTheEstatesStrongest(t *testing.T)
 	}
 }
 
-// A release never stops a conversation (GRF-1005). A Graft that stops
-// mid-turn leaves the conversation's runner going in its sandbox, with its
-// session and its budget; the next Graft finds the sandbox again, says in
-// its hello that it holds the conversation, and carries the turn to its
-// end.
+// A release never stops a conversation (GRF-1005). Two copies of Graft run
+// on one database: the one that leads runs the conversation, and either
+// answers its sandbox's gate. The leader stops mid-turn and leaves the
+// conversation's runner going in its sandbox, with its session and its
+// budget; the other copy's gate answers it all the while, and as it takes
+// the lead it finds the sandbox again, says in its hello that it holds the
+// conversation, and carries the turn to its end.
 func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	fx, boxes := conversationFixture(t)
 	boxes.tick = 10 * time.Millisecond
@@ -482,11 +484,32 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	line.heard(t, re("c2"))
 	first := line.heard(t, eventOf("conv-r", "text"))
 
+	// A second copy, which does not lead, answers the conversation's gate.
+	bg := context.Background()
+	again := New(fx.d.cfg, Deps{Store: fx.st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: boxes, Hub: fx.hub,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	answers := func(when string) {
+		t.Helper()
+		if v, err := again.gateViewOf(bg, "conv-r"); err != nil || v.person != "ana@example.com" {
+			t.Fatalf("%s, the other copy's gate does not know the conversation: %+v %v", when, v, err)
+		}
+		if !again.holdsAddress(bg, "conv-r", "https://docs.example.com/count") {
+			t.Fatalf("%s, the other copy's gate does not know the address a search found", when)
+		}
+	}
+	// A web search the model ran through it is the conversation's, on
+	// every copy.
+	again.Found(bg, hostedSession+"conv-r", []string{"https://docs.example.com/count"})
+	if !fx.d.holdsAddress(bg, "conv-r", "https://docs.example.com/count") {
+		t.Fatal("the leader does not know an address the other copy's gate heard")
+	}
+	answers("while the leader runs it")
+
 	// Graft stops mid-turn.
 	cancel()
 	<-stopped
 	fx.d.workers.Wait()
-	bg := context.Background()
+	answers("while no copy leads")
 	kept, err := fx.st.KeptConversations(bg)
 	if err != nil || len(kept) != 1 || kept[0].ID != "conv-r" || kept[0].Turn != "t1" {
 		t.Fatalf("the stopping Graft did not keep the conversation it left going: %+v %v", kept, err)
@@ -498,9 +521,7 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 		t.Fatalf("a stopping Graft let go of the budget of a turn under way: %v", err)
 	}
 
-	// The next Graft picks it up.
-	again := New(fx.d.cfg, Deps{Store: fx.st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: boxes, Hub: fx.hub,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	// The other copy takes the lead and picks it up.
 	line2 := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	again.line = line2
 	ctx2, cancel2 := context.WithCancel(bg)
@@ -524,6 +545,7 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	if kept, _ := fx.st.KeptConversations(bg); len(kept) != 0 {
 		t.Fatalf("a conversation picked up is still kept for the next Graft: %+v", kept)
 	}
+	answers("once it is picked up")
 	if asked, _, _ := boxes.seen(); len(asked) != 2 || asked[1].Secret != "" {
 		t.Fatalf("the next Graft started a sandbox in place of finding the one standing: %+v", asked)
 	}
@@ -540,6 +562,12 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 			t.Fatal("the picked-up conversation's sandbox was never shut")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	// Once it ends, no copy's gate lends it anything.
+	for _, d := range []*Desk{fx.d, again} {
+		if _, err := d.gateViewOf(bg, "conv-r"); !errors.Is(err, ErrNoHandle) {
+			t.Fatalf("an ended conversation's gate still answers: %v", err)
+		}
 	}
 }
 

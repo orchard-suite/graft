@@ -176,37 +176,55 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   first.
 - **Spares** (GRF-1008, `sandbox/spares.go`). With
   `GRAFT_SANDBOX_SPARES`, the leader keeps that many sandboxes standing
-  ready for each agent template in use, and for the estate's own
-  sandbox of a conversation on no template, marked as spares on the
-  Sandbox itself. A template is in use while a conversation holds a
-  sandbox on it, and for a day after one last started on it; a template
-  nobody uses keeps none. A spare is keyed by its kind: a sum of the
-  agent template and its version, the SandboxTemplate it starts from as
-  the cluster holds it now, the image, Graft's own image, and the
-  ceiling. A conversation's start reads its kind, takes a ready spare of
-  exactly that kind in one change that names its version, so two starts
-  never take the same one, and makes a spare in its place; a template's
-  test starts its own. A spare holds no token, secret, or person until
-  it is taken: the session's secret, served tools, and instructions
-  reach it through its workspace after, as they reach a sandbox made
-  cold. A spare of a kind no start makes now (a new version, image, or
-  SandboxTemplate) is ended and made again. With
-  `GRAFT_SANDBOX_SPARE_SHARE`, a template's number grows to that share
-  of its own sandboxes in use, rounded up, so a spare the nodes cannot
+  ready for each shape of sandbox in use, marked as spares on the
+  Sandbox itself. A spare is keyed by its shape, what the pod is made
+  of: a sum of the SandboxTemplate it starts from as the cluster holds
+  it now, the image, Graft's own image, and the ceiling. Every agent
+  template whose conversations make one shape shares its spares; the
+  template's name and version are no part of it. A spare names no
+  agent: a conversation's start reads its shape, takes a ready spare of
+  exactly that shape in one change that names its version, so two
+  starts never take the same one, and puts on it its agent template,
+  request, stage, and a fresh shutdown time; then it makes a spare in
+  its place. A template's test starts its own. A spare holds no token,
+  secret, or person until it is taken: the session's secret, served
+  tools, and instructions reach it through its workspace after, as they
+  reach a sandbox made cold. A spare of a shape no start makes now (a
+  new image, ceiling, or SandboxTemplate) is ended and made again. A
+  shape is in use while a conversation holds a sandbox of it, and for a
+  day after one last started on a template that makes it; a shape
+  nobody uses keeps none. When each template was last started on is
+  kept in the database (`spare_uses`, `store/uses.go`), written at each
+  start, so no restart, outage, or spare that the cluster ends at its
+  shutdown time forgets it; each pass also keeps there a later start a
+  conversation's Sandbox names. The use is kept by template, not by
+  shape, since a release changes Graft's image and with it every
+  shape's sum; each pass works each template's shape out again. With
+  `GRAFT_SANDBOX_SPARE_SHARE`, a shape's number grows to that share of
+  its own sandboxes in use, rounded up, so a spare the nodes cannot
   place makes the cluster add a node ahead of the starts that need it,
-  and the spares past the share end as use falls. What each template's
-  use is lives on the Sandboxes: a conversation's names its template
-  and when it started, and a spare keeps the last start, so whichever
-  Graft leads reads the same.
+  and the spares past the share end as use falls.
 
 Graft keeps its state in Postgres, so it runs as more than one copy
-(ORC-3002). Every copy answers the three ports. Only the copy that holds
-the lead, an advisory lock on one database connection, runs the
-background work: the shared host's line, the template tests, the records,
-the strays, the spares, the declarations, and the heartbeats
-(`Store.Lead`). A copy that stops, or loses its connection, lets the lead
-go, and another takes it within seconds. So a release rolls with a surge:
-the new copy is ready before the old one lets go.
+(ORC-3002). Nothing it keeps is on a local disk: `GRAFT_DATA_DIR` holds
+only the sessions of an engine in Graft's own process, on a laptop.
+Every copy answers the three ports. Only the copy that holds the lead,
+an advisory lock on one database connection, runs the background work:
+the shared host's line and so every conversation's runner, the template
+tests, the records, the strays, the spares, the declarations, and the
+heartbeats (`Store.Lead`). A sandbox's calls reach the gate on any copy,
+so the gate never reads a conversation from the leader's memory: the
+leader keeps what the gate lends each conversation, its person, its
+template as its session holds it, and its job, in `hosted_conversations`
+while its session runs, and the web addresses it holds in
+`hosted_addresses` (`desk/gateview.go`). A copy that stops, or loses its
+connection, lets the lead go, and another takes it within seconds and
+picks up each conversation the first left going (GRF-1005); the gate
+answers all the while. A copy is ready (`/readyz` on each port) once
+every port is bound and while its database answers; a stopping copy
+says it is not ready, answers for `GRAFT_DRAIN`, then closes its ports.
+So a release rolls with a surge: the new copy is ready before the old
+one lets go.
 
 ## Containers, one image
 

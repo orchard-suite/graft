@@ -359,6 +359,21 @@ ALTER TABLE consents ADD COLUMN provider TEXT NOT NULL DEFAULT '';`,
   agent TEXT PRIMARY KEY,
   last TIMESTAMPTZ NOT NULL
 );`,
+	// What the gate lends each conversation open on the shared host, and
+	// the web addresses it holds, so every copy answers its gate.
+	`CREATE TABLE hosted_conversations (
+  id TEXT PRIMARY KEY,
+  session TEXT NOT NULL,
+  person TEXT NOT NULL,
+  template JSONB,
+  job JSONB
+);
+CREATE TABLE hosted_addresses (
+  conversation TEXT NOT NULL,
+  address TEXT NOT NULL,
+  n BIGSERIAL,
+  PRIMARY KEY (conversation, address)
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

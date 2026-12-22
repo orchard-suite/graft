@@ -33,7 +33,7 @@ func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t 
 	forge := &signin.Fake{}
 	fx.d.forgeSignIn, fx.d.sealer = forge, sealer
 	mine := writerWith(t, "forge", "use", "- { id: forge, authority: forge, description: Git as you., serve: {}, levels: [{ name: use, changes: true }] }")
-	fx.d.hosted["c-mine"] = &hosted{id: "c-mine", person: "ana@example.com", template: mine, box: &Box{}}
+	hold(fx, &hosted{id: "c-mine", person: "ana@example.com", template: mine, box: &Box{}})
 	push := func(repo string) (*Lent, error) {
 		return fx.d.Forge(ctx, hostedSession+"c-mine", repo, "POST", "/git-receive-pack", "")
 	}

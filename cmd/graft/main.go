@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/orchard-suite/graft/internal/toolshed"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +26,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -242,7 +244,7 @@ func serve(log *slog.Logger) error {
 			return err
 		}
 		boxes = &sandbox.AgentSandbox{Cluster: cluster, Prog: prog, Template: cfg.SandboxTemplate, Image: cfg.SandboxImage,
-			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Spares: cfg.SandboxSpares, SpareShare: cfg.SandboxSpareShare, Log: log}
+			Port: cfg.SandboxPort, StartWait: cfg.SandboxStartWait, Lives: cfg.SandboxLives, WorkDir: cfg.WorkDir, Spares: cfg.SandboxSpares, SpareShare: cfg.SandboxSpareShare, Uses: st, Log: log}
 	}
 	provider, sealer, err := gate(cfg)
 	if err != nil {
@@ -308,8 +310,33 @@ func serve(log *slog.Logger) error {
 	} else {
 		log.Info("events port off", "reason", "GRAFT_EVENTS_TOKEN_DIR unset")
 	}
+	// A copy is ready once every port is bound and while its database
+	// answers. A stopping copy says it is not ready first, and answers what
+	// was sent to it for GRAFT_DRAIN before it closes its ports, so a
+	// rolling release drops no call.
+	var ready atomic.Bool
+	site.WithReady(func(ctx context.Context) error {
+		if !ready.Load() {
+			return errors.New("starting or stopping")
+		}
+		return st.Ping(ctx)
+	})
+	listeners := make([]net.Listener, 0, len(servers))
+	for _, srv := range servers {
+		l, err := net.Listen("tcp", srv.Addr)
+		if err != nil {
+			for _, l := range listeners {
+				l.Close()
+			}
+			return fmt.Errorf("%s: %w", srv.Addr, err)
+		}
+		listeners = append(listeners, l)
+	}
 	go func() {
 		<-ctx.Done()
+		ready.Store(false)
+		log.Info("stopping: not ready; draining", "drain", cfg.Drain)
+		time.Sleep(cfg.Drain)
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		for _, srv := range servers {
@@ -317,15 +344,16 @@ func serve(log *slog.Logger) error {
 		}
 	}()
 	errs := make(chan error, len(servers))
-	for _, srv := range servers {
+	for i, srv := range servers {
 		go func() {
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := srv.Serve(listeners[i]); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errs <- fmt.Errorf("%s: %w", srv.Addr, err)
 				return
 			}
 			errs <- nil
 		}()
 	}
+	ready.Store(ctx.Err() == nil)
 	log.Info("listening", "session", cfg.Listen, "handle", cfg.HandleListen,
 		"events", cfg.EventsTokenDir != "", "eventsAddr", cfg.EventsListen, "version", version,
 		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "templates", len(prog.Agents), "templatesSetAside", len(prog.Broken), "toolsSetAside", len(prog.ShelfAside), "sandbox", cfg.Sandbox)

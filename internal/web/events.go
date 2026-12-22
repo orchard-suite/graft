@@ -27,5 +27,6 @@ func (s *Server) Events(protect func(http.Handler) http.Handler) http.Handler {
 		writeError(w, http.StatusNotFound, "no such API route")
 	})))
 	mux.HandleFunc("GET /healthz", healthz)
+	mux.HandleFunc("GET /readyz", s.readyz)
 	return s.logged(mux)
 }

@@ -35,13 +35,13 @@ type Desk interface {
 	Lend(ctx context.Context, session, tool, method, at, query string) (*desk.Lent, error)
 	// ServedTool and CallServed are a served tool as an MCP server the
 	// gate runs, for a product that is not one.
-	ServedTool(session, id string) (*program.TemplateTool, error)
+	ServedTool(ctx context.Context, session, id string) (*program.TemplateTool, error)
 	CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error)
 	// FetchPublic and Found are a tool that reads the public web, which
 	// fetches only an address the conversation holds from outside its
 	// agent (GRF-2015), and the addresses a model's web search found.
 	FetchPublic(ctx context.Context, session, id, address string, offset int) (desk.ServedAnswer, error)
-	Found(session string, urls []string)
+	Found(ctx context.Context, session string, urls []string)
 	// Forge lends a git call the forge: a run's fetch (GRF-2013), or a
 	// conversation's fetch and push (ORC-0077 point 7).
 	Forge(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)
@@ -76,6 +76,8 @@ type Desk interface {
 }
 
 type Server struct {
+	// ready says whether this copy may take traffic; nil, it may.
+	ready   Ready
 	store   *store.Store
 	desk    Desk
 	prog    *program.Program
@@ -147,6 +149,7 @@ func (s *Server) Session(protect func(http.Handler) http.Handler) http.Handler {
 		writeError(w, http.StatusNotFound, "no such API route")
 	})))
 	mux.HandleFunc("GET /healthz", healthz)
+	mux.HandleFunc("GET /readyz", s.readyz)
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("/", http.FileServerFS(files))
 	return s.logged(mux)
@@ -160,7 +163,7 @@ func (s *Server) logged(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &recorder{ResponseWriter: w, code: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if r.URL.Path != "/healthz" && (strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/v1/") || rec.code >= 400) {
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && (strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/v1/") || rec.code >= 400) {
 			s.log.InfoContext(r.Context(), "request", "method", r.Method, "route", r.Pattern, "status", rec.code, "ms", time.Since(start).Milliseconds())
 		}
 	})
