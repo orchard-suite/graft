@@ -269,7 +269,7 @@ instructions: |           # added after the shipped job's
 A wiring may also set `identity`, `image`, `sandbox`, `ceiling`,
 `lives` (no longer than the job's), `reach`, `release`, and `tests`
 (added to the job's). It may not set `runs`, `tools`, `risks`, `fits`,
-`settings`, `work`, `fence`, `judge`, or anything else the job owns. An
+`settings`, `work`, `fence`, `after`, `judge`, or anything else the job owns. An
 estate's own tool with the id of a shipped one is set aside: wire it
 instead. A template's catalog entry names the shipped job it stands on,
 as `vantage/triage@3`. Every five minutes Graft reads what Vantage ships
@@ -364,7 +364,11 @@ again (GRF-5016).
   of day 17:00] }`), `work: each` (run at every time picked), and
   `fence: own` on a personal job (its runs write only in its person's
   own space, and its agent's words reach only its person; the template
-  needs a tool that calls the hub as its person). Graft writes them on
+  needs a tool that calls the hub as its person), and `after: <job>` on a
+  personal job (the personal job of the same person it starts after: at
+  a time its person picked, the hub waits for their run of that job at
+  the time of the same name to end; Graft sets aside a job after one no
+  template here runs). Graft writes them on
   the template's catalog entry; the hub that holds the installs reads
   and enforces them (VAN-2024).
 - **A job** (`runs: workspace` or `runs: personal`, GRF-5010) is a
