@@ -1,5 +1,15 @@
 # Changelog
 
+## [22.0.0](https://github.com/orchard-suite/graft/compare/v21.9.1...v22.0.0) (2026-12-22)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** templates name tools from the shelf ([bb50727](https://github.com/orchard-suite/graft/commit/bb50727ba54341c725fc3c68bce368629580f623))
+
+### Features
+
+* **graft:** templates name tools from the shelf ([bb50727](https://github.com/orchard-suite/graft/commit/bb50727ba54341c725fc3c68bce368629580f623))
+
 ## [21.9.1](https://github.com/orchard-suite/graft/compare/v21.9.0...v21.9.1) (2026-12-22)
 
 ### Bug Fixes
