@@ -47,6 +47,25 @@ or life raised, no tool given more reach. A base's new version vets again
 every template on it only when it changes their reach; a new image or new
 words does not (GRF-5016).
 
+A suite member ships the jobs that work its own model (ORC-0060 point
+5): what each does, whom it runs for, the tools it holds, and its tests.
+The program file names the members it runs jobs from in `ships`, and
+Graft reads each at start from the member's hub. The estate's files wire
+what a member ships: a shelf file with `wires` says how a shipped tool is
+served (its authority, its address, each level's scopes), and a template
+file with `wires` says who answers for a shipped job, who its agent signs
+in as, its model where the job names none, its image, and a budget no
+larger than the job's, with instructions and tests of its own added. A
+wiring sets nothing the job owns. A shipped job or tool no file wires
+does not run; a member that cannot be read sets aside only what wires
+it. The program is read once, so Graft reads each member again every
+five minutes and restarts when what it ships changed.
+
+A judge, a job that grades other runs (`judge: true`), may run on a
+model of another maker that the program file names in `judges`, where
+the estate's model gateway serves one on Claude's wire (GRF-4001 point
+4). Every other template runs on Claude.
+
 A template says how its jobs run (`runs`): `workspace`, a job an install
 fires that works the workspace for no one person; `personal`, a job an
 install fires for each person it names, acting for that person; or

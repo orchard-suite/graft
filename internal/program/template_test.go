@@ -225,7 +225,7 @@ func TestATemplateWhoseToolLeftTheShelfIsSetAsideSayingWhich(t *testing.T) {
 	}
 	tools := mustShelf(t, shelf)
 	tools = slices.DeleteFunc(tools, func(s ShelfTool) bool { return s.ID == "tidy" })
-	ts, broken, err := LoadTemplates(dir, tools)
+	ts, broken, err := LoadTemplates(dir, tools, nil)
 	if err != nil || len(ts) != 0 || len(broken) != 1 || !strings.Contains(broken[0].Why, "tool tidy: the shelf holds no such tool") {
 		t.Fatalf("templates %v, set aside %+v, %v", ts, broken, err)
 	}
@@ -257,7 +257,7 @@ func TestTheProgramReadsItsTemplatesFromTheFolderItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeShelf(t, filepath.Join(dir, "shelf"), shelf)
-	p, err := Load(file)
+	p, err := Load(file, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestTheProgramReadsItsTemplatesFromTheFolderItNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "agents", "again.yml"), []byte(writer), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p, err = Load(file)
+	p, err = Load(file, nil)
 	if err != nil {
 		t.Fatalf("two of one name stop the program: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestATemplateFileThatDoesNotParseStopsOnlyItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeShelf(t, filepath.Join(dir, "shelf"), shelf)
-	p, err := Load(file)
+	p, err := Load(file, nil)
 	if err != nil {
 		t.Fatalf("one bad file stopped the program: %v", err)
 	}

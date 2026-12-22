@@ -113,6 +113,14 @@ type Template struct {
 	Base bool `yaml:"base"`
 	// Extends names the base the template builds on, in the same folder.
 	Extends string `yaml:"extends"`
+	// Wires names a job a suite member ships, as product/name, that this
+	// file wires for the estate: who answers for it, who its agent signs in
+	// as, its model, image, and budget (ORC-0060 point 5). What the job does
+	// is the member's.
+	Wires string `yaml:"wires"`
+	// Judge says the job grades other runs, so it may run on a model of
+	// another maker that the program names in judges (GRF-4001 point 4).
+	Judge bool `yaml:"judge"`
 	// Version is raised by each change to the file.
 	Version int `yaml:"version"`
 	// Owner is who answers for it, by sign-in address.
@@ -182,7 +190,8 @@ type Template struct {
 
 	// File is where the template was read from.
 	File string `yaml:"-"`
-	// Stack are the bases it was built on, as name@version, lowest first.
+	// Stack are the bases it was built on, as name@version, lowest first;
+	// a wired job's is the shipped job, as product/name@version.
 	Stack []string `yaml:"-"`
 }
 
@@ -541,7 +550,9 @@ func (t *Template) check() error {
 		return fmt.Errorf("model: the model its runs use")
 	case t.Model == Strongest && !t.Job():
 		return fmt.Errorf("model: only a job names %s, which its install answers; a conversation runs on a model it names by its id", Strongest)
-	case t.Model != Strongest && ClaudeModel(t.Model) != nil:
+	case t.Judge && !t.Job():
+		return fmt.Errorf("judge: only a job grades other runs")
+	case t.Model != Strongest && !t.Judge && ClaudeModel(t.Model) != nil:
 		return fmt.Errorf("model: %w", ClaudeModel(t.Model))
 	case strings.TrimSpace(t.Instructions) == "":
 		return fmt.Errorf("instructions: what its agent is told")
@@ -829,8 +840,9 @@ func (t *Template) checkJobFields() error {
 // base, every template on it, and a template that loosens its base are
 // set aside with why, so one bad file stops only itself and what stands
 // on it; only a folder that cannot be read is an error. A base is never
-// among the templates it returns.
-func LoadTemplates(dir string, shelf []ShelfTool) ([]*Template, []Broken, error) {
+// among the templates it returns. A file that wires a job a member in
+// ships ships lies on that job.
+func LoadTemplates(dir string, shelf []ShelfTool, ships Ships) ([]*Template, []Broken, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("templates: %w", err)
@@ -863,8 +875,8 @@ func LoadTemplates(dir string, shelf []ShelfTool) ([]*Template, []Broken, error)
 		t.File = path
 		out = append(out, t)
 	}
-	run, set := resolve(out, shelf)
-	return run, append(broken, set...), nil
+	run, aside := resolve(out, shelf, ships)
+	return run, append(broken, aside...), nil
 }
 
 // nameIn is the name a template file gives itself, where its top level

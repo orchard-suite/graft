@@ -21,7 +21,11 @@ import (
 
 // ShelfTool is one tool on the shelf.
 type ShelfTool struct {
-	ID          string `yaml:"id"`
+	ID string `yaml:"id"`
+	// Wires names a tool a suite member ships, as product/id, that this
+	// file wires for the estate: how its calls get their authority and are
+	// served, and each level's scopes. Its levels are the member's.
+	Wires       string `yaml:"wires"`
 	Description string `yaml:"description"`
 	// Authority is how its calls get their authority, as a template tool's.
 	Authority string `yaml:"authority"`
@@ -188,16 +192,22 @@ func idIn(raw []byte, file string) string {
 // ParseShelfTool reads and checks one shelf tool. A key it does not know
 // is an error.
 func ParseShelfTool(raw []byte) (*ShelfTool, error) {
-	var s ShelfTool
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&s); err != nil {
+	s, err := decodeShelfTool(raw)
+	if err != nil {
 		return nil, err
+	}
+	if s.Wires != "" {
+		// A wiring is checked whole, once it lies on what it wires, and
+		// names its tool as the member does.
+		if _, id, ok := strings.Cut(s.Wires, "/"); ok && s.ID == "" {
+			s.ID = id
+		}
+		return s, nil
 	}
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	return &s, nil
+	return s, nil
 }
 
 // ShelfTool is the shelf's tool named id, or nil.
@@ -317,4 +327,16 @@ func levelNames(s *ShelfTool) string {
 		names = append(names, l.Name)
 	}
 	return strings.Join(names, ", ")
+}
+
+// decodeShelfTool reads one shelf tool, unchecked. A key it does not know
+// is an error.
+func decodeShelfTool(raw []byte) (*ShelfTool, error) {
+	var s ShelfTool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }

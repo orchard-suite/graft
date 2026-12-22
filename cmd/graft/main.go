@@ -189,6 +189,16 @@ func serve(log *slog.Logger) error {
 	doors := templateDoors(ctx, cfg)
 	// A shelf tool or a template set aside stops only itself: the rest
 	// run, and a template's catalog entry says why (GRF-6009).
+	for product, ship := range prog.Shipped {
+		if ship.Got == nil {
+			log.Error("shipped jobs unread", "product", product, "why", ship.Why)
+		} else {
+			log.Info("shipped jobs read", "product", product, "release", ship.Got.Release, "templates", len(ship.Got.Templates), "tools", len(ship.Got.Shelf))
+		}
+	}
+	if len(prog.Ships) > 0 {
+		go watchShipped(ctx, log, vt, prog.Shipped.Hashes(), stop)
+	}
 	for _, b := range prog.ShelfAside {
 		log.Error("shelf tool set aside", "tool", b.Name, "file", b.File, "why", b.Why)
 	}
@@ -496,4 +506,33 @@ func packs(cfg config.Config) desk.Packs {
 		return nil
 	}
 	return toolshed.New(cfg.ToolshedURL, cfg.ToolshedToken)
+}
+
+// watchShipped reads what Vantage ships every five minutes, and stops
+// Graft when it changed since the load, so its next start loads the new
+// jobs: the program is read once, at start. A read that fails changes
+// nothing; a member that could not be read at start and now can is a
+// change.
+func watchShipped(ctx context.Context, log *slog.Logger, vt *vantage.Client, loaded map[string]string, stop func()) {
+	tick := time.NewTicker(5 * time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		read, cancel := context.WithTimeout(ctx, 30*time.Second)
+		got, err := vt.Shipped(read)
+		cancel()
+		if err != nil {
+			log.Warn("shipped jobs unread", "product", "vantage", "err", err)
+			continue
+		}
+		if was, ok := loaded["vantage"]; ok && got.Hash() != was {
+			log.Info("shipped jobs changed; restarting to load them", "product", "vantage", "release", got.Release)
+			stop()
+			return
+		}
+	}
 }

@@ -73,7 +73,7 @@ func folder(t *testing.T, files map[string]string) string {
 }
 
 func TestATemplateStacksItsChainOfBasesLowestFirst(t *testing.T) {
-	ts, broken, err := LoadTemplates(folder(t, map[string]string{"globex": estateBase, "engineering": domainBase, "shop-builder": builder}), mustShelf(t, catalogShelf))
+	ts, broken, err := LoadTemplates(folder(t, map[string]string{"globex": estateBase, "engineering": domainBase, "shop-builder": builder}), mustShelf(t, catalogShelf), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestATemplateNeverLoosensItsBase(t *testing.T) {
 		"a repository past its base": {"budget: { run: 6 }", "budget: { run: 6 }\nrepositories: [acme/billing]", "repositories acme/billing"},
 	} {
 		dir := folder(t, map[string]string{"globex": estateBase, "engineering": domainBase, "shop-builder": strings.Replace(builder, change[0], change[1], 1)})
-		ts, broken, err := LoadTemplates(dir, mustShelf(t, catalogShelf))
+		ts, broken, err := LoadTemplates(dir, mustShelf(t, catalogShelf), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +128,7 @@ func TestABrokenChainSetsAsideWhatStandsOnIt(t *testing.T) {
 		"a base that says how it runs": {"globex": estateBase + "runs: personal\n", "engineering": domainBase, "shop-builder": builder},
 		"a chain back to itself":       {"globex": strings.Replace(estateBase, "base: true\n", "base: true\nextends: engineering\n", 1), "engineering": domainBase, "shop-builder": builder},
 	} {
-		ts, broken, err := LoadTemplates(folder(t, files), mustShelf(t, catalogShelf))
+		ts, broken, err := LoadTemplates(folder(t, files), mustShelf(t, catalogShelf), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +143,7 @@ func TestABrokenChainSetsAsideWhatStandsOnIt(t *testing.T) {
 
 func TestABasesNewReachVetsEveryTemplateOnItAgainAndItsNewImageDoesNot(t *testing.T) {
 	load := func(domain string) *Template {
-		ts, broken, err := LoadTemplates(folder(t, map[string]string{"globex": estateBase, "engineering": domain, "shop-builder": builder}), mustShelf(t, catalogShelf))
+		ts, broken, err := LoadTemplates(folder(t, map[string]string{"globex": estateBase, "engineering": domain, "shop-builder": builder}), mustShelf(t, catalogShelf), nil)
 		if err != nil || len(ts) != 1 {
 			t.Fatalf("templates %v, set aside %+v, %v", ts, broken, err)
 		}
@@ -188,7 +188,7 @@ risks: { private: true, acts: true }
 tests:
 - { task: Say hello., expect: [hello] }
 `
-	ts, broken, err := LoadTemplates(folder(t, map[string]string{"journal": job}), nil)
+	ts, broken, err := LoadTemplates(folder(t, map[string]string{"journal": job}), nil, nil)
 	if err != nil || len(broken) > 0 || len(ts) != 1 || ts[0].Image != "" {
 		t.Fatalf("a template with no image did not load: %v %v %v", ts, broken, err)
 	}
