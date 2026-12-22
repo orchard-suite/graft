@@ -174,15 +174,29 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   Graft waits for its workers, so every other session shuts its sandbox
   first.
 - **Spares** (GRF-1008, `sandbox/spares.go`). With
-  `GRAFT_SANDBOX_SPARES`, the leader keeps that many sandboxes of the
-  estate's own template and image standing ready, marked as spares on
-  the Sandbox itself. A start takes a ready one in one change that names
-  its version, so two starts never take the same one, and makes a spare
-  in its place. A spare holds no token and no secret until it is taken,
-  and one made with an older image is ended and made again.
-  With `GRAFT_SANDBOX_SPARE_SHARE`, the number grows to that share of
-  the sandboxes sessions hold, so a spare the nodes cannot place makes
-  the cluster add a node ahead of the starts that need it.
+  `GRAFT_SANDBOX_SPARES`, the leader keeps that many sandboxes standing
+  ready for each agent template in use, and for the estate's own
+  sandbox of a conversation on no template, marked as spares on the
+  Sandbox itself. A template is in use while a conversation holds a
+  sandbox on it, and for a day after one last started on it; a template
+  nobody uses keeps none. A spare is keyed by its kind: a sum of the
+  agent template and its version, the SandboxTemplate it starts from as
+  the cluster holds it now, the image, Graft's own image, and the
+  ceiling. A conversation's start reads its kind, takes a ready spare of
+  exactly that kind in one change that names its version, so two starts
+  never take the same one, and makes a spare in its place; a template's
+  test starts its own. A spare holds no token, secret, or person until
+  it is taken: the session's secret, served tools, and instructions
+  reach it through its workspace after, as they reach a sandbox made
+  cold. A spare of a kind no start makes now (a new version, image, or
+  SandboxTemplate) is ended and made again. With
+  `GRAFT_SANDBOX_SPARE_SHARE`, a template's number grows to that share
+  of its own sandboxes in use, rounded up, so a spare the nodes cannot
+  place makes the cluster add a node ahead of the starts that need it,
+  and the spares past the share end as use falls. What each template's
+  use is lives on the Sandboxes: a conversation's names its template
+  and when it started, and a spare keeps the last start, so whichever
+  Graft leads reads the same.
 
 Graft keeps its state in Postgres, so it runs as more than one copy
 (ORC-3002). Every copy answers the three ports. Only the copy that holds
@@ -450,7 +464,7 @@ gone.
   sandbox. Graft reads the kill from the pod (`desk/ceiling.go`), counts
   it in `graft.sandbox.ceiling_kills`, ends the turn with why the person
   can read, and tells the next sandbox's agent in its instructions, once.
-  A spare is made at the program's ceiling, and only a conversation on
+  A spare is made at its template's ceiling, and only a conversation on
   that ceiling takes one.
 - **Files kept.** A sandbox is throwaway (ORC-0077 point 9, GRF-1009).
   The runner keeps its sessions, and Claude Code its own

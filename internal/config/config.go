@@ -119,13 +119,14 @@ type Config struct {
 	SandboxTemplate string
 	SandboxImage    string
 	SandboxLives    time.Duration
-	// SandboxSpares is how many sandboxes of the estate's own template and
-	// image wait ready for a start to take (GRF-1008); zero keeps none.
+	// SandboxSpares is how many sandboxes of each agent template in use,
+	// and of the estate's own, wait ready for a conversation on it to take
+	// (GRF-1008); zero keeps none.
 	SandboxSpares int
-	// SandboxSpareShare is the share, in percent, of the sandboxes sessions
-	// hold that also wait ready as spares, above SandboxSpares: the spares
-	// grow with use, so the cluster adds a node before a start needs it
-	// (GRF-1008). Zero keeps SandboxSpares alone.
+	// SandboxSpareShare is the share, in percent, of a template's own
+	// sandboxes in use that also wait ready as spares, above SandboxSpares:
+	// the spares grow with use, so the cluster adds a node before a start
+	// needs it (GRF-1008). Zero keeps SandboxSpares alone.
 	SandboxSpareShare int
 
 	// The forge credential: a GitHub App, or one token in a file.

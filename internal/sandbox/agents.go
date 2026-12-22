@@ -53,11 +53,12 @@ type AgentSandbox struct {
 	StartWait, Lives time.Duration
 	// WorkDir is the work directory inside the sandbox.
 	WorkDir string
-	// Spares is how many sandboxes of the estate's own template and image
-	// wait ready for a start to take (GRF-1008); zero keeps none.
+	// Spares is how many sandboxes of each agent template in use, and of
+	// the estate's own, wait ready for a conversation on it to take
+	// (GRF-1008); zero keeps none.
 	Spares int
-	// SpareShare is the percent of the sandboxes sessions hold that also
-	// wait ready, when that is more than Spares (GRF-1008).
+	// SpareShare is the percent of a template's own sandboxes in use that
+	// also wait ready, when that is more than Spares (GRF-1008).
 	SpareShare int
 	Log        *slog.Logger
 	// keeping lets one pass keep the spares at a time.
@@ -157,7 +158,8 @@ func (a *AgentSandbox) build(tpl map[string]any, id, template, image string, f d
 		"apiVersion": "agents.x-k8s.io/v1beta1",
 		"kind":       "Sandbox",
 		"metadata": map[string]any{"name": id, "namespace": a.Namespace, "labels": labels,
-			"annotations": map[string]any{"graft/request": f.Request, "graft/stage": f.Stage, "graft/template": template}},
+			"annotations": map[string]any{"graft/request": f.Request, "graft/stage": f.Stage, "graft/template": template,
+				agentMark: f.Template, startedMark: a.clock()().UTC().Format(time.RFC3339)}},
 		"spec": out,
 	}, nil
 }
@@ -308,34 +310,30 @@ func (a *AgentSandbox) box(ctx context.Context, id, ip, token string) (*desk.Box
 		}}, nil
 }
 
-// Open makes the session's Sandbox and waits until it is ready. No call
-// leaves the cluster.
+// Open makes the session's Sandbox and waits until it is ready, or takes
+// a spare of the same kind that waits ready (GRF-1008). No call leaves the
+// cluster.
 func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
-	if a.spareFor(f) {
-		if box := a.takeSpare(ctx, f); box != nil {
-			return box, nil
-		}
-	}
-	template, image, lives, err := a.from(f)
+	k, err := a.kindOf(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	var tpl map[string]any
-	path := "/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/" + a.Namespace + "/sandboxtemplates/" + template
-	if code, err := a.call(ctx, http.MethodGet, path, nil, &tpl); err != nil {
-		return nil, lacks(code, fmt.Errorf("sandbox template %s in %s: %w", template, a.Namespace, err))
+	if a.spareFor(f) {
+		if box := a.takeSpare(ctx, f, k); box != nil {
+			return box, nil
+		}
 	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
 	id, token := "graft-"+hex.EncodeToString(b[:8]), hex.EncodeToString(b)
-	sandbox, err := a.build(tpl, id, template, image, f, a.clock()().Add(lives))
+	sandbox, err := a.build(k.tpl, id, k.template, k.image, f, a.clock()().Add(k.lives))
 	if err != nil {
 		return nil, err
 	}
 	if code, err := a.call(ctx, http.MethodPost, a.sandboxes(), sandbox, nil); err != nil {
-		return nil, lacks(code, fmt.Errorf("sandbox %s from %s: %w", id, template, err))
+		return nil, lacks(code, fmt.Errorf("sandbox %s from %s: %w", id, k.template, err))
 	}
 	gone := func() {
 		if err := a.remove(context.WithoutCancel(ctx), id); err != nil {
@@ -352,7 +350,7 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 		gone()
 		return nil, fmt.Errorf("sandbox %s: its workspace did not take Graft's claim: %w", id, err)
 	}
-	a.Log.Info("sandbox ready", "sandbox", id, "stage", f.Stage, "template", template)
+	a.Log.Info("sandbox ready", "sandbox", id, "stage", f.Stage, "template", k.template, "agent", k.agent)
 	return box, nil
 }
 
