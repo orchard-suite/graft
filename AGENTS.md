@@ -82,8 +82,9 @@ never restate it.
   its levels (ORC-1023). A template names tools from the shelf by name
   and level (`tools: { mail: draft }`) and writes none out; one that does
   is refused with where its tools go. A person's pack names them the same
-  way. A shelf tool that does not load stops Graft; a template that names
-  a tool or a level the shelf lacks is set aside.
+  way. A shelf tool that does not load is set aside and stops only
+  itself (GRF-6009); a template that names a tool or a level the shelf
+  lacks is set aside, and a pack holds it no more.
 - A conversation reaches its template's tools only served on the gate
   (GRF-2012): every shelf tool but a machine tool and a `hub_only` one
   names `serve`, the

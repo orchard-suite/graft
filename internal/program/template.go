@@ -915,7 +915,7 @@ func (t *Template) equip(shelf []ShelfTool) error {
 	for _, p := range t.Picks {
 		s := onShelf(shelf, p.Tool)
 		if s == nil {
-			return fmt.Errorf("tool %s: the shelf holds no such tool", p.Tool)
+			return fmt.Errorf("tool %s: the shelf holds no such tool, or Graft set its file aside", p.Tool)
 		}
 		tool, ok := s.At(p.Level)
 		if !ok {
