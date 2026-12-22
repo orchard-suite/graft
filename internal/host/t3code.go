@@ -248,10 +248,7 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 	if err != nil {
 		return err
 	}
-	title := strings.TrimSpace(st.Name)
-	if title == "" {
-		title = "A conversation"
-	}
+	title := t3Title(st.Name)
 	id, err := newID()
 	if err != nil {
 		return err
@@ -260,6 +257,20 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 		"commandId": id, "threadId": st.ID, "projectId": project, "title": title, "modelSelection": model, "creationSource": "server",
 		"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": map[string]string{"type": "root"},
 	}, nil)
+}
+
+// t3Mark leads the title of every thread the runner starts, so its person
+// tells a conversation the hub started from one they started themselves.
+const t3Mark = "🤖 "
+
+// t3Title is the title a new thread takes: the hub's name for the
+// conversation, marked once as the runner's.
+func t3Title(name string) string {
+	title := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), strings.TrimSpace(t3Mark)))
+	if title == "" {
+		title = "A conversation"
+	}
+	return t3Mark + title
 }
 
 func (a *T3Code) forget(s *t3Session) {
