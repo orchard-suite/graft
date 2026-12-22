@@ -164,7 +164,9 @@ is written marked to vet again (GRF-5016); a version that changes only
 its words is not, and its tests gate it. So a hub that holds the
 blueprint shows it only to its vetting audience until a person releases
 it (ORY-2005). Graft lends a template to a person only while the hub
-shows them its entry.
+shows them its entry, or, while a new version waits, the version the hub
+says was released to them before it: Graft keeps a copy of each version
+it declares, and runs that one (ORY-2005 point 5).
 
 ## Conversations on the shared host
 

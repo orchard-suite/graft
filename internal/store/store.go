@@ -338,6 +338,17 @@ CREATE INDEX sandbox_records_request ON sandbox_records (request);`,
 ALTER TABLE person_grants DROP CONSTRAINT person_grants_pkey;
 ALTER TABLE person_grants ADD PRIMARY KEY (person, provider);
 ALTER TABLE consents ADD COLUMN provider TEXT NOT NULL DEFAULT '';`,
+	// Each version of a template as Graft declared it, by its version and
+	// the mark of what it reaches, so a version the catalog still serves
+	// runs while a new one waits to be vetted (ORY-2005 point 5).
+	`CREATE TABLE template_versions (
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  mark TEXT NOT NULL,
+  doc JSONB NOT NULL,
+  declared_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (name, version, mark)
+);`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

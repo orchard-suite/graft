@@ -40,7 +40,7 @@ type Hub interface {
 	PutRun(ctx context.Context, r hub.Run) error
 	// ModelPrice is a model's price from its catalog entry (GRF-6007).
 	ModelPrice(ctx context.Context, model string) (hub.ModelPrice, error)
-	Sees(ctx context.Context, address, entity string) (bool, error)
+	Sees(ctx context.Context, address, entity string) (hub.Seen, error)
 	RunURL(run string) string
 	// AskSandbox asks the run that is a sandbox's record (GRF-1007), which
 	// Graft then reports into.

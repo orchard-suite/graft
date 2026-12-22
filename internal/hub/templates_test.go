@@ -105,12 +105,28 @@ func TestSeesAsksWhetherThePersonSeesTheEntity(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false}`}
 	sees, err := h.Sees(context.Background(), "lead@example.com", "agent_template:brief-writer")
-	if err != nil || sees {
+	if err != nil || sees.LetsIn || sees.Released != nil {
 		t.Fatalf("%v %v", sees, err)
 	}
 	body := fk.bodies["POST /v1/access/lets-in"]
 	if body["entity"] != "agent_template:brief-writer" || body["address"] != "lead@example.com" || body["grants"] != nil {
 		t.Fatalf("asked %v", body)
+	}
+}
+
+// A version that waits again keeps the one a person released before it
+// serving (ORY-2005 point 5): Graft names that copy by its version and the
+// mark of what it reached, as the catalog entry said them.
+func TestSeesNamesTheVersionReleasedBefore(t *testing.T) {
+	h, fk, _ := setup(t, nil)
+	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false,"released":{"values":{"version":3,"reach":"mail","tools":"mail at draft: as-person"}}}`}
+	sees, err := h.Sees(context.Background(), "lead@example.com", "agent_template:brief-writer")
+	if err != nil || sees.LetsIn || sees.Released == nil || !sees.Released.Known || sees.Released.Version != 3 || sees.Released.Mark != markOf("mail", "mail at draft: as-person") {
+		t.Fatalf("%+v %v", sees.Released, err)
+	}
+	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false,"released":{"values":null}}`}
+	if sees, err = h.Sees(context.Background(), "lead@example.com", "agent_template:brief-writer"); err != nil || sees.Released == nil || sees.Released.Known {
+		t.Fatalf("%+v %v", sees.Released, err)
 	}
 }
 

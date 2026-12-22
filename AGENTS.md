@@ -179,7 +179,10 @@ never restate it.
 - Each template is a catalog entry. A new template or version is written
   `vet: true`, and a template is offered only to a person the hub shows
   its entry to; Graft keeps no list of its own of what is vetted
-  (ORY-2005).
+  (ORY-2005). Graft keeps each version it declares (`template_versions`,
+  by version and the mark of what it reaches), so while a new version
+  waits, a conversation runs the version the catalog says was released to
+  its person before it (point 5, `desk/kept_versions.go`).
 - The gate holds every session to its budget, never the engine: once a
   session's priced spend reaches the budget the hub gave it, or its
   tokens of models with no price the program's ceiling, the gate refuses
