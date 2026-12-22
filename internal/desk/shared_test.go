@@ -324,7 +324,12 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 	}()
 	go fx.d.HostShared(ctx)
 
+	// A run fired while its version waits for its tests waits for them, rather than fail.
+	tmpl.Version, fx.d.testsWait = 3, time.Millisecond
 	line.down <- `{"id":"j1","do":"start","conversation":"conv-j","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if err := fx.st.PutTemplateTest(ctx, store.TemplateTest{Name: "brief-writer", Version: 3, Passed: true}); err != nil {
+		t.Fatal(err)
+	}
 	if r := line.heard(t, re("j1")); r["ok"] != true {
 		t.Fatalf("the job's start was not taken: %v", r)
 	}

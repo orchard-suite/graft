@@ -647,6 +647,9 @@ file, which must hold every word the task expects. A version whose tests
 could not start keeps why, and the piece it lacked, in its
 `template_tests` row as no result (`keepUnstarted`), which its `tested`
 field says until a try runs. An admin asks for another try on the page.
+A job's run fired while its version's tests have not run yet waits for
+them, up to 30 minutes, then is judged as any open is (`awaitTests`), so a
+new version never fails the runs fired while Graft tests it.
 
 ## The suite
 
