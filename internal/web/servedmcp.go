@@ -31,7 +31,7 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
 		return
 	}
-	tool, err := s.desk.ServedTool(session, id)
+	tool, err := s.desk.ServedTool(r.Context(), session, id)
 	if !s.lent(w, r, err) {
 		return
 	}

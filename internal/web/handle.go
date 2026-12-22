@@ -37,6 +37,7 @@ func (s *Server) Handle() http.Handler {
 	// A conversation's landing proof, signed with a key no sandbox holds.
 	mux.HandleFunc("POST /sign", s.signDoor)
 	mux.HandleFunc("GET /healthz", healthz)
+	mux.HandleFunc("GET /readyz", s.readyz)
 	return s.logged(mux)
 }
 

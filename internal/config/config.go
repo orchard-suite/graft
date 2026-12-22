@@ -108,6 +108,9 @@ type Config struct {
 	// session of the leading Graft holding it and no waiting run keeping
 	// it, before Graft ends it (GRF-1004).
 	SandboxIdle time.Duration
+	// Drain is how long a stopping copy answers what was sent to it after
+	// it says it is not ready, before it closes its ports.
+	Drain time.Duration
 	// PrivateRanges are the estate's own ranges in public address space,
 	// such as a cluster's pods: the gate's public web fetch never reaches
 	// them, beside every range kept private (GRF-2015).
@@ -302,6 +305,9 @@ func FromEnv() (Config, error) {
 		return c, err
 	}
 	if c.SandboxSpareShare, err = intEnv("GRAFT_SANDBOX_SPARE_SHARE", 0); err != nil {
+		return c, err
+	}
+	if c.Drain, err = durationEnv("GRAFT_DRAIN", 5*time.Second); err != nil {
 		return c, err
 	}
 	if c.SandboxLives, err = durationEnv("GRAFT_SANDBOX_LIVES", 24*time.Hour); err != nil {

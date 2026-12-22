@@ -48,7 +48,7 @@ func (d *Desk) Sign(ctx context.Context, session string, data []byte, flags uint
 	if !ok {
 		return nil, ErrNoHandle
 	}
-	t, person, err := d.hostedChange(conversation)
+	t, person, err := d.hostedChange(ctx, conversation)
 	if err != nil {
 		return nil, err
 	}

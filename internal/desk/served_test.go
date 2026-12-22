@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -41,7 +42,7 @@ func servedFixture(t *testing.T) (*fixture, *product) {
 // hostOn holds a conversation for lead@example.com on the brief writer,
 // as the shared host does once its start was taken, and answers its session.
 func hostOn(fx *fixture, id string, job *store.Job) string {
-	fx.d.hosted[id] = &hosted{id: id, person: "lead@example.com", template: fx.d.prog.Agents[0], job: job, box: &Box{}}
+	hold(fx, &hosted{id: id, person: "lead@example.com", template: fx.d.prog.Agents[0], job: job, box: &Box{}})
 	return hostedSession + id
 }
 
@@ -83,6 +84,7 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	}
 	// A JSON-RPC body to a product that is an MCP server carries the MCP headers its gateway checks.
 	fx.d.prog.Agents[0].Tool("files").Changes = true
+	session = hostOn(fx, "c2", nil)
 	rpc, err := fx.d.CallServed(ctx, session, "files", map[string]any{"method": "POST", "path": "/v1.0/me/drive/mcp",
 		"body": map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "search_emails", "arguments": map[string]any{}}}})
 	if err != nil || rpc.Error {
@@ -322,6 +324,8 @@ func TestAToolsOwnAuthorityIsTrustedForItsCallsAlone(t *testing.T) {
 		t.Fatalf("a product no trusted authority signs answered: %+v %v", got, err)
 	}
 	fx.d.prog.Agents[0].Tool("files").CA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
+	// A session holds its template as it opened: the next one holds the CA.
+	session = hostOn(fx, "c2", nil)
 	if got, err := fx.d.CallServed(ctx, session, "files", call); err != nil || got.Error {
 		t.Fatalf("a product its tool's authority signs: %+v %v", got, err)
 	}
@@ -329,4 +333,21 @@ func TestAToolsOwnAuthorityIsTrustedForItsCallsAlone(t *testing.T) {
 	if err != nil || lent.Transport == nil {
 		t.Fatalf("lent %+v %v", lent, err)
 	}
+}
+
+// hold holds h on the shared host as a start that was taken does: here,
+// and in the store under a session of its own, where every copy's gate
+// reads what it lends.
+func hold(fx *fixture, h *hosted) {
+	ctx := context.Background()
+	session := HashSecret("secret-of-" + h.id)
+	if err := fx.d.store.OpenSession(ctx, session, hostedSession+h.id, time.Now().Add(time.Hour)); err != nil {
+		panic(err)
+	}
+	if err := fx.d.keepGateView(ctx, h, session); err != nil {
+		panic(err)
+	}
+	fx.d.mu.Lock()
+	fx.d.hosted[h.id] = h
+	fx.d.mu.Unlock()
 }

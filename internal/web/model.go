@@ -151,7 +151,7 @@ func (s *Server) modelDoor() http.Handler {
 				if path == "/v1/messages" {
 					var found func([]string)
 					if session != "" {
-						found = func(urls []string) { s.desk.Found(session, urls) }
+						found = func(urls []string) { s.desk.Found(r.Context(), session, urls) }
 					}
 					meterAnswer(resp, func(model string, t store.Tokens, known bool) { s.counted(r.Context(), session, model, t, known) }, found)
 				}

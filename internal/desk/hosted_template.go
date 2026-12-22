@@ -120,18 +120,11 @@ func templateInstructions(t *program.Template) string {
 // lendHosted lends a shared conversation's call its template's tool, for
 // the person it runs for, as a run on an item is lent it.
 func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, query string) (*Lent, error) {
-	d.mu.Lock()
-	h := d.hosted[conversation]
-	var t *program.Template
-	var job *store.Job
-	person := ""
-	if h != nil && h.box != nil && !h.over {
-		t, person, job = h.template, h.person, h.job
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil {
+		return nil, err
 	}
-	d.mu.Unlock()
-	if person == "" {
-		return nil, ErrNoHandle
-	}
+	t, person, job := v.template, v.person, v.job
 	var tool *program.TemplateTool
 	if t != nil {
 		tool = t.Tool(id)

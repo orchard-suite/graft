@@ -21,14 +21,13 @@ build:
 runner:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o graft-runner ./cmd/graft-runner
 
-# Local run against ./repos and ./work with the local engine socket,
+# Local run against ./work with the engine in Graft's own process,
 # signed in as the fixed local user. It needs a program file in
 # GRAFT_PROGRAM_FILE, a database in GRAFT_DATABASE_URL, and the hub's and
 # the forge's settings (docs/runbook.md).
 # Start `make run-workspace` beside it.
 run: build
-	GRAFT_AUTH_MODE=none GRAFT_DATA_DIR=$(CURDIR)/data GRAFT_WORK_DIR=$(CURDIR)/work \
-	GRAFT_REPO_DIR=$(CURDIR)/repos ./graft
+	GRAFT_AUTH_MODE=none GRAFT_DATA_DIR=$(CURDIR)/data GRAFT_WORK_DIR=$(CURDIR)/work ./graft
 
 run-workspace: build
 	GRAFT_WORK_DIR=$(CURDIR)/work ./graft workspace

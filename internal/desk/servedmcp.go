@@ -22,18 +22,16 @@ import (
 const ServedCall = "call"
 
 // ServedTool is a served tool of the template the session runs on.
-func (d *Desk) ServedTool(session, id string) (*program.TemplateTool, error) {
+func (d *Desk) ServedTool(ctx context.Context, session, id string) (*program.TemplateTool, error) {
 	conversation, ok := strings.CutPrefix(session, hostedSession)
 	if !ok {
 		return nil, ErrNoHandle
 	}
-	d.mu.Lock()
-	h := d.hosted[conversation]
-	var t *program.Template
-	if h != nil && h.box != nil && !h.over {
-		t = h.template
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil {
+		return nil, err
 	}
-	d.mu.Unlock()
+	t := v.template
 	if t == nil {
 		return nil, ErrNoHandle
 	}
@@ -96,7 +94,7 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	method := strings.ToUpper(fmt.Sprint(valueOr(args["method"], http.MethodGet)))
 	at, _ := args["path"].(string)
 	if !strings.HasPrefix(at, "/") {
-		return ServedAnswer{Text: "path is the path under the product, from /, such as " + firstPath(d, session, id), Error: true}, nil
+		return ServedAnswer{Text: "path is the path under the product, from /, such as " + firstPath(ctx, d, session, id), Error: true}, nil
 	}
 	query, why := queryOf(args["query"])
 	if why != "" {
@@ -179,8 +177,8 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 }
 
 // firstPath is a path the tool reads under, for a call that named none.
-func firstPath(d *Desk, session, id string) string {
-	if tool, err := d.ServedTool(session, id); err == nil && len(tool.Paths) > 0 {
+func firstPath(ctx context.Context, d *Desk, session, id string) string {
+	if tool, err := d.ServedTool(ctx, session, id); err == nil && len(tool.Paths) > 0 {
 		return tool.Paths[0]
 	}
 	return "/"

@@ -67,6 +67,9 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// Ping says whether the database answers.
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+
 // migrations run in order, once each; schema_migrations counts how many
 // have run. A shipped migration is never edited; add the next one.
 var migrations = []string{
@@ -348,6 +351,28 @@ ALTER TABLE consents ADD COLUMN provider TEXT NOT NULL DEFAULT '';`,
   doc JSONB NOT NULL,
   declared_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (name, version, mark)
+);`,
+	// When a conversation last started on each agent template, '' for
+	// none, so the spares of its sandbox's shape outlive a restart and
+	// every spare that ends (GRF-1008).
+	`CREATE TABLE spare_uses (
+  agent TEXT PRIMARY KEY,
+  last TIMESTAMPTZ NOT NULL
+);`,
+	// What the gate lends each conversation open on the shared host, and
+	// the web addresses it holds, so every copy answers its gate.
+	`CREATE TABLE hosted_conversations (
+  id TEXT PRIMARY KEY,
+  session TEXT NOT NULL,
+  person TEXT NOT NULL,
+  template JSONB,
+  job JSONB
+);
+CREATE TABLE hosted_addresses (
+  conversation TEXT NOT NULL,
+  address TEXT NOT NULL,
+  n BIGSERIAL,
+  PRIMARY KEY (conversation, address)
 );`,
 }
 

@@ -58,7 +58,7 @@ func TestTheGateFetchesOnlyAnAddressTheConversationHoldsFromOutsideItsAgent(t *t
 	if got := fetch(site.URL+"/docs", 0); !got.Error || !strings.Contains(got.Text, "does not hold that address") {
 		t.Fatalf("an address nobody gave the conversation was fetched: %+v", got)
 	}
-	fx.d.Found(session, []string{site.URL + "/docs"})
+	fx.d.Found(ctx, session, []string{site.URL + "/docs"})
 	got := fetch(site.URL+"/docs", 0)
 	for _, want := range []string{"Title: The docs", "# Getting started", "[next page](" + site.URL + "/docs/next)", "- one"} {
 		if got.Error || !strings.Contains(got.Text, want) {
@@ -77,7 +77,7 @@ func TestTheGateFetchesOnlyAnAddressTheConversationHoldsFromOutsideItsAgent(t *t
 		t.Fatalf("an address the agent wrote was fetched: %+v", got)
 	}
 	// A long page comes in parts, each saying where the next starts.
-	fx.d.Found(session, []string{site.URL + "/long"})
+	fx.d.Found(ctx, session, []string{site.URL + "/long"})
 	first := fetch(site.URL+"/long", 0)
 	if !strings.Contains(first.Text, fmt.Sprintf("offset %d", pageChunk)) {
 		t.Fatalf("the first part: %q", first.Text[len(first.Text)-80:])
@@ -86,7 +86,7 @@ func TestTheGateFetchesOnlyAnAddressTheConversationHoldsFromOutsideItsAgent(t *t
 		t.Fatalf("the rest: %q", rest.Text)
 	}
 	// A redirect is the site's, and is followed.
-	fx.d.Found(session, []string{site.URL + "/away"})
+	fx.d.Found(ctx, session, []string{site.URL + "/away"})
 	if got := fetch(site.URL+"/away", 0); got.Error || !strings.HasPrefix(got.Text, site.URL+"/docs/next\n") {
 		t.Fatalf("a redirect: %+v", got)
 	}
@@ -106,16 +106,17 @@ func TestTheGateFetchesOnlyAnAddressTheConversationHoldsFromOutsideItsAgent(t *t
 
 func TestAPersonsWordsToTheirConversationAreAddressesItHolds(t *testing.T) {
 	fx, _, _ := webFixture(t)
+	ctx := context.Background()
 	h := fx.d.hosted["c1"]
 	h.in = make(chan string, 1)
 	up := make(chan string, 1)
-	fx.d.shared(context.Background(), `{"id":"m1","do":"send","conversation":"c1","turn":"t1","message":"m1","words":"Read https://docs.example.com/guide?page=2, then (https://example.org/a)."}`, up)
+	fx.d.shared(ctx, `{"id":"m1","do":"send","conversation":"c1","turn":"t1","message":"m1","words":"Read https://docs.example.com/guide?page=2, then (https://example.org/a)."}`, up)
 	for _, a := range []string{"https://docs.example.com/guide?page=2", "http://docs.example.com/guide?page=2", "https://example.org/a"} {
-		if !h.seen.holds(a) {
+		if !fx.d.holdsAddress(ctx, "c1", a) {
 			t.Errorf("%s is not held", a)
 		}
 	}
-	if h.seen.holds("https://example.org/a/b") {
+	if fx.d.holdsAddress(ctx, "c1", "https://example.org/a/b") {
 		t.Error("an address the person did not write is held")
 	}
 }

@@ -81,7 +81,7 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 }
 
 // Lend serves one tool, files, to session r1, which reaches /v1/ alone.
-func (f *fakeDesk) ServedTool(session, id string) (*program.TemplateTool, error) {
+func (f *fakeDesk) ServedTool(_ context.Context, session, id string) (*program.TemplateTool, error) {
 	if session != "r1" {
 		return nil, desk.ErrNoHandle
 	}
@@ -114,7 +114,7 @@ func (f *fakeDesk) FetchPublic(_ context.Context, session, id, address string, o
 	return desk.ServedAnswer{Text: fmt.Sprintf("%s from %d", address, offset)}, nil
 }
 
-func (f *fakeDesk) Found(session string, urls []string) {
+func (f *fakeDesk) Found(_ context.Context, session string, urls []string) {
 	if session == "r1" {
 		f.found = append(f.found, urls...)
 	}

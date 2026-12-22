@@ -39,16 +39,11 @@ func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
 	if !ok {
 		return false
 	}
-	d.mu.Lock()
-	h := d.hosted[conversation]
-	var t *program.Template
-	if h != nil && h.box != nil && !h.over {
-		t = h.template
-	}
-	d.mu.Unlock()
-	if t == nil {
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil || v.template == nil {
 		return false
 	}
+	t := v.template
 	tool := t.Tool(id)
 	if tool == nil || !tool.ServedAt() || !t.ActWaits(tool) {
 		return false
@@ -66,16 +61,12 @@ func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
 // show the card refuses the act, and nothing is held.
 func (d *Desk) HoldServed(ctx context.Context, session, id string, inputs map[string]any) (string, error) {
 	conversation, _ := strings.CutPrefix(session, hostedSession)
-	d.mu.Lock()
-	h := d.hosted[conversation]
-	var t *program.Template
-	var job *store.Job
-	person := ""
-	if h != nil && h.box != nil && !h.over {
-		t, person, job = h.template, h.person, h.job
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil {
+		return "", err
 	}
-	d.mu.Unlock()
-	if person == "" || t == nil {
+	t, person, job := v.template, v.person, v.job
+	if t == nil {
 		return "", ErrNoHandle
 	}
 	tool := t.Tool(id)

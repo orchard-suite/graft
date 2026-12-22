@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -63,45 +62,7 @@ const (
 	maxHops = 5
 )
 
-// ledger is the addresses one conversation holds, oldest first.
-type ledger struct {
-	mu    sync.Mutex
-	seen  map[string]bool
-	order []string
-}
-
-func (l *ledger) add(raw string) {
-	key, ok := addressKey(raw)
-	if !ok {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.seen == nil {
-		l.seen = map[string]bool{}
-	}
-	if l.seen[key] {
-		return
-	}
-	l.seen[key] = true
-	l.order = append(l.order, key)
-	if len(l.order) > ledgerSize {
-		delete(l.seen, l.order[0])
-		l.order = l.order[1:]
-	}
-}
-
-func (l *ledger) holds(raw string) bool {
-	key, ok := addressKey(raw)
-	if !ok {
-		return false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.seen[key]
-}
-
-// addressKey is an address as the ledger keeps it: its host in lower
+// addressKey is an address as a conversation holds it: its host in lower
 // case, its path and query as written, with no scheme, fragment, or
 // default port, so the same page by http and by https is one.
 func addressKey(raw string) (string, bool) {
@@ -145,47 +106,28 @@ func addresses(text string) []string {
 	return out
 }
 
-// conversationLedger is the ledger of the conversation session names,
-// while its sandbox lives; nil for none.
-func (d *Desk) conversationLedger(session string) (*hosted, *ledger) {
-	conversation, ok := strings.CutPrefix(session, hostedSession)
-	if !ok {
-		return nil, nil
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	h := d.hosted[conversation]
-	if h == nil || h.over {
-		return nil, nil
-	}
-	if h.seen == nil {
-		h.seen = &ledger{}
-	}
-	return h, h.seen
-}
-
 // Found keeps the addresses a web search the model ran found for the
 // session's conversation: the provider's answer, not the agent's words.
-func (d *Desk) Found(session string, urls []string) {
-	if _, l := d.conversationLedger(session); l != nil {
-		for _, u := range urls {
-			l.add(u)
-		}
+func (d *Desk) Found(ctx context.Context, session string, urls []string) {
+	if conversation, ok := strings.CutPrefix(session, hostedSession); ok {
+		d.holdAddresses(ctx, conversation, urls)
 	}
 }
 
 // FetchPublic fetches one public page for the session's conversation by
 // its public tool id, and answers its text from offset.
 func (d *Desk) FetchPublic(ctx context.Context, session, id, address string, offset int) (ServedAnswer, error) {
-	h, l := d.conversationLedger(session)
-	if h == nil {
+	conversation, ok := strings.CutPrefix(session, hostedSession)
+	if !ok {
 		return ServedAnswer{}, ErrNoHandle
 	}
-	d.mu.Lock()
-	t, person := h.template, h.person
-	d.mu.Unlock()
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil {
+		return ServedAnswer{}, err
+	}
+	t, person := v.template, v.person
 	var tool *program.TemplateTool
-	if t != nil && h.box != nil {
+	if t != nil {
 		tool = t.Tool(id)
 	}
 	if tool == nil || tool.Serve == nil || tool.Authority != program.AsPublic {
@@ -193,7 +135,7 @@ func (d *Desk) FetchPublic(ctx context.Context, session, id, address string, off
 	}
 	u, err := url.Parse(strings.TrimSpace(address))
 	step := annals.Step{Verb: "conversation.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},
-		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "conversation": h.id, "served": "true"}}
+		Labels: map[string]string{"tool": id, "template": t.Key(), "authority": tool.Authority, "agent": t.Name, "conversation": conversation, "served": "true"}}
 	refuse := func(why string) (ServedAnswer, error) {
 		step.Outcome, step.Reason = annals.Refused, why
 		d.annals.PostLive(ctx, session, person, d.liveStep(), step)
@@ -203,7 +145,7 @@ func (d *Desk) FetchPublic(ctx context.Context, session, id, address string, off
 		return refuse("url is a page's whole address, from http:// or https://")
 	}
 	step.Labels["host"] = strings.ToLower(u.Hostname())
-	if !l.holds(address) {
+	if !d.holdsAddress(ctx, conversation, address) {
 		return refuse("This conversation does not hold that address: fetch reads only an address the person wrote, a web search found, or a page fetched here links to, exactly as written. Search the web for the page first.")
 	}
 	if offset < 0 {
@@ -211,16 +153,14 @@ func (d *Desk) FetchPublic(ctx context.Context, session, id, address string, off
 	}
 	page, final, err := d.fetchPage(ctx, u)
 	if final != nil {
-		l.add(final.String())
+		d.holdAddresses(ctx, conversation, []string{final.String()})
 	}
 	if err != nil {
 		step.Outcome, step.Reason = annals.Failed, "the page could not be read"
 		d.annals.PostLive(ctx, session, person, d.liveStep(), step)
 		return ServedAnswer{Text: "The page could not be read: " + err.Error(), Error: true}, nil
 	}
-	for _, link := range page.links {
-		l.add(link)
-	}
+	d.holdAddresses(ctx, conversation, page.links)
 	d.annals.PostLive(ctx, session, person, d.liveStep(), step)
 	return ServedAnswer{Text: page.chunk(final, offset)}, nil
 }

@@ -16,83 +16,88 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 )
 
-// Spares are Sandboxes made ahead, exactly as a conversation's sandbox on
-// one agent template, or on none, is made, that wait ready until a
-// conversation on that template takes one (GRF-1008). A spare holds no
-// token, no secret, and no session until it is taken: what is a person's
-// or a session's reaches the sandbox through its workspace after. The
-// marks that make it a spare are on the Sandbox, so whichever Graft leads
-// reads them, and so are the marks that say how much each template is
-// used.
+// Spares are Sandboxes made ahead that wait ready until a conversation
+// whose sandbox would be the same takes one (GRF-1008). A spare is keyed
+// by its shape, what the sandbox is made of: its SandboxTemplate, image,
+// and ceiling, and Graft's own image. Every agent template whose
+// conversations make that shape shares its spares; who the sandbox is
+// for is put on it when it is taken. A spare holds no token, no secret,
+// no session, and no agent until then: what is a person's or a session's
+// reaches the sandbox through its workspace after. When each template was
+// last started on is kept in Graft's database, so no restart, outage, or
+// spare that ends forgets a shape is in use.
 const (
 	// spareLabel marks a Sandbox that waits to be taken.
 	spareLabel = "graft.sandbox.users.io/spare"
-	// kindMark is what a spare was made as: one a start would no longer
-	// make the same is ended and made again.
+	// kindMark is the shape a spare was made as: one a start would no
+	// longer make the same is ended and made again.
 	kindMark = "graft/kind"
-	// agentMark is the agent template a conversation's sandbox or a spare
-	// is on, empty for none.
+	// agentMark is the agent template a conversation's sandbox is on,
+	// empty for none. A spare names none until it is taken.
 	agentMark = "graft/agent"
-	// startedMark is when a conversation started on its sandbox, and
-	// usedMark the last start on its template a spare knows of.
+	// startedMark is when a conversation started on its sandbox.
 	startedMark = "graft/started"
-	usedMark    = "graft/used"
+	// usedMark is the last start a spare of a release before shapes knew
+	// of its template: read once, into the database, as such a spare ends.
+	usedMark = "graft/used"
 )
 
-// spareUse is how long a template keeps its floor of spares after a
-// conversation last started on it: a template nobody uses keeps none.
+// spareUse is how long a shape keeps its floor of spares after a
+// conversation last started on a template that makes it: a shape nobody
+// uses keeps none.
 const spareUse = 24 * time.Hour
 
 // stageConversation is the stage of a conversation's sandbox: the one a
 // spare is made for. A template's test starts from scratch.
 const stageConversation = "conversation"
 
-// kind is what one start's sandbox is made from. Two starts of one kind
-// make the same Sandbox, so a spare of the kind is what the start would
-// have made.
-type kind struct {
-	// agent is the agent template, empty for none, and template the
-	// SandboxTemplate it starts from, as tpl reads now.
-	agent, template string
-	tpl             map[string]any
-	image           string
-	lives           time.Duration
-	ceiling         program.Ceiling
-	// mark sums all of it, with the template's version and Graft's own
-	// image: a new version, image, ceiling, or SandboxTemplate is a new
-	// kind.
+// Uses keeps when a conversation last started on each agent template,
+// empty for none, where every copy of Graft reads it.
+type Uses interface {
+	Used(ctx context.Context, agent string, at time.Time) error
+	LastUses(ctx context.Context) (map[string]time.Time, error)
+}
+
+// shape is what one start's sandbox is made from. Two starts of one
+// shape make the same pod, so a spare of the shape is what either start
+// would have made.
+type shape struct {
+	// template is the SandboxTemplate it starts from, as tpl reads now.
+	template string
+	tpl      map[string]any
+	image    string
+	ceiling  program.Ceiling
+	// lives is how long the start's sandbox may live: set when it is
+	// taken, so it is no part of the shape.
+	lives time.Duration
+	// mark sums the shape, with Graft's own image: a new image, ceiling,
+	// or SandboxTemplate is a new shape.
 	mark string
 }
 
-// kindOf reads what f's sandbox is made from.
-func (a *AgentSandbox) kindOf(ctx context.Context, f desk.BoxFor) (kind, error) {
+// shapeOf reads what f's sandbox is made from.
+func (a *AgentSandbox) shapeOf(ctx context.Context, f desk.BoxFor) (shape, error) {
 	template, image, lives, err := a.from(f)
 	if err != nil {
-		return kind{}, err
+		return shape{}, err
 	}
 	var tpl map[string]any
 	path := "/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/" + a.Namespace + "/sandboxtemplates/" + template
 	if code, err := a.call(ctx, http.MethodGet, path, nil, &tpl); err != nil {
-		return kind{}, lacks(code, fmt.Errorf("sandbox template %s in %s: %w", template, a.Namespace, err))
-	}
-	version := 0
-	if t := a.Prog.Template(f.Template); t != nil {
-		version = t.Version
+		return shape{}, lacks(code, fmt.Errorf("sandbox template %s in %s: %w", template, a.Namespace, err))
 	}
 	raw, err := json.Marshal(struct {
-		Agent    string          `json:"agent"`
-		Version  int             `json:"version"`
 		Template string          `json:"template"`
 		Spec     any             `json:"spec"`
 		Image    string          `json:"image"`
 		Own      string          `json:"own"`
 		Ceiling  program.Ceiling `json:"ceiling"`
-	}{f.Template, version, template, tpl["spec"], image, a.Image, f.Ceiling})
+	}{template, tpl["spec"], image, a.Image, f.Ceiling})
 	if err != nil {
-		return kind{}, err
+		return shape{}, err
 	}
 	sum := sha256.Sum256(raw)
-	return kind{agent: f.Template, template: template, tpl: tpl, image: image, lives: lives, ceiling: f.Ceiling, mark: hex.EncodeToString(sum[:16])}, nil
+	return shape{template: template, tpl: tpl, image: image, lives: lives, ceiling: f.Ceiling, mark: hex.EncodeToString(sum[:16])}, nil
 }
 
 // keepsSpares says the estate asks for spares.
@@ -102,6 +107,16 @@ func (a *AgentSandbox) keepsSpares() bool { return a.Spares > 0 || a.SpareShare 
 // template or none. A template's test starts its own.
 func (a *AgentSandbox) spareFor(f desk.BoxFor) bool {
 	return a.keepsSpares() && f.Stage == stageConversation
+}
+
+// used keeps that a conversation started on agent now.
+func (a *AgentSandbox) used(ctx context.Context, agent string) {
+	if a.Uses == nil {
+		return
+	}
+	if err := a.Uses.Used(context.WithoutCancel(ctx), agent, a.clock()()); err != nil {
+		a.Log.Warn("a template's last use not kept; the next pass reads it from its sandbox", "agent", agent, "error", err)
+	}
 }
 
 // conversationOn is the start of a conversation on the agent template
@@ -159,11 +174,10 @@ type use struct {
 	last time.Time
 }
 
-// uses reads each template's use from the program's Sandboxes: a
+// standingUses reads each template's use from the program's Sandboxes: a
 // conversation's sandbox names its template and when it started, and a
-// spare keeps the last start its template had when its conversations'
-// sandboxes are gone.
-func uses(all []listed) map[string]*use {
+// spare a release before shapes made names its template's last start.
+func standingUses(all []listed) map[string]*use {
 	out := map[string]*use{}
 	of := func(agent string) *use {
 		if out[agent] == nil {
@@ -176,8 +190,10 @@ func uses(all []listed) map[string]*use {
 		switch {
 		case !named:
 		case s.spare():
-			u := of(agent)
-			u.last = later(u.last, s.at(usedMark))
+			if last := s.at(usedMark); !last.IsZero() {
+				u := of(agent)
+				u.last = later(u.last, last)
+			}
 		case s.Metadata.Annotations["graft/stage"] == stageConversation:
 			u := of(agent)
 			u.held++
@@ -191,6 +207,36 @@ func uses(all []listed) map[string]*use {
 	return out
 }
 
+// uses is each template's use: its sandboxes in use now, and its last
+// start as the database keeps it, or as a sandbox says where that is
+// later, which the database then keeps. False when the database could not
+// be read: a pass then ends no spare for want of use.
+func (a *AgentSandbox) uses(ctx context.Context, all []listed) (map[string]*use, bool) {
+	out := standingUses(all)
+	if a.Uses == nil {
+		return out, true
+	}
+	kept, err := a.Uses.LastUses(ctx)
+	if err != nil {
+		a.Log.Warn("templates' last use not read; ending no spare this pass", "error", err)
+		return out, false
+	}
+	for agent, u := range out {
+		if u.last.After(kept[agent]) {
+			if err := a.Uses.Used(ctx, agent, u.last); err != nil {
+				a.Log.Warn("a template's last use not kept; keeping it on the next pass", "agent", agent, "error", err)
+			}
+		}
+	}
+	for agent, last := range kept {
+		if out[agent] == nil {
+			out[agent] = &use{}
+		}
+		out[agent].last = later(out[agent].last, last)
+	}
+	return out, true
+}
+
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b
@@ -198,11 +244,11 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// want is how many spares a template keeps: the estate's floor, or its
-// share of the template's own sandboxes in use, rounded up, whichever is
-// more. A spare the nodes have no room for waits to be placed, and that is
-// what makes the cluster add a node before a start needs one; when use
-// falls, the spares past the share end and the node empties (GRF-1008).
+// want is how many spares a shape keeps: the estate's floor, or its share
+// of the shape's own sandboxes in use, rounded up, whichever is more. A
+// spare the nodes have no room for waits to be placed, and that is what
+// makes the cluster add a node before a start needs one; when use falls,
+// the spares past the share end and the node empties (GRF-1008).
 func (a *AgentSandbox) want(held int) int {
 	if a.SpareShare <= 0 {
 		return a.Spares
@@ -210,19 +256,17 @@ func (a *AgentSandbox) want(held int) int {
 	return max(a.Spares, (held*a.SpareShare+99)/100)
 }
 
-// keep is the spares of one kind a pass keeps.
+// keep is the spares of one shape a pass keeps.
 type keep struct {
-	kind
-	want, kept int
-	last       time.Time
+	shape
+	held, want, kept int
 }
 
-// KeepSpares keeps the spares each agent template's use asks for, and the
-// estate's own sandbox's: a template a conversation holds a sandbox of, or
-// started on within spareUse, keeps its want; any other keeps none. It
-// ends a spare made as a kind no start makes now, or one too many, and
-// makes those missing. A spare is made and not waited for; the cluster
-// starts its pod.
+// KeepSpares keeps the spares each shape's use asks for: a shape that a
+// template a conversation holds a sandbox on makes, or one started on
+// within spareUse, keeps its want; any other keeps none. It ends a spare
+// of a shape no start makes now, or one too many, and makes those
+// missing. A spare is made and not waited for; the cluster starts its pod.
 func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 	if !a.keepsSpares() || !a.keeping.TryLock() {
 		return
@@ -235,10 +279,11 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 	}
 	now := a.clock()()
 	wanted := map[string]*keep{}
-	// unread are the templates whose kind was not read: their spares
-	// stand until a pass reads it.
-	unread := map[string]bool{}
-	for agent, u := range uses(all) {
+	// unread says some use's shape, or the use itself, was not read: a
+	// spare of no shape this pass wants stands until a pass reads it.
+	agents, read := a.uses(ctx, all)
+	unread := !read
+	for agent, u := range agents {
 		if u.held == 0 && now.Sub(u.last) >= spareUse {
 			continue
 		}
@@ -246,20 +291,29 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		k, err := a.kindOf(ctx, f)
+		s, err := a.shapeOf(ctx, f)
 		if err != nil {
 			a.Log.Warn("spare sandboxes' template not read; keeping them on the next pass", "agent", agent, "error", err)
-			unread[agent] = true
+			unread = true
 			continue
 		}
-		wanted[k.mark] = &keep{kind: k, want: a.want(u.held), last: u.last}
+		w := wanted[s.mark]
+		if w == nil {
+			w = &keep{shape: s}
+			wanted[s.mark] = w
+		}
+		w.held += u.held
+		w.lives = max(w.lives, s.lives)
+	}
+	for _, w := range wanted {
+		w.want = a.want(w.held)
 	}
 	for _, s := range all {
 		if !s.spare() {
 			continue
 		}
 		w := wanted[s.Metadata.Annotations[kindMark]]
-		if unread[s.Metadata.Annotations[agentMark]] && !s.is("Finished") {
+		if w == nil && unread && !s.is("Finished") {
 			continue
 		}
 		if w == nil || w.kept == w.want || s.is("Finished") {
@@ -269,37 +323,25 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 			continue
 		}
 		w.kept++
-		if s.at(usedMark).Before(w.last) {
-			a.markUsed(ctx, s, w.last)
-		}
 	}
 	for _, w := range wanted {
 		for ; w.kept < w.want; w.kept++ {
 			if err := a.makeSpare(ctx, w); err != nil {
-				a.Log.Warn("spare sandbox not made; making it on the next pass", "agent", w.agent, "error", err)
+				a.Log.Warn("spare sandbox not made; making it on the next pass", "template", w.template, "error", err)
 				break
 			}
 		}
 	}
 }
 
-// markUsed keeps on a spare the last start on its template, so a Graft
-// that leads after reads it. A spare taken meanwhile is left as it is.
-func (a *AgentSandbox) markUsed(ctx context.Context, s listed, at time.Time) {
-	change := map[string]any{"metadata": map[string]any{"resourceVersion": s.Metadata.ResourceVersion,
-		"annotations": map[string]any{usedMark: at.UTC().Format(time.RFC3339)}}}
-	if code, err := a.callAs(ctx, http.MethodPatch, a.sandboxes()+"/"+s.Metadata.Name, "application/merge-patch+json", change, nil); err != nil && code != http.StatusConflict && code != http.StatusNotFound {
-		a.Log.Warn("spare sandbox's last use not kept; keeping it on the next pass", "sandbox", s.Metadata.Name, "error", err)
-	}
-}
-
-// makeSpare makes one spare of w's kind.
+// makeSpare makes one spare of w's shape. It names no agent: it lives as
+// long as the longest of the templates that make the shape.
 func (a *AgentSandbox) makeSpare(ctx context.Context, w *keep) error {
 	id, err := sandboxID()
 	if err != nil {
 		return err
 	}
-	sb, err := a.build(w.tpl, id, w.template, w.image, desk.BoxFor{Request: "spare", Stage: "spare", Template: w.agent, Ceiling: w.ceiling}, a.clock()().Add(w.lives))
+	sb, err := a.build(w.tpl, id, w.template, w.image, desk.BoxFor{Request: "spare", Stage: "spare", Ceiling: w.ceiling}, a.clock()().Add(w.lives))
 	if err != nil {
 		return err
 	}
@@ -308,17 +350,16 @@ func (a *AgentSandbox) makeSpare(ctx context.Context, w *keep) error {
 	notes := meta["annotations"].(map[string]any)
 	notes[kindMark] = w.mark
 	delete(notes, startedMark)
-	if !w.last.IsZero() {
-		notes[usedMark] = w.last.UTC().Format(time.RFC3339)
-	}
+	delete(notes, agentMark)
 	_, err = a.call(ctx, http.MethodPost, a.sandboxes(), sb, nil)
 	return err
 }
 
-// takeSpare makes a ready spare of k the start's own, or answers none. The
-// change names the spare's version, so two starts never take the same one.
-// Each take makes a spare in its place.
-func (a *AgentSandbox) takeSpare(ctx context.Context, f desk.BoxFor, k kind) *desk.Box {
+// takeSpare makes a ready spare of k the start's own, or answers none: it
+// puts on it who it is for, its agent template, request, and stage, and a
+// fresh shutdown time. The change names the spare's version, so two starts
+// never take the same one. Each take makes a spare in its place.
+func (a *AgentSandbox) takeSpare(ctx context.Context, f desk.BoxFor, k shape) *desk.Box {
 	have, err := a.list(ctx, a.spareSelector())
 	if err != nil {
 		a.Log.Warn("spare sandboxes not read; starting one", "error", err)
@@ -336,7 +377,7 @@ func (a *AgentSandbox) takeSpare(ctx context.Context, f desk.BoxFor, k kind) *de
 		now := a.clock()()
 		took := map[string]any{
 			"metadata": map[string]any{"resourceVersion": s.Metadata.ResourceVersion, "labels": map[string]any{spareLabel: nil},
-				"annotations": map[string]any{"graft/request": f.Request, "graft/stage": f.Stage, startedMark: now.UTC().Format(time.RFC3339)}},
+				"annotations": map[string]any{"graft/request": f.Request, "graft/stage": f.Stage, agentMark: f.Template, startedMark: now.UTC().Format(time.RFC3339)}},
 			"spec": map[string]any{"shutdownTime": now.Add(k.lives).UTC().Format(time.RFC3339)},
 		}
 		if code, err := a.callAs(ctx, http.MethodPatch, a.sandboxes()+"/"+id, "application/merge-patch+json", took, nil); err != nil {
@@ -357,7 +398,7 @@ func (a *AgentSandbox) takeSpare(ctx context.Context, f desk.BoxFor, k kind) *de
 			_ = a.remove(context.WithoutCancel(ctx), id)
 			return nil
 		}
-		a.Log.Info("sandbox taken ready", "sandbox", id, "stage", f.Stage, "template", k.template, "agent", k.agent)
+		a.Log.Info("sandbox taken ready", "sandbox", id, "stage", f.Stage, "template", k.template, "agent", f.Template)
 		return box
 	}
 	return nil

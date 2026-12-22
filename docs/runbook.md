@@ -15,6 +15,57 @@ estate's template, or a pod of its own (below).
 The manifests live with the estate that runs it, not in this repository.
 One Graft serves one program; a second program is a second Graft.
 
+### Many copies, rolling releases
+
+Graft keeps nothing on a local disk, so a pod needs no volume of its own
+and any copy can stop at any time. Run it as a Deployment of two or more
+copies that rolls with a surge:
+
+```yaml
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    spec:
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: graft
+        # No volume for GRAFT_DATA_DIR: an emptyDir, or none.
+        readinessProbe:
+          httpGet: { path: /readyz, port: 8080 }
+          periodSeconds: 2
+          failureThreshold: 2
+        livenessProbe:
+          httpGet: { path: /healthz, port: 8080 }
+          periodSeconds: 10
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: graft } }
+```
+
+- **Ready.** `/readyz` on any port answers 200 once every port is bound
+  and while the database answers, and 503 with why otherwise.
+  `/healthz` answers while the process runs.
+- **Stopping.** A stopping copy says it is not ready, answers what was
+  sent to it for `GRAFT_DRAIN` (5s), and closes its ports; the leader
+  leaves each conversation going for the next (GRF-1005). Keep the
+  grace period past `GRAFT_DRAIN` and 30 seconds.
+- **Every port behind a Service.** The page, the handle port, and the
+  events port each reach any copy: the gate answers a sandbox's call on
+  any copy, and the hub's events on any copy.
+- **What a copy that stops loses.** Nothing a conversation needs. The
+  calls in flight on it when its ports close fail, and the agent's
+  client tries again. A conversation's runner lives in its sandbox;
+  the next leader picks it up. One note lives in the leader's memory:
+  that a conversation's last sandbox passed its memory ceiling, which
+  its next sandbox's agent is told; a lead that moves before the next
+  message forgets it.
+
 ## The database
 
 The estate makes a database and a role named `graft` on its Postgres
@@ -940,14 +991,15 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_PUBLIC_URL` | | Where a person opens Graft. It is the origin a change on the page must come from, and the address of the consent link |
 | `GRAFT_DATABASE_URL` | required | The Postgres database Graft keeps everything in (The database, above) |
 | `GRAFT_DATABASE_AUTH` | `password` | `password`: the URL's own. `azure`: the pod's Azure workload identity |
-| `GRAFT_DATA_DIR` | `data` | Where the engine in Graft's own process keeps its sessions, where no engine socket is set |
+| `GRAFT_DATA_DIR` | `data` | Where the engine in Graft's own process keeps its sessions, where no engine socket is set, as on a laptop. Scratch: Graft reads nothing kept there across a restart, and a cluster needs no volume for it |
+| `GRAFT_DRAIN` | `5s` | How long a stopping copy answers what was sent to it after `/readyz` says it is not ready, before it closes its ports |
 | `GRAFT_WORK_DIR` | `work` | The agents' work folders, as the engine and the workspace see them |
 | `GRAFT_SANDBOX` | `shared` | Where an agent session runs: `shared` (the engine and the workspace beside Graft), `agent-sandbox` (a Sandbox Graft makes from the estate's SandboxTemplate, GRF-1007), or `kubernetes` (a pod per session, for a cluster with no agent sandbox interface). `starter` is refused, with what to set in its place |
 | `GRAFT_SANDBOX_TEMPLATE` | `graft` | With `agent-sandbox`: the estate's SandboxTemplate every sandbox starts from, but a template's that names its own in `sandbox` (GRF-6010) |
 | `GRAFT_SANDBOX_IMAGE` | | With `agent-sandbox`: the image a conversation's engine starts from, the estate's own. Unset, the SandboxTemplate's own |
 | `GRAFT_SANDBOX_LIVES` | `24h` | With `agent-sandbox`: the longest a conversation's sandbox may live; the cluster deletes it then |
-| `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes the leader keeps standing ready for each agent template in use, and for a conversation on no template (GRF-1008). A template is in use while a conversation holds a sandbox on it, and for a day after one last started on it; one nobody uses keeps none. A spare is made exactly as that template's conversation's sandbox is (its SandboxTemplate, image, and ceiling), so a conversation on it, such as each one a hub runs on the shared host on its template, takes one with no pod start, and a new one is made in its place. A template's test starts its own. Each spare holds its pod's requests all the time |
-| `GRAFT_SANDBOX_SPARE_SHARE` | `0` | With `agent-sandbox`: the percent of a template's own sandboxes in use that also wait ready as its spares, rounded up, when that is more than `GRAFT_SANDBOX_SPARES` (GRF-1008). The spares grow with use: a spare the nodes have no room for waits to be placed, which makes the cluster add a node before a start needs one, and the spares past the share end as use falls, so the node empties |
+| `GRAFT_SANDBOX_SPARES` | `0` | With `agent-sandbox`: how many sandboxes the leader keeps standing ready for each shape of sandbox in use (GRF-1008). A shape is what the pod is made of: its SandboxTemplate, image, and ceiling. Agent templates whose conversations make the same pod share their spares, and a conversation that takes one names its own template on it. A shape is in use while a conversation holds a sandbox of it, and for a day after one last started on a template that makes it, as the database keeps it; one nobody uses keeps none. A template's test starts its own. Each spare holds its pod's requests all the time |
+| `GRAFT_SANDBOX_SPARE_SHARE` | `0` | With `agent-sandbox`: the percent of a shape's own sandboxes in use that also wait ready as its spares, rounded up, when that is more than `GRAFT_SANDBOX_SPARES` (GRF-1008). The spares grow with use: a spare the nodes have no room for waits to be placed, which makes the cluster add a node before a start needs one, and the spares past the share end as use falls, so the node empties |
 | `GRAFT_SANDBOX_POD_FILE` | | With `kubernetes`: the Pod manifest every sandbox starts from. Required |
 | `GRAFT_SANDBOX_NAMESPACE` | Graft's own | With `agent-sandbox` or `kubernetes`: where the sandboxes are made, and with `agent-sandbox` where the SandboxTemplates are read |
 | `GRAFT_SANDBOX_PORT` | `8090` | With `agent-sandbox` or `kubernetes`: the workspace's port in the sandbox |
@@ -1452,8 +1504,9 @@ reads the floor again every 20 seconds while it is open.
 
 ## State
 
-The Postgres database is the only state: person grants, sessions, live
-sessions and their acts, budgets, the gate's counts, sandbox records,
-template tests, and the lead. What matters beyond it is in Vantage, the
+The Postgres database is the only state: person grants, sessions, what
+the gate lends each conversation open now, live sessions and their acts,
+budgets, the gate's counts, sandbox records, template tests, each
+template's last use, and the lead. Nothing is kept on a local disk. What matters beyond it is in Vantage, the
 conversations and their kept files, and on the forge, what a
 conversation landed.

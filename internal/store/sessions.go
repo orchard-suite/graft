@@ -50,6 +50,14 @@ func (s *Store) SessionAt(ctx context.Context, address string) (string, error) {
 
 // CloseSession ends a session, and every session long past its end.
 func (s *Store) CloseSession(ctx context.Context, hash string) error {
-	_, err := s.exec(ctx, `DELETE FROM sessions WHERE hash=$1 OR until < $2`, hash, time.Now().UTC().Add(-time.Hour))
+	if _, err := s.exec(ctx, `DELETE FROM sessions WHERE hash=$1 OR until < $2`, hash, time.Now().UTC().Add(-time.Hour)); err != nil {
+		return err
+	}
+	// A conversation's gate view goes with its session.
+	if _, err := s.exec(ctx, `DELETE FROM hosted_addresses a WHERE NOT EXISTS (
+  SELECT 1 FROM hosted_conversations h JOIN sessions s ON s.hash = h.session WHERE h.id = a.conversation)`); err != nil {
+		return err
+	}
+	_, err := s.exec(ctx, `DELETE FROM hosted_conversations h WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.hash = h.session)`)
 	return err
 }

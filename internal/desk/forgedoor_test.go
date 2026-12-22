@@ -45,8 +45,8 @@ func TestAConversationOnAChangeTemplateFetchesPushesAndLandsWithAProofAndNoOther
 	fx.d.cfg.SigningKeyFile = key
 	change := programtest.Template(t, strings.NewReplacer("name: brief-writer", "name: fixer", "model:", "repositories: [acme/api]\nmodel:").Replace(briefWriter), writerShelf)
 	work := programtest.Template(t, briefWriter, writerShelf)
-	fx.d.hosted["c-change"] = &hosted{id: "c-change", person: "ana@example.com", template: change, box: &Box{}}
-	fx.d.hosted["c-work"] = &hosted{id: "c-work", person: "ana@example.com", template: work, box: &Box{}}
+	hold(fx, &hosted{id: "c-change", person: "ana@example.com", template: change, box: &Box{}})
+	hold(fx, &hosted{id: "c-work", person: "ana@example.com", template: work, box: &Box{}})
 
 	if _, err := fx.d.Forge(ctx, "r1", "acme/api", "POST", "/git-upload-pack", ""); !errors.Is(err, ErrNoHandle) {
 		t.Fatalf("a session no conversation holds: %v", err)

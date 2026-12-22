@@ -53,14 +53,17 @@ type AgentSandbox struct {
 	StartWait, Lives time.Duration
 	// WorkDir is the work directory inside the sandbox.
 	WorkDir string
-	// Spares is how many sandboxes of each agent template in use, and of
-	// the estate's own, wait ready for a conversation on it to take
-	// (GRF-1008); zero keeps none.
+	// Spares is how many sandboxes of each shape in use wait ready for a
+	// conversation whose sandbox would be that shape to take (GRF-1008);
+	// zero keeps none.
 	Spares int
-	// SpareShare is the percent of a template's own sandboxes in use that
+	// SpareShare is the percent of a shape's own sandboxes in use that
 	// also wait ready, when that is more than Spares (GRF-1008).
 	SpareShare int
-	Log        *slog.Logger
+	// Uses keeps when each template was last started on, so the spares
+	// outlive a restart; nil reads it from the sandboxes alone.
+	Uses Uses
+	Log  *slog.Logger
 	// keeping lets one pass keep the spares at a time.
 	keeping sync.Mutex
 	// every is how often a starting sandbox is read, address how a ready
@@ -314,11 +317,12 @@ func (a *AgentSandbox) box(ctx context.Context, id, ip, token string) (*desk.Box
 // a spare of the same kind that waits ready (GRF-1008). No call leaves the
 // cluster.
 func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, error) {
-	k, err := a.kindOf(ctx, f)
+	k, err := a.shapeOf(ctx, f)
 	if err != nil {
 		return nil, err
 	}
 	if a.spareFor(f) {
+		a.used(ctx, f.Template)
 		if box := a.takeSpare(ctx, f, k); box != nil {
 			return box, nil
 		}
@@ -350,7 +354,7 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 		gone()
 		return nil, fmt.Errorf("sandbox %s: its workspace did not take Graft's claim: %w", id, err)
 	}
-	a.Log.Info("sandbox ready", "sandbox", id, "stage", f.Stage, "template", k.template, "agent", k.agent)
+	a.Log.Info("sandbox ready", "sandbox", id, "stage", f.Stage, "template", k.template, "agent", f.Template)
 	return box, nil
 }
 

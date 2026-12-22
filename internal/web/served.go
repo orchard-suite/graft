@@ -69,7 +69,7 @@ func (s *Server) hold(w http.ResponseWriter, r *http.Request, session, id, at st
 	if r.URL.RawQuery != "" {
 		inputs["query"] = r.URL.RawQuery
 	}
-	tool, err := s.desk.ServedTool(session, id)
+	tool, err := s.desk.ServedTool(r.Context(), session, id)
 	if !s.lent(w, r, err) {
 		return
 	}
