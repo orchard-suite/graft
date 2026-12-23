@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.7.2](https://github.com/orchard-suite/graft/compare/v22.7.1...v22.7.2) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** wait for a slow product's answer ([db5573a](https://github.com/orchard-suite/graft/commit/db5573a2bb9a97883c84f24bd9edbf115ceedf4c))
+
 ## [22.7.1](https://github.com/orchard-suite/graft/compare/v22.7.0...v22.7.1) (2026-12-23)
 
 ### Bug Fixes
