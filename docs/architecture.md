@@ -436,10 +436,11 @@ every other conversation it thought was open here as gone.
   the catalog's prices: Claude Code's own `total_cost_usd` carries a
   resumed session's earlier turns, so it stands only for a model with
   no price. A session that ends clears what the gate counted for its
-  conversation, its hold on its person's spend, and its gate view only
-  while it still holds the conversation: when its sandbox was lost and
-  a newer session took the conversation first, all three are the newer
-  session's and stay. A send with `away` runs
+  conversation, its hold on its person's spend, and its gate view in one
+  step, first, and only while it still holds the conversation: when its
+  sandbox was lost and a newer session took the conversation first, all
+  three are the newer session's and stay. A newer session takes the
+  conversation before it holds its person's spend. A send with `away` runs
   its turn in the background, on the limits its person set on its card:
   a call that would wait on them (a question, a plan, a secret) is
   refused with why, shows as the step it was, and the agent ends its

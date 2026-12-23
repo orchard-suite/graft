@@ -122,21 +122,34 @@ WHERE h.id = $1 AND s.until > $2`, id, time.Now().UTC()).Scan(&h.Session, &h.Per
 	return &h, nil
 }
 
-// EndHosted forgets a conversation's gate view and the addresses it held,
-// while the session ending still holds it. False when a newer session of
-// the conversation took it, as one does when its sandbox was lost: the
-// view, the addresses, and what is counted for the conversation are that
-// session's now, and stay.
-func (s *Store) EndHosted(ctx context.Context, id, session string) (bool, error) {
-	res, err := s.exec(ctx, `DELETE FROM hosted_conversations WHERE id = $1 AND session = $2`, id, session)
+// EndHosted forgets a conversation's gate view, the addresses it held,
+// what the gate counted for its request, and the hold on its spend, all at
+// once and only while the session ending still holds it. False when a
+// newer session of the conversation took it, as one does when its sandbox
+// was lost: all of these are that session's now, and stay.
+func (s *Store) EndHosted(ctx context.Context, id, session, request string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM hosted_conversations WHERE id = $1 AND session = $2`, text(id), text(session))
 	if err != nil {
 		return false, err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	_, err = s.exec(ctx, `DELETE FROM hosted_addresses WHERE conversation = $1`, id)
-	return err == nil, err
+	for _, q := range []struct{ sql, arg string }{
+		{`DELETE FROM hosted_addresses WHERE conversation = $1`, id},
+		{`DELETE FROM gate_usage WHERE request = $1`, request},
+		{`DELETE FROM run_budgets WHERE request = $1`, request},
+	} {
+		if _, err := tx.ExecContext(ctx, q.sql, text(q.arg)); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 // HoldAddresses keeps web addresses a conversation holds, newest last, and

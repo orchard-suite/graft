@@ -319,13 +319,12 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		if left {
 			return
 		}
-		// The gate lends it nothing more, on any copy, unless a newer session
-		// of the conversation already took it: then what is counted for it,
-		// and its hold on its person's spend, are that session's.
-		owned, err := d.store.EndHosted(done, h.id, session)
-		if err != nil {
+		// The gate lends it nothing more, on any copy, and forgets what it
+		// counted and the hold on its person's spend, at once: a newer session
+		// that takes the conversation later counts from nothing. One that took
+		// it already keeps all of it.
+		if _, err := d.store.EndHosted(done, h.id, session, owner); err != nil {
 			d.log.Warn("a shared conversation's gate view not forgotten; its session's end takes it", "conversation", h.id, "error", err)
-			owned = true
 		}
 		// The sandbox ends; the conversation's files go to the hub first, for
 		// the next one (ORC-0077 point 9).
@@ -336,15 +335,8 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 			}
 			h.keeps.packing.Unlock()
 		}
-		// Its secret and its hold on its person's spend end before its sandbox
-		// does: a quiet conversation holds neither.
+		// Its secret ends before its sandbox does: a quiet conversation holds none.
 		_ = d.store.CloseSession(done, session)
-		if owned {
-			d.releaseBudget(done, owner)
-			if err := d.store.ForgetUsage(done, owner); err != nil {
-				d.log.Warn("a shared conversation's usage was not forgotten", "conversation", h.id, "error", err)
-			}
-		}
 		h.box.Close(done)
 		d.log.Info("shared conversation ended", "conversation", h.id, "run", h.box.Run)
 	}()
@@ -507,12 +499,6 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		d.keepOpen(ctx, files)
 	}
 	box, err := d.openSandbox(ctx, h.id, files, got.Person, secret, t)
-	if err == nil {
-		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens)
-		if err != nil {
-			box.Close(context.WithoutCancel(ctx))
-		}
-	}
 	if err != nil {
 		_ = d.store.CloseSession(context.WithoutCancel(ctx), HashSecret(secret))
 		return "", err
@@ -521,12 +507,19 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	h.box, h.person, h.template, h.model, h.effort, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, got.Effort, jobOf(got), holds, got.Chat, stack
 	h.sprout, h.web = got.Sprout && jobOf(got) == nil, webOf(got)
 	d.mu.Unlock()
-	if err := d.keepGateView(ctx, h, HashSecret(secret)); err != nil {
+	// The session takes the conversation before it holds its person's
+	// spend, so the end of a session it replaces forgets nothing of its own.
+	err = d.keepGateView(ctx, h, HashSecret(secret))
+	if err != nil {
+		err = fmt.Errorf("keep what the gate lends it: %w", err)
+	} else if err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens); err != nil {
+		_, _ = d.store.EndHosted(context.WithoutCancel(ctx), h.id, HashSecret(secret), owner)
+	}
+	if err != nil {
 		done := context.WithoutCancel(ctx)
-		d.releaseBudget(done, owner)
 		_ = d.store.CloseSession(done, HashSecret(secret))
 		box.Close(done)
-		return "", fmt.Errorf("keep what the gate lends it: %w", err)
+		return "", err
 	}
 	d.log.Info("shared conversation started", "conversation", h.id, "run", box.Run, "budget_usd", got.BudgetUSD, "template", c.Template)
 	return secret, nil
@@ -687,12 +680,8 @@ func (d *Desk) pickUp(ctx context.Context) []pickedUp {
 			d.log.Warn("a conversation left going could not be picked up; it ends", "conversation", k.ID, "error", err)
 			owner := "conversation:" + k.ID
 			done := context.WithoutCancel(ctx)
-			owned, err := d.store.EndHosted(done, k.ID, k.Session)
+			_, _ = d.store.EndHosted(done, k.ID, k.Session, owner)
 			_ = d.store.CloseSession(done, k.Session)
-			if owned || err != nil {
-				d.releaseBudget(done, owner)
-				_ = d.store.ForgetUsage(done, owner)
-			}
 			continue
 		}
 		d.countRestart(ctx, "picked_up")
