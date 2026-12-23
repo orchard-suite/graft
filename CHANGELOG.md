@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.10.0](https://github.com/orchard-suite/graft/compare/v22.9.0...v22.10.0) (2026-12-23)
+
+### Features
+
+* **graft:** sandbox chats do all a chat does ([ae1737b](https://github.com/orchard-suite/graft/commit/ae1737b621a27f8f6d629acd102be1f565ae6db0))
+
 ## [22.9.0](https://github.com/orchard-suite/graft/compare/v22.8.0...v22.9.0) (2026-12-23)
 
 ### Features
