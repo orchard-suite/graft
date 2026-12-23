@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.13.0](https://github.com/orchard-suite/graft/compare/v22.12.0...v22.13.0) (2026-12-23)
+
+### Features
+
+* **graft:** send chats side by side on the line ([00abfa8](https://github.com/orchard-suite/graft/commit/00abfa87ee8b5489a47c64ba504765b76d454399))
+
 ## [22.12.0](https://github.com/orchard-suite/graft/compare/v22.11.1...v22.12.0) (2026-12-23)
 
 ### Features
