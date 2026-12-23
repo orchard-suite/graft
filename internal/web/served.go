@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/orchard-suite/graft/internal/desk"
 )
@@ -181,6 +182,8 @@ func (s *Server) lent(w http.ResponseWriter, r *http.Request, err error) bool {
 // the client sent that could carry a credential, and streams the answer
 // back as it comes. what names it in the log.
 func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, what string) {
+	start, status := time.Now(), 0
+	var failed error
 	proxy := &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Transport:     lent.Transport,
@@ -197,14 +200,16 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, w
 		ModifyResponse: func(resp *http.Response) error {
 			// A product's cookie is the person's, and stays at the gate.
 			resp.Header.Del("Set-Cookie")
+			status = resp.StatusCode
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			s.log.WarnContext(r.Context(), "gate call failed", "to", what, "error", err)
+			failed = err
 			writeError(w, http.StatusBadGateway, "the product did not answer")
 		},
 	}
 	proxy.ServeHTTP(w, r)
+	desk.LogCall(r.Context(), s.log, what, r.Method, status, time.Since(start), failed)
 }
 
 // servedSession is the agent session a served call comes from: the one

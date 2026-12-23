@@ -1588,6 +1588,14 @@ reads the floor again every 20 seconds while it is open.
   passed through consent (the link is in the answer), the call reaches
   past the tool's `paths` or `calls`, or the tool's agent identity lacks
   a scope.
+- **A tool call fails or is slow.** Each call the gate makes for a tool
+  logs one `gate call` line: its `tool`, `method`, the product's
+  `status` (0 where it gave none), `ms`, and `outcome`. `answered` is
+  any status the product gave; `canceled` is a caller that stopped
+  waiting, such as the agent's own client; `timeout` is a wait on the
+  way that ran out, such as a dial; `failed` is any other error, named
+  in `error`. The gate sets no limit of its own on a product's answer:
+  a call lasts as long as its caller waits.
 - **Graft does not start.** A setting of the request desk is still set,
   or a key of it is in the program file; the message names it and what
   took its place.

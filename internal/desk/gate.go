@@ -198,8 +198,10 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	}
 	file.stampSave(req)
 	withMCP(req, mcp)
+	start := time.Now()
 	resp, err := send(req)
 	if err != nil {
+		LogCall(ctx, d.log, tool.ID, method, 0, time.Since(start), err)
 		return &ToolResult{State: "failed", Text: "the product did not answer: " + firstLine(err.Error())}, "", nil
 	}
 	defer resp.Body.Close()
@@ -208,7 +210,8 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	if file.save {
 		limit = MaxToolFile
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	LogCall(ctx, d.log, tool.ID, method, resp.StatusCode, time.Since(start), err)
 	cut := int64(len(raw)) > limit
 	if cut {
 		raw = raw[:limit]
