@@ -1,5 +1,6 @@
 // ../vantage/packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
+var ABILITIES = ["files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona"];
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
 var OPTIONAL = ["interrupt", "steer", "answer", "stream"];
@@ -17,6 +18,7 @@ function json(line) {
     return;
   }
 }
+var isFile = (v) => isObject(v) && filled(v, "name") && str(v, "type") && count(v, "size") && filled(v, "path") && String(v["path"]).startsWith("/") && !("data" in v);
 var isQuestion = (v) => isObject(v) && filled(v, "question") && str(v, "header") && typeof v["multiSelect"] === "boolean" && Array.isArray(v["options"]) && v["options"].every((x) => isObject(x) && str(x, "label") && str(x, "description"));
 var isAsk = (v) => isObject(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan"));
 var isTokens = (v) => isObject(v) && num(v, "input") && num(v, "output") && num(v, "cacheRead") && num(v, "cacheWrite");
@@ -31,7 +33,7 @@ function eventFits(o) {
     case "tool.started":
       return filled(o, "turn") && filled(o, "call") && str(o, "name") && "input" in o && optStr(o, "parent");
     case "tool.ended":
-      return filled(o, "call") && str(o, "output") && typeof o["error"] === "boolean";
+      return filled(o, "call") && str(o, "output") && typeof o["error"] === "boolean" && (o["pictures"] === undefined || Array.isArray(o["pictures"]) && o["pictures"].every(isFile));
     case "todos":
       return filled(o, "turn") && Array.isArray(o["todos"]) && o["todos"].every(isTodo);
     case "asked":
@@ -46,6 +48,7 @@ function eventFits(o) {
       return false;
   }
 }
+var KNOWN = new Set(["turn.started", "text", "thinking", "tool.started", "tool.ended", "todos", "asked", "turn.ended", "steered", "session.ended"]);
 function replyFits(o) {
   if (!str(o, "re"))
     return false;
@@ -53,19 +56,31 @@ function replyFits(o) {
     return optStr(o, "session") && (o["at"] === undefined || count(o, "at")) && (o["gap"] === undefined || o["gap"] === true);
   return o["ok"] === false && REFUSALS.includes(o["why"]) && str(o, "says");
 }
-var holdsFit = (v) => v === undefined || Array.isArray(v) && v.every((x) => typeof x === "string" && x !== "");
-var lacksFit = (v) => v === undefined || Array.isArray(v) && v.every((x) => OPTIONAL.includes(x));
+var names = (v) => v === undefined || Array.isArray(v) && v.every((x) => typeof x === "string" && x !== "");
+var known = (v, of) => Array.isArray(v) ? of.filter((x) => v.includes(x)) : [];
+function helloOf(o) {
+  if (!count(o, "hello") || !filled(o, "agent") || !str(o, "person") || !names(o["can"]) || !names(o["cannot"]) || !names(o["holds"]))
+    return;
+  const [can, cannot] = [known(o["can"], ABILITIES), known(o["cannot"], OPTIONAL)];
+  const { can: _can, cannot: _cannot, ...rest } = o;
+  return { ...rest, ...can.length ? { can } : {}, ...cannot.length ? { cannot } : {} };
+}
 function parseFromHost(line) {
   const o = json(line);
   if (!o)
     return;
   if ("hello" in o)
-    return count(o, "hello") && filled(o, "agent") && str(o, "person") && lacksFit(o["cannot"]) && holdsFit(o["holds"]) ? o : undefined;
+    return helloOf(o);
   if ("re" in o)
     return replyFits(o) ? o : undefined;
-  if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject(o["event"]) || !eventFits(o["event"]))
+  if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject(o["event"]))
     return;
-  return o;
+  const e = o["event"];
+  if (eventFits(e))
+    return o;
+  if (filled(e, "kind") && !KNOWN.has(String(e["kind"])))
+    return { conversation: String(o["conversation"]), n: o["n"], event: { kind: "passed", was: String(e["kind"]) } };
+  return;
 }
 var isHello = (f) => ("hello" in f);
 var isReply = (f) => ("re" in f);
@@ -187,6 +202,7 @@ class Run {
   bench;
   made = 0;
   lacks = [];
+  named = [];
   opened = new Set;
   stamp = Date.now().toString(36);
   constructor(o) {
@@ -199,7 +215,12 @@ class Run {
     await this.bench?.close();
     this.opened.clear();
     this.bench = new Bench(await this.o.open(), this.waitMs);
-    this.lacks = (await this.bench.greeted()).cannot ?? [];
+    const hello = await this.bench.greeted();
+    this.lacks = hello.cannot ?? [];
+    this.named = hello.can ?? [];
+  }
+  can(ability) {
+    return this.named.includes(ability);
   }
   cannot(verb) {
     return this.lacks.includes(verb);
@@ -494,11 +515,40 @@ var CASES = [
     }
   ],
   [
+    "a command with a field the host does not know is taken, as a newer hub sends it",
+    async (t) => {
+      const c = t.fresh();
+      const r = await t.bench.ask({ do: "start", conversation: c, person: t.o.person, name: "Host contract suite", ...{ later: { from: "a newer hub" } } });
+      expect(r.ok, `a start with a field this host does not know was refused: ${r.ok ? "" : `${r.why}: ${r.says}`}`);
+      const turn = `trn_newer_${t.fresh()}`;
+      const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.reply("NEWER"), ...{ later: [1, 2] } });
+      expect(sent.ok, `a send with a field this host does not know was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
+      const { outcome, said } = await t.ended(c, turn);
+      expect(outcome === "done" && said.includes("NEWER"), `the turn ended ${outcome} and said "${said}"`);
+    }
+  ],
+  [
+    "a host that named files takes a send that names them by their path at the hub",
+    async (t) => {
+      if (!t.can("files"))
+        return;
+      const c = t.fresh();
+      await t.start(c);
+      const turn = `trn_files_${t.fresh()}`;
+      const files = [{ name: "notes.txt", type: "text/plain", size: 5, path: `/api/sprout/conversations/${c}/attachments/att_suite` }];
+      const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.reply("FILED"), files });
+      expect(sent.ok, `a send with files was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
+      expect((await t.ended(c, turn)).outcome === "done", "the turn with files did not end done");
+    }
+  ],
+  [
     "a frame that is no command is refused",
     async (t) => {
       refused(await t.bench.raw(JSON.stringify({ do: "dance", id: "bad_verb", conversation: t.fresh() }), "bad_verb"), "bad-frame", "a verb the contract does not have");
       refused(await t.bench.raw(JSON.stringify({ do: "send", id: "bad_send", conversation: t.fresh(), words: "Hello" }), "bad_send"), "bad-frame", "a send that names no turn");
       refused(await t.bench.raw("this line is not a frame", ""), "bad-frame", "a line that is not JSON");
+      const bytes = { do: "send", id: "bad_bytes", conversation: t.fresh(), turn: "trn_bytes", message: "msg_bytes", words: "Hello", files: [{ name: "a.png", type: "image/png", size: 3, path: "/a.png", data: "AAAA" }] };
+      refused(await t.bench.raw(JSON.stringify(bytes), "bad_bytes"), "bad-frame", "a send that carries a file's bytes");
     }
   ],
   [

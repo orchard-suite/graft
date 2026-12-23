@@ -22,6 +22,9 @@ type Scripted struct {
 	Tick time.Duration
 	// Later is how long the work a `later` ask leaves running takes.
 	Later time.Duration
+	// Names are the abilities its hello names, which the suite holds it
+	// to: it takes what each asks for and goes on.
+	Names []string
 }
 
 // The suite's asks, as the rule reads them.
@@ -39,6 +42,8 @@ const pickQuestion = "Which do you pick?"
 const askRecall = "What was the one word I first asked you to reply with in this conversation? Reply with exactly that word and nothing else."
 
 func (a *Scripted) Name() string { return "scripted" }
+
+func (a *Scripted) Can() []string { return a.Names }
 
 // Questions says its sessions put a question to their person.
 func (a *Scripted) Questions() {}

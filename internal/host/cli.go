@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -81,7 +82,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		}
 		h.Agent = &ClaudeCode{Binary: binary, Dir: *dir, Model: *model}
 	case "scripted":
-		h.Agent = &Scripted{Dir: *state, Tick: 2 * time.Millisecond, Later: scriptedLater()}
+		h.Agent = &Scripted{Dir: *state, Tick: 2 * time.Millisecond, Later: scriptedLater(), Names: scriptedNames()}
 	default:
 		return errors.New(usage)
 	}
@@ -98,6 +99,18 @@ func program() string {
 		return real
 	}
 	return p
+}
+
+// scriptedNames are the abilities the scripted agent names, from
+// GRAFT_SCRIPTED_CAN, by commas: none by default.
+func scriptedNames() []string {
+	var names []string
+	for _, n := range strings.Split(os.Getenv("GRAFT_SCRIPTED_CAN"), ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			names = append(names, n)
+		}
+	}
+	return names
 }
 
 // scriptedLater is how long the scripted agent's left-running work takes:

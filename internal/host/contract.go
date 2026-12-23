@@ -12,10 +12,14 @@ package host
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 )
 
-// Contract is the version of the contract the runner speaks, as its hello
-// says.
+// Contract is the contract's number, as the runner's hello says it. It
+// moves only on a break no host could pass over: what the runner can do it
+// names in its hello's can, and each side passes over what it does not
+// know, so a hub and a runner of different releases still run a
+// conversation together.
 const Contract = 1
 
 // OwnTurn begins the id of a turn the agent began itself.
@@ -49,11 +53,49 @@ type Command struct {
 	Turn         string
 	Message      string
 	Words        string
-	After        int
+	// Files are those a send carries, each by its path at the hub, to a
+	// runner that named files.
+	Files []File
+	After int
 	// Call and Answer are an answer's: the tool call its question waits
 	// in, and the person's answer as the contract writes it.
 	Call   string
 	Answer json.RawMessage
+}
+
+// File is a file on the wire: never its bytes, which would hold back every
+// conversation the line carries, but its path at the hub, which the other
+// side fetches, or stores to, under its own token.
+type File struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+	Path string `json:"path"`
+}
+
+// files reads a send's files: none, or a list of files whole, each by a
+// path at the hub and none with its bytes.
+func files(raw json.RawMessage) ([]File, bool) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, true
+	}
+	var each []map[string]json.RawMessage
+	if json.Unmarshal(raw, &each) != nil || each == nil {
+		return nil, false
+	}
+	out := make([]File, 0, len(each))
+	for _, o := range each {
+		var f File
+		if _, has := o["data"]; has || o == nil {
+			return nil, false
+		}
+		b, _ := json.Marshal(o)
+		if json.Unmarshal(b, &f) != nil || f.Name == "" || f.Size < 0 || !strings.HasPrefix(f.Path, "/") {
+			return nil, false
+		}
+		out = append(out, f)
+	}
+	return out, true
 }
 
 // Answer is the person's answer to a question: each question's text to
@@ -107,6 +149,12 @@ func parseCommand(line []byte) (Command, string, bool) {
 		c.Person, c.Name, c.Session = filled("person"), text("name"), filled("session")
 	case "send", "steer":
 		c.Turn, c.Message, c.Words = filled("turn"), filled("message"), text("words")
+		if c.Do == "send" {
+			var fits bool
+			if c.Files, fits = files(o["files"]); !fits {
+				ok = false
+			}
+		}
 	case "answer":
 		c.Call = filled("call")
 		var a *Answer
@@ -141,12 +189,13 @@ type reply struct {
 	Says    string  `json:"says,omitempty"`
 }
 
-// hello is the runner's first frame. Cannot names the verbs its agent has
-// no way to do.
+// hello is the runner's first frame. Can names what its agent can do
+// beyond the contract's verbs, and Cannot the verbs it has no way to do.
 type hello struct {
 	Hello  int      `json:"hello"`
 	Agent  string   `json:"agent"`
 	Person string   `json:"person"`
+	Can    []string `json:"can,omitempty"`
 	Cannot []string `json:"cannot,omitempty"`
 }
 
