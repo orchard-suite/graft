@@ -99,10 +99,16 @@ func (d *Desk) landsItsOwn(t *program.Template) string {
 	lends := "the forge's token"
 	if t.ForgesAsPerson() {
 		var all []string
+		for _, o := range d.prog.Forge.Owners {
+			all = append(all, "every repository under "+o)
+		}
 		for _, r := range d.prog.Repositories {
 			all = append(all, r.Path)
 		}
 		reach = strings.Join(all, ", ")
+		if len(d.prog.Forge.Withheld) > 0 {
+			reach += ", except " + strings.Join(d.prog.Forge.Withheld, ", ")
+		}
 		lends = "your person's own sign-in at the forge, so it reaches what they may"
 		if len(t.Repositories) > 0 {
 			lends += ", or the forge's token for " + strings.Join(t.Repositories, ", ")
@@ -110,7 +116,7 @@ func (d *Desk) landsItsOwn(t *program.Template) string {
 	}
 	return `## How your change lands
 
-You reach ` + reach + `. You land your own change, the way the repository's own instructions say: its check, its delivery rule, and its landing command. Your git reaches the forge through Graft's gate, which lends each fetch and push ` + lends + `; you hold no forge credential, and need none. git signs with a key the gate holds: release-damnit's landing proof is signed through the SSH agent in your sandbox, and the gate signs nothing else. Clone a repository by its usual address. A call the gate refuses says why: that is final.
+You reach ` + reach + `. Clone each one the job needs into its own folder here, and work in it as you would on your person's machine: one conversation carries the whole job, across every repository it touches. You land your own change, the way the repository's own instructions say: its check, its delivery rule, and its landing command. Your git reaches the forge through Graft's gate, which lends each fetch and push ` + lends + `; you hold no forge credential, and need none. git signs with a key the gate holds: release-damnit's landing proof is signed through the SSH agent in your sandbox, and the gate signs nothing else. Clone a repository by its usual address. A call the gate refuses says why: that is final.
 
 `
 }

@@ -153,12 +153,14 @@ program: acme
 forge:
   kind: gitlab            # github or gitlab
   url: https://gitlab.example.com     # required for gitlab; github defaults to https://github.com
+  owners: [acme]          # the estate's own at the forge, a GitHub organization or a GitLab group: a conversation that forges as its person reaches every repository under them, and the forge decides what that person may do in each (GRF-2016)
+  withheld: [acme/vault]  # repositories, or groups under an owner, that no sandbox reaches, whoever asks
 committer:
   name: Graft             # the default
   email: graft@example.com          # required: the address on a conversation's commits that a template's landing signs
 admins:                   # who runs Graft's page and reads the whole program (GRF-2011), as the hub's grants on a person
 - { path: teams, values: [platform] }
-repositories:             # the repositories a template may name; the forge door lends a conversation no other
+repositories:             # the repositories a template may name, lent with the forge's own token; a person's conversation reaches these too
 - path: acme/api          # as the forge names it
 - path: acme/web
 limits:
@@ -448,15 +450,16 @@ again (GRF-5016).
 - **The forge, as the person** (GRF-2016). A tool with `authority:
   forge` names no product, scopes, paths, or calls, a level with
   `changes: true`, and `serve: {}`: git in the conversation fetches and pushes
-  every repository the program names with its person's own sign-in at
-  the forge. The person signs in once at `/api/forge/connect` on
+  every repository under the program's `forge.owners`, and every one it
+  lists, with its person's own sign-in at the forge, but none in
+  `forge.withheld`. The person signs in once at `/api/forge/connect` on
   Graft's page, which the gate's refusal links; set
   `GRAFT_FORGE_CLIENT_ID` and `GRAFT_FORGE_CLIENT_SECRET_FILE`. A job
   never holds one.
   ```yaml
   # shelf/forge.yaml
   id: forge
-  description: The program's repositories, through git, as you.
+  description: The estate's repositories, through git, as you.
   authority: forge
   serve: {}
   levels:
@@ -1576,8 +1579,9 @@ reads the floor again every 20 seconds while it is open.
   named a kind of run, a tool that is not served, a layer that loosens
   its base, or an agent token that does not sign in.
 - **A conversation cannot push.** Git's own `ERR` line says why: its
-  template names no repositories, or not that one, or the program file
-  does not list it.
+  template names no repositories, or not that one; the repository is
+  under no owner the program file names and not listed; or the file
+  withholds it.
 - **A landing proof is not signed.** No `GRAFT_SIGNING_KEY_FILE`, or the
   conversation's template names no repositories.
 - **A tool call is refused.** The agent reads why: the person has not

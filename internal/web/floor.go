@@ -61,10 +61,14 @@ type ProgramView struct {
 	Forge        string          `json:"forge"`
 	Admins       []program.Grant `json:"admins"`
 	Repositories []string        `json:"repositories"`
-	Limits       LimitsView      `json:"limits"`
-	Templates    string          `json:"templates,omitempty"`
-	Models       string          `json:"models,omitempty"`
-	Images       string          `json:"images,omitempty"`
+	// Owners and Withheld are what a conversation that forges as its
+	// person reaches: every repository under the owners, but those withheld.
+	Owners    []string   `json:"owners"`
+	Withheld  []string   `json:"withheld"`
+	Limits    LimitsView `json:"limits"`
+	Templates string     `json:"templates,omitempty"`
+	Models    string     `json:"models,omitempty"`
+	Images    string     `json:"images,omitempty"`
 	// SandboxHour is a sandbox's price per hour; nil leaves its cost
 	// unknown (GRF-6007).
 	SandboxHour *float64 `json:"sandboxHour,omitempty"`
@@ -248,6 +252,7 @@ func (s *Server) readFloor(ctx context.Context, days int) (*Floor, error) {
 func (s *Server) programView() ProgramView {
 	p := s.prog
 	v := ProgramView{Name: p.Name, Version: s.version, Sandbox: s.sandbox, Forge: p.Forge.Kind, Admins: grants(p.Admins), Repositories: []string{},
+		Owners: append([]string{}, p.Forge.Owners...), Withheld: append([]string{}, p.Forge.Withheld...),
 		Limits:    LimitsView{Tokens: p.Limits.Tokens},
 		Templates: p.Templates, Models: p.Models.Blueprint, Images: p.Images.Blueprint, SandboxHour: p.Prices.Sandbox.Hour}
 	for _, r := range p.Repositories {

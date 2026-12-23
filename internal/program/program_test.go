@@ -47,14 +47,16 @@ func TestParseFillsDefaults(t *testing.T) {
 
 func TestParseRefuses(t *testing.T) {
 	cases := map[string][2]string{
-		"an unknown key":             {"trusted: false", "trusted: false\nplan_approval: false"},
-		"a trusted program, retired": {"trusted: false", "trusted: true"},
-		"an admin with no values":    {"{ path: teams, values: [platform] }", "{ path: teams }"},
-		"a forge it does not speak":  {"kind: gitlab", "kind: bitbucket"},
-		"no committer address":       {"  email: graft@example.com", "  name: Graft"},
-		"a program no action fits":   {"program: acme", "program: 9lives"},
-		"a repository twice":         {"path: acme/web", "path: acme/api"},
-		"negative tokens":            {"trusted: false", "trusted: false\nlimits: { tokens: -1 }"},
+		"an unknown key":               {"trusted: false", "trusted: false\nplan_approval: false"},
+		"a trusted program, retired":   {"trusted: false", "trusted: true"},
+		"an admin with no values":      {"{ path: teams, values: [platform] }", "{ path: teams }"},
+		"a forge it does not speak":    {"kind: gitlab", "kind: bitbucket"},
+		"no committer address":         {"  email: graft@example.com", "  name: Graft"},
+		"a program no action fits":     {"program: acme", "program: 9lives"},
+		"a repository twice":           {"path: acme/web", "path: acme/api"},
+		"negative tokens":              {"trusted: false", "trusted: false\nlimits: { tokens: -1 }"},
+		"a listed repository withheld": {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  withheld: [acme]"},
+		"an owner as a pattern":        {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  owners: [\"acme/*\"]"},
 	}
 	for name, c := range cases {
 		doc := strings.Replace(sample, c[0], c[1], 1)

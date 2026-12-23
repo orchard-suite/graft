@@ -427,6 +427,8 @@
       ["Unpriced tokens a turn may spend", p.limits.tokens ? p.limits.tokens.toLocaleString() : ""],
     ]));
     parts.push(el("h4", "", "Repositories a conversation may land in"), p.repositories.length ? bullets(p.repositories, (r) => r) : el("p", "muted", "None."));
+    parts.push(el("h4", "", "Reached as a person, at the forge"), (p.owners || []).length ? bullets(p.owners, (o) => `Every repository under ${o}`) : el("p", "muted", "Only the repositories above."));
+    if ((p.withheld || []).length) parts.push(el("h4", "", "Withheld from every sandbox"), bullets(p.withheld, (w) => w));
     openSheet({ kind: "program", key: "" }, parts);
     event("sheet.open", { kind: "program" });
   }

@@ -61,7 +61,8 @@ never restate it.
   and push for its template's repositories with the forge's token, and
   refuses any other with why (ORC-0077 point 7). A conversation whose
   template or person's pack holds a forge tool (`authority: forge`) is
-  lent the program's repositories with its person's own sign-in at the
+  lent every repository under the estate's owners at the forge, but
+  those it withholds, with its person's own sign-in at the
   forge, which they give once on Graft's page; a job never holds one
   (GRF-2016). Its landing proof is signed through the gate's sign door;
   the key stays in Graft's container.

@@ -176,6 +176,14 @@ type Forge struct {
 	Kind string `yaml:"kind"`
 	// URL is the forge's web address. GitHub's is the default for github.
 	URL string `yaml:"url"`
+	// Owners are the estate's own at the forge: a GitHub organization or
+	// account, or a GitLab group, by path. A conversation that forges as
+	// its person reaches every repository under them, as a laptop does,
+	// and the forge decides what that person may do in each (GRF-2016).
+	Owners []string `yaml:"owners"`
+	// Withheld are repositories, or owners under the estate's, that no
+	// sandbox reaches, whoever asks.
+	Withheld []string `yaml:"withheld"`
 }
 
 // Committer is the identity on every commit Graft and its agent write.
@@ -382,6 +390,9 @@ func (p *Program) check() error {
 	if err := checkGrants("admins", p.Admins); err != nil {
 		return err
 	}
+	if err := p.Forge.checkReach(); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for i := range p.Repositories {
 		r := &p.Repositories[i]
@@ -393,12 +404,68 @@ func (p *Program) check() error {
 			return fmt.Errorf("repository %s is listed twice", r.Path)
 		}
 		seen[strings.ToLower(r.Path)] = true
+		if p.Withholds(r.Path) {
+			return fmt.Errorf("repository %s is both listed and withheld", r.Path)
+		}
 	}
 	if p.Limits.Tokens < 0 {
 		return fmt.Errorf("limits: tokens may not be negative")
 	}
 	if p.Limits.Tokens == 0 {
 		p.Limits.Tokens = 10_000_000
+	}
+	return nil
+}
+
+// Reaches says a conversation that forges as its person may reach the
+// repository at path: one the program lists, or one under an owner it
+// names, and never one it withholds.
+func (p *Program) Reaches(repoPath string) bool {
+	repoPath = strings.Trim(repoPath, "/")
+	if p.Withholds(repoPath) {
+		return false
+	}
+	return p.Repository(repoPath) != nil || slices.ContainsFunc(p.Forge.Owners, func(o string) bool { return beneath(o, repoPath) })
+}
+
+// HasReach says the program lends a conversation any repository: it lists
+// one or names an owner.
+func (p *Program) HasReach() bool {
+	return len(p.Repositories) > 0 || len(p.Forge.Owners) > 0
+}
+
+// Withholds says no sandbox reaches the repository at path.
+func (p *Program) Withholds(repoPath string) bool {
+	repoPath = strings.Trim(repoPath, "/")
+	return slices.ContainsFunc(p.Forge.Withheld, func(w string) bool { return beneath(w, repoPath) })
+}
+
+// beneath says path is at or below at, as the forge nests them, whatever the
+// case.
+func beneath(at, path string) bool {
+	at, path = strings.ToLower(at), strings.ToLower(path)
+	return path == at || strings.HasPrefix(path, at+"/")
+}
+
+// checkReach checks the owners and what is withheld: each a path as the
+// forge names it, once.
+func (f *Forge) checkReach() error {
+	for _, set := range []struct {
+		key   string
+		paths []string
+	}{{"forge.owners", f.Owners}, {"forge.withheld", f.Withheld}} {
+		seen := map[string]bool{}
+		for i, o := range set.paths {
+			o = strings.Trim(o, "/")
+			if o == "" || strings.ContainsAny(o, " *:") {
+				return fmt.Errorf("%s %q: want a path as the forge names it, such as acme or acme/platform", set.key, set.paths[i])
+			}
+			if seen[strings.ToLower(o)] {
+				return fmt.Errorf("%s %s is named twice", set.key, o)
+			}
+			seen[strings.ToLower(o)] = true
+			set.paths[i] = o
+		}
 	}
 	return nil
 }

@@ -16,16 +16,17 @@ import (
 	"github.com/orchard-suite/graft/internal/program"
 )
 
-// The forge door lends git in a sandbox the forge, for every repository
-// its program names, as a laptop conversation reaches them: git fetches
-// and pushes through the gate, which adds a credential for that
-// repository to the one call and keeps it. A conversation on a template
-// that changes repositories is lent fetch and push for those with the
-// forge's token, and lands its own change the way its repository says
-// (ORC-0077 point 7). One whose person holds a forge tool is lent every
-// repository of the program with the person's own sign-in at the forge,
-// which holds the call to what they may do there. One on any other
-// template is lent nothing.
+// The forge door lends git in a sandbox the forge, as a laptop
+// conversation reaches it: git fetches and pushes through the gate, which
+// adds a credential for that repository to the one call and keeps it. A
+// conversation on a template that changes repositories is lent fetch and
+// push for those with the forge's token, and lands its own change the way
+// its repository says (ORC-0077 point 7). One whose person holds a forge
+// tool is lent every repository the program reaches, under the owners its
+// forge names, with the person's own sign-in at the forge, which holds the
+// call to what they may do there (GRF-2016). One on any other template is
+// lent nothing, and no conversation is lent a repository the program
+// withholds.
 
 // forgePath is where on the handle port the forge door is.
 const forgePath = "/forge/"
@@ -35,7 +36,7 @@ const forgePath = "/forge/"
 // secret rides as the gate's key, where it has one. more are further git
 // settings the session gets.
 func (d *Desk) forgeEnv(secret string, env map[string]string, more ...[2]string) map[string]string {
-	if d.forge == nil || d.cfg.HandleURL == "" || len(d.prog.Repositories) == 0 {
+	if d.forge == nil || d.cfg.HandleURL == "" || !d.prog.HasReach() {
 		return env
 	}
 	if env == nil {
@@ -62,11 +63,11 @@ func (d *Desk) forgeBase() string {
 	return strings.TrimSuffix(d.forge.CloneURL(probe), probe+".git")
 }
 
-// Forge lends a git call to one of the program's repositories the forge's
-// token: the session must be a run that works now, or a conversation open
-// on the shared host, and the repository one its program names. A run is
-// lent a fetch; a conversation whose template changes repositories a fetch
-// or a push. at is the call's path after the repository's `.git`.
+// Forge lends a git call to a repository the program reaches: the session
+// must be a conversation open on the shared host whose template changes
+// repositories, and the repository one its template names, or, for one
+// that forges as its person, one the program reaches. at is the call's
+// path after the repository's `.git`.
 func (d *Desk) Forge(ctx context.Context, session, repo, method, at, query string) (*Lent, error) {
 	if conversation, ok := strings.CutPrefix(session, hostedSession); ok {
 		return d.forgeHosted(ctx, conversation, repo, method, at, query)
@@ -92,10 +93,10 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	var lent *Lent
 	switch {
 	case slices.ContainsFunc(t.Repositories, func(r string) bool { return strings.EqualFold(r, strings.Trim(repo, "/")) }):
-		lent, err = d.forgeLend(ctx, repo, method, at, query, true, d.forge.Basic)
+		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Repository(repo) != nil, d.forge.Basic)
 	case t.ForgesAsPerson():
 		step.Labels["as"] = "person"
-		lent, err = d.forgeLend(ctx, repo, method, at, query, true, func(ctx context.Context, _ string) (string, string, error) {
+		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Reaches(repo), func(ctx context.Context, _ string) (string, string, error) {
 			return d.forgeAsPerson(ctx, person)
 		})
 	default:
@@ -156,18 +157,18 @@ func forgeJudged(step annals.Step, err error) annals.Step {
 	return step
 }
 
-// forgeLend gives a git call to one of the program's repositories the
-// credential basic names: a fetch, or a push where push is lent.
-func (d *Desk) forgeLend(ctx context.Context, repo, method, at, query string, push bool, basic func(context.Context, string) (string, string, error)) (*Lent, error) {
-	if d.prog.Repository(repo) == nil {
-		return nil, &Refusal{http.StatusNotFound, fmt.Sprintf("%s is not a repository of %s", repo, d.prog.Name)}
+// forgeLend gives a git call to a repository the program reaches the
+// credential basic names: a fetch or a push. reached says the program
+// lends this conversation that repository.
+func (d *Desk) forgeLend(ctx context.Context, repo, method, at, query string, reached bool, basic func(context.Context, string) (string, string, error)) (*Lent, error) {
+	switch {
+	case d.prog.Withholds(repo):
+		return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("%s withholds %s from every sandbox: a person changes it from their own machine", d.prog.Name, repo)}
+	case !reached:
+		return nil, &Refusal{http.StatusNotFound, fmt.Sprintf("%s is not a repository of %s: it is under none of the owners its program file names, and the file does not list it", repo, d.prog.Name)}
 	}
 	switch gitService(method, at, query) {
-	case uploadPack:
-	case receivePack:
-		if !push {
-			return nil, &Refusal{http.StatusForbidden, "the gate lends a run the forge's read alone: a fetch passes, and only the runner pushes"}
-		}
+	case uploadPack, receivePack:
 	default:
 		return nil, &Refusal{http.StatusForbidden, "the forge door lends git's fetch and push alone"}
 	}

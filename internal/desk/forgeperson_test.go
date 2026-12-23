@@ -15,12 +15,17 @@ import (
 	"github.com/orchard-suite/graft/internal/signin"
 )
 
+// ownedProgram names the estate's owner at the forge, and withholds one
+// repository under it.
+var ownedProgram = strings.Replace(twoRepositories, "url: https://gitlab.example.com }", "url: https://gitlab.example.com, owners: [acme], withheld: [acme/vault] }", 1)
+
 // A conversation whose template holds a forge tool fetches and pushes
-// every repository of the program as its person, once they signed in at
-// the forge on Graft's page: never before, never as anyone who did not
-// ask, and never a repository the program does not name.
+// every repository under the program's owners as its person, once they
+// signed in at the forge on Graft's page: never before, never as anyone
+// who did not ask, never one the program withholds, and never one under
+// an owner it does not name.
 func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t *testing.T) {
-	fx := newFixtureOf(t, twoRepositories)
+	fx := newFixtureOf(t, ownedProgram)
 	ctx := context.Background()
 	key := filepath.Join(t.TempDir(), "seal")
 	if err := os.WriteFile(key, []byte(strings.Repeat("ab", 32)), 0o600); err != nil {
@@ -66,7 +71,7 @@ func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t 
 		t.Fatal("the forge's grant was kept as the estate's")
 	}
 
-	for _, repo := range []string{"acme/web", "acme/api"} {
+	for _, repo := range []string{"acme/web", "acme/api", "acme/billing", "ACME/Platform/Ledger"} {
 		lent, err := push(repo)
 		if err != nil {
 			t.Fatalf("%s: %v", repo, err)
@@ -77,7 +82,12 @@ func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t 
 		}
 	}
 	if _, err := push("elsewhere/repo"); !errors.As(err, &refused) || refused.Status != http.StatusNotFound {
-		t.Fatalf("a repository the program does not name: %v", err)
+		t.Fatalf("a repository under no owner the program names: %v", err)
+	}
+	for _, repo := range []string{"acme/vault", "acme/vault/keys"} {
+		if _, err := push(repo); !errors.As(err, &refused) || refused.Status != http.StatusForbidden || !strings.Contains(refused.Why, "withholds") {
+			t.Fatalf("%s, which the program withholds: %v", repo, err)
+		}
 	}
 
 	// The person takes it back at the forge: their grant is forgotten, and
