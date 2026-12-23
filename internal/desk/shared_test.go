@@ -234,6 +234,78 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	line.heard(t, eventOf("conv-a", "session.ended"))
 }
 
+// A conversation's files and session are kept at the end of each of its
+// turns, so one whose sandbox was lost goes on in the next knowing what
+// was said, though the lost one kept nothing when it ended.
+func TestASharedConversationWhoseSandboxWasLostGoesOnFromItsLastTurn(t *testing.T) {
+	fx, boxes := conversationFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+	line.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
+	line.down <- `{"id":"c1","do":"start","conversation":"conv-a","person":"ana@example.com","name":""}`
+	started := line.heard(t, re("c1"))
+	line.down <- `{"id":"c2","do":"send","conversation":"conv-a","turn":"t1","message":"m1","words":"Reply with exactly this one word and nothing else: FIG"}`
+	line.heard(t, re("c2"))
+	line.heard(t, eventOf("conv-a", "turn.ended"))
+
+	// Kept as the turn left it, while the sandbox still stands.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := fx.vantage.KeptFiles(ctx, "conv-a"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the turn's end kept nothing")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if entries := packed(t, fx.vantage, "conv-a"); !slices.Contains(entries, "./.conversation/") {
+		t.Fatalf("the turn's pack holds no session: %q", entries)
+	}
+	if _, _, closed := boxes.seen(); len(closed) != 0 {
+		t.Fatalf("the turn's end shut its sandbox: %q", closed)
+	}
+
+	// The sandbox is lost: it keeps nothing when it ends.
+	boxes.mu.Lock()
+	boxes.lost = true
+	boxes.mu.Unlock()
+	line.down <- `{"id":"c3","do":"stop","conversation":"conv-a"}`
+	line.heard(t, eventOf("conv-a", "session.ended"))
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, _, closed := boxes.seen(); len(closed) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the lost sandbox was never shut")
+		}
+	}
+	boxes.mu.Lock()
+	boxes.lost = false
+	boxes.mu.Unlock()
+
+	resume, _ := json.Marshal(map[string]any{"id": "c4", "do": "resume", "conversation": "conv-a", "person": "ana@example.com", "name": "", "session": started["session"]})
+	line.down <- string(resume)
+	if r := line.heard(t, re("c4")); r["ok"] != true || r["session"] != started["session"] {
+		t.Fatalf("a new sandbox did not go on with the session its last turn kept: %v", r)
+	}
+	line.down <- `{"id":"c5","do":"send","conversation":"conv-a","turn":"t2","message":"m2","words":"What was the one word I first asked you to reply with in this conversation? Reply with exactly that word and nothing else."}`
+	line.heard(t, re("c5"))
+	if e := line.heard(t, eventOf("conv-a", "text")); e["event"].(map[string]any)["delta"] != "FIG" {
+		t.Fatalf("the conversation came back without what was said: %v", e)
+	}
+	line.down <- `{"id":"c6","do":"stop","conversation":"conv-a"}`
+	line.heard(t, eventOf("conv-a", "session.ended"))
+}
+
 // A conversation started on an agent template runs as that template's
 // agent (ORC-0077 point 10): Claude Code on its model and instructions,
 // and the gate lends it the tools the template serves, for its person, in

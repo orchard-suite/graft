@@ -533,12 +533,16 @@ every other conversation it thought was open here as gone.
 - **Files kept.** A sandbox is throwaway (ORC-0077 point 9, GRF-1009).
   The runner keeps its sessions, and Claude Code its own
   (`CLAUDE_CONFIG_DIR`), under `<work>/.conversation`, so the work folder
-  is the whole conversation but its words. As a session ends, Graft packs
-  the folder in the sandbox as one zstd tar and sends it to the hub
+  is the whole conversation but its words. At the end of each turn, in
+  the background and one pack at a time, and as a session ends, Graft
+  packs the folder in the sandbox as one zstd tar and sends it to the hub
   (`PUT /api/v1/sprout/shared/{id}/files`, `desk/kept.go`), which keeps
-  it in place of the last. A start or a resume unpacks it into the new
-  sandbox before the runner starts. A conversation the hub kept nothing
-  for starts empty. Claude Code's configuration stays the image's: each
+  it in place of the last; a sandbox that was lost keeps nothing more, so
+  its next goes on from its last turn's pack. A start or a resume unpacks
+  it into the new sandbox before the runner starts. A conversation the
+  hub kept nothing for starts empty, and a resume of a session no pack
+  holds is refused `no-session`: the hub then tells the new session what
+  was said, from its record (ORC-0063, Design). Claude Code's configuration stays the image's: each
   start links what the image installed in its own config folder
   (instructions, settings, skills, commands, plugins) into the kept one,
   in place of what is there, so the agent loads the image's toolkit and a

@@ -33,6 +33,8 @@ type conversationBoxes struct {
 	// engine does, and standing are the sandboxes not shut yet.
 	keeper   claude.Keeper
 	standing map[string]*Box
+	// lost says each sandbox is lost: one that ends keeps nothing of its own.
+	lost bool
 }
 
 // Rejoin finds a sandbox still standing again, as the sandbox service does
@@ -65,7 +67,8 @@ func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
 		srv := httptest.NewServer((&workspace.Server{Root: c.work}).Handler())
 		ws, closeWS = workspace.NewClient(srv.URL), srv.Close
 	}
-	box := &Box{WS: ws, RT: boxEngine{c, id}, Run: id, Held: map[string]string{"run": id}, Close: func(context.Context) {
+	lost := func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.lost }
+	box := &Box{WS: ws, RT: boxEngine{c, id}, Run: id, Held: map[string]string{"run": id}, Lost: lost, Close: func(context.Context) {
 		closeWS()
 		c.mu.Lock()
 		c.closed = append(c.closed, id)
