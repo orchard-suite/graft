@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.7.3](https://github.com/orchard-suite/graft/compare/v22.7.2...v22.7.3) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** let the agent wait for a slow tool ([ef826c5](https://github.com/orchard-suite/graft/commit/ef826c5a668378d11cb58f254210eff042b805f3))
+
 ## [22.7.2](https://github.com/orchard-suite/graft/compare/v22.7.1...v22.7.2) (2026-12-23)
 
 ### Bug Fixes
