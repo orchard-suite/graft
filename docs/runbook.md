@@ -1178,10 +1178,14 @@ on its output, so it is started by whatever holds the line to the hub, and
 never by hand. `--dir` is the folder Claude Code's sessions work in (the
 person's home; a T3 Code thread works in T3 Code's own place for threads
 with no project), `--state` where it keeps each conversation's session
-(`~/.config/graft/runner`), `--model` the model to ask for,
-and `--idle` how long a session may rest before it is ended (15m; 0
-never). `--agent scripted` runs the contract's scripted agent in place of
-Claude Code, for the contract's suite.
+(`~/.config/graft/runner`), `--model` the model to ask for, `--effort`
+how hard it thinks, and `--idle` how long a session may rest before it is
+ended (15m; 0 never). `--instructions` names a file whose words each
+Claude Code session adds to its own, and `--mcp-config` a file of MCP
+servers it adds, in Claude Code's `--mcp-config` form, as a sandbox's
+runner is handed its chat's: Vantage's Sprout evals run the runner so,
+as a plain process. `--agent scripted` runs the contract's scripted agent
+in place of Claude Code, for the contract's suite.
 
 It runs every tool as the person, with no permission asked: a person names
 their own machine as a host knowing that. It refuses any conversation that
