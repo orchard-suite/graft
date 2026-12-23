@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.8.0](https://github.com/orchard-suite/graft/compare/v22.7.3...v22.8.0) (2026-12-23)
+
+### Features
+
+* **graft:** a shared chat runs at its picked level ([eca50bd](https://github.com/orchard-suite/graft/commit/eca50bd958a360c5c156b17dbe50b3e7a3f07ee9))
+
 ## [22.7.3](https://github.com/orchard-suite/graft/compare/v22.7.2...v22.7.3) (2026-12-23)
 
 ### Bug Fixes
