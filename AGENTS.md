@@ -94,7 +94,12 @@ never restate it.
   only its shape, and a job may not serve one (GRF-2014).
 - A cluster is reached by kubectl through the gate as the person: a
   served tool's `kubeconfig` context points at the gate, and its `ca`
-  is trusted for its calls alone (GRF-2009 point 3). The public web is
+  is trusted for its calls alone (GRF-2009 point 3). A cloud is reached
+  by the Azure command line the same way: a served tool's `azure`
+  cloud points its Resource Manager at the gate over TLS, and its
+  managed identity at the gate's stand-in, which carries only the
+  session's secret. The handle port answers TLS beside plain HTTP with
+  the gate's own certificate, kept sealed. The public web is
   read only by the gate's `fetch`, by GET with no credential, from a
   public address the conversation holds from outside its agent; the
   sandbox gets no route out (GRF-2015).

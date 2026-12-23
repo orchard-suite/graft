@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orchard-suite/graft/internal/auth"
 	"github.com/orchard-suite/graft/internal/desk"
@@ -78,6 +79,14 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 		return "r1", nil
 	}
 	return "", desk.ErrNoHandle
+}
+
+// Identity answers session r1's secret a stand-in.
+func (f *fakeDesk) Identity(_ context.Context, secret, resource string) (desk.IdentityToken, error) {
+	if secret != "live-secret" {
+		return desk.IdentityToken{}, desk.ErrNoHandle
+	}
+	return desk.IdentityToken{AccessToken: desk.StandIn(secret, "tenant", resource, time.Unix(2000000000, 0)), Resource: resource, TokenType: "Bearer"}, nil
 }
 
 // Lend serves one tool, files, to session r1, which reaches /v1/ alone.

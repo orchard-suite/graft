@@ -275,11 +275,28 @@ func (tool *TemplateTool) ServedAt() bool {
 // session's own secret, the one thing the sandbox holds (GRF-2009).
 // Kubeconfig names the context a Kubernetes client finds the tool by
 // instead: the sandbox's kubeconfig points that context at the tool's
-// address on the gate, with the session's secret as its token.
+// address on the gate, with the session's secret as its token. Azure
+// names the cloud the Azure command line finds the tool by: the sandbox's
+// Azure configuration points that cloud's Resource Manager at the tool's
+// address on the gate, and its managed identity at the gate's stand-in.
 type Serve struct {
 	URL        string `yaml:"url"`
 	Token      string `yaml:"token"`
 	Kubeconfig string `yaml:"kubeconfig"`
+	Azure      string `yaml:"azure"`
+}
+
+// Named is the name a client finds the tool by in its own configuration,
+// as kind:name, such as kubeconfig:prod or azure:acme; empty where the
+// tool is found by a variable.
+func (s *Serve) Named() string {
+	switch {
+	case s.Kubeconfig != "":
+		return "kubeconfig:" + s.Kubeconfig
+	case s.Azure != "":
+		return "azure:" + s.Azure
+	}
+	return ""
 }
 
 // Vars are the variables the tool sets in the sandbox.
@@ -298,7 +315,7 @@ func (s *Serve) Vars() []string {
 var serveEnv = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 // reservedEnv are prefixes and names a served tool may never set.
-var reservedEnv = []string{"ANTHROPIC_", "GRAFT_", "CLAUDE_", "GIT_", "HOME", "PATH", "SHELL", "USER"}
+var reservedEnv = []string{"ANTHROPIC_", "GRAFT_", "CLAUDE_", "GIT_", "AZURE_", "IDENTITY_", "HOME", "PATH", "SHELL", "USER", "KUBECONFIG", "REQUESTS_CA_BUNDLE"}
 
 func reserved(name string) bool {
 	for _, r := range reservedEnv {
@@ -779,6 +796,9 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
 		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)
 	}
+	if tool.Serve.Kubeconfig != "" && tool.Serve.Azure != "" {
+		return fmt.Errorf("tool %s: serve names kubeconfig or azure, never both", tool.ID)
+	}
 	if k := tool.Serve.Kubeconfig; k != "" {
 		switch {
 		case tool.Authority != AsPerson || tool.MCP:
@@ -787,6 +807,16 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 			return fmt.Errorf("tool %s: kubeconfig %q: a context name, lowercase letters, digits, and -, once across the template", tool.ID, k)
 		}
 		envs["kubeconfig:"+k] = true
+	} else if a := tool.Serve.Azure; a != "" {
+		switch {
+		case tool.Authority != AsPerson || tool.MCP:
+			return fmt.Errorf("tool %s: azure serves a cloud's Resource Manager, which acts as the person and is no MCP server", tool.ID)
+		case !strings.HasPrefix(tool.Product, "https://"):
+			return fmt.Errorf("tool %s: azure serves a cloud's Resource Manager, so its product is that cloud's https address, such as https://management.azure.com", tool.ID)
+		case !slug.MatchString(a) || envs["azure:"+a]:
+			return fmt.Errorf("tool %s: azure %q: a cloud name, lowercase letters, digits, and -, once across the template", tool.ID, a)
+		}
+		envs["azure:"+a] = true
 	} else if tool.Authority == AsPublic {
 		if len(tool.Serve.Vars()) > 0 {
 			return fmt.Errorf("tool %s: a tool that reads the public web is the agent's alone, as an MCP server the gate runs, so serve names no variable", tool.ID)
@@ -796,11 +826,11 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 			return fmt.Errorf("tool %s: git finds the forge door by its own settings, so serve names no variable", tool.ID)
 		}
 	} else if tool.Serve.URL == "" {
-		return fmt.Errorf("tool %s: serve names url, the variable that tells its client where, or kubeconfig, the context a Kubernetes client finds it by", tool.ID)
+		return fmt.Errorf("tool %s: serve names url, the variable that tells its client where, kubeconfig, the context a Kubernetes client finds it by, or azure, the cloud the Azure command line finds it by", tool.ID)
 	}
 	for _, name := range tool.Serve.Vars() {
 		if !serveEnv.MatchString(name) || reserved(name) || envs[name] {
-			return fmt.Errorf("tool %s: serve variable %q: an upper-case name, once across the template, and none the engine runs by (ANTHROPIC_, CLAUDE_, GIT_, GRAFT_, HOME, PATH, SHELL, USER)", tool.ID, name)
+			return fmt.Errorf("tool %s: serve variable %q: an upper-case name, once across the template, and none the engine runs by (ANTHROPIC_, AZURE_, CLAUDE_, GIT_, GRAFT_, IDENTITY_, HOME, KUBECONFIG, PATH, REQUESTS_CA_BUNDLE, SHELL, USER)", tool.ID, name)
 		}
 		envs[name] = true
 	}

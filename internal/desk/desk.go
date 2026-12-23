@@ -144,7 +144,10 @@ type Desk struct {
 	keyOnce sync.Once
 	landKey ssh.Signer
 	keyErr  error
-	line    SharedLine
+	// handleTLS is the handle port's own certificate, read once
+	// (HandleTLS): nil until it is, or where this Graft seals nothing.
+	handleTLS *HandleTLS
+	line      SharedLine
 	// askWent is how the newest ask of each sandbox action went, and
 	// unasked when the catalog last refused Graft one (GRF-1007).
 	askWent map[string]int64

@@ -210,6 +210,17 @@ func ParseShelfTool(raw []byte) (*ShelfTool, error) {
 	return s, nil
 }
 
+// ServesCloud says a shelf tool serves the Azure command line, whose
+// calls reach the gate over TLS.
+func (p *Program) ServesCloud() bool {
+	for _, s := range p.Shelf {
+		if s.Serve != nil && s.Serve.Azure != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // ShelfTool is the shelf's tool named id, or nil.
 func (p *Program) ShelfTool(id string) *ShelfTool { return onShelf(p.Shelf, id) }
 
@@ -230,7 +241,7 @@ type Held struct {
 // Equipped is t with the shelf tools held added to its own, each at its
 // level, and why each that was not added was left off. A tool the
 // template names already is its own; a held tool's variable or
-// kubeconfig context that the template already sets, a level the shelf
+// kubeconfig context or Azure cloud that the template already sets, a level the shelf
 // lacks, and a tool that acts
 // as the person on a template with no identity at the sign-in provider
 // are left off, as is a level that acts beyond the template's risks. A
@@ -249,14 +260,14 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 				return true
 			}
 		}
-		return s.Kubeconfig != "" && envs["kubeconfig:"+s.Kubeconfig]
+		return s.Named() != "" && envs[s.Named()]
 	}
 	take := func(s *Serve) {
 		for _, v := range s.Vars() {
 			envs[v] = true
 		}
-		if s.Kubeconfig != "" {
-			envs["kubeconfig:"+s.Kubeconfig] = true
+		if s.Named() != "" {
+			envs[s.Named()] = true
 		}
 	}
 	for _, tool := range t.Tools {
@@ -328,7 +339,7 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 // conversation on it would be, so a pack tool is left off or waits in a
 // live session as it would there. A live session has no sandbox, so it
 // holds only a tool that acts as the person on a product, unserved; a
-// tool that reaches a cluster, the forge, or the public web, a machine
+// tool that reaches a cluster, a cloud, the forge, or the public web, a machine
 // tool, and one whose answer is the hub's alone are left off. Nil, with
 // why, where live.packs_as names no template Graft runs.
 func (p *Program) LivePacks(held []Held) (*Template, []string) {
@@ -356,6 +367,9 @@ func (p *Program) LivePacks(held []Held) (*Template, []string) {
 			continue
 		case tool.Serve != nil && tool.Serve.Kubeconfig != "":
 			off = append(off, tool.ID+": it serves kubectl in a sandbox, and a live session has none")
+			continue
+		case tool.Serve != nil && tool.Serve.Azure != "":
+			off = append(off, tool.ID+": it serves the Azure command line in a sandbox, and a live session has none")
 			continue
 		}
 		tool.Serve = nil

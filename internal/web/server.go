@@ -45,6 +45,10 @@ type Desk interface {
 	// Forge lends a git call the forge: a run's fetch (GRF-2013), or a
 	// conversation's fetch and push (ORC-0077 point 7).
 	Forge(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)
+	// Identity answers a session that serves a cloud the gate's stand-in
+	// for a resource, as a managed identity's endpoint does (GRF-2009
+	// point 3).
+	Identity(ctx context.Context, secret, resource string) (desk.IdentityToken, error)
 	// Sign signs a conversation's landing proof (ORC-0077 point 7).
 	Sign(ctx context.Context, session string, data []byte, flags uint32) ([]byte, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error

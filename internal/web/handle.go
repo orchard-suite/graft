@@ -34,6 +34,9 @@ func (s *Server) Handle() http.Handler {
 	// The forge, for the program's repositories: a run's fetch (GRF-2013),
 	// a conversation's fetch and push (ORC-0077 point 7).
 	mux.Handle("/forge/", s.forgeDoor())
+	// A managed identity's token, for the Azure command line: the gate's
+	// stand-in, worth nothing past it (GRF-2009 point 3).
+	mux.HandleFunc("GET /identity", s.identity)
 	// A conversation's landing proof, signed with a key no sandbox holds.
 	mux.HandleFunc("POST /sign", s.signDoor)
 	mux.HandleFunc("GET /healthz", healthz)
