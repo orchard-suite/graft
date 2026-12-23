@@ -250,6 +250,11 @@ install's `acts: suggest` the agent is told to change nothing itself and
 to say each change in a note or a proposal; `do` lets it act. Who may do
 what on an item stays the hub's to judge on every call.
 
+A person's own conversation that reaches the hub with their pass names
+one run for the whole conversation, its session, in `X-Vantage-Run`. A
+claim it holds and a wait it asks for stay its own when it resumes in a
+new process, so the hub wakes it when that wait ends.
+
 **A fenced job** (`fence: own`) writes only to its person's restricted
 area. The hub holds the fence on every write (VAN-2024); Graft carries
 the template's word to the hub and keeps none of the run's words.
