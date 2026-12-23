@@ -20,9 +20,9 @@ import (
 // one line to T3 Code's server, signed in with a session it asks the t3
 // command for. A session's id is its thread's id.
 //
-// A thread whose run ends done, with nothing left under way, is settled:
-// it leaves its person's list, and T3 Code brings it back with the next
-// message the hub sends it. A run that stopped or failed stays in sight.
+// A thread the runner started closes once it is through (Tidy): it leaves
+// its person's list, and T3 Code brings it back with the next message
+// sent to it. A run that stopped or failed stays in sight.
 //
 // Like Claude Code under the runner, a thread asks no permission: on a
 // person's own machine the person is the fence.
@@ -379,10 +379,6 @@ func (s *t3Session) take(raw json.RawMessage) {
 	if stop {
 		s.stopping = false
 	}
-	settle := ""
-	if item.Kind == "event" && len(s.reader.under()) == 0 && s.reader.sent == nil {
-		settle = finished(item.Event, events)
-	}
 	s.mu.Unlock()
 	for _, e := range events {
 		s.st.Emit(e)
@@ -394,30 +390,6 @@ func (s *t3Session) take(raw json.RawMessage) {
 	if stop {
 		_ = s.Interrupt()
 	}
-	if settle != "" {
-		// The hub keeps the conversation; the thread leaves its person's
-		// list until a new message, which T3 Code brings it back for. A run
-		// that started since keeps it where it is.
-		_ = s.dispatch("thread.settle", map[string]any{"expectedLatestRunId": settle})
-	}
-}
-
-// finished is the run a thread's event ended done, when the reader
-// followed it to its end; a run that stopped or failed stays in sight.
-func finished(e t3Event, events []Event) string {
-	if e.Type != "run.updated" && e.Type != "run.created" {
-		return ""
-	}
-	var run t3RunState
-	if json.Unmarshal(e.Payload, &run) != nil || run.Status != "completed" {
-		return ""
-	}
-	for _, ev := range events {
-		if end, ok := ev.(TurnEnded); ok && end.Outcome == Done {
-			return run.ID
-		}
-	}
-	return ""
 }
 
 // output reads a finished call's answer from T3 Code. The reader calls it

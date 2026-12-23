@@ -57,6 +57,22 @@ func (k *Kept) Put(conversation, session string, begun bool) error {
 	return os.Rename(tmp, file)
 }
 
+// Has says whether a session is one the runner keeps for a conversation.
+func (k *Kept) Has(session string) bool {
+	files, err := filepath.Glob(filepath.Join(k.Dir, "sessions", "*.json"))
+	if err != nil {
+		return false
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		var v kept
+		if err == nil && json.Unmarshal(b, &v) == nil && v.Session == session {
+			return true
+		}
+	}
+	return false
+}
+
 // Drop forgets a conversation's session.
 func (k *Kept) Drop(conversation string) error {
 	err := os.Remove(k.file(conversation))
