@@ -166,6 +166,7 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 		case errors.Is(err, ErrNoSignIn):
 			return nil, &Refusal{http.StatusServiceUnavailable, err.Error()}
 		case errors.Is(err, signin.ErrNotGranted):
+			d.log.Warn("the agent identity is not granted its tool's scopes", "template", t.Name, "tool", tool.ID, "error", err)
 			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s.", t.Name, tool.ID, tool.Product)}
 		case errors.Is(err, consentNeeded):
 			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("%s has not let %s act for them yet. Give them this link to let it: %s/api/consent/%s", r.Person, t.Name, d.cfg.PublicURL, url.PathEscape(t.Name))}
