@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.6.0](https://github.com/orchard-suite/graft/compare/v22.5.2...v22.6.0) (2026-12-23)
+
+### Features
+
+* **graft:** lend the azure cli the person's pass ([e1c7c15](https://github.com/orchard-suite/graft/commit/e1c7c159119264bef8f39eb21567083af8fb5691))
+
 ## [22.5.2](https://github.com/orchard-suite/graft/compare/v22.5.1...v22.5.2) (2026-12-23)
 
 ### Bug Fixes
