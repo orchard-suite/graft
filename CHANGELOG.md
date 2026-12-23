@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.9.0](https://github.com/orchard-suite/graft/compare/v22.8.0...v22.9.0) (2026-12-23)
+
+### Features
+
+* **graft:** a host names what it can do ([f540e3a](https://github.com/orchard-suite/graft/commit/f540e3ac4bad53e217638102921e36f1c63fe94a))
+
 ## [22.8.0](https://github.com/orchard-suite/graft/compare/v22.7.3...v22.8.0) (2026-12-23)
 
 ### Features
