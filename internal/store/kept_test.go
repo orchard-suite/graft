@@ -55,7 +55,7 @@ func TestALostSessionsEndLeavesTheConversationToTheSessionThatTookIt(t *testing.
 	if err := s.HoldAddresses(ctx, "c1", []string{"docs.example.com"}, 10); err != nil {
 		t.Fatal(err)
 	}
-	if owned, err := s.EndHosted(ctx, "c1", "session-old"); err != nil || owned {
+	if owned, err := s.EndHosted(ctx, "c1", "session-old", "conversation:c1"); err != nil || owned {
 		t.Fatalf("the old session's end: owned %v, error %v; want it to own nothing", owned, err)
 	}
 	if h, err := s.HostedConversation(ctx, "c1"); err != nil || h.Session != "session-new" {
@@ -64,7 +64,7 @@ func TestALostSessionsEndLeavesTheConversationToTheSessionThatTookIt(t *testing.
 	if held, err := s.HoldsAddress(ctx, "c1", "docs.example.com"); err != nil || !held {
 		t.Fatalf("the new session's address after the old end: %v, %v", held, err)
 	}
-	if owned, err := s.EndHosted(ctx, "c1", "session-new"); err != nil || !owned {
+	if owned, err := s.EndHosted(ctx, "c1", "session-new", "conversation:c1"); err != nil || !owned {
 		t.Fatalf("the new session's end: owned %v, error %v", owned, err)
 	}
 	if _, err := s.HostedConversation(ctx, "c1"); err != ErrNotFound {
@@ -72,5 +72,45 @@ func TestALostSessionsEndLeavesTheConversationToTheSessionThatTookIt(t *testing.
 	}
 	if held, _ := s.HoldsAddress(ctx, "c1", "docs.example.com"); held {
 		t.Fatal("its addresses outlived its end")
+	}
+}
+
+func TestASessionsEndForgetsWhatTheGateCountedForItAtOnce(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	until := time.Now().Add(time.Hour)
+	const request = "conversation:c1"
+	for _, hash := range []string{"session-old", "session-new"} {
+		if err := s.OpenSession(ctx, hash, request, until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.HostConversation(ctx, Hosted{ID: "c1", Session: "session-old", Person: "ada@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HoldBudget(ctx, request, 5, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CountCall(ctx, request, "m", Tokens{Input: 10, Output: 20}, true); err != nil {
+		t.Fatal(err)
+	}
+	// Its sandbox was lost and its end runs while nothing has taken the conversation yet.
+	if owned, err := s.EndHosted(ctx, "c1", "session-old", "conversation:c1"); err != nil || !owned {
+		t.Fatalf("the old session's end: owned %v, error %v", owned, err)
+	}
+	if usage, err := s.GateUsage(ctx, request); err != nil || len(usage) != 0 {
+		t.Fatalf("what the gate counted after the end: %+v, %v; want nothing", usage, err)
+	}
+	if b, err := s.Budget(ctx, request); err != nil || b != nil {
+		t.Fatalf("the hold on its spend after the end: %+v, %v; want none", b, err)
+	}
+	// The session that takes it next counts from nothing, and its turn is priced from there.
+	if err := s.HostConversation(ctx, Hosted{ID: "c1", Session: "session-new", Person: "ada@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HoldBudget(ctx, request, 5, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if base, err := s.MarkTurn(ctx, "c1", request); err != nil || len(base) != 0 {
+		t.Fatalf("the new turn's base: %+v, %v; want nothing", base, err)
 	}
 }

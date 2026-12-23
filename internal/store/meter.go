@@ -68,10 +68,3 @@ func (s *Store) GateUsage(ctx context.Context, request string) ([]ModelUsage, er
 	}
 	return out, rows.Err()
 }
-
-// ForgetUsage drops what the gate counted for a request whose run keeps
-// no record of its own, once the run is over.
-func (s *Store) ForgetUsage(ctx context.Context, request string) error {
-	_, err := s.exec(ctx, `DELETE FROM gate_usage WHERE request = $1`, request)
-	return err
-}
