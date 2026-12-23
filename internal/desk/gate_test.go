@@ -65,6 +65,15 @@ func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"jsonrpc":"2.0","error":{"code":-32000,"message":"Bad Request: Unsupported protocol version: %s"},"id":null}`, r.Header.Get("MCP-Protocol-Version"))
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/stream") && strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		// A product that tells its steps as it works (ORC-0085).
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: progress\ndata: {\"message\":\"Guard: allowed\",\"tone\":\"ok\",\"masked\":[\"newvalue\"]}\n\n")
+		fmt.Fprint(w, ": a comment the gate skips\n\n")
+		fmt.Fprint(w, "event: progress\ndata: {\"message\":\"Page 1\",\"rows\":2,\"preview\":{\"columns\":[\"field\",\"newvalue\"],\"rows\":[[\"salary\",null]]}}\n\n")
+		fmt.Fprint(w, "event: answer\ndata: {\"status\":200,\"body\":{\"rows\":[[\"salary\",null]]}}\n\n")
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/report") {
 		// The hub keeps a fenced run's report and answers its page.
 		fmt.Fprint(w, `{"url":"https://hub.example.com/w/user-restricted/goals-run"}`)

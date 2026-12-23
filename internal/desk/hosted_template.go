@@ -157,7 +157,7 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	if tool.MCP && err == nil {
 		// Annals hears the agent's calls, never the client's talk with
 		// the server; a refusal is heard whatever it was.
-		rpc, _ := rpcOf(ctx)
+		rpc, _ := RPCOf(ctx)
 		if rpc.Method != "tools/call" {
 			return lent, err
 		}

@@ -20,7 +20,8 @@ type Fake struct {
 	// kept is each conversation's kept files.
 	kept map[string][]byte
 	// held is each conversation's acts that wait for its person.
-	held map[string][]Held
+	held     map[string][]Held
+	progress map[string][]Progress
 	// strongest is the model its estate calls strongest.
 	strongest string
 	// files are the files people sent and the pictures tools handed, by

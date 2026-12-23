@@ -46,7 +46,7 @@ func TestAServedCallWaitsForAProductThatAnswersAfterNinetySeconds(t *testing.T) 
 	synctest.Test(t, func(t *testing.T) {
 		d, logs := slowDesk(90 * time.Second)
 		start := time.Now()
-		got, err := d.callLent(context.Background(), slowLent, http.MethodPost, []byte(`{"question":"why"}`))
+		got, err := d.callLent(context.Background(), slowLent, http.MethodPost, []byte(`{"question":"why"}`), nil)
 		if err != nil || got.Error || !strings.Contains(got.Text, `{"answer":"42"}`) {
 			t.Fatalf("after %s the call answered %+v %v", time.Since(start), got, err)
 		}
@@ -70,7 +70,7 @@ func TestAServedCallWhoseCallerStopsWaitingIsLoggedAsCanceled(t *testing.T) {
 		d, logs := slowDesk(2 * time.Minute)
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(70*time.Second, cancel)
-		got, err := d.callLent(ctx, slowLent, http.MethodPost, []byte(`{"question":"why"}`))
+		got, err := d.callLent(ctx, slowLent, http.MethodPost, []byte(`{"question":"why"}`), nil)
 		if err != nil || !got.Error {
 			t.Fatalf("a call its caller left answered %+v %v", got, err)
 		}

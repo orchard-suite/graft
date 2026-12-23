@@ -262,6 +262,8 @@ type TemplateTool struct {
 	// where no public authority does, such as a cluster's own API server.
 	// The gate trusts it for that product alone.
 	CA string
+	// Card is how a call reads on its live card, from the shelf alone.
+	Card *Card
 }
 
 // ServedAt says the tool is served at an address of its own on the gate.

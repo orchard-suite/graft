@@ -147,8 +147,8 @@ func wireTool(w ShelfTool, ships Ships) (*ShelfTool, error) {
 		return nil, fmt.Errorf("wires %s: a shipped tool says what it reaches and leaves how it is served to the estate", w.Wires)
 	case w.ID != whole.ID:
 		return nil, fmt.Errorf("id %s: it wires %s, so it is that tool", w.ID, whole.ID)
-	case w.Description != "" || w.Undo:
-		return nil, fmt.Errorf("description and undo are the tool's own; a wiring says how it is served")
+	case w.Description != "" || w.Undo || w.Card != nil:
+		return nil, fmt.Errorf("description, undo, and card are the tool's own; a wiring says how it is served")
 	}
 	for _, l := range w.Levels {
 		at := slices.IndexFunc(whole.Levels, func(s Level) bool { return s.Name == l.Name })

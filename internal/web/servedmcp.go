@@ -79,6 +79,7 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 		var p struct {
 			Name      string         `json:"name"`
 			Arguments map[string]any `json:"arguments"`
+			Meta      map[string]any `json:"_meta"`
 		}
 		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name != one {
 			fault(-32602, "the one tool is "+one+", with its arguments")
@@ -89,7 +90,9 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 			address, _ := p.Arguments["url"].(string)
 			res, err = s.desk.FetchPublic(r.Context(), session, id, address, desk.OffsetOf(p.Arguments["offset"]))
 		} else {
-			res, err = s.desk.CallServed(r.Context(), session, id, p.Arguments)
+			call, _ := p.Meta[desk.CallKey].(string)
+			ctx := desk.WithRPC(r.Context(), desk.RPC{Method: m.Method, Name: p.Name, Call: call, Arguments: p.Arguments})
+			res, err = s.desk.CallServed(ctx, session, id, p.Arguments)
 		}
 		var refused *desk.Refusal
 		switch {

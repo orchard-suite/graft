@@ -49,7 +49,7 @@ func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
 		return false
 	}
 	if tool.MCP {
-		rpc, _ := rpcOf(ctx)
+		rpc, _ := RPCOf(ctx)
 		return rpc.Method == "tools/call"
 	}
 	return method != http.MethodGet && method != http.MethodHead
@@ -166,7 +166,7 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	if b, ok := inputs["body"]; ok && b != nil {
 		body, _ = json.Marshal(b)
 	}
-	answer, err := d.callLent(ctx, lent, method, body)
+	answer, err := d.callLent(ctx, lent, method, body, nil)
 	if err != nil {
 		return nil, err
 	}
