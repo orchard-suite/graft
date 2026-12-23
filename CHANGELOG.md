@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.16.3](https://github.com/orchard-suite/graft/compare/v22.16.2...v22.16.3) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** end a lost session's counts at once ([866fdbe](https://github.com/orchard-suite/graft/commit/866fdbeeafaf779bc9b3fff9035ed9f7471b29b1))
+
 ## [22.16.2](https://github.com/orchard-suite/graft/compare/v22.16.1...v22.16.2) (2026-12-23)
 
 ### Bug Fixes
