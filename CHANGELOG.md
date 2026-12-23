@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.5.1](https://github.com/orchard-suite/graft/compare/v22.5.0...v22.5.1) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** close every hand-out once it is through ([62cc9d7](https://github.com/orchard-suite/graft/commit/62cc9d7c62c496480bd9953b7d39d711a5264399))
+
 ## [22.5.0](https://github.com/orchard-suite/graft/compare/v22.4.2...v22.5.0) (2026-12-22)
 
 ### Features
