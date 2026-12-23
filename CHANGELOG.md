@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.16.0](https://github.com/orchard-suite/graft/compare/v22.15.0...v22.16.0) (2026-12-23)
+
+### Features
+
+* **graft:** start a builder in its own worktree ([b65e9b9](https://github.com/orchard-suite/graft/commit/b65e9b9f520d386fe56f7adee661a3c7e6c3b941))
+
 ## [22.15.0](https://github.com/orchard-suite/graft/compare/v22.14.1...v22.15.0) (2026-12-23)
 
 ### Features
