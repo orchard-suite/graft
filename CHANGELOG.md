@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.11.1](https://github.com/orchard-suite/graft/compare/v22.11.0...v22.11.1) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** a turn costs what the gate counted ([35d1888](https://github.com/orchard-suite/graft/commit/35d1888bf9091828f0cd857ed3866452e2fb3453))
+
 ## [22.11.0](https://github.com/orchard-suite/graft/compare/v22.10.0...v22.11.0) (2026-12-23)
 
 ### Features
