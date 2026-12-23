@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.7.0](https://github.com/orchard-suite/graft/compare/v22.6.0...v22.7.0) (2026-12-23)
+
+### Features
+
+* **graft:** reach the estate's owners as a person ([99087c6](https://github.com/orchard-suite/graft/commit/99087c6d651075854ae43e5c574105f21232c2ed))
+
 ## [22.6.0](https://github.com/orchard-suite/graft/compare/v22.5.2...v22.6.0) (2026-12-23)
 
 ### Features
