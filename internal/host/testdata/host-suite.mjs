@@ -1,4 +1,4 @@
-// ../vantage/packages/host/src/contract.ts
+// packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
 var ABILITIES = ["files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona"];
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
@@ -99,7 +99,7 @@ var isReply = (f) => ("re" in f);
 var isEvent = (f) => ("n" in f);
 var encode = (f) => JSON.stringify(f);
 
-// ../vantage/packages/host/src/bench.ts
+// packages/host/src/bench.ts
 class Failed extends Error {
 }
 function expect(holds, why) {
@@ -193,7 +193,7 @@ class Bench {
   }
 }
 
-// ../vantage/packages/host/src/test-agent.ts
+// packages/host/src/test-agent.ts
 var LONG_COUNT = 2000;
 var LATER_SECONDS = 3;
 var ASKS = {
@@ -206,7 +206,7 @@ var ASKS = {
 Then reply STARTED and end your turn. When the command finishes, reply with its output and nothing else.`
 };
 
-// ../vantage/packages/host/src/suite.ts
+// packages/host/src/suite.ts
 var STRANGER = "stranger@example.invalid";
 
 class Run {
@@ -305,6 +305,11 @@ var CASES = [
       expect(began !== undefined && began.event.kind === "turn.started" && began.event.message === `msg_${turn}`, "no turn.started named the turn and its message");
       const first = heard.find((f) => f.event.kind === "text");
       expect(first !== undefined && began.n < first.n, "the turn spoke before it started");
+      const headed = await t.turn(c, `[Wednesday, December 23, 2026, 9:00 AM CST (America/Chicago)]
+[On the page: Shop work]
+
+${ASKS.reply("HEADED")}`);
+      expect(headed.said.includes("HEADED"), `a message headed with the day and the page was answered "${headed.said}", and it asked for HEADED`);
     }
   ],
   [
@@ -621,7 +626,7 @@ async function runSuite(o) {
   return { passed, failed };
 }
 
-// ../vantage/packages/host/src/wire.ts
+// packages/host/src/wire.ts
 import { spawn } from "node:child_process";
 
 class Lines {
@@ -702,7 +707,7 @@ function commandWire(argv, env = process.env) {
   };
 }
 
-// ../vantage/packages/host/src/check.ts
+// packages/host/src/check.ts
 var CHECK_HELP = `host check --person <address> [--wait <seconds>] [--only <words>] -- <command> [arguments]
                   Hold a host to the host contract (ORC-0077): start <command>, speak the contract on its input and
                   output as the hub would, and say which of the suite's cases passed. --person is who the host was
@@ -729,5 +734,5 @@ async function checkCommand(argv, log = console.log) {
   return report.failed.length || ran === 0 ? 1 : 0;
 }
 
-// ../vantage/packages/host/src/check-main.ts
+// packages/host/src/check-main.ts
 process.exit(await checkCommand(process.argv.slice(2)));

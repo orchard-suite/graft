@@ -34,7 +34,14 @@ var (
 	askLater = regexp.MustCompile(`: (sleep \d+ && echo (\S+))\n`)
 	askShell = regexp.MustCompile(`: (echo (\S+))$`)
 	askPick  = regexp.MustCompile(`^Use your question tool to ask me which I pick, (\S+) or (\S+), then reply`)
+	// hubHead is what the hub puts on a message for the shared host: the
+	// day, then the page its person is on, each in brackets, and a blank
+	// line. The rule reads the words after it.
+	hubHead = regexp.MustCompile(`^\[[^\n]*\]\n(?:\[[^\n]*\]\n)*\n`)
 )
+
+// ownWords are a message's words with the hub's head taken off.
+func ownWords(words string) string { return hubHead.ReplaceAllString(words, "") }
 
 // pickQuestion is the question the scripted agent asks for a pick.
 const pickQuestion = "Which do you pick?"
@@ -224,6 +231,7 @@ func (s *scriptedSession) pause(d time.Duration, stop chan struct{}) bool {
 // answer does what the rule says for one message, and answers how the
 // turn ended.
 func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan struct{}) string {
+	words = ownWords(words)
 	say := func(text string) { s.st.Emit(Text{Turn: turn, Delta: text}) }
 	call := func(command, output string, background bool) {
 		input := map[string]any{"command": command}
@@ -297,7 +305,7 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 	}
 	if words == askRecall {
 		for _, e := range earlier {
-			if m := askReply.FindStringSubmatch(e); m != nil {
+			if m := askReply.FindStringSubmatch(ownWords(e)); m != nil {
 				say(m[1])
 				return Done
 			}
