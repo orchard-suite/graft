@@ -204,12 +204,18 @@ func (c *Client) Commands(ctx context.Context, each func(frame string)) error {
 }
 
 // Say sends what the shared host said up its line, one frame to a line, in
-// the order it was said. No lines is a beat: the host is here.
-func (c *Client) Say(ctx context.Context, lines []string) error {
+// the order it was said, and answers what the hub said it takes beyond
+// the contract's own frames (ORC-0077, "How the contract grows"). No
+// lines is a beat: the host is here.
+func (c *Client) Say(ctx context.Context, lines []string) ([]string, error) {
 	if lines == nil {
 		lines = []string{}
 	}
-	return c.do(ctx, http.MethodPost, "/shared-host/frames", map[string][]string{"lines": lines}, "", nil)
+	var out struct {
+		Takes []string `json:"takes"`
+	}
+	err := c.do(ctx, http.MethodPost, "/shared-host/frames", map[string][]string{"lines": lines}, "", &out)
+	return out.Takes, err
 }
 
 func (f *Fake) Shared(_ context.Context, id string) (Shared, error) {

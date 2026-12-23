@@ -34,7 +34,8 @@ import (
 // down, and what the conversations said up.
 type SharedLine interface {
 	Commands(ctx context.Context, each func(frame string)) error
-	Say(ctx context.Context, lines []string) error
+	// Say sends lines up and answers what the hub said it takes.
+	Say(ctx context.Context, lines []string) (takes []string, err error)
 }
 
 // ConversationRunner is a sandbox whose engine runs a conversation's
@@ -140,9 +141,13 @@ func (d *Desk) HostShared(ctx context.Context) {
 	}
 	up := make(chan string, 4096)
 	said := make(chan struct{})
+	u := newUpLine(d.isJob)
+	d.mu.Lock()
+	d.up = u
+	d.mu.Unlock()
 	go func() {
 		defer close(said)
-		d.sayUp(ctx, up)
+		d.sayUp(ctx, up, u)
 	}()
 	defer func() { <-said }()
 	picked := d.pickUp(ctx)
@@ -178,41 +183,6 @@ func (d *Desk) HostShared(ctx context.Context) {
 	}
 }
 
-// sayUp sends what the shared host says, in order, as it comes, and a beat
-// when nothing else went for a while. A send that fails is tried again
-// with what came since.
-func (d *Desk) sayUp(ctx context.Context, up <-chan string) {
-	beat := time.NewTicker(sharedBeat)
-	defer beat.Stop()
-	var held []string
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case l := <-up:
-			held = append(held, l)
-		drain:
-			for len(held) < 500 {
-				select {
-				case l := <-up:
-					held = append(held, l)
-				default:
-					break drain
-				}
-			}
-		case <-beat.C:
-		}
-		if err := d.line.Say(ctx, held); err != nil {
-			if ctx.Err() == nil {
-				d.log.Warn("the shared line did not take what was said", "lines", len(held), "error", err)
-			}
-			continue
-		}
-		held = held[:0]
-		beat.Reset(sharedBeat)
-	}
-}
-
 // shared takes one command off the line: to its conversation's runner, or,
 // where none runs, a start or a resume opens one.
 func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
@@ -220,6 +190,12 @@ func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
 	if err := json.Unmarshal([]byte(frame), &c); err != nil || c.ID == "" || c.Conversation == "" {
 		send(ctx, up, refusal(c.ID, "bad-frame", "That frame is not a command of this contract."))
 		return
+	}
+	d.mu.Lock()
+	u := d.up
+	d.mu.Unlock()
+	if u != nil {
+		u.expect(c.ID, c.Conversation)
 	}
 	d.mu.Lock()
 	h := d.hosted[c.Conversation]
@@ -249,6 +225,14 @@ func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
 	}
 	d.mu.Unlock()
 	send(ctx, up, unopened(c))
+}
+
+// isJob says whether a conversation open here is an install's job.
+func (d *Desk) isJob(conversation string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h := d.hosted[conversation]
+	return h != nil && h.job != nil
 }
 
 // unopened answers a command for a conversation no sandbox here holds.
