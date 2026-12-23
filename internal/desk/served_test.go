@@ -21,6 +21,7 @@ import (
 	"github.com/orchard-suite/graft/internal/annals"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // servedFixture is the gate fixture whose files tool is served, with the
@@ -63,6 +64,15 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	if err != nil || lent.Target.String() != p.url+"/v1.0/me/drive/root?top=2" || !strings.HasPrefix(lent.Header.Get("Authorization"), "Bearer ") {
 		t.Fatalf("lent %+v %v", lent, err)
 	}
+	if run := lent.Header.Get(vantage.RunHeader); run != "" {
+		t.Fatalf("a product that is not the hub was told a run: %q", run)
+	}
+	// On the hub, a person's conversation is one run across its turns, so a wait it asked for wakes it, and its claim is its own, after it resumes.
+	fx.d.cfg.VantageURL = p.url
+	if lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", ""); err != nil || lent.Header.Get(vantage.RunHeader) != session {
+		t.Fatalf("the hub was not told the conversation's run: %v %v", lent, err)
+	}
+	fx.d.cfg.VantageURL = ""
 	_, refused := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/mail", "")
 	var f *Refusal
 	if !errors.As(refused, &f) || f.Status != http.StatusForbidden {

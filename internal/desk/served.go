@@ -189,9 +189,15 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 			return nil, err
 		}
 		h.Set("Authorization", "Bearer "+pass.Token)
-		if r.Job != nil && r.Job.Run != "" {
+		switch {
+		case r.Job != nil && r.Job.Run != "":
 			h.Set(vantage.RunHeader, r.Job.Run)
 			h.Set(vantage.RunKindHeader, "routine:"+r.Job.Install)
+		case d.atHub(base):
+			// A person's own conversation is one run on the hub across all
+			// its turns, so what it claims, and the wait it asks for, are
+			// still its own when it resumes in a new process.
+			h.Set(vantage.RunHeader, r.ID)
 		}
 	case program.AsHub:
 		door := d.doors[t.Name]
@@ -207,4 +213,11 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 	}
 	target.RawQuery = query
 	return &Lent{Target: target, Header: h, Transport: transportFor(tool)}, nil
+}
+
+// atHub says whether a tool's address is on the Vantage hub Graft holds
+// the shared host line of.
+func (d *Desk) atHub(base string) bool {
+	hub := strings.TrimRight(d.cfg.VantageURL, "/")
+	return hub != "" && (base == hub || strings.HasPrefix(base, hub+"/"))
 }
