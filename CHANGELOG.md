@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.16.1](https://github.com/orchard-suite/graft/compare/v22.16.0...v22.16.1) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** send an empty card preview as a list ([ed6dd88](https://github.com/orchard-suite/graft/commit/ed6dd8824b2d45a1ce247da2cac276ae090c0615))
+
 ## [22.16.0](https://github.com/orchard-suite/graft/compare/v22.15.0...v22.16.0) (2026-12-23)
 
 ### Features
