@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.7.1](https://github.com/orchard-suite/graft/compare/v22.7.0...v22.7.1) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** name a conversation's run at the hub ([f761b9c](https://github.com/orchard-suite/graft/commit/f761b9c9138a58f4b712701f743f95ca76077647))
+
 ## [22.7.0](https://github.com/orchard-suite/graft/compare/v22.6.0...v22.7.0) (2026-12-23)
 
 ### Features
