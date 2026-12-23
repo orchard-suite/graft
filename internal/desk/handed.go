@@ -1,0 +1,271 @@
+package desk
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/orchard-suite/graft/internal/runtime/claude"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+// What a chat on the shared host is handed beside its words (ORC-0063
+// point 11): the files its person sent with a message, which the hub keeps
+// and Graft puts in the sandbox's work folder before the message goes in;
+// what one turn may spend, which the gate holds it to from the send on;
+// Sprout's own tools, which the hub serves and the gate hands each call
+// to under Graft's token; and on the way out, the pictures a tool handed
+// the agent, which Graft keeps at the hub before the event that names
+// them, so the hub's line never carries their bytes.
+
+// sproutServer is the name Claude Code knows Sprout's own tools by, and
+// sproutPath where on the handle port they are.
+const (
+	sproutServer = "sprout"
+	sproutPath   = "/sprout/mcp"
+)
+
+// withSprout adds Sprout's own tools to a conversation's MCP servers, at
+// the gate under its secret.
+func withSprout(servers map[string]claude.MCPServer, handle, secret string) map[string]claude.MCPServer {
+	out := map[string]claude.MCPServer{}
+	for k, v := range servers {
+		out[k] = v
+	}
+	out[sproutServer] = claude.MCPServer{URL: strings.TrimRight(handle, "/") + sproutPath, Headers: map[string]string{"Authorization": "Bearer " + secret}}
+	return out
+}
+
+// ErrNoSprout is a call to Sprout's tools from a session that holds none.
+var ErrNoSprout = errors.New("this session holds no Sprout tools")
+
+// SproutMCP hands one MCP message from a session's Sprout tools to the
+// hub, for the conversation the session is, and answers the hub's reply.
+func (d *Desk) SproutMCP(ctx context.Context, session string, message []byte) ([]byte, error) {
+	id, ok := strings.CutPrefix(session, hostedSession)
+	if !ok {
+		return nil, ErrNoSprout
+	}
+	d.mu.Lock()
+	h := d.hosted[id]
+	held := h != nil && h.sprout
+	d.mu.Unlock()
+	if !held {
+		return nil, ErrNoSprout
+	}
+	return d.vantage.SproutMCP(ctx, id, message)
+}
+
+// handIn readies a send for the conversation's runner: its files go into
+// the sandbox's work folder, its words say where, and what its turn may
+// spend holds from now. Any other command goes as it came. A file that
+// cannot be put in is named in the words as missing, and the turn goes on
+// without it.
+func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
+	var c struct {
+		Do      string         `json:"do"`
+		Message string         `json:"message"`
+		Words   string         `json:"words"`
+		Files   []vantage.File `json:"files"`
+		Limits  *struct {
+			USD float64 `json:"usd"`
+		} `json:"limits"`
+	}
+	if json.Unmarshal([]byte(frame), &c) != nil || c.Do != "send" {
+		return frame
+	}
+	if c.Limits != nil {
+		if err := d.store.HoldBudget(ctx, hostedSession+h.id, max(0, c.Limits.USD), d.prog.Limits.Tokens); err != nil {
+			d.log.Warn("a shared turn's cost limit not held; its person's budget holds it", "conversation", h.id, "error", err)
+		}
+	}
+	if len(c.Files) == 0 {
+		return frame
+	}
+	var o map[string]json.RawMessage
+	if json.Unmarshal([]byte(frame), &o) != nil {
+		return frame
+	}
+	words, _ := json.Marshal(c.Words + d.putFiles(ctx, h, c.Message, c.Files))
+	o["words"] = words
+	delete(o, "files")
+	b, err := json.Marshal(o)
+	if err != nil {
+		return frame
+	}
+	return string(b)
+}
+
+// ownFiles is where the hub keeps a conversation's files, under its API.
+func ownFiles(id string) string { return "/sprout/shared/" + url.PathEscape(id) + "/attachments/" }
+
+// putFiles puts a message's files in the sandbox's work folder, under
+// attachments/<message>, and answers the words that say where each is.
+func (d *Desk) putFiles(ctx context.Context, h *hosted, message string, files []vantage.File) string {
+	dir := path.Join("attachments", safeName(message))
+	var lines []string
+	for _, f := range files {
+		name := safeName(f.Name)
+		at := path.Join(dir, name)
+		err := errors.New("the hub named it outside this conversation")
+		if strings.HasPrefix(f.Path, ownFiles(h.id)) {
+			err = d.putFile(ctx, h, f.Path, filepath.Join(d.cfg.WorkDir, at))
+		}
+		if err != nil {
+			d.log.Warn("a sent file was not put in its sandbox", "conversation", h.id, "error", err)
+			lines = append(lines, fmt.Sprintf("- %s: it did not reach your folder (%s)", name, err))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("- %s (%s, %d bytes)", at, f.Type, f.Size))
+	}
+	return "\n\nThe person sent these files with this message, in your work folder:\n" + strings.Join(lines, "\n")
+}
+
+func (d *Desk) putFile(ctx context.Context, h *hosted, from, to string) error {
+	r, err := d.vantage.File(ctx, from)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return h.box.WS.Put(ctx, to, io.LimitReader(r, 1<<30))
+}
+
+// safeName is a name that stays one file in the folder it is put in.
+func safeName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r < ' ' {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." {
+		return "file"
+	}
+	return name
+}
+
+// pictureMost is the largest picture the hub keeps for the chat to show.
+const pictureMost = 10 << 20
+
+// shown is a tool's end as the hub hears it: each picture the runner put
+// in the sandbox goes to the hub first, and the event names it by its path
+// there. One that cannot be kept is left off; the tool's output still
+// says it was there.
+func (d *Desk) shown(ctx context.Context, h *hosted, line string) string {
+	var f map[string]json.RawMessage
+	if json.Unmarshal([]byte(line), &f) != nil {
+		return line
+	}
+	var e map[string]json.RawMessage
+	if json.Unmarshal(f["event"], &e) != nil {
+		return line
+	}
+	var pictures []vantage.File
+	if json.Unmarshal(e["pictures"], &pictures) != nil || len(pictures) == 0 {
+		return line
+	}
+	kept := make([]vantage.File, 0, len(pictures))
+	for _, p := range pictures {
+		at, err := d.keepPicture(ctx, h, p)
+		if err != nil {
+			d.log.Warn("a picture a tool handed the agent was not kept for the chat", "conversation", h.id, "error", err)
+			continue
+		}
+		kept = append(kept, at)
+	}
+	if len(kept) == 0 {
+		delete(e, "pictures")
+	} else {
+		e["pictures"], _ = json.Marshal(kept)
+	}
+	f["event"], _ = json.Marshal(e)
+	b, err := json.Marshal(f)
+	if err != nil {
+		return line
+	}
+	return string(b)
+}
+
+// keepPicture reads one picture out of the sandbox, keeps it at the hub,
+// and lets it go in the sandbox.
+func (d *Desk) keepPicture(ctx context.Context, h *hosted, p vantage.File) (vantage.File, error) {
+	if !filepath.IsAbs(p.Path) || p.Size <= 0 || p.Size > pictureMost {
+		return vantage.File{}, fmt.Errorf("the runner named a picture it may not hand on (%d bytes)", p.Size)
+	}
+	var b bytes.Buffer
+	if err := h.box.WS.Get(ctx, p.Path, &limitWriter{w: &b, left: pictureMost}); err != nil {
+		return vantage.File{}, err
+	}
+	_ = h.box.WS.Remove(ctx, p.Path)
+	return d.vantage.PutPicture(ctx, h.id, p.Type, b.Bytes())
+}
+
+// limitWriter takes at most left bytes, and fails past them.
+type limitWriter struct {
+	w    io.Writer
+	left int64
+}
+
+func (l *limitWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > l.left {
+		return 0, errors.New("the picture is larger than the hub keeps")
+	}
+	l.left -= int64(len(p))
+	return l.w.Write(p)
+}
+
+// spentTurn says why the gate stopped the conversation's turn at the cost
+// its send allowed, or empty where it did not.
+func (d *Desk) spentTurn(ctx context.Context, h *hosted) string {
+	b, err := d.store.Budget(context.WithoutCancel(ctx), hostedSession+h.id)
+	if err != nil || b == nil {
+		return ""
+	}
+	return b.Spent
+}
+
+// limited is a turn's end as the hub hears it when the gate stopped the
+// turn at its cost: stopped, at its limit, for its person to go on with.
+func limited(line, why string) string {
+	var f map[string]json.RawMessage
+	if json.Unmarshal([]byte(line), &f) != nil {
+		return line
+	}
+	var e map[string]any
+	if json.Unmarshal(f["event"], &e) != nil {
+		return line
+	}
+	e["outcome"], e["limit"], e["resumable"], e["error"] = "stopped", "cost", true, why
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return line
+	}
+	f["event"] = raw
+	b, err := json.Marshal(f)
+	if err != nil {
+		return line
+	}
+	return string(b)
+}
+
+// keepOpen keeps the files of a conversation open here now, as they
+// stand, for a copy of it to start from; one not open here kept its own
+// when its sandbox ended.
+func (d *Desk) keepOpen(ctx context.Context, id string) {
+	d.mu.Lock()
+	h := d.hosted[id]
+	d.mu.Unlock()
+	if h == nil || h.box == nil {
+		return
+	}
+	if err := d.keepFiles(ctx, id, h.box.WS); err != nil {
+		d.log.Warn("an open conversation's files not kept for its copy; the copy starts from what was kept before", "conversation", id, "error", err)
+	}
+}

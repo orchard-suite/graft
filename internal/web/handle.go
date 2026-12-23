@@ -31,6 +31,10 @@ func (s *Server) Handle() http.Handler {
 	// runs, for the session's Claude Code.
 	mux.HandleFunc("POST /mcp/{tool}", s.servedMCP)
 	mux.HandleFunc("GET /mcp/{tool}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusMethodNotAllowed) })
+	// Sprout's own tools, for a conversation the hub's chat draws: the gate
+	// hands each message to the hub under Graft's token (ORC-0063 point 11).
+	mux.HandleFunc("POST /sprout/mcp", s.sproutMCP)
+	mux.HandleFunc("GET /sprout/mcp", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusMethodNotAllowed) })
 	// The forge, for the program's repositories: a run's fetch (GRF-2013),
 	// a conversation's fetch and push (ORC-0077 point 7).
 	mux.Handle("/forge/", s.forgeDoor())

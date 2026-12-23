@@ -1,7 +1,12 @@
 package host
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +31,11 @@ type turnReader struct {
 	parts  map[int]part
 	// hidden are calls told as something other than a tool call.
 	hidden map[string]bool
+	// last is the newest entry of the session's own chain the turn wrote.
+	last string
+	// pictures is the folder a tool's pictures are put in; empty tells
+	// none.
+	pictures string
 }
 
 type part struct {
@@ -55,6 +65,11 @@ type block struct {
 	Content   json.RawMessage `json:"content"`
 	IsError   bool            `json:"is_error"`
 	Text      string          `json:"text"`
+	Source    *struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+	} `json:"source"`
 }
 
 func (t *turnReader) read(l line) []Event {
@@ -117,7 +132,7 @@ func (t *turnReader) calls(l line) []Event {
 		if b.Type != "tool_use" && b.Type != "server_tool_use" && b.Type != "mcp_tool_use" {
 			continue
 		}
-		if (b.Name == questionTool || b.Name == planTool) && l.ParentToolUseID == nil {
+		if waits(b.Name) && l.ParentToolUseID == nil {
 			// It is told as the Asked its call waits in.
 			if t.hidden == nil {
 				t.hidden = map[string]bool{}
@@ -151,7 +166,43 @@ func (t *turnReader) results(l line) []Event {
 		if b.Type != "tool_result" || t.hidden[b.ToolUseID] {
 			continue
 		}
-		out = append(out, ToolEnded{Call: b.ToolUseID, Output: outputText(b.Content), Error: b.IsError})
+		out = append(out, ToolEnded{Call: b.ToolUseID, Output: outputText(b.Content), Error: b.IsError, Pictures: t.picturesOf(b.Content)})
+	}
+	return out
+}
+
+// pictureTypes are the pictures a tool's end names, by type, with the
+// ending each is kept under.
+var pictureTypes = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+// picturesOf puts each picture in a tool's output in the turn's folder for
+// them, named by its bytes, and names each by where it is there: the line
+// never carries a picture's bytes. One that cannot be put there is left
+// off.
+func (t *turnReader) picturesOf(raw json.RawMessage) []File {
+	if t.pictures == "" {
+		return nil
+	}
+	var out []File
+	for _, p := range blocks(raw) {
+		end, known := "", false
+		if p.Type == "image" && p.Source != nil && p.Source.Type == "base64" {
+			end, known = pictureTypes[p.Source.MediaType]
+		}
+		if !known {
+			continue
+		}
+		b, err := base64.StdEncoding.DecodeString(p.Source.Data)
+		if err != nil || len(b) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(b)
+		name := hex.EncodeToString(sum[:]) + end
+		at := filepath.Join(t.pictures, name)
+		if os.MkdirAll(t.pictures, 0o700) != nil || os.WriteFile(at, b, 0o600) != nil {
+			continue
+		}
+		out = append(out, File{Name: name, Type: p.Source.MediaType, Size: int64(len(b)), Path: at})
 	}
 	return out
 }

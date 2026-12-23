@@ -49,9 +49,12 @@ type ConversationRunner interface {
 const sharedAgent = "claude-code"
 
 // sharedCan is what a conversation on the shared host can do beyond the
-// contract's verbs: it runs on the model, the level of thought, and the
-// persona its person picked, which it reads back from the hub.
-var sharedCan = []string{"model", "effort", "persona"}
+// contract's verbs (ORC-0063 point 11): it takes the files its person sent
+// into its sandbox, holds a turn to the limits the hub sets, goes back to
+// a point of its session or on from another conversation's, asks its
+// person for a secret, and runs on the model, the level of thought, and
+// the persona its person picked, which it reads back from the hub.
+var sharedCan = []string{"files", "limits", "rewind", "fork", "secrets", "model", "effort", "persona"}
 
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names no person; it names what they can do, and the
@@ -85,6 +88,10 @@ type hosted struct {
 	model string
 	// effort is how hard the model thinks, as its person picked it.
 	effort string
+	// sprout says the hub's chat holds Sprout's own tools for it; web is
+	// the web it may read, nil for a job's.
+	sprout bool
+	web    *store.Web
 	// holds keeps its Claude Code to the plugins and skills its person's
 	// packs hold, nil where none were read.
 	holds *claude.Holds
@@ -113,6 +120,11 @@ type command struct {
 	// Words are a send's or a steer's words from its person, whose web
 	// addresses the conversation then holds.
 	Words string `json:"words"`
+	// From.Fork is the conversation a resume copies, whose files the copy
+	// starts from.
+	From *struct {
+		Fork string `json:"fork"`
+	} `json:"from"`
 }
 
 // HostShared holds the hub's shared line until ctx ends. Its hello goes
@@ -295,7 +307,11 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	d.mu.Lock()
 	job := h.job != nil
 	d.mu.Unlock()
-	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.effort, h.chat, h.stack, h.holds, job), HashSecret(secret), &session{id: h.id}, up)
+	start := d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.effort, h.chat, h.stack, h.holds, job)
+	if h.sprout {
+		start.MCP = withSprout(start.MCP, d.cfg.HandleURL, secret)
+	}
+	d.hostRunner(ctx, h, start, HashSecret(secret), &session{id: h.id}, up)
 }
 
 // hostRunner runs a conversation's runner in its sandbox from start, its
@@ -357,13 +373,25 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 			case <-stop:
 				return
 			case f := <-h.in:
+				f = d.handIn(ctx, h, f)
 				if _, err := io.WriteString(inW, f+"\n"); err != nil {
 					return
 				}
 			}
 		}
 	}()
-	ended := relay(ctx, from, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD) })
+	mend := func(kind, line string) string {
+		switch kind {
+		case "tool.ended":
+			return d.shown(ctx, h, line)
+		case "turn.ended":
+			if why := d.spentTurn(ctx, h); why != "" {
+				return limited(line, why)
+			}
+		}
+		return line
+	}
+	ended := relay(ctx, from, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD) }, mend)
 	_ = inW.Close()
 	err := <-ran
 	close(stop)
@@ -475,7 +503,14 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
-	box, err := d.openSandbox(ctx, h.id, got.Person, secret, t)
+	// A copy of another conversation starts from that one's files, its
+	// session with them; one open here keeps them first, as they stand.
+	files := h.id
+	if c.From != nil && c.From.Fork != "" {
+		files = c.From.Fork
+		d.keepOpen(ctx, files)
+	}
+	box, err := d.openSandbox(ctx, h.id, files, got.Person, secret, t)
 	if err == nil {
 		err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens)
 		if err != nil {
@@ -488,6 +523,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	}
 	d.mu.Lock()
 	h.box, h.person, h.template, h.model, h.effort, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, got.Effort, jobOf(got), holds, got.Chat, stack
+	h.sprout, h.web = got.Sprout && jobOf(got) == nil, webOf(got)
 	d.mu.Unlock()
 	if err := d.keepGateView(ctx, h, HashSecret(secret)); err != nil {
 		done := context.WithoutCancel(ctx)
@@ -505,7 +541,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 // runs the runner. On a template it is the template's own sandbox and
 // image (ORC-0075), whose engine runs this Graft's binary, so a template
 // built on an older Graft still runs the runner Graft asks for.
-func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, t *program.Template) (*Box, error) {
+func (d *Desk) openSandbox(ctx context.Context, id, files, person, secret string, t *program.Template) (*Box, error) {
 	f := onTemplate(BoxFor{Request: "conversation:" + id, Stage: "conversation", Key: "conversation-" + id, Home: d.cfg.WorkDir, For: person, Secret: secret, Ceiling: d.prog.Ceiling(t)}, t)
 	box, err := d.startConversation(ctx, f, t)
 	if err != nil {
@@ -523,7 +559,7 @@ func (d *Desk) openSandbox(ctx context.Context, id, person, secret string, t *pr
 			return fail(err)
 		}
 	}
-	if err := d.restoreFiles(ctx, id, box.WS); err != nil {
+	if err := d.restoreFiles(ctx, files, box.WS); err != nil {
 		return fail(err)
 	}
 	return box, nil
@@ -539,8 +575,9 @@ type session struct {
 }
 
 // relay sends a runner's frames up as they come, past its own hello, until
-// its output ends, and calls ended once its session ends.
-func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, ended func(), turned func(outcome string, costUSD float64)) *session {
+// its output ends, and calls ended once its session ends. mend is each
+// event as the hub hears it, by its kind.
+func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, ended func(), turned func(outcome string, costUSD float64), mend func(kind, line string) string) *session {
 	id := s.id
 	lines := bufio.NewScanner(out)
 	lines.Buffer(make([]byte, 64<<10), 64<<20)
@@ -562,6 +599,7 @@ func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, end
 		}
 		if f.Conversation == id && f.N > 0 {
 			s.n = f.N
+			line = mend(f.Event.Kind, line)
 			switch f.Event.Kind {
 			case "turn.started":
 				s.turn = f.Event.Turn
@@ -589,7 +627,8 @@ func (s *session) close(ctx context.Context, up chan<- string, why string) {
 		send(ctx, up, string(b))
 	}
 	if s.turn != "" {
-		put(map[string]any{"kind": "turn.ended", "turn": s.turn, "outcome": "failed", "model": "", "tokens": map[string]int{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "costUsd": 0, "ms": 0, "error": why})
+		// Its sandbox took the turn with it: its person may go on with it.
+		put(map[string]any{"kind": "turn.ended", "turn": s.turn, "outcome": "failed", "model": "", "tokens": map[string]int{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "costUsd": 0, "ms": 0, "error": why, "resumable": true})
 	}
 	put(map[string]any{"kind": "session.ended", "why": "exited", "error": why})
 	s.over = true
@@ -608,7 +647,7 @@ func (d *Desk) countRestart(ctx context.Context, outcome string) {
 // standing (GRF-1005).
 func (d *Desk) leave(ctx context.Context, h *hosted, session string, at *session) error {
 	d.mu.Lock()
-	k := store.KeptConversation{ID: h.id, Person: h.person, Model: h.model, Job: h.job, Box: h.box.Held, Session: session, N: at.n, Turn: at.turn, At: d.now()}
+	k := store.KeptConversation{ID: h.id, Person: h.person, Model: h.model, Job: h.job, Box: h.box.Held, Session: session, N: at.n, Turn: at.turn, At: d.now(), Sprout: h.sprout, Web: h.web}
 	if h.template != nil {
 		k.Template = h.template.Name
 	}
@@ -689,7 +728,7 @@ func (d *Desk) rejoin(ctx context.Context, k store.KeptConversation) (pickedUp, 
 	if k.Job == nil {
 		t, _ = d.equip(ctx, "conversation:"+k.ID, k.Person, t, nil)
 	}
-	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: t, model: k.Model, job: k.Job}
+	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: t, model: k.Model, job: k.Job, sprout: k.Sprout, web: k.Web}
 	if err := d.keepGateView(ctx, h, k.Session); err != nil {
 		box.Close(context.WithoutCancel(ctx))
 		return pickedUp{}, fmt.Errorf("keep what the gate lends it: %w", err)

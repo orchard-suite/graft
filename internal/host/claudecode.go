@@ -46,6 +46,9 @@ type ClaudeCode struct {
 	// Handed says System holds the person's whole stack from the hub, so
 	// their own instructions are read from no file here.
 	Handed bool
+	// Pictures is the folder each picture a tool hands the agent is put
+	// in, which a tool's end names it by; empty tells none.
+	Pictures string
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
@@ -96,6 +99,8 @@ func (a *ClaudeCode) args(st Start) []string {
 	if a.Effort != "" {
 		args = append(args, "--effort", a.Effort)
 	}
+	// What the person might say next comes after each turn.
+	args = append(args, "--prompt-suggestions")
 	if system := strings.TrimSpace(a.ownInstructions() + "\n\n" + a.System); system != "" {
 		args = append(args, "--append-system-prompt", system)
 	}
@@ -108,8 +113,16 @@ func (a *ClaudeCode) args(st Start) []string {
 	if st.Name != "" {
 		args = append(args, "--name", st.Name)
 	}
+	if st.Fork != "" {
+		// A copy of another session from its point, under an id of its own.
+		return append(args, "--resume", st.Fork, "--fork-session", "--session-id", st.ID, "--resume-session-at", st.At)
+	}
 	if st.Resume {
-		return append(args, "--resume", st.ID)
+		args = append(args, "--resume", st.ID)
+		if st.At != "" {
+			args = append(args, "--resume-session-at", st.At)
+		}
+		return args
 	}
 	return append(args, "--session-id", st.ID)
 }
@@ -133,7 +146,7 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	s := &claudeSession{st: st, cmd: cmd, stdin: stdin, gone: make(chan struct{})}
+	s := &claudeSession{st: st, cmd: cmd, stdin: stdin, gone: make(chan struct{}), pictures: a.Pictures}
 	go func() {
 		s.read(stdout)
 		err := cmd.Wait()
@@ -174,6 +187,9 @@ type claudeSession struct {
 	// cost is Claude Code's running total at the last result.
 	cost    float64
 	closing bool
+	// ended is the last turn that ended, which a suggestion follows; limits
+	// are the usage limits last told; pictures is ClaudeCode.Pictures.
+	ended, limits, pictures string
 	// steers are the messages written into the turn under way that Claude
 	// Code has not taken up yet, by the uuid each was written with. steered
 	// says the turn took a steer. held is a result that ended the turn while
@@ -201,7 +217,14 @@ type waiting struct {
 const (
 	questionTool = "AskUserQuestion"
 	planTool     = "ExitPlanMode"
+	// secretTool is Sprout's own secret ask, which a conversation on the
+	// shared host holds: its person types the value into a private card,
+	// and the call goes on once the hub saved it.
+	secretTool = "mcp__sprout__request_secret"
 )
+
+// waits is whether a call of the tool waits on the person.
+func waits(tool string) bool { return tool == questionTool || tool == planTool || tool == secretTool }
 
 type sentMessage struct{ turn, message, uuid string }
 
@@ -235,7 +258,7 @@ func (s *claudeSession) control(l line) {
 	if r.Subtype != "can_use_tool" {
 		return
 	}
-	if r.ToolUseID != "" && s.turn != nil && (r.ToolName == questionTool || r.ToolName == planTool) {
+	if r.ToolUseID != "" && s.turn != nil && waits(r.ToolName) {
 		if ask, ok := askOf(r.ToolName, r.Input); ok {
 			if s.asks == nil {
 				s.asks = map[string]waiting{}
@@ -252,9 +275,18 @@ func (s *claudeSession) control(l line) {
 	go s.permit(l.RequestID, input, "")
 }
 
-// askOf is what a tool that waits on the person asks: its questions, or
-// its plan.
+// askOf is what a tool that waits on the person asks: its questions, its
+// plan, or a secret.
 func askOf(tool string, input json.RawMessage) (Ask, bool) {
+	if tool == secretTool {
+		var in struct {
+			Name   string `json:"name"`
+			Label  string `json:"label"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(input, &in)
+		return Ask{Kind: "secret", Name: in.Name, Label: in.Label, Reason: &in.Reason}, in.Name != "" && in.Label != ""
+	}
 	if tool == planTool {
 		var in struct {
 			Plan string `json:"plan"`
@@ -288,6 +320,18 @@ func (s *claudeSession) Answer(call string, a Answer) error {
 	s.mu.Unlock()
 	if !ok {
 		return errors.New("no question waits on that call")
+	}
+	if w.tool == secretTool {
+		if a.Saved == nil || !*a.Saved {
+			why := "The person did not give it. Nothing was stored."
+			if a.Note != "" {
+				why = "The person did not give it: " + a.Note
+			}
+			s.permit(w.request, nil, why)
+			return nil
+		}
+		s.permit(w.request, w.input, "")
+		return nil
 	}
 	if w.tool == planTool {
 		if a.Allow == nil || !*a.Allow {
@@ -479,6 +523,58 @@ type line struct {
 	ModelUsage map[string]struct {
 		OutputTokens int `json:"outputTokens"`
 	} `json:"modelUsage"`
+	// A task's start and end, and a compaction's, as system lines.
+	TaskID          string `json:"task_id"`
+	Description     string `json:"description"`
+	ToolUseID       string `json:"tool_use_id"`
+	IsBackgrounded  bool   `json:"is_backgrounded"`
+	Status          string `json:"status"`
+	Summary         string `json:"summary"`
+	CompactMetadata *struct {
+		Trigger    string `json:"trigger"`
+		PreTokens  int    `json:"pre_tokens"`
+		PostTokens *int   `json:"post_tokens"`
+	} `json:"compact_metadata"`
+	RateLimitInfo *struct {
+		Status        string   `json:"status"`
+		RateLimitType string   `json:"rateLimitType"`
+		Utilization   *float64 `json:"utilization"`
+		ResetsAt      int64    `json:"resetsAt"`
+	} `json:"rate_limit_info"`
+	Suggestion string `json:"suggestion"`
+}
+
+// systemEvent is what a system line of Claude Code's tells: a task's start
+// or end, or a compaction; nil for any other.
+func systemEvent(l line) Event {
+	switch l.Subtype {
+	case "task_started":
+		return TaskStarted{Task: l.TaskID, Description: l.Description, Call: l.ToolUseID, Background: l.IsBackgrounded}
+	case "task_notification":
+		if l.Status == "completed" || l.Status == "failed" || l.Status == "stopped" {
+			return TaskEnded{Task: l.TaskID, Status: l.Status, Summary: l.Summary}
+		}
+	case "compact_boundary":
+		if m := l.CompactMetadata; m != nil && (m.Trigger == "manual" || m.Trigger == "auto") {
+			return Compacted{Trigger: m.Trigger, Before: m.PreTokens, After: m.PostTokens}
+		}
+	}
+	return nil
+}
+
+// limitsOf is a rate limit line as the usage limits it tells, and the
+// same as words, to tell only a change.
+func limitsOf(l line) (Limits, string) {
+	i := l.RateLimitInfo
+	if i == nil || (i.Status != "allowed" && i.Status != "allowed_warning" && i.Status != "rejected") {
+		return Limits{}, ""
+	}
+	e := Limits{Status: i.Status, Window: i.RateLimitType, Used: i.Utilization}
+	if i.ResetsAt > 0 {
+		e.ResetsAt = time.Unix(i.ResetsAt, 0).UTC().Format(time.RFC3339)
+	}
+	b, _ := json.Marshal(wire(e))
+	return e, string(b)
 }
 
 func (s *claudeSession) read(r io.Reader) {
@@ -494,7 +590,7 @@ func (s *claudeSession) read(r io.Reader) {
 
 // begin starts reading a turn and says it started. The caller holds mu.
 func (s *claudeSession) begin(turn, message string) {
-	s.turn = &turnReader{turn: turn, began: time.Now()}
+	s.turn = &turnReader{turn: turn, began: time.Now(), pictures: s.pictures}
 	s.st.Emit(TurnStarted{Turn: turn, Message: message, Model: s.model})
 }
 
@@ -511,6 +607,20 @@ func (s *claudeSession) take(l line) {
 	case "system":
 		if l.Subtype == "init" && l.Model != "" {
 			s.model = l.Model
+		}
+		if e := systemEvent(l); e != nil {
+			s.st.Emit(e)
+		}
+		return
+	case "rate_limit_event":
+		if e, said := limitsOf(l); said != "" && said != s.limits {
+			s.limits = said
+			s.st.Emit(e)
+		}
+		return
+	case "prompt_suggestion":
+		if text := strings.TrimSpace(l.Suggestion); text != "" && s.ended != "" && s.turn == nil {
+			s.st.Emit(Suggestion{Turn: s.ended, Text: text})
 		}
 		return
 	case "control_request":
@@ -561,6 +671,11 @@ func (s *claudeSession) take(l line) {
 		s.stopped = false
 		s.begin(OwnTurn+id, "")
 	}
+	if (l.Type == "assistant" || l.Type == "user") && l.ParentToolUseID == nil && l.UUID != "" {
+		// The newest entry of the session's own chain: where its person may
+		// go back to.
+		s.turn.last = l.UUID
+	}
 	for _, e := range s.turn.read(l) {
 		s.st.Emit(e)
 	}
@@ -603,7 +718,8 @@ func (s *claudeSession) end(l line) {
 	s.turn = nil
 	s.absorb(l)
 	end := TurnEnded{Turn: t.turn, Outcome: Done, Model: s.model, Ms: time.Since(t.began).Milliseconds(), Tokens: s.spent,
-		CostUSD: max(0, l.TotalCostUSD-s.cost)}
+		CostUSD: max(0, l.TotalCostUSD-s.cost), Point: t.last}
+	s.ended = t.turn
 	// A steer still waiting is the hub's to send as the next turn.
 	for _, message := range s.steers {
 		s.st.Emit(Steered{Message: message})

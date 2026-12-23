@@ -23,6 +23,10 @@ type Fake struct {
 	held map[string][]Held
 	// strongest is the model its estate calls strongest.
 	strongest string
+	// files are the files people sent and the pictures tools handed, by
+	// path; sprout each conversation's messages to Sprout's own tools.
+	files  map[string][]byte
+	sprout map[string][]string
 	// Down says the hub takes nothing.
 	Down bool
 }

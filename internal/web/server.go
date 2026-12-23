@@ -37,6 +37,8 @@ type Desk interface {
 	// gate runs, for a product that is not one.
 	ServedTool(ctx context.Context, session, id string) (*program.TemplateTool, error)
 	CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error)
+	// SproutMCP hands a message of a session's Sprout tools to the hub.
+	SproutMCP(ctx context.Context, session string, message []byte) ([]byte, error)
 	// FetchPublic and Found are a tool that reads the public web, which
 	// fetches only an address the conversation holds from outside its
 	// agent (GRF-2015), and the addresses a model's web search found.

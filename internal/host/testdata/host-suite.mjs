@@ -20,7 +20,7 @@ function json(line) {
 }
 var isFile = (v) => isObject(v) && filled(v, "name") && str(v, "type") && count(v, "size") && filled(v, "path") && String(v["path"]).startsWith("/") && !("data" in v);
 var isQuestion = (v) => isObject(v) && filled(v, "question") && str(v, "header") && typeof v["multiSelect"] === "boolean" && Array.isArray(v["options"]) && v["options"].every((x) => isObject(x) && str(x, "label") && str(x, "description"));
-var isAsk = (v) => isObject(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan"));
+var isAsk = (v) => isObject(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan") || v["kind"] === "secret" && filled(v, "name") && filled(v, "label") && str(v, "reason"));
 var isTokens = (v) => isObject(v) && num(v, "input") && num(v, "output") && num(v, "cacheRead") && num(v, "cacheWrite");
 var isTodo = (v) => isObject(v) && str(v, "content") && str(v, "activeForm") && ["pending", "in_progress", "completed"].includes(String(v["status"]));
 function eventFits(o) {
@@ -39,7 +39,17 @@ function eventFits(o) {
     case "asked":
       return filled(o, "turn") && filled(o, "call") && isAsk(o["ask"]);
     case "turn.ended":
-      return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error");
+      return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error") && optStr(o, "point") && (o["limit"] === undefined || o["limit"] === "cost" || o["limit"] === "steps") && (o["resumable"] === undefined || o["resumable"] === true);
+    case "suggestion":
+      return filled(o, "turn") && filled(o, "text");
+    case "task.started":
+      return filled(o, "task") && str(o, "description") && optStr(o, "call") && typeof o["background"] === "boolean";
+    case "task.ended":
+      return filled(o, "task") && ["completed", "failed", "stopped"].includes(String(o["status"])) && str(o, "summary");
+    case "compacted":
+      return (o["trigger"] === "manual" || o["trigger"] === "auto") && count(o, "before") && (o["after"] === undefined || count(o, "after"));
+    case "limits":
+      return ["allowed", "allowed_warning", "rejected"].includes(String(o["status"])) && optStr(o, "window") && (o["used"] === undefined || num(o, "used")) && optStr(o, "resetsAt");
     case "steered":
       return filled(o, "message") && typeof o["taken"] === "boolean";
     case "session.ended":
@@ -48,7 +58,7 @@ function eventFits(o) {
       return false;
   }
 }
-var KNOWN = new Set(["turn.started", "text", "thinking", "tool.started", "tool.ended", "todos", "asked", "turn.ended", "steered", "session.ended"]);
+var KNOWN = new Set(["turn.started", "text", "thinking", "tool.started", "tool.ended", "todos", "asked", "turn.ended", "steered", "session.ended", "suggestion", "task.started", "task.ended", "compacted", "limits"]);
 function replyFits(o) {
   if (!str(o, "re"))
     return false;

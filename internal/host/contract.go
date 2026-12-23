@@ -61,6 +61,28 @@ type Command struct {
 	// in, and the person's answer as the contract writes it.
 	Call   string
 	Answer json.RawMessage
+	// From is where a resume goes on from, nil for where its session
+	// stands; to a runner that named rewind or fork.
+	From *From
+	// Limits are what a send's turn may take, nil for no limit of the
+	// hub's; to a runner that named limits.
+	Limits *TurnLimits
+}
+
+// From is where a resume goes on from: At, an entry of the session, where
+// the person went back to, empty for its end; and Fork, the conversation
+// whose session it is, for a copy that goes on in a session of its own.
+type From struct {
+	At   string `json:"at"`
+	Fork string `json:"fork,omitempty"`
+}
+
+// TurnLimits are what one turn may take: its cost in US dollars, which
+// the meter of the host's model holds it to, and its steps, its own tool
+// calls, which the runner does.
+type TurnLimits struct {
+	USD   float64 `json:"usd"`
+	Steps int     `json:"steps"`
 }
 
 // File is a file on the wire: never its bytes, which would hold back every
@@ -99,10 +121,12 @@ func files(raw json.RawMessage) ([]File, bool) {
 }
 
 // Answer is the person's answer to a question: each question's text to
-// its answer, or a yes or no to a plan, with their own words beside it.
+// its answer, a yes or no to a plan, or whether a secret was saved, with
+// their own words beside it.
 type Answer struct {
 	Answers map[string]string `json:"answers,omitempty"`
 	Allow   *bool             `json:"allow,omitempty"`
+	Saved   *bool             `json:"saved,omitempty"`
 	Note    string            `json:"note,omitempty"`
 }
 
@@ -147,12 +171,34 @@ func parseCommand(line []byte) (Command, string, bool) {
 		c.Person, c.Name = filled("person"), text("name")
 	case "resume":
 		c.Person, c.Name, c.Session = filled("person"), text("name"), filled("session")
+		if raw := bytes.TrimSpace(o["from"]); len(raw) > 0 {
+			var f struct {
+				At   *string `json:"at"`
+				Fork string  `json:"fork"`
+			}
+			if raw[0] != '{' || json.Unmarshal(raw, &f) != nil {
+				ok = false
+			} else {
+				c.From = &From{Fork: f.Fork}
+				if f.At != nil {
+					c.From.At = *f.At
+				}
+			}
+		}
 	case "send", "steer":
 		c.Turn, c.Message, c.Words = filled("turn"), filled("message"), text("words")
 		if c.Do == "send" {
 			var fits bool
 			if c.Files, fits = files(o["files"]); !fits {
 				ok = false
+			}
+			if raw := bytes.TrimSpace(o["limits"]); len(raw) > 0 {
+				var l TurnLimits
+				if raw[0] != '{' || json.Unmarshal(raw, &l) != nil || l.USD < 0 || l.Steps < 0 {
+					ok = false
+				} else {
+					c.Limits = &l
+				}
 			}
 		}
 	case "answer":
@@ -222,12 +268,16 @@ type Todo struct {
 	ActiveForm string `json:"activeForm"`
 }
 
-// Ask is what the agent waits on its person for: its questions, or a yes
-// to the plan it proposed.
+// Ask is what the agent waits on its person for: its questions, a yes to
+// the plan it proposed, or a secret its person types into a private card,
+// which the hub stores under Name and the agent never sees.
 type Ask struct {
 	Kind      string     `json:"kind"`
 	Questions []Question `json:"questions,omitempty"`
 	Plan      *string    `json:"plan,omitempty"`
+	Name      string     `json:"name,omitempty"`
+	Label     string     `json:"label,omitempty"`
+	Reason    *string    `json:"reason,omitempty"`
 }
 
 // Question is one question with its choices; the person may always answer
@@ -287,10 +337,14 @@ type (
 		Input  json.RawMessage
 		Parent string
 	}
+	// ToolEnded is a call's end, with each picture it handed the agent, by
+	// a path the other side fetches: on the runner's own line, where the
+	// runner put it on its computer; on the hub's, where the hub keeps it.
 	ToolEnded struct {
-		Call   string
-		Output string
-		Error  bool
+		Call     string
+		Output   string
+		Error    bool
+		Pictures []File
 	}
 	Todos struct {
 		Turn  string
@@ -304,14 +358,55 @@ type (
 		Call string
 		Ask  Ask
 	}
+	// TurnEnded ends a turn: Point is the session's newest entry the turn
+	// wrote, where a resume may go on from; Limit the limit that ended it;
+	// and Resumable a turn the host cut short, which its person may go on
+	// with.
 	TurnEnded struct {
-		Turn    string
-		Outcome string
-		Model   string
-		Tokens  Tokens
-		CostUSD float64
-		Ms      int64
-		Error   string
+		Turn      string
+		Outcome   string
+		Model     string
+		Tokens    Tokens
+		CostUSD   float64
+		Ms        int64
+		Error     string
+		Point     string
+		Limit     string
+		Resumable bool
+	}
+	// Suggestion is what the person might say next, after the turn that
+	// ended.
+	Suggestion struct {
+		Turn string
+		Text string
+	}
+	// TaskStarted and TaskEnded are work the agent set going on its own, in
+	// the background or in a subagent.
+	TaskStarted struct {
+		Task        string
+		Description string
+		Call        string
+		Background  bool
+	}
+	TaskEnded struct {
+		Task    string
+		Status  string
+		Summary string
+	}
+	// Compacted says the agent's context was summed up, by itself or when
+	// asked, and its size before and after.
+	Compacted struct {
+		Trigger string
+		Before  int
+		After   *int
+	}
+	// Limits are the model's usage limits for the credential the host
+	// spends, when they change.
+	Limits struct {
+		Status   string
+		Window   string
+		Used     *float64
+		ResetsAt string
 	}
 	// Steered tells a steer's message: the agent read it in the turn
 	// (Taken), or the turn ended before it did, and the hub sends it as the
@@ -337,6 +432,17 @@ func (Asked) kind() string        { return "asked" }
 func (TurnEnded) kind() string    { return "turn.ended" }
 func (Steered) kind() string      { return "steered" }
 func (SessionEnded) kind() string { return "session.ended" }
+func (Suggestion) kind() string   { return "suggestion" }
+func (TaskStarted) kind() string  { return "task.started" }
+func (TaskEnded) kind() string    { return "task.ended" }
+func (Compacted) kind() string    { return "compacted" }
+func (Limits) kind() string       { return "limits" }
+
+// Limit names a turn's end at a limit.
+const (
+	LimitCost  = "cost"
+	LimitSteps = "steps"
+)
 
 // wire is an event as the contract writes it.
 func wire(e Event) map[string]any {
@@ -359,6 +465,9 @@ func wire(e Event) map[string]any {
 		}
 	case ToolEnded:
 		m["call"], m["output"], m["error"] = e.Call, e.Output, e.Error
+		if len(e.Pictures) > 0 {
+			m["pictures"] = e.Pictures
+		}
 	case Todos:
 		m["turn"], m["todos"] = e.Turn, append([]Todo{}, e.Todos...)
 	case Asked:
@@ -367,6 +476,40 @@ func wire(e Event) map[string]any {
 		m["turn"], m["outcome"], m["model"], m["tokens"], m["costUsd"], m["ms"] = e.Turn, e.Outcome, e.Model, e.Tokens, e.CostUSD, e.Ms
 		if e.Error != "" {
 			m["error"] = e.Error
+		}
+		if e.Point != "" {
+			m["point"] = e.Point
+		}
+		if e.Limit != "" {
+			m["limit"] = e.Limit
+		}
+		if e.Resumable {
+			m["resumable"] = true
+		}
+	case Suggestion:
+		m["turn"], m["text"] = e.Turn, e.Text
+	case TaskStarted:
+		m["task"], m["description"], m["background"] = e.Task, e.Description, e.Background
+		if e.Call != "" {
+			m["call"] = e.Call
+		}
+	case TaskEnded:
+		m["task"], m["status"], m["summary"] = e.Task, e.Status, e.Summary
+	case Compacted:
+		m["trigger"], m["before"] = e.Trigger, e.Before
+		if e.After != nil {
+			m["after"] = *e.After
+		}
+	case Limits:
+		m["status"] = e.Status
+		if e.Window != "" {
+			m["window"] = e.Window
+		}
+		if e.Used != nil {
+			m["used"] = *e.Used
+		}
+		if e.ResetsAt != "" {
+			m["resetsAt"] = e.ResetsAt
 		}
 	case Steered:
 		m["message"], m["taken"] = e.Message, e.Taken
