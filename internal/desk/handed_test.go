@@ -1,0 +1,160 @@
+package desk
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
+)
+
+// A chat on the shared host takes what the hub hands it beside its words
+// (ORC-0063 point 11): the files its person sent go into its work folder,
+// and its words say where, with one the hub named outside the
+// conversation said missing; what its turn may spend holds at the gate
+// from its send on; Sprout's own tools are the hub's, handed on under
+// Graft's token; and a picture a tool handed the agent goes to the hub
+// before the event that names it, so the line never carries its bytes.
+func TestAChatOnTheSharedHostTakesWhatTheHubHandsIt(t *testing.T) {
+	fx, boxes := conversationFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2, Sprout: true, Web: &vantage.Web{On: true, Block: []string{"blocked.example.com"}}})
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-c", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	fx.vantage.PutFile("/sprout/shared/conv-a/attachments/f1.txt", []byte("the till counts"))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+	line.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
+	line.down <- `{"id":"c1","do":"start","conversation":"conv-a","person":"ana@example.com","name":""}`
+	started := line.heard(t, re("c1"))
+	fx.d.mu.Lock()
+	h := fx.d.hosted["conv-a"]
+	fx.d.mu.Unlock()
+
+	// Sprout's tools are on the runner's start, at the gate, and the gate hands their calls to the hub.
+	boxes.mu.Lock()
+	start := boxes.runners[len(boxes.runners)-1]
+	boxes.mu.Unlock()
+	if s, ok := start.MCP["sprout"]; !ok || !strings.HasSuffix(s.URL, "/sprout/mcp") || !strings.HasPrefix(s.Headers["Authorization"], "Bearer ") {
+		t.Fatalf("the chat's runner holds no Sprout tools at the gate: %+v", start.MCP)
+	}
+	message := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if _, err := fx.d.SproutMCP(ctx, "conversation:conv-a", message); err != nil || !slices.Equal(fx.vantage.SproutCalls("conv-a"), []string{string(message)}) {
+		t.Fatalf("a call of Sprout's tools did not reach the hub: %v %q", err, fx.vantage.SproutCalls("conv-a"))
+	}
+	if _, err := fx.d.SproutMCP(ctx, "conversation:conv-c", message); !errors.Is(err, ErrNoSprout) {
+		t.Fatalf("a conversation that holds no Sprout tools reached them: %v", err)
+	}
+
+	sent := fx.d.handIn(ctx, h, `{"id":"c2","do":"send","conversation":"conv-a","turn":"t1","message":"m1","words":"Read them.",`+
+		`"files":[{"name":"till.txt","type":"text/plain","size":15,"path":"/sprout/shared/conv-a/attachments/f1.txt"},{"name":"../other.txt","type":"text/plain","size":3,"path":"/sprout/shared/conv-b/attachments/f2.txt"}],`+
+		`"limits":{"usd":0.4,"steps":30}}`)
+	var got map[string]any
+	if err := json.Unmarshal([]byte(sent), &got); err != nil {
+		t.Fatal(err)
+	}
+	words := got["words"].(string)
+	if _, has := got["files"]; has || !strings.HasPrefix(words, "Read them.\n\n") || !strings.Contains(words, "- attachments/m1/till.txt (text/plain, 15 bytes)") ||
+		!strings.Contains(words, "- .._other.txt: it did not reach your folder (the hub named it outside this conversation)") || got["limits"] == nil {
+		t.Fatalf("the send was handed in as %s", sent)
+	}
+	if b, err := os.ReadFile(filepath.Join(boxes.work, "attachments", "m1", "till.txt")); err != nil || string(b) != "the till counts" {
+		t.Fatalf("the file is not in the work folder: %q %v", b, err)
+	}
+	if b, err := fx.st.Budget(ctx, "conversation:conv-a"); err != nil || b == nil || b.USD != 0.4 {
+		t.Fatalf("the turn's cost limit is not held at the gate: %+v %v", b, err)
+	}
+
+	// A picture goes to the hub, and the event names it there; one outside the sandbox's folder is left off.
+	shot := filepath.Join(boxes.work, ".conversation", "runner", "pictures", "abc.png")
+	if err := os.MkdirAll(filepath.Dir(shot), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shot, []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ended := func(pictures ...vantage.File) string {
+		b, _ := json.Marshal(map[string]any{"conversation": "conv-a", "n": 4, "event": map[string]any{"kind": "tool.ended", "call": "k1", "output": "", "error": false, "pictures": pictures}})
+		return string(b)
+	}
+	var shown struct {
+		Event struct {
+			Pictures []vantage.File `json:"pictures"`
+		} `json:"event"`
+	}
+	_ = json.Unmarshal([]byte(fx.d.shown(ctx, h, ended(vantage.File{Name: "abc.png", Type: "image/png", Size: 3, Path: shot}, vantage.File{Name: "x.png", Type: "image/png", Size: 3, Path: "/etc/passwd"}))), &shown)
+	if len(shown.Event.Pictures) != 1 || !strings.HasPrefix(shown.Event.Pictures[0].Path, "/sprout/shared/conv-a/attachments/") {
+		t.Fatalf("the pictures were named %+v", shown.Event.Pictures)
+	}
+	if r, err := fx.vantage.File(ctx, shown.Event.Pictures[0].Path); err != nil {
+		t.Fatalf("the hub keeps no picture there: %v", err)
+	} else if b, _ := io.ReadAll(r); string(b) != "png" {
+		t.Fatalf("the hub keeps %q", b)
+	}
+	if _, err := os.Stat(shot); !os.IsNotExist(err) {
+		t.Fatalf("the picture handed on is still in the sandbox: %v", err)
+	}
+
+	// A turn the gate stopped at its cost ends at that limit, for its person to go on with.
+	if err := fx.st.SpendBudget(ctx, "conversation:conv-a", "The turn spent what it may."); err != nil {
+		t.Fatal(err)
+	}
+	var end struct {
+		Event map[string]any `json:"event"`
+	}
+	_ = json.Unmarshal([]byte(limited(`{"conversation":"conv-a","n":5,"event":{"kind":"turn.ended","turn":"t1","outcome":"done"}}`, fx.d.spentTurn(ctx, h))), &end)
+	if end.Event["outcome"] != "stopped" || end.Event["limit"] != "cost" || end.Event["resumable"] != true || end.Event["error"] != "The turn spent what it may." {
+		t.Fatalf("the spent turn ended %v", end.Event)
+	}
+
+	// The gate reads the web its person's estate lets Sprout read.
+	v, err := fx.d.gateViewOf(ctx, "conv-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lets, why := v.web.Lets("www.blocked.example.com"); lets || why != "The organization blocks www.blocked.example.com." {
+		t.Fatalf("a blocked site was let through: %v %q", lets, why)
+	}
+	if lets, _ := v.web.Lets("news.example.org"); !lets {
+		t.Fatal("a site no list names was kept off")
+	}
+
+	// A copy starts from its source's files as they stand.
+	fork, _ := json.Marshal(map[string]any{"id": "c3", "do": "resume", "conversation": "conv-c", "person": "ana@example.com", "name": "", "session": started["session"], "from": map[string]any{"at": "p1", "fork": "conv-a"}})
+	line.down <- string(fork)
+	line.heard(t, re("c3"))
+	if entries := packed(t, fx.vantage, "conv-a"); !slices.Contains(entries, "./attachments/m1/till.txt") {
+		t.Fatalf("the source's files were not kept for its copy: %q", entries)
+	}
+}
+
+func TestTheWebLetsThroughOnlyWhatTheEstateLets(t *testing.T) {
+	for _, c := range []struct {
+		web  *store.Web
+		host string
+		lets bool
+	}{
+		{nil, "anything.example.com", true},
+		{&store.Web{On: false}, "example.com", false},
+		{&store.Web{On: true, Allow: []string{"example.com"}}, "docs.example.com", true},
+		{&store.Web{On: true, Allow: []string{"example.com"}}, "example.org", false},
+		{&store.Web{On: true, Allow: []string{"example.com"}, Block: []string{"private.example.com"}}, "private.example.com", false},
+		{&store.Web{On: true, Block: []string{"example.com"}}, "notexample.com", true},
+	} {
+		if lets, _ := c.web.Lets(c.host); lets != c.lets {
+			t.Errorf("%+v lets %s: %v, want %v", c.web, c.host, lets, c.lets)
+		}
+	}
+}

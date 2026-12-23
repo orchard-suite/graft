@@ -28,6 +28,10 @@ type KeptConversation struct {
 	N    int       `json:"n"`
 	Turn string    `json:"turn,omitempty"`
 	At   time.Time `json:"at"`
+	// Sprout says the hub's chat holds Sprout's own tools for it, and Web
+	// is the web it may read.
+	Sprout bool `json:"sprout,omitempty"`
+	Web    *Web `json:"web,omitempty"`
 }
 
 // KeepConversation keeps a conversation left going, in place of any kept

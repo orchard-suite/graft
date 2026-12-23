@@ -104,3 +104,34 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 		fault(-32601, "no method "+m.Method)
 	}
 }
+
+// sproutMCP hands one message of a session's Sprout tools to the hub, as
+// the conversation the session is, and answers the hub's reply: JSON, or
+// nothing for a notice.
+func (s *Server) sproutMCP(w http.ResponseWriter, r *http.Request) {
+	session, ok := s.servedSession(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+		return
+	}
+	message, err := io.ReadAll(io.LimitReader(r.Body, mcpBody))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "the body is one JSON-RPC message")
+		return
+	}
+	reply, err := s.desk.SproutMCP(r.Context(), session, message)
+	switch {
+	case errors.Is(err, desk.ErrNoSprout):
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	case err != nil:
+		s.log.ErrorContext(r.Context(), "sprout mcp call failed", "error", err)
+		writeError(w, http.StatusBadGateway, "the hub did not answer Sprout's tools")
+		return
+	case len(reply) == 0:
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(reply)
+}

@@ -2,6 +2,7 @@ package host
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -165,6 +166,41 @@ func fakeClaude(file string) {
 				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "toolu_ask", "content": said}}}})
 				says(0, "Picked: "+said)
 				result("success", "completed", false)
+			case strings.Contains(words, "SECRET"):
+				in := map[string]any{"name": "shop/till", "label": "The till token", "reason": "For the till."}
+				assistant(map[string]any{"type": "tool_use", "id": "toolu_sec", "name": "mcp__sprout__request_secret", "input": in})
+				emit(map[string]any{"type": "control_request", "request_id": "sec", "request": map[string]any{"subtype": "can_use_tool", "tool_name": "mcp__sprout__request_secret", "input": in, "tool_use_id": "toolu_sec"}})
+				var r map[string]any
+				for l := range lines {
+					if got, ok := l["response"].(map[string]any); ok && l["type"] == "control_response" && got["request_id"] == "sec" {
+						r = got["response"].(map[string]any)
+						break
+					}
+				}
+				said := fmt.Sprint(r["behavior"])
+				if r["behavior"] != "allow" {
+					said = fmt.Sprint(r["message"])
+				}
+				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "toolu_sec", "content": said}}}})
+				says(0, "Secret: "+said)
+				result("success", "completed", false)
+			case strings.Contains(words, "FULL"):
+				emit(map[string]any{"type": "system", "subtype": "task_started", "task_id": "tk1", "description": "Count the till", "tool_use_id": "toolu_shot", "is_backgrounded": true})
+				emit(map[string]any{"type": "assistant", "uuid": "u-a1", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_use", "id": "toolu_shot", "name": "Screenshot", "input": map[string]any{}}}}})
+				picture := func(typ string, b []byte) map[string]any {
+					return map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": typ, "data": base64.StdEncoding.EncodeToString(b)}}
+				}
+				emit(map[string]any{"type": "user", "uuid": "u-r1", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "toolu_shot",
+					"content": []map[string]any{{"type": "text", "text": "shot"}, picture("image/png", []byte("png-bytes")), picture("image/bmp", []byte("bmp-bytes"))}}}}})
+				emit(map[string]any{"type": "system", "subtype": "compact_boundary", "compact_metadata": map[string]any{"trigger": "auto", "pre_tokens": 9000, "post_tokens": 1200}})
+				for range 2 {
+					emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.9, "resetsAt": 1798000000}})
+				}
+				emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "tk1", "status": "completed", "summary": "Counted."})
+				says(0, "Shot.")
+				emit(map[string]any{"type": "assistant", "uuid": "u-a2", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "Shot."}}}})
+				result("success", "completed", false)
+				emit(map[string]any{"type": "prompt_suggestion", "suggestion": "Now price it."})
 			case strings.Contains(words, "TODO"):
 				assistant(map[string]any{"type": "tool_use", "id": "toolu_2", "name": "TodoWrite", "input": map[string]any{"todos": []map[string]any{
 					{"content": "Write the notes", "status": "in_progress", "activeForm": "Writing the notes"}, {"content": "No status"}}}})
@@ -456,5 +492,101 @@ func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
 	thinks := (&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}, Effort: "high"}).args(Start{ID: "s4"})
 	if i := slices.Index(thinks, "--effort"); i < 0 || thinks[i+1] != "high" {
 		t.Fatalf("the level the person picked did not reach Claude Code: %q", thinks)
+	}
+}
+
+// Beside its answer a turn tells what else its session did: the tasks
+// the agent set going, a compaction, the usage limits once each time they
+// change, and the next thing the person might say, after the turn. Each
+// picture a tool handed the agent is put in the runner's folder for them
+// and named by where it is there, never by its bytes; one the chat does not
+// show is left off. The turn ends at the newest entry of its session.
+func TestClaudeCodeTellsWhatTheSessionDidBesideTheTurn(t *testing.T) {
+	h, _ := claudeHost(t)
+	pictures := filepath.Join(t.TempDir(), "pictures")
+	h.Agent.(*ClaudeCode).Pictures = pictures
+	b := serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "FULL")
+	if e := b.event("cnv_1", "task.started", nil); e["task"] != "tk1" || e["description"] != "Count the till" || e["call"] != "toolu_shot" || e["background"] != true {
+		t.Fatalf("the task's start was told as %v", e)
+	}
+	shot := b.event("cnv_1", "tool.ended", nil)
+	got, _ := shot["pictures"].([]any)
+	if len(got) != 1 {
+		t.Fatalf("the tool's pictures were told as %v", shot)
+	}
+	p := got[0].(map[string]any)
+	if p["type"] != "image/png" || p["size"] != float64(len("png-bytes")) || p["data"] != nil || filepath.Dir(p["path"].(string)) != pictures {
+		t.Fatalf("the picture was told as %v", p)
+	}
+	if b, err := os.ReadFile(p["path"].(string)); err != nil || string(b) != "png-bytes" {
+		t.Fatalf("the picture is not where it was named: %q %v", b, err)
+	}
+	if e := b.event("cnv_1", "compacted", nil); e["trigger"] != "auto" || e["before"] != float64(9000) || e["after"] != float64(1200) {
+		t.Fatalf("the compaction was told as %v", e)
+	}
+	if e := b.event("cnv_1", "limits", nil); e["status"] != "allowed_warning" || e["window"] != "five_hour" || e["used"] != 0.9 || e["resetsAt"] != "2026-12-23T04:26:40Z" {
+		t.Fatalf("the usage limits were told as %v", e)
+	}
+	if e := b.event("cnv_1", "task.ended", nil); e["task"] != "tk1" || e["status"] != "completed" || e["summary"] != "Counted." {
+		t.Fatalf("the task's end was told as %v", e)
+	}
+	if e := b.event("cnv_1", "turn.ended", nil); e["point"] != "u-a2" {
+		t.Fatalf("the turn ended at %v, not its newest entry", e["point"])
+	}
+	if e := b.event("cnv_1", "suggestion", nil); e["turn"] != "trn_1" || e["text"] != "Now price it." {
+		t.Fatalf("the suggestion was told as %v", e)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	limits := 0
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && e["kind"] == "limits" {
+			limits++
+		}
+	}
+	if limits != 1 {
+		t.Fatalf("the same limits were told %d times", limits)
+	}
+}
+
+// Sprout's secret ask waits on its person as a card whose value the agent
+// never sees: the call goes on once the hub says it saved it, and is
+// turned down when it did not.
+func TestClaudeCodeAsksForASecretAndGoesOnOnlyOnceItIsSaved(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	for i, saved := range []bool{true, false} {
+		turn := fmt.Sprintf("trn_%d", i+1)
+		b.send("cnv_1", turn, "SECRET")
+		asked := b.event("cnv_1", "asked", turnOf(turn))
+		ask, _ := json.Marshal(asked["ask"])
+		if asked["call"] != "toolu_sec" || string(ask) != `{"kind":"secret","label":"The till token","name":"shop/till","reason":"For the till."}` {
+			t.Fatalf("the secret ask was told as %v", asked)
+		}
+		if r := b.ask(map[string]any{"do": "answer", "conversation": "cnv_1", "call": "toolu_sec", "answer": map[string]any{"saved": saved}}); r["ok"] != true {
+			t.Fatalf("the answer was refused: %v", r)
+		}
+		want := map[bool]string{true: "Secret: allow", false: "Secret: The person did not give it. Nothing was stored."}[saved]
+		if text := b.event("cnv_1", "text", turnOf(turn)); text["delta"] != want {
+			t.Fatalf("saved %v went on as %v", saved, text)
+		}
+		b.event("cnv_1", "turn.ended", turnOf(turn))
+	}
+}
+
+// A resume at a point goes on from that entry of its session, and a fork
+// goes on from another session's entry under an id of its own.
+func TestClaudeCodeResumesAtAPointAndForksAnothersSession(t *testing.T) {
+	a := &ClaudeCode{}
+	at := strings.Join(a.args(Start{ID: "ses_1", Resume: true, At: "u-9"}), " ")
+	if !strings.HasSuffix(at, "--resume ses_1 --resume-session-at u-9") {
+		t.Fatalf("a resume at a point runs %s", at)
+	}
+	fork := strings.Join(a.args(Start{ID: "ses_2", Fork: "ses_1", At: "u-9"}), " ")
+	if !strings.HasSuffix(fork, "--resume ses_1 --fork-session --session-id ses_2 --resume-session-at u-9") {
+		t.Fatalf("a fork runs %s", fork)
 	}
 }

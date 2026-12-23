@@ -41,6 +41,14 @@ type Shared struct {
 	// Effort is how hard the model thinks, where its person picked it
 	// before the chat's first message; empty is the model's own.
 	Effort string `json:"effort,omitempty"`
+	// Sprout says the hub's chat holds Sprout's own tools for it, at
+	// `/sprout/shared/{id}/mcp`: what it shows its person, and for an
+	// admin the secret ask. False for a job, which no chat draws.
+	Sprout bool `json:"sprout,omitempty"`
+	// Web is the web as the estate turned it on for Sprout: the gate
+	// fetches a page only while it is on, and only on a site its lists let
+	// through. Nil for a job, whose template says.
+	Web *Web `json:"web,omitempty"`
 	// Chat is what the hub's chat that draws the conversation's words is,
 	// and its role there, for its agent to hear after its template's words
 	// (ORC-0080 point 7); empty for a job, which no chat draws.
@@ -48,6 +56,14 @@ type Shared struct {
 	// Stack is its person's stack of instructions as its session opens
 	// (ORC-0080 point 7), nil for a job.
 	Stack *SharedStack `json:"stack,omitempty"`
+}
+
+// Web is the estate's web for Sprout: on or off, and the sites allowed,
+// where any are, and blocked, each with its subdomains.
+type Web struct {
+	On    bool     `json:"on"`
+	Allow []string `json:"allow"`
+	Block []string `json:"block"`
 }
 
 // SharedStack is a person's stack of instructions: the whole text, a

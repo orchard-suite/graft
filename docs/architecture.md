@@ -404,10 +404,35 @@ own runtime: the hub's commands come down `GET
 conversations say goes up `POST` to the same path, with a beat every 15
 seconds (`vantage/shared.go`). Its hello names no person, and goes once
 as the leader starts. It names in `can` what a conversation here can do
-beyond the contract's verbs (the model, the level of thought, and the
-persona its person picked), and the hub asks it only for those. It names
-in `holds` each conversation it picked up; the hub takes every other
-conversation it thought was open here as gone.
+beyond the contract's verbs (`files`, `limits`, `rewind`, `fork`,
+`secrets`, `model`, `effort`, `persona`), and the hub asks it only for
+those. It names in `holds` each conversation it picked up; the hub takes
+every other conversation it thought was open here as gone.
+
+- **A chat here does all a chat does** (ORC-0063 point 11,
+  `desk/handed.go`). The line never carries a file's bytes, only its
+  path at the hub. A send's files are fetched under Graft's token into
+  the work folder, under `attachments/<message>`, and its words say
+  where; one the hub names outside the conversation is said missing.
+  A send's `limits.usd` holds the gate's budget for the turn from the
+  send on, and a turn the gate stops at it ends `stopped`, at the limit
+  `cost`, `resumable`; the runner stops a turn past `limits.steps` of
+  its own tool calls the same way, at `steps`. A picture a tool hands
+  the agent the runner puts in its own folder in the sandbox, and names
+  by where it is there; the desk reads it out, keeps it at the hub
+  (`POST /api/v1/sprout/shared/{id}/pictures`), and sends the event up
+  naming the hub's path. A resume's `from` goes on from a point of the
+  session (`--resume-session-at`), or, with `fork`, from another
+  conversation's session as a copy (`--fork-session`), in a sandbox
+  restored from that conversation's files as they stand. Where the hub
+  says the hub's chat draws a conversation (`sprout`), its Claude Code
+  holds Sprout's own tools as the MCP server `sprout` at the gate
+  (`POST /sprout/mcp` on the handle port), which hands each message to
+  the hub (`POST /api/v1/sprout/shared/{id}/mcp`); Sprout's secret ask
+  among them waits on its person as an `asked` secret card, and goes on
+  only once the hub says the value was saved, which the agent never
+  sees. The gate fetches a public page only on a site the estate's web
+  lists let through, and never while its web is off.
 
 - **A release never stops a conversation** (GRF-1005). The runner runs
   in the sandbox's engine under the conversation's key

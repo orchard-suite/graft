@@ -192,7 +192,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures")},
 	}
 	return h.Serve(in, out)
 }

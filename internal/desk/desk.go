@@ -60,6 +60,12 @@ type Vantage interface {
 	KeepFiles(ctx context.Context, id string, pack io.Reader) error
 	KeptFiles(ctx context.Context, id string) (io.ReadCloser, error)
 	HoldAct(ctx context.Context, id string, h vantage.Held) error
+	// SproutMCP, File, and PutPicture are a chat's Sprout tools, the files
+	// its person sent, and the pictures its tools handed its agent
+	// (ORC-0063 point 11).
+	SproutMCP(ctx context.Context, id string, message []byte) ([]byte, error)
+	File(ctx context.Context, path string) (io.ReadCloser, error)
+	PutPicture(ctx context.Context, id, typ string, b []byte) (vantage.File, error)
 }
 
 // Workspace is where an agent's clone lives and where every command that

@@ -109,9 +109,23 @@ func addresses(text string) []string {
 // Found keeps the addresses a web search the model ran found for the
 // session's conversation: the provider's answer, not the agent's words.
 func (d *Desk) Found(ctx context.Context, session string, urls []string) {
-	if conversation, ok := strings.CutPrefix(session, hostedSession); ok {
-		d.holdAddresses(ctx, conversation, urls)
+	conversation, ok := strings.CutPrefix(session, hostedSession)
+	if !ok {
+		return
 	}
+	// An address the organization keeps Sprout from is never held.
+	if v, err := d.gateViewOf(ctx, conversation); err == nil && v.web != nil {
+		let := urls[:0:0]
+		for _, a := range urls {
+			if u, err := url.Parse(strings.TrimSpace(a)); err == nil {
+				if lets, _ := v.web.Lets(u.Hostname()); lets {
+					let = append(let, a)
+				}
+			}
+		}
+		urls = let
+	}
+	d.holdAddresses(ctx, conversation, urls)
 }
 
 // FetchPublic fetches one public page for the session's conversation by
@@ -145,6 +159,9 @@ func (d *Desk) FetchPublic(ctx context.Context, session, id, address string, off
 		return refuse("url is a page's whole address, from http:// or https://")
 	}
 	step.Labels["host"] = strings.ToLower(u.Hostname())
+	if lets, why := v.web.Lets(u.Hostname()); !lets {
+		return refuse(why)
+	}
 	if !d.holdsAddress(ctx, conversation, address) {
 		return refuse("This conversation does not hold that address: fetch reads only an address the person wrote, a web search found, or a page fetched here links to, exactly as written. Search the web for the page first.")
 	}

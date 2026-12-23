@@ -381,6 +381,10 @@ CREATE TABLE hosted_addresses (
   sealed JSONB NOT NULL,
   at TIMESTAMPTZ NOT NULL
 );`,
+	// The web a person's conversation may read, as the hub gave it: the
+	// gate fetches only while it is on, and only a site its lists let
+	// through.
+	`ALTER TABLE hosted_conversations ADD COLUMN web JSONB;`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

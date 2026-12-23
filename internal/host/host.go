@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,12 @@ type Start struct {
 	// knowing what was said.
 	ID     string
 	Resume bool
+	// At is the entry of the session a resume goes on from, where its
+	// person went back to; empty is its end.
+	At string
+	// Fork is the session a new one goes on from, a copy of it from At:
+	// another conversation's, which stays as it was.
+	Fork string
 	// Name is what the session is called where its person sees it.
 	Name string
 	// Emit takes each thing the session does, in order. Every turn the
@@ -135,6 +142,11 @@ type conversation struct {
 	idle  *time.Timer
 	halt  *time.Timer
 	began time.Time
+	// limits are what the turn sent may take; steps counts its own tool
+	// calls, and cut names the limit that stopped it.
+	limits *TurnLimits
+	steps  int
+	cut    string
 }
 
 // Serve speaks the contract on in and out until in ends, or its program is
@@ -266,15 +278,40 @@ func (h *Host) opens(c Command) {
 		h.write(reply{Re: c.ID, OK: true, Session: at.session, At: &n})
 		return
 	}
-	session, ran := c.Session, false
-	if c.Do == "resume" {
+	session, ran, from := c.Session, false, Start{}
+	switch {
+	case c.Do == "resume" && c.From != nil && c.From.Fork != "":
+		// A copy of another conversation: its session goes on, from the
+		// point, in a session of this conversation's own.
+		held, begun, err := h.Kept.Get(c.From.Fork)
+		if err != nil || held == "" || held != c.Session || !begun || c.From.At == "" {
+			h.refuse(c.ID, NoSession, "This host does not hold the session that conversation was copied from.")
+			return
+		}
+		id, err := newID()
+		if err == nil {
+			err = h.Kept.Put(c.Conversation, id, false)
+		}
+		if err != nil {
+			h.refuse(c.ID, NoSession, "This host could not keep a new session: "+err.Error())
+			return
+		}
+		session, from.Fork, from.At = id, c.Session, c.From.At
+	case c.Do == "resume":
 		held, begun, err := h.Kept.Get(c.Conversation)
 		if err != nil || held == "" || held != c.Session {
 			h.refuse(c.ID, NoSession, "This host does not hold that session.")
 			return
 		}
 		ran = begun
-	} else {
+		if c.From != nil && c.From.At != "" {
+			if !begun {
+				h.refuse(c.ID, NoSession, "That session has no point to go back to.")
+				return
+			}
+			from.At = c.From.At
+		}
+	default:
 		id, err := newID()
 		if err == nil {
 			err = h.Kept.Put(c.Conversation, id, false)
@@ -286,7 +323,8 @@ func (h *Host) opens(c Command) {
 		session = id
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
-	s, err := h.Agent.Open(Start{ID: session, Resume: ran, Name: c.Name, Emit: at.emit, Exited: at.exited})
+	from.ID, from.Resume, from.Name, from.Emit, from.Exited = session, ran, c.Name, at.emit, at.exited
+	s, err := h.Agent.Open(from)
 	if err != nil {
 		h.refuse(c.ID, NoSession, "The agent did not start: "+err.Error())
 		return
@@ -320,13 +358,13 @@ func (c *conversation) put(e Event) {
 }
 
 // emit takes what the agent's session does.
-func (c *conversation) emit(e Event) {
+func (c *conversation) emit(said Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.over {
 		return
 	}
-	switch e := e.(type) {
+	switch e := said.(type) {
 	case TurnStarted:
 		if e.Turn == c.sent {
 			c.sent, c.sentMessage = "", ""
@@ -338,7 +376,15 @@ func (c *conversation) emit(e Event) {
 			return
 		}
 		delete(c.untold, e.Message)
+	case ToolStarted:
+		c.counted(e)
 	case TurnEnded:
+		if c.cut != "" {
+			// A limit stopped it: its person may go on with it.
+			e.Outcome, e.Limit, e.Resumable, e.Error = Stopped, c.cut, true, c.cutWhy()
+			said = e
+		}
+		c.limits, c.steps, c.cut = nil, 0, ""
 		c.tellUntold()
 		if c.running == e.Turn {
 			c.running = ""
@@ -353,7 +399,27 @@ func (c *conversation) emit(e Event) {
 		}
 		defer c.rest()
 	}
-	c.put(e)
+	c.put(said)
+}
+
+// counted counts one of the turn's own tool calls against its limit of
+// steps, and stops the turn once a call goes past it. The caller holds mu.
+func (c *conversation) counted(e ToolStarted) {
+	if e.Parent != "" || c.limits == nil || c.limits.Steps <= 0 || c.cut != "" {
+		return
+	}
+	c.steps++
+	if c.steps <= c.limits.Steps {
+		return
+	}
+	c.cut = LimitSteps
+	s := c.s
+	go func() { _ = s.Interrupt() }()
+}
+
+// cutWhy says which limit stopped the turn. The caller holds mu.
+func (c *conversation) cutWhy() string {
+	return "It reached its limit of " + strconv.Itoa(c.limits.Steps) + " steps for one turn."
 }
 
 // tellUntold says every steer the agent did not read: the hub sends each
@@ -405,6 +471,7 @@ func (c *conversation) send(cmd Command) {
 	}
 	c.took[cmd.Turn] = true
 	c.sent, c.sentMessage = cmd.Turn, cmd.Message
+	c.limits, c.steps, c.cut = cmd.Limits, 0, ""
 	c.resting(false)
 	c.h.write(reply{Re: cmd.ID, OK: true})
 	s := c.s
@@ -567,6 +634,8 @@ func (c *conversation) end(e ending) bool {
 		c.put(turn)
 	} else if c.running != "" {
 		turn.Turn = c.running
+		// A turn its agent's process took with it is its person's to go on with.
+		turn.Resumable = e.why == WhyExited
 		c.put(turn)
 	}
 	if e.why == WhyExited && !done {

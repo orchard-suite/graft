@@ -103,6 +103,10 @@ func (f *fakeDesk) ServedTool(_ context.Context, session, id string) (*program.T
 	return &program.TemplateTool{ID: "files", Description: "Reads files.", Paths: []string{"/v1/"}, Serve: &program.Serve{URL: "FILES_URL"}}, nil
 }
 
+func (f *fakeDesk) SproutMCP(context.Context, string, []byte) ([]byte, error) {
+	return nil, desk.ErrNoSprout
+}
+
 func (f *fakeDesk) CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error) {
 	at, _ := args["path"].(string)
 	if _, err := f.Lend(ctx, session, id, "GET", at, ""); err != nil {

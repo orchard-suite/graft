@@ -1,0 +1,168 @@
+package host
+
+import (
+	"sync"
+	"testing"
+	"time"
+)
+
+// stepper is an agent whose turn calls a tool every few milliseconds until
+// it is interrupted, and ends at a point of its session. It keeps every
+// start it was opened with.
+type stepper struct {
+	mu     sync.Mutex
+	starts []Start
+}
+
+func (a *stepper) Name() string { return "stepper" }
+func (a *stepper) Open(st Start) (Session, error) {
+	a.mu.Lock()
+	a.starts = append(a.starts, st)
+	a.mu.Unlock()
+	return &stepSession{st: st, stop: make(chan struct{}, 1)}, nil
+}
+
+func (a *stepper) opened() []Start {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]Start(nil), a.starts...)
+}
+
+type stepSession struct {
+	st   Start
+	stop chan struct{}
+}
+
+func (s *stepSession) Send(turn, message, words string) error {
+	go func() {
+		s.st.Emit(TurnStarted{Turn: turn, Message: message})
+		calls := 1
+		if words == "MANY" {
+			calls = 50
+		}
+		for i := 0; i < calls; i++ {
+			select {
+			case <-s.stop:
+				s.st.Emit(TurnEnded{Turn: turn, Outcome: Stopped})
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+			call := "call_" + string(rune('a'+i%26))
+			s.st.Emit(ToolStarted{Turn: turn, Call: call, Name: "Bash"})
+			s.st.Emit(ToolStarted{Turn: turn, Call: call + "_sub", Name: "Read", Parent: call})
+			s.st.Emit(ToolEnded{Call: call, Output: "ok"})
+		}
+		s.st.Emit(TurnEnded{Turn: turn, Outcome: Done, Point: "pt_" + turn})
+	}()
+	return nil
+}
+func (s *stepSession) Interrupt() error {
+	select {
+	case s.stop <- struct{}{}:
+	default:
+	}
+	return nil
+}
+func (s *stepSession) Close() {}
+
+// A turn that calls more of its own tools than its limit of steps is
+// stopped there, and ends at that limit for its person to go on with; a
+// subagent's calls are its call's, and count for nothing more. The next
+// send is held to its own limits, and one that names none to none.
+func TestATurnPastItsStepsStopsAtThatLimit(t *testing.T) {
+	h := &Host{Person: ada, Kept: &Kept{Dir: t.TempDir()}, Agent: &stepper{}}
+	b := serve(t, h)
+	b.start("cnv_steps")
+	limited := func(turn string, limits map[string]any) {
+		cmd := map[string]any{"do": "send", "conversation": "cnv_steps", "turn": turn, "message": "msg_" + turn, "words": "MANY"}
+		if limits != nil {
+			cmd["limits"] = limits
+		}
+		if r := b.ask(cmd); r["ok"] != true {
+			t.Fatalf("the send was refused: %v", r)
+		}
+	}
+	limited("trn_1", map[string]any{"usd": 1, "steps": 3})
+	end := b.event("cnv_steps", "turn.ended", turnOf("trn_1"))
+	if end["outcome"] != "stopped" || end["limit"] != "steps" || end["resumable"] != true || end["error"] != "It reached its limit of 3 steps for one turn." {
+		t.Fatalf("the turn past its steps ended %v", end)
+	}
+	b.mu.Lock()
+	own := 0
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && e["kind"] == "tool.started" && e["parent"] == nil {
+			own++
+		}
+	}
+	b.mu.Unlock()
+	if own < 4 || own > 5 {
+		t.Fatalf("the turn ran %d of its own calls on a limit of 3: it stops at the one past", own)
+	}
+	limited("trn_2", nil)
+	if end := b.event("cnv_steps", "turn.ended", turnOf("trn_2")); end["outcome"] != "done" || end["limit"] != nil || end["resumable"] != nil || end["point"] != "pt_trn_2" {
+		t.Fatalf("a send with no limits of the hub's ended %v", end)
+	}
+}
+
+// A resume goes on from the point its person went back to, in the same
+// session; a fork goes on from another conversation's session at its
+// point, in a session of its own, and leaves that one as it was. A point
+// in a session that never answered, and a fork of a session this host
+// does not hold, are refused.
+func TestAResumeGoesOnFromAPointAndAForkFromAnothersSession(t *testing.T) {
+	agent := &stepper{}
+	h := &Host{Person: ada, Kept: &Kept{Dir: t.TempDir()}, Agent: agent}
+	b := serve(t, h)
+	fresh := b.start("cnv_fresh")
+	b.ask(map[string]any{"do": "stop", "conversation": "cnv_fresh"})
+	b.event("cnv_fresh", "session.ended", nil)
+	if r := b.ask(map[string]any{"do": "resume", "conversation": "cnv_fresh", "person": ada, "name": "", "session": fresh, "from": map[string]any{"at": "pt_x"}}); r["why"] != "no-session" {
+		t.Fatalf("a point in a session that never answered was taken: %v", r)
+	}
+
+	session := b.start("cnv_src")
+	b.send("cnv_src", "trn_1", "once")
+	b.event("cnv_src", "turn.ended", turnOf("trn_1"))
+	b.ask(map[string]any{"do": "stop", "conversation": "cnv_src"})
+	b.event("cnv_src", "session.ended", nil)
+
+	if r := b.ask(map[string]any{"do": "resume", "conversation": "cnv_src", "person": ada, "name": "", "session": session, "from": map[string]any{"at": "pt_trn_1"}}); r["ok"] != true || r["session"] != session {
+		t.Fatalf("the resume from a point was not taken in its own session: %v", r)
+	}
+	if st := agent.opened()[len(agent.opened())-1]; st.ID != session || !st.Resume || st.At != "pt_trn_1" || st.Fork != "" {
+		t.Fatalf("the agent was not opened at the point: %+v", st)
+	}
+
+	if r := b.ask(map[string]any{"do": "resume", "conversation": "cnv_copy", "person": ada, "name": "", "session": "ses_unheld", "from": map[string]any{"at": "pt_trn_1", "fork": "cnv_src"}}); r["why"] != "no-session" {
+		t.Fatalf("a fork of a session this host does not hold was taken: %v", r)
+	}
+	r := b.ask(map[string]any{"do": "resume", "conversation": "cnv_copy", "person": ada, "name": "", "session": session, "from": map[string]any{"at": "pt_trn_1", "fork": "cnv_src"}})
+	if r["ok"] != true || r["session"] == session || r["session"] == "" {
+		t.Fatalf("the fork did not go on in a session of its own: %v", r)
+	}
+	if st := agent.opened()[len(agent.opened())-1]; st.ID != r["session"] || st.Resume || st.Fork != session || st.At != "pt_trn_1" {
+		t.Fatalf("the agent was not opened as a copy from the point: %+v", st)
+	}
+	if held, _, _ := h.Kept.Get("cnv_src"); held != session {
+		t.Fatalf("the fork moved its source's session to %q", held)
+	}
+}
+
+func TestParseCommandReadsWhereAResumeGoesOnFromAndWhatATurnMayTake(t *testing.T) {
+	for line, want := range map[string]bool{
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":{"at":"p"}}`:              true,
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":{"at":null,"fork":"c0"}}`: true,
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":"p"}`:                     false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":0.5,"steps":40}}`:                 true,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":-1,"steps":40}}`:                  false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":[1]}`:                                    false,
+	} {
+		if _, _, ok := parseCommand([]byte(line)); ok != want {
+			t.Errorf("parseCommand(%s) = %v, want %v", line, ok, want)
+		}
+	}
+	c, _, _ := parseCommand([]byte(`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":0.5,"steps":40}}`))
+	if c.Limits == nil || c.Limits.USD != 0.5 || c.Limits.Steps != 40 {
+		t.Fatalf("the send's limits read as %+v", c.Limits)
+	}
+}

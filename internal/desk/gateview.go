@@ -7,6 +7,7 @@ import (
 
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // A conversation on the shared host runs on the copy that leads, and its
@@ -24,13 +25,24 @@ type gateView struct {
 	template *program.Template
 	// job is the install's run it is; nil for a person's own.
 	job *store.Job
+	// web is the web it may read, nil for none of the hub's.
+	web *store.Web
+}
+
+// webOf is the web the hub lets a person's conversation read; nil for a
+// job's, whose template says.
+func webOf(got vantage.Shared) *store.Web {
+	if got.Web == nil || jobOf(got) != nil {
+		return nil
+	}
+	return &store.Web{On: got.Web.On, Allow: got.Web.Allow, Block: got.Web.Block}
 }
 
 // keepGateView keeps what the gate lends h, whose session's secret hashes
 // to session.
 func (d *Desk) keepGateView(ctx context.Context, h *hosted, session string) error {
 	d.mu.Lock()
-	v := store.Hosted{ID: h.id, Session: session, Person: h.person, Job: h.job}
+	v := store.Hosted{ID: h.id, Session: session, Person: h.person, Job: h.job, Web: h.web}
 	t := h.template
 	d.mu.Unlock()
 	if t != nil {
@@ -53,7 +65,7 @@ func (d *Desk) gateViewOf(ctx context.Context, conversation string) (*gateView, 
 	if err != nil {
 		return nil, err
 	}
-	v := &gateView{id: h.ID, person: h.Person, job: h.Job}
+	v := &gateView{id: h.ID, person: h.Person, job: h.Job, web: h.Web}
 	if h.Template != nil {
 		v.template = &program.Template{}
 		if err := json.Unmarshal(h.Template, v.template); err != nil {
