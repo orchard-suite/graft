@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.16.2](https://github.com/orchard-suite/graft/compare/v22.16.1...v22.16.2) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** leave a lost session's successor whole ([78fc66d](https://github.com/orchard-suite/graft/commit/78fc66d7267957809309e9e7e31bbcd13c5534b8))
+
 ## [22.16.1](https://github.com/orchard-suite/graft/compare/v22.16.0...v22.16.1) (2026-12-23)
 
 ### Bug Fixes
