@@ -8,7 +8,7 @@
 #
 # `engineering` builds on runtime and adds the toolchains the repositories
 # Graft works in build and test with (Go, .NET, Python with uv, Rust, Bun),
-# and kubectl.
+# kubectl, and the Azure command line.
 # Every builder starts here. It is published as ghcr.io/orchard-suite/graft,
 # and the release builds it on the runtime image it just published, by
 # digest (RUNTIME), so its base layers are that image's.
@@ -104,6 +104,8 @@ ARG BUN_VERSION=1.4.4
 ARG SCCACHE_VERSION=0.21.0
 ARG KUBECTL_VERSION=1.37.4
 ARG KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
+ARG AZURE_CLI_VERSION=2.94.1
+ARG MICROSOFT_KEY_SHA256=2fa9c05d591a1582a9aba276272478c262e95ad00acf60eaee1644d93941e3c6
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -152,6 +154,20 @@ RUN curl -fsSL "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/ku
  && echo "${KUBECTL_SHA256}  /usr/local/bin/kubectl" | sha256sum -c - \
  && chmod +x /usr/local/bin/kubectl \
  && kubectl version --client
+
+# The Azure command line, for a conversation whose template serves a
+# cloud: its configuration points the cloud's Resource Manager at the gate,
+# and its managed identity at the gate's stand-in, so the sandbox holds no
+# Azure credential.
+RUN curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microsoft.asc \
+ && echo "${MICROSOFT_KEY_SHA256}  /tmp/microsoft.asc" | sha256sum -c - \
+ && apt-get update && apt-get install -y --no-install-recommends gnupg \
+ && gpg --dearmor -o /usr/share/keyrings/microsoft.gpg /tmp/microsoft.asc \
+ && rm /tmp/microsoft.asc \
+ && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ noble main" > /etc/apt/sources.list.d/azure-cli.list \
+ && apt-get update && apt-get install -y --no-install-recommends "azure-cli=${AZURE_CLI_VERSION}-1~noble" \
+ && rm -rf /var/lib/apt/lists/* \
+ && az version --output none
 
 # A repository's own Playwright installs the browser it wants into the
 # cache, at run time.

@@ -597,6 +597,28 @@ func TestAClusterToolNamesItsContextAndItsAuthority(t *testing.T) {
 	}
 }
 
+// A cloud is served by a cloud in the sandbox's Azure configuration, at
+// its Resource Manager's https address, as the person.
+func TestACloudToolNamesItsCloudAndActsAsThePerson(t *testing.T) {
+	cloud := shelf + "- id: cloud\n  authority: person\n  product: https://management.example.com\n  serve: { azure: acme }\n  levels:\n  - { name: read, scopes: [https://management.example.com/user_impersonation], paths: [/] }\n  - { name: use, changes: true }\n"
+	template := strings.Replace(writer, "tools: {", "tools: { cloud: read,", 1)
+	tm, err := parseOn(template, cloud)
+	if err != nil || tm.Tool("cloud").Serve.Azure != "acme" || tm.Tool("cloud").Serve.Named() != "azure:acme" {
+		t.Fatalf("a cloud tool: %v", err)
+	}
+	for name, change := range map[string][2]string{
+		"a cloud that is no slug": {"azure: acme", "azure: Acme_1"},
+		"a cloud that is MCP":     {"  serve: { azure", "  mcp: true\n  serve: { azure"},
+		"a product with no TLS":   {"product: https://management.example.com", "product: http://management.example.com"},
+		"a cloud and a cluster":   {"serve: { azure: acme }", "serve: { azure: acme, kubeconfig: prod }"},
+		"a cloud with no person":  {"id: cloud\n  authority: person", "id: cloud\n  authority: public"},
+	} {
+		if _, err := shelfOf(strings.Replace(cloud, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
 // testCA is a certificate authority's certificate, for a tool's ca.
 const testCA = `-----BEGIN CERTIFICATE-----
 MIIBXzCCAQSgAwIBAgIUQVq7Vgx+PrpSLsTUwAiO/Miw2IIwCgYIKoZIzj0EAwIw

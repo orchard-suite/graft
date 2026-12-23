@@ -39,12 +39,15 @@ const servedMCPPath = "/mcp/"
 // servedOn tells an agent on template t where each tool it serves is: a
 // plain client by its variables, which hand a tool that wants one the
 // session's secret, a Kubernetes client by a context in its kubeconfig,
+// the Azure command line by a cloud in its configuration,
 // and Claude Code by an MCP server of the tool's name, under that secret.
-// A cluster's tool is no MCP server: kubectl is its client. No tool is
+// A cluster's or a cloud's tool is no MCP server: kubectl or az is its
+// client. No tool is
 // told to the agent as text to call by hand.
 func (d *Desk) servedOn(t *program.Template, secret string) Served {
 	out := Served{Env: map[string]string{}, MCP: map[string]claude.MCPServer{}}
 	var kube []KubeContext
+	var clouds []claude.AzureCloud
 	for _, tool := range t.Served() {
 		for i, v := range []string{tool.Serve.URL, tool.Serve.Token} {
 			if v != "" {
@@ -53,6 +56,12 @@ func (d *Desk) servedOn(t *program.Template, secret string) Served {
 		}
 		if tool.Serve.Kubeconfig != "" {
 			kube = append(kube, KubeContext{Name: tool.Serve.Kubeconfig, Server: ServedURL(d.cfg.HandleURL, tool.ID)})
+			continue
+		}
+		if tool.Serve.Azure != "" {
+			if ca := d.handleCA(); ca != "" {
+				clouds = append(clouds, claude.AzureCloud{Name: tool.Serve.Azure, ResourceManager: ServedURL(HandleTLSURL(d.cfg.HandleURL), tool.ID)})
+			}
 			continue
 		}
 		if tool.Authority == program.AsPublic {
@@ -66,6 +75,9 @@ func (d *Desk) servedOn(t *program.Template, secret string) Served {
 	}
 	if len(kube) > 0 {
 		out.Kubeconfig = kubeconfig(kube, secret)
+	}
+	if len(clouds) > 0 {
+		out.Azure = &claude.AzureCLI{Clouds: clouds, Identity: strings.TrimRight(d.cfg.HandleURL, "/") + identityPath, CA: d.handleCA()}
 	}
 	if len(out.Env) == 0 {
 		out.Env = nil
@@ -90,6 +102,9 @@ type Served struct {
 	// Kubeconfig is the sandbox's kubeconfig, a context for each cluster
 	// a tool serves; empty where none does.
 	Kubeconfig string
+	// Azure is the sandbox's Azure command line, a cloud for each a tool
+	// serves; nil where none does, or where the handle answers no TLS.
+	Azure *claude.AzureCLI
 	// Deny are Claude Code's own tools the agent may not use, because a
 	// served tool does their work through the gate.
 	Deny []string

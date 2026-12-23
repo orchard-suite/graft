@@ -214,6 +214,9 @@ func (s *Server) servedSession(r *http.Request) (string, bool) {
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
 	}
+	// The Azure command line sends the stand-in the gate's identity
+	// answered, which carries the session's secret.
+	secret = desk.SecretOfStandIn(secret)
 	owner, err := s.desk.Session(r.Context(), secret)
 	if errors.Is(err, desk.ErrNoHandle) {
 		if host, _, splitErr := net.SplitHostPort(r.RemoteAddr); splitErr == nil {
@@ -314,4 +317,22 @@ func (s *Server) signDoor(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = w.Write(sig)
+}
+
+// identity answers a managed identity's token request, as App Service's
+// endpoint does: the session's secret in X-IDENTITY-HEADER, the resource in
+// the query, and the gate's stand-in in the answer. The person's pass
+// never leaves the gate.
+func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
+	secret := r.Header.Get("X-Identity-Header")
+	resource := r.URL.Query().Get("resource")
+	if resource == "" {
+		writeError(w, http.StatusBadRequest, "a token request names its resource")
+		return
+	}
+	token, err := s.desk.Identity(r.Context(), secret, resource)
+	if !s.lent(w, r, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, token)
 }

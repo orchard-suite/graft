@@ -252,6 +252,17 @@ func serve(log *slog.Logger) error {
 	}
 	d := desk.New(cfg, desk.Deps{Store: st, Forge: fg, Vantage: vt, Doors: doors, SignIn: provider, ForgeSignIn: forgeSignIn(cfg), Seal: sealer, Sandboxes: boxes, Hub: h,
 		Annals: annals.New(cfg.AnnalsURL, cfg.AnnalsToken, rt.Name(), log), Line: vt, Packs: packs(cfg), Log: log})
+	// The handle port answers TLS beside plain HTTP, with the gate's own
+	// certificate, for a client that sends a credential only over TLS.
+	handleTLS, err := d.HandleTLS(ctx)
+	switch {
+	case err != nil && prog.ServesCloud():
+		return fmt.Errorf("the handle port's TLS, which the shelf's cloud tools need: %w", err)
+	case errors.Is(err, desk.ErrNoSeal):
+		log.Info("handle port answers no TLS", "reason", err.Error())
+	case err != nil:
+		log.Warn("handle port answers no TLS", "error", err)
+	}
 
 	// Every copy answers the ports. Only the copy that holds the lead runs
 	// the background work: the workers, the sweeps, and what Graft
@@ -329,6 +340,9 @@ func serve(log *slog.Logger) error {
 				l.Close()
 			}
 			return fmt.Errorf("%s: %w", srv.Addr, err)
+		}
+		if srv.Addr == cfg.HandleListen && handleTLS != nil {
+			l = web.EitherTLS(l, &handleTLS.Certificate)
 		}
 		listeners = append(listeners, l)
 	}

@@ -347,8 +347,8 @@ again (GRF-5016).
   send: it gets the session's secret, which reaches nothing but Graft.
   The names are upper case, once across each template that names the
   tool, and never
-  `ANTHROPIC_`, `CLAUDE_`, `GIT_`, `GRAFT_`, `HOME`, `PATH`, `SHELL`, or
-  `USER`. The session's Claude Code reaches every served tool as an
+  `ANTHROPIC_`, `AZURE_`, `CLAUDE_`, `GIT_`, `GRAFT_`, `IDENTITY_`,
+  `HOME`, `KUBECONFIG`, `PATH`, `REQUESTS_CA_BUNDLE`, `SHELL`, or `USER`. The session's Claude Code reaches every served tool as an
   MCP server named for the tool, under the session's secret: a tool
   whose product is one MCP server names `mcp: true` and its endpoint
   alone in its levels' `paths`, with the POST to it in `calls`, since
@@ -389,6 +389,62 @@ again (GRF-5016).
       paths: [/]
       changes: true
   ```
+- **A cloud** (GRF-2009 point 3). A tool that acts as the person on
+  Azure Resource Manager names `serve: { azure: <cloud> }` in place of
+  `url`, and its product is the cloud's Resource Manager over https.
+  The runner writes the conversation's Azure configuration
+  (`AZURE_CONFIG_DIR`, outside its kept folder): a cloud of that name,
+  the first one current, whose Resource Manager is the tool's address
+  on the gate. Its managed identity is the gate's (`IDENTITY_ENDPOINT`
+  at `/identity` on the handle port, `IDENTITY_HEADER` the session's
+  secret), so the agent signs in once with `az login --identity`, as
+  its instructions say, and then `az` works as on a laptop. The
+  identity answers a stand-in: a token shaped as Entra's that carries
+  the session's secret in place of a signature, worth nothing past the
+  gate. The gate knows the session by it and lends each call the
+  person's pass for `scopes`, held to the level: a level with no
+  `calls` reads, by GET alone, so `az group list` works and `az group
+  create` is refused. The Azure command line sends a token only over
+  TLS, so the handle port answers TLS beside plain HTTP on the same
+  port, with a certificate of the gate's own for the handle's host
+  (`GRAFT_HANDLE_URL`), made once and kept sealed, so it needs
+  `GRAFT_SEAL`; the sandbox trusts it beside the system's roots
+  (`REQUESTS_CA_BUNDLE`), and it signs nothing else. A Graft whose
+  shelf serves a cloud and that cannot answer TLS refuses to start.
+
+  ```yaml
+  # shelf/azure.yaml
+  id: azure
+  description: The estate's Azure subscriptions, as the person.
+  authority: person
+  product: https://management.azure.com
+  serve: { azure: example }
+  levels:
+    - name: read
+      description: Reads what the person's Azure roles let them read.
+      scopes: [https://management.azure.com/user_impersonation]
+      paths: [/]
+    - name: use
+      description: Changes it too, as the person's Azure roles allow.
+      changes: true
+  ```
+- **What an estate gates before it names a host.** A command line in a
+  sandbox reaches a host only as a shelf tool names it: a cluster by
+  `kubeconfig`, a cloud by `azure`, the forge by `authority: forge`.
+  Every other host it calls gets no credential, and a sandbox with no
+  route out reaches none. Before an estate names one, it makes sure:
+  1. The product judges each person itself: the cluster's role
+     bindings, the cloud's role assignments, the forge's branch rules.
+     The pass is the person's, so what they may do there is all the
+     agent may do, and Graft decides nothing for them.
+  2. The agent identity of each template that holds the tool is
+     granted, at the sign-in provider, the one scope the tool's levels
+     name, for every person (admin consent), and no other. A template
+     whose identity lacks it is refused with why.
+  3. The tool's lowest level only reads, and a level that changes says
+     `changes: true`, so a template that does not declare it acts is
+     never given it.
+  4. A product no public authority signs names its own in `ca`.
 - **The forge, as the person** (GRF-2016). A tool with `authority:
   forge` names no product, scopes, paths, or calls, a level with
   `changes: true`, and `serve: {}`: git in the conversation fetches and pushes
@@ -885,7 +941,7 @@ listed as `<packs_as>.<tool>`, such as `brief-writer.notes`, and called,
 gated, and held for the person's Send like a live template's tool. A
 pack only adds: a tool a live template of the session holds stays that
 template's. A live session has no sandbox, so it holds only a pack tool
-that acts as the person on a product; a cluster, forge, public web, or
+that acts as the person on a product; a cluster, cloud, forge, public web, or
 machine tool, and one that would act beyond the `packs_as` template's
 risks, is left off with a warning in the log. A Toolshed with no answer,
 now or kept, opens the session with its templates' tools alone. The tools

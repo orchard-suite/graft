@@ -373,6 +373,13 @@ CREATE TABLE hosted_addresses (
   address TEXT NOT NULL,
   n BIGSERIAL,
   PRIMARY KEY (conversation, address)
+);`, // The gate's own keys, sealed, one for each name, so every copy
+	// answers with the same one: the handle port's TLS key and its
+	// certificate.
+	`CREATE TABLE gate_keys (
+  name TEXT PRIMARY KEY,
+  sealed JSONB NOT NULL,
+  at TIMESTAMPTZ NOT NULL
 );`,
 }
 

@@ -1,0 +1,157 @@
+package desk
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/orchard-suite/graft/internal/program"
+)
+
+// A cloud is told to the Azure command line as a cloud whose Resource
+// Manager is its tool's address on the gate, over TLS with the gate's own
+// certificate; its managed identity is the gate's, which answers a
+// stand-in that carries only the session's secret, and the gate lends a
+// call under it the person's own pass, held to the tool's level.
+func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(t *testing.T) {
+	fx, p := servedFixture(t)
+	ctx := context.Background()
+	tmpl := fx.d.prog.Agents[0]
+	tmpl.Tool("files").Serve = &program.Serve{Azure: "acme"}
+	if got := fx.d.servedOn(tmpl, "s3cret"); got.Azure != nil {
+		t.Fatalf("a cloud was told before the handle answers TLS: %+v", got.Azure)
+	}
+	h, err := fx.d.HandleTLS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := fx.d.servedOn(tmpl, "s3cret")
+	az := served.Azure
+	if az == nil || len(az.Clouds) != 1 || az.Clouds[0].Name != "acme" || az.Clouds[0].ResourceManager != ServedURL(HandleTLSURL(fx.d.cfg.HandleURL), "files") ||
+		!strings.HasPrefix(az.Clouds[0].ResourceManager, "https://") || az.Identity != strings.TrimRight(fx.d.cfg.HandleURL, "/")+"/identity" || az.CA != h.PEM {
+		t.Fatalf("the Azure command line was told %+v", az)
+	}
+	if _, ok := served.MCP["files"]; ok {
+		t.Fatal("a cloud was told to Claude Code as an MCP server")
+	}
+
+	session := hostOn(fx, "c1", nil)
+	token, err := fx.d.Identity(ctx, "secret-of-c1", "https://management.core.windows.net/")
+	if err != nil || token.TokenType != "Bearer" || token.Resource != "https://management.core.windows.net/" {
+		t.Fatalf("the identity answered %+v %v", token, err)
+	}
+	if SecretOfStandIn(token.AccessToken) != "secret-of-c1" || strings.Count(token.AccessToken, ".") != 2 {
+		t.Fatalf("the stand-in %q carries no session", token.AccessToken)
+	}
+	if SecretOfStandIn("eyJhbGciOiJSUzI1NiJ9.eyJ0aWQiOiJ4In0.sig") != "eyJhbGciOiJSUzI1NiJ9.eyJ0aWQiOiJ4In0.sig" {
+		t.Fatal("a token the gate did not make was read as a stand-in")
+	}
+	if _, err := fx.d.Identity(ctx, "not-a-session", "https://management.core.windows.net/"); !errors.Is(err, ErrNoHandle) {
+		t.Fatalf("a secret no session holds: %v", err)
+	}
+	lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", "api-version=2022-12-01")
+	if err != nil || lent.Target.String() != p.url+"/v1.0/me/drive/root?api-version=2022-12-01" || lent.Header.Get("Authorization") == "" ||
+		lent.Header.Get("Authorization") == "Bearer "+token.AccessToken {
+		t.Fatalf("lent %+v %v", lent, err)
+	}
+
+	// A session whose template serves no cloud has no identity.
+	tmpl.Tool("files").Serve = &program.Serve{URL: "FILES_URL"}
+	hostOn(fx, "c2", nil)
+	var refused *Refusal
+	if _, err := fx.d.Identity(ctx, "secret-of-c2", "https://management.core.windows.net/"); !errors.As(err, &refused) || refused.Status != http.StatusNotFound {
+		t.Fatalf("a session with no cloud: %v", err)
+	}
+}
+
+// The handle's certificate is made once, for the handle's host, kept
+// sealed, and read back the same by every copy; it is its own authority,
+// so a sandbox that trusts it trusts nothing it might sign.
+func TestTheHandlesCertificateIsMadeOnceForItsHostAndKeptSealed(t *testing.T) {
+	fx, _ := servedFixture(t)
+	ctx := context.Background()
+	first, err := fx.d.HandleTLS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := fx.d.HandleTLS(ctx)
+	if err != nil || again.PEM != first.PEM {
+		t.Fatalf("read again: %v", err)
+	}
+	host, _ := handleHost(fx.d.cfg.HandleURL)
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM([]byte(first.PEM))
+	if _, err := first.Certificate.Leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: pool}); err != nil {
+		t.Fatalf("a sandbox that trusts it: %v", err)
+	}
+	if !first.Certificate.Leaf.MaxPathLenZero {
+		t.Fatal("the handle's certificate may sign another authority")
+	}
+	kept, err := fx.d.store.GateKey(ctx, handleTLSKey)
+	if err != nil || kept == nil || strings.Contains(kept.Data, "PRIVATE KEY") {
+		t.Fatalf("kept %+v %v", kept, err)
+	}
+	fx.d.cfg.HandleURL = "http://graft-handle.example.com:8082"
+	moved, err := fx.d.HandleTLS(ctx)
+	if err != nil || moved.PEM == first.PEM || moved.Certificate.Leaf.VerifyHostname("graft-handle.example.com") != nil {
+		t.Fatalf("a handle on a new host: %v", err)
+	}
+	fx.d.sealer = nil
+	if _, err := fx.d.HandleTLS(ctx); !errors.Is(err, ErrNoSeal) {
+		t.Fatalf("with no seal: %v", err)
+	}
+}
+
+// Everything a sandbox is handed for its served tools (its variables, its
+// MCP servers, its kubeconfig, its Azure configuration, and its
+// instructions) holds the session's secret at most: never the person's
+// pass, nor the grant it renews from, even while the gate holds both.
+func TestNothingASandboxIsHandedHoldsThePersonsPass(t *testing.T) {
+	fx, _ := servedFixture(t)
+	ctx := context.Background()
+	if _, err := fx.d.HandleTLS(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := fx.d.prog.Agents[0]
+	tmpl.Tools = append(tmpl.Tools,
+		program.TemplateTool{ID: "cluster", Authority: program.AsPerson, Product: tmpl.Tool("files").Product, Paths: []string{"/"}, Serve: &program.Serve{Kubeconfig: "prod"}},
+		program.TemplateTool{ID: "cloud", Authority: program.AsPerson, Product: tmpl.Tool("files").Product, Paths: []string{"/"}, Serve: &program.Serve{Azure: "acme"}})
+	session := hostOn(fx, "c1", nil)
+	for _, id := range []string{"files", "cluster", "cloud"} {
+		at := map[string]string{"files": "/v1.0/me/drive/root"}[id]
+		if at == "" {
+			at = "/api"
+		}
+		if _, err := fx.d.Lend(ctx, session, id, "GET", at, ""); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	fx.d.mu.Lock()
+	var held []string
+	for _, p := range fx.d.passes {
+		held = append(held, p.Token)
+	}
+	fx.d.mu.Unlock()
+	grant, err := fx.d.store.Grant(ctx, "lead@example.com", "")
+	if err != nil || grant == nil || len(held) == 0 {
+		t.Fatalf("the gate holds %d passes and grant %v: %v", len(held), grant, err)
+	}
+	start := fx.d.runnerStart("c1", "lead@example.com", "secret-of-c1", tmpl, "", "", "", nil, false)
+	if start.Azure == nil || start.Kubeconfig == "" || !strings.Contains(start.Instructions, "az login --identity") {
+		t.Fatalf("the sandbox was not handed its cloud and cluster: %+v", start)
+	}
+	raw, err := json.Marshal(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake provider names its renewing grants refresh-1, refresh-2, and on.
+	for _, secret := range append(held, grant.Data, grant.Wrap, "refresh-1", "refresh-2", "refresh-3") {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("the sandbox was handed %q", secret)
+		}
+	}
+}

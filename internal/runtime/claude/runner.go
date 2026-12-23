@@ -57,6 +57,10 @@ type RunnerStart struct {
 	// writes it outside the conversation's kept folder and points
 	// KUBECONFIG at it. Empty where the template serves no cluster.
 	Kubeconfig string `json:"kubeconfig,omitempty"`
+	// Azure is how the Azure command line reaches each cloud the template
+	// serves through the gate; the runner writes its configuration outside
+	// the conversation's kept folder. Nil where the template serves none.
+	Azure *AzureCLI `json:"azure,omitempty"`
 	// Deny are Claude Code's own tools the agent may not use, because a
 	// served tool does their work through the gate.
 	Deny []string `json:"deny,omitempty"`
@@ -148,6 +152,13 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 			return ErrLaunch("the conversation's kubeconfig could not be written: " + err.Error())
 		}
 		vars = append(vars, "KUBECONFIG="+at)
+	}
+	if s.Azure != nil {
+		az, err := writeAzure(s.Token, *s.Azure)
+		if err != nil {
+			return ErrLaunch("the conversation's Azure configuration could not be written: " + err.Error())
+		}
+		vars = append(vars, az...)
 	}
 	if settings, err = denied(settings, s.Deny); err != nil {
 		return ErrLaunch("the conversation's settings could not be made: " + err.Error())

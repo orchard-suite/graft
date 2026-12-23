@@ -335,7 +335,16 @@ at the handle port's `/model`.
   a server the gate runs whose one tool, `call`, goes through `Lend`.
   A tool that names `serve.kubeconfig` is no MCP server: it is a context
   in the kubeconfig the runner writes (`desk/kubeconfig.go`,
-  `runtime/claude/served.go`). A tool's `ca` gives its calls a
+  `runtime/claude/served.go`). A tool that names `serve.azure` is no MCP
+  server either: it is a cloud in the Azure configuration the runner
+  writes (`desk/azure.go`, `runtime/claude/served.go`), whose Resource
+  Manager is the tool's address on the gate over TLS. Its managed
+  identity is `GET /identity` on the handle port (`web/served.go`),
+  which answers the session a stand-in (`StandIn`) carrying its secret;
+  `servedSession` reads the secret back out of it. The handle port
+  answers TLS and plain HTTP on one port (`web/tlsboth.go`), with the
+  certificate `Desk.HandleTLS` makes once for the handle's host and
+  keeps sealed in `gate_keys`. A tool's `ca` gives its calls a
   transport that trusts that authority alone (`desk/trust.go`), in
   `Lend`, `callLent`, and `callProduct`. A call with an `Upgrade`
   header is lent as a POST. A public tool (GRF-2015,

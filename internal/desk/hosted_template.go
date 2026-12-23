@@ -66,7 +66,10 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	if t != nil {
 		s.Instructions += templateInstructions(t)
 		served := d.servedOn(t, secret)
-		s.Env, s.MCP, s.Kubeconfig, s.Deny = served.Env, served.MCP, served.Kubeconfig, served.Deny
+		s.Env, s.MCP, s.Kubeconfig, s.Azure, s.Deny = served.Env, served.MCP, served.Kubeconfig, served.Azure, served.Deny
+		if served.Azure != nil {
+			s.Instructions += azureInstructions(*served.Azure)
+		}
 		if t.ChangesRepositories() {
 			s.Instructions += d.landsItsOwn(t)
 			signing, s.Signer = d.lentSigning()

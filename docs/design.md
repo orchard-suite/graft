@@ -113,6 +113,18 @@ pass for that cluster, so the cluster's own rules decide what they may
 do. The sandbox holds no cluster credential. Who holds the tool is the
 person's packs.
 
+**A cloud is the person's, through the gate** (GRF-2009 point 3). The
+Azure command line in the sandbox reaches a cloud as on a laptop: its
+configuration names a cloud whose Resource Manager is the tool's
+address on the gate, and it signs in as a managed identity whose
+endpoint is the gate's. The gate answers a stand-in, a token that
+carries only the session's secret and is worth nothing past the gate,
+and lends each call the person's own pass for that cloud, held to the
+tool's level, so the cloud's own roles decide what they may do. The
+Azure command line sends a token only over TLS, so the handle port
+answers TLS too, with a certificate of the gate's own that the sandbox
+trusts and that signs nothing else.
+
 **The public web is read by the gate** (GRF-2015). The sandbox has no
 route out. A conversation reads a public page through its `fetch`
 tool: the gate fetches it, by GET with no credential, from a public

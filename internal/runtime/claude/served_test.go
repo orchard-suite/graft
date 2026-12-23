@@ -3,7 +3,9 @@ package claude
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +42,51 @@ func TestAConversationsKubeconfigIsItsOwnAndOnlyItsReaderReadsIt(t *testing.T) {
 	info, err := os.Stat(a)
 	if err != nil || a == b || info.Mode().Perm() != 0o600 {
 		t.Fatalf("a at %s, b at %s, mode %v %v", a, b, info.Mode(), err)
+	}
+}
+
+// A conversation's Azure configuration is its own: its clouds, the first
+// current, its identity's header the session's secret alone, and roots
+// that trust the gate's certificate beside the system's.
+func TestAConversationsAzureConfigurationIsItsOwnAndTrustsTheGate(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	roots := filepath.Join(t.TempDir(), "roots.pem")
+	if err := os.WriteFile(roots, []byte("SYSTEM ROOTS\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	systemRoots = roots
+	cli := AzureCLI{Clouds: []AzureCloud{{Name: "acme", ResourceManager: "https://gate:8082/serve/cloud"}, {Name: "lab", ResourceManager: "https://gate:8082/serve/lab/"}}, Identity: "http://gate:8082/identity", CA: "GATE CERT\n"}
+	vars, err := writeAzure("secret-a", cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{}
+	for _, v := range vars {
+		k, val, _ := strings.Cut(v, "=")
+		env[k] = val
+	}
+	if env["IDENTITY_ENDPOINT"] != cli.Identity || env["IDENTITY_HEADER"] != "secret-a" {
+		t.Fatalf("variables %v", env)
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(env["AZURE_CONFIG_DIR"], name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	clouds, config := read("clouds.config"), read("config")
+	if !strings.Contains(clouds, "[acme]\nendpoint_resource_manager = https://gate:8082/serve/cloud/\n") || !strings.Contains(clouds, "endpoint_resource_manager = https://gate:8082/serve/lab/\n") || !strings.Contains(config, "name = acme\n") {
+		t.Fatalf("clouds %s, config %s", clouds, config)
+	}
+	if bundle, _ := os.ReadFile(env["REQUESTS_CA_BUNDLE"]); string(bundle) != "SYSTEM ROOTS\nGATE CERT\n" {
+		t.Fatalf("the roots are %q", bundle)
+	}
+	other, _ := writeAzure("secret-b", cli)
+	if strings.Join(other, " ") == strings.Join(vars, " ") {
+		t.Fatal("two conversations share an Azure folder")
+	}
+	if none, err := writeAzure("secret-c", AzureCLI{}); none != nil || err != nil {
+		t.Fatalf("no cloud: %v %v", none, err)
 	}
 }
