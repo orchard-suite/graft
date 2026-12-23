@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.11.0](https://github.com/orchard-suite/graft/compare/v22.10.0...v22.11.0) (2026-12-23)
+
+### Features
+
+* **graft:** background turns in the sandbox ([e46c480](https://github.com/orchard-suite/graft/commit/e46c48065b64434d8dcd5ee5ac9f97b217a6e2ee))
+
 ## [22.10.0](https://github.com/orchard-suite/graft/compare/v22.9.0...v22.10.0) (2026-12-23)
 
 ### Features
