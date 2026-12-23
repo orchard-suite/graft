@@ -99,6 +99,14 @@ type MCPServer struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
+// mcpToolWait is how long Claude Code waits for one tool call's answer
+// from a server in its --mcp-config. The gate sets no limit of its own on
+// a product's answer, so the agent's wait is the call's only bound: left
+// unset, Claude Code gives an HTTP server's call one minute, and a slow
+// product's answer is lost. It is a wall-clock limit that progress does
+// not extend.
+const mcpToolWait = 5 * time.Minute
+
 // mcpConfig is Claude Code's --mcp-config for the servers, or empty.
 func mcpConfig(servers map[string]MCPServer) string {
 	if len(servers) == 0 {
@@ -106,7 +114,7 @@ func mcpConfig(servers map[string]MCPServer) string {
 	}
 	out := map[string]any{}
 	for name, s := range servers {
-		out[name] = map[string]any{"type": "http", "url": s.URL, "headers": s.Headers}
+		out[name] = map[string]any{"type": "http", "url": s.URL, "headers": s.Headers, "timeout": mcpToolWait.Milliseconds()}
 	}
 	b, _ := json.Marshal(map[string]any{"mcpServers": out})
 	return string(b)
