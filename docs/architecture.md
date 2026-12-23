@@ -409,6 +409,20 @@ beyond the contract's verbs (`files`, `limits`, `rewind`, `fork`,
 those. It names in `holds` each conversation it picked up; the hub takes
 every other conversation it thought was open here as gone.
 
+- **The conversation is the line's unit** (ORC-0077,
+  `desk/line_up.go`). Order matters only inside one conversation, so
+  what the conversations say waits in a lane for each, and up to four
+  batches of at most 500 lines go up at once, each lane on one batch at
+  a time so its frames land in order. A person's lane goes ahead of a
+  job's. A command's answer goes in its conversation's lane, in order
+  with its events. What names no conversation, the hello first, goes up
+  alone once nothing else is on its way. While a lane waits, the pieces
+  of one answer's text that follow each other merge into one frame,
+  numbered `from` its first `n` to its last, where the hub's answer to
+  the last batch named `merged` in `takes`: a busy hub gets fewer,
+  larger frames, and an idle one each piece as it comes. A batch the
+  hub did not take goes again, ahead of what came since, with the next
+  line or beat.
 - **A chat here does all a chat does** (ORC-0063 point 11,
   `desk/handed.go`). The line never carries a file's bytes, only its
   path at the hub. A send's files are fetched under Graft's token into
@@ -516,7 +530,8 @@ every other conversation it thought was open here as gone.
   come back as they go. The runner's own hello stays here; the rest goes
   up the line as it is.
 - **The end.** When the session ends, by a stop, by going idle for
-  `GRAFT_SANDBOX_IDLE`, or by the agent's exit, Graft keeps its files
+  two minutes (or `GRAFT_SANDBOX_IDLE`, where it is shorter), or by the
+  agent's exit, Graft keeps its files
   (below), then closes the sandbox, its secret, and its budget. A quiet
   conversation holds no sandbox and no place in its person's spend. A
   sandbox that stops before its runner said so ends its turn failed and

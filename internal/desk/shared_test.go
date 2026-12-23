@@ -87,6 +87,8 @@ func packed(t *testing.T, v *vantage.Fake, id string) []string {
 type sharedLine struct {
 	down chan string
 	up   chan string
+	// takes is what the hub answers it takes beyond the contract's frames.
+	takes []string
 }
 
 func (l *sharedLine) Commands(ctx context.Context, each func(string)) error {
@@ -100,11 +102,11 @@ func (l *sharedLine) Commands(ctx context.Context, each func(string)) error {
 	}
 }
 
-func (l *sharedLine) Say(_ context.Context, lines []string) error {
+func (l *sharedLine) Say(_ context.Context, lines []string) ([]string, error) {
 	for _, f := range lines {
 		l.up <- f
 	}
-	return nil
+	return l.takes, nil
 }
 
 // heard reads what came up the line until a frame matches, and answers it.
@@ -170,6 +172,13 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	started := line.heard(t, re("c1"))
 	if started["ok"] != true || started["session"] == "" {
 		t.Fatalf("the start was not taken: %v", started)
+	}
+	// A quiet chat lets its sandbox go soon, though the stray sweep waits longer.
+	boxes.mu.Lock()
+	idle := boxes.runners[len(boxes.runners)-1].IdleSeconds
+	boxes.mu.Unlock()
+	if idle != int(chatRest/time.Second) || chatRest > 2*time.Minute || fx.d.cfg.SandboxIdle <= chatRest {
+		t.Fatalf("a chat's sandbox rests after %ds with the sweep's idle of %s; want %s", idle, fx.d.cfg.SandboxIdle, chatRest)
 	}
 	line.down <- `{"id":"c2","do":"send","conversation":"conv-a","turn":"t1","message":"m1","words":"Reply with exactly this one word and nothing else: FIG"}`
 	line.heard(t, re("c2"))

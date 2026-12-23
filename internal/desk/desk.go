@@ -156,6 +156,8 @@ type Desk struct {
 	// (HandleTLS): nil until it is, or where this Graft seals nothing.
 	handleTLS *HandleTLS
 	line      SharedLine
+	// up is what waits to go up the shared line, while it is held.
+	up *upLine
 	// askWent is how the newest ask of each sandbox action went, and
 	// unasked when the catalog last refused Graft one (GRF-1007).
 	askWent map[string]int64

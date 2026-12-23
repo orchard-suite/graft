@@ -85,6 +85,8 @@ function parseFromHost(line) {
     return replyFits(o) ? o : undefined;
   if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject(o["event"]))
     return;
+  if (o["from"] !== undefined && !(count(o, "from") && o["from"] >= 1 && o["from"] <= o["n"]))
+    return;
   const e = o["event"];
   if (eventFits(e))
     return o;

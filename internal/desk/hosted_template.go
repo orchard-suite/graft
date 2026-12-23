@@ -49,6 +49,13 @@ func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
 // start, and a message after it opens a fresh sandbox (point 9).
 const jobRest = time.Minute
 
+// chatRest is how long a person's chat stands with no turn before its
+// sandbox ends. A quiet chat holds a sandbox nobody uses, so it lets it go
+// soon: its files and session were kept at its last turn's end, and its
+// next message opens a ready sandbox that takes them back (GRF-1008). The
+// stray sweep keeps its own, longer wait (GRF-1004).
+const chatRest = 2 * time.Minute
+
 // runnerStart is what a shared conversation's runner starts with: its
 // person, its folder and state, its secret, its model and how hard it
 // thinks, and its template's
@@ -56,9 +63,9 @@ const jobRest = time.Minute
 // last sandbox, then what the hub's chat that draws its words is, then
 // its person's stack (ORC-0080 point 7), held to
 // the plugins and skills its person's packs hold where they were read. A
-// job's rests after jobRest, a chat's after SandboxIdle.
+// job's rests after jobRest, a chat's after chatRest.
 func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, effort, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
-	idle := d.cfg.SandboxIdle
+	idle := min(d.cfg.SandboxIdle, chatRest)
 	if job {
 		idle = min(idle, jobRest)
 	}
