@@ -132,12 +132,22 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	if err != nil {
 		return ServedAnswer{}, err
 	}
-	return d.callLent(ctx, lent, method, sent)
+	var feed *Feed
+	if rpc, ok := RPCOf(ctx); ok {
+		feed = d.CardFeed(ctx, session, id, rpc.Call, args)
+	}
+	return d.callLent(ctx, lent, method, sent, feed)
 }
 
+// streamMost bounds a product's event stream: its steps and its answer.
+const streamMost = 16 << 20
+
 // callLent makes one call with the authority the gate lent it, and
-// answers what the product said, cut to what the agent reads.
-func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []byte) (ServedAnswer, error) {
+// answers what the product said, cut to what the agent reads. A carded
+// call's feed asks the product for its steps as an event stream, and
+// tells each to the hub as it comes (ORC-0085).
+func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []byte, feed *Feed) (ServedAnswer, error) {
+	defer feed.Close()
 	target := lent.Target.String()
 	// send makes one request to the product with the authority lent.
 	send := func(req *http.Request) (*http.Response, error) {
@@ -159,6 +169,9 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 		return ServedAnswer{}, err
 	}
 	req.Header.Set("Accept", "application/json")
+	if feed != nil {
+		req.Header.Set("Accept", "application/json, text/event-stream")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -171,13 +184,25 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 	}
 	defer resp.Body.Close()
 	d.mcpAnswered(target, mcp, resp.StatusCode)
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
-	LogCall(ctx, d.log, lent.Tool, method, resp.StatusCode, time.Since(start), err)
-	text := fmt.Sprintf("%d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
+	status, kind := resp.StatusCode, resp.Header.Get("Content-Type")
+	var raw []byte
+	if feed != nil && mcp == nil && strings.HasPrefix(kind, "text/event-stream") {
+		var ok bool
+		status, raw, ok = streamed(io.LimitReader(resp.Body, streamMost), feed)
+		LogCall(ctx, d.log, lent.Tool, method, status, time.Since(start), ctx.Err())
+		if !ok {
+			return ServedAnswer{Text: "the product's stream ended before its answer", Error: true}, nil
+		}
+		kind = "application/json"
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+		LogCall(ctx, d.log, lent.Tool, method, status, time.Since(start), err)
+	}
+	text := fmt.Sprintf("%d %s\n", status, http.StatusText(status))
 	if len(raw) > maxAnswer {
 		raw, text = raw[:maxAnswer], text+"(the answer was cut; ask for less)\n"
 	}
-	return ServedAnswer{Text: text + string(raw), Error: resp.StatusCode >= 300, raw: raw, kind: resp.Header.Get("Content-Type")}, nil
+	return ServedAnswer{Text: text + string(raw), Error: status >= 300, raw: raw, kind: kind}, nil
 }
 
 // firstPath is a path the tool reads under, for a call that named none.

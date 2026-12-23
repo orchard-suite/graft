@@ -60,6 +60,8 @@ type Vantage interface {
 	KeepFiles(ctx context.Context, id string, pack io.Reader) error
 	KeptFiles(ctx context.Context, id string) (io.ReadCloser, error)
 	HoldAct(ctx context.Context, id string, h vantage.Held) error
+	// ToolProgress tells the hub a fact of a carded call (ORC-0085).
+	ToolProgress(ctx context.Context, id, call string, p vantage.Progress) error
 	// SproutMCP, File, and PutPicture are a chat's Sprout tools, the files
 	// its person sent, and the pictures its tools handed its agent
 	// (ORC-0063 point 11).

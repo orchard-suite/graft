@@ -36,6 +36,8 @@ type Desk interface {
 	// ServedTool and CallServed are a served tool as an MCP server the
 	// gate runs, for a product that is not one.
 	ServedTool(ctx context.Context, session, id string) (*program.TemplateTool, error)
+	// CardFeed is the live card of a carded call, or nil (ORC-0085).
+	CardFeed(ctx context.Context, session, id, call string, input map[string]any) *desk.Feed
 	CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error)
 	// SproutMCP hands a message of a session's Sprout tools to the hub.
 	SproutMCP(ctx context.Context, session string, message []byte) ([]byte, error)
