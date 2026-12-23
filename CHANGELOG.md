@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.14.0](https://github.com/orchard-suite/graft/compare/v22.13.0...v22.14.0) (2026-12-23)
+
+### Features
+
+* **graft:** runner takes a chat's words and tools ([ef1f054](https://github.com/orchard-suite/graft/commit/ef1f0541e0cd5a86ffcbef0e7645369ba7e098e8))
+
 ## [22.13.0](https://github.com/orchard-suite/graft/compare/v22.12.0...v22.13.0) (2026-12-23)
 
 ### Features
