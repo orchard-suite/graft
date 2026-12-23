@@ -51,10 +51,11 @@ const sharedAgent = "claude-code"
 // sharedCan is what a conversation on the shared host can do beyond the
 // contract's verbs (ORC-0063 point 11): it takes the files its person sent
 // into its sandbox, holds a turn to the limits the hub sets, goes back to
-// a point of its session or on from another conversation's, asks its
-// person for a secret, and runs on the model, the level of thought, and
-// the persona its person picked, which it reads back from the hub.
-var sharedCan = []string{"files", "limits", "rewind", "fork", "secrets", "model", "effort", "persona"}
+// a point of its session or on from another conversation's, runs a turn
+// in the background that never waits on its person, asks its person for a
+// secret, and runs on the model, the level of thought, and the persona its
+// person picked, which it reads back from the hub.
+var sharedCan = []string{"files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona"}
 
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names no person; it names what they can do, and the

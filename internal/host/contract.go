@@ -67,6 +67,10 @@ type Command struct {
 	// Limits are what a send's turn may take, nil for no limit of the
 	// hub's; to a runner that named limits.
 	Limits *TurnLimits
+	// Away is a send whose turn runs in the background, with its person
+	// away: it never waits on them, and ends with what it needs from
+	// them; to a runner that named background.
+	Away bool
 }
 
 // From is where a resume goes on from: At, an entry of the session, where
@@ -199,6 +203,12 @@ func parseCommand(line []byte) (Command, string, bool) {
 				} else {
 					c.Limits = &l
 				}
+			}
+			if raw := bytes.TrimSpace(o["away"]); len(raw) > 0 {
+				if string(raw) != "true" {
+					ok = false
+				}
+				c.Away = true
 			}
 		}
 	case "answer":

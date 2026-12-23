@@ -159,7 +159,7 @@ func TestTheSharedHostRunsEachConversationInASandboxOfItsOwnForItsPerson(t *test
 	go fx.d.HostShared(ctx)
 
 	hello := line.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
-	if can, _ := json.Marshal(hello["can"]); string(can) != `["files","limits","rewind","fork","secrets","model","effort","persona"]` {
+	if can, _ := json.Marshal(hello["can"]); string(can) != `["files","limits","rewind","fork","background","secrets","model","effort","persona"]` {
 		t.Fatalf("the shared host's hello does not name what a chat does there: %v", hello)
 	}
 	if hello["person"] != "" {

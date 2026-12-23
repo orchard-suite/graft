@@ -577,6 +577,32 @@ func TestClaudeCodeAsksForASecretAndGoesOnOnlyOnceItIsSaved(t *testing.T) {
 	}
 }
 
+// A turn sent to the background never waits on its person: a call that
+// would ask them is refused with why, shows as the step it was, and the
+// agent goes on to end its answer with what it needs.
+func TestClaudeCodeInTheBackgroundAsksItsPersonNothing(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	if r := b.ask(map[string]any{"do": "send", "conversation": "cnv_1", "turn": "trn_1", "message": "msg_1", "words": "SECRET", "away": true}); r["ok"] != true {
+		t.Fatalf("the send to the background was refused: %v", r)
+	}
+	if call := b.event("cnv_1", "tool.started", turnOf("trn_1")); call["call"] != "toolu_sec" || call["name"] != "mcp__sprout__request_secret" {
+		t.Fatalf("the refused ask did not show as its step: %v", call)
+	}
+	if text := b.event("cnv_1", "text", turnOf("trn_1")); text["delta"] != "Secret: "+awayAsk {
+		t.Fatalf("the ask went on as %v", text)
+	}
+	b.event("cnv_1", "turn.ended", turnOf("trn_1"))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && e["kind"] == "asked" {
+			t.Fatalf("a turn in the background waited on its person: %v", e)
+		}
+	}
+}
+
 // A resume at a point goes on from that entry of its session, and a fork
 // goes on from another session's entry under an id of its own.
 func TestClaudeCodeResumesAtAPointAndForksAnothersSession(t *testing.T) {
