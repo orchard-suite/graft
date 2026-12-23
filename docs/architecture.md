@@ -680,8 +680,16 @@ the suite every host passes.
   keeps no process for it: it holds one socket to T3 Code's server on the
   machine (`t3line.go`), sends each message, steer, and interrupt as T3
   Code's own commands, and reads the thread's live events back as the
-  contract's (`t3read.go`). `--agent auto`, the default, takes T3 Code
-  where it is on the machine, else Claude Code. `Scripted`
+  contract's (`t3read.go`). Its hello names `worktree`: a start that
+  names the repository its session builds in, as the hub does for a run
+  of an item, opens the thread in the T3 Code project that holds that
+  repository, in a worktree T3 Code makes for the thread alone, cut from
+  origin's default branch (`t3worktree.go`). So two builders the hub
+  starts at once never share a folder. With no repository named, or none
+  T3 Code holds as a project, the thread starts where a thread of no
+  project does. Claude Code under the runner names no `worktree`, and
+  its sessions work in the one folder it was given. `--agent auto`, the
+  default, takes T3 Code where it is on the machine, else Claude Code. `Scripted`
   (`scripted.go`) is the agent the contract's suite runs against with no
   model.
 - **The suite.** `internal/host/testdata/host-suite.mjs` is the

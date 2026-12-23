@@ -57,6 +57,10 @@ const t3SessionLife = "12h"
 
 func (a *T3Code) Name() string { return "t3-code" }
 
+// Can names what a thread of T3 Code can do beyond the contract's verbs:
+// a session that builds in a repository starts in a worktree of its own.
+func (a *T3Code) Can() []string { return []string{"worktree"} }
+
 // findT3 is the t3 command on this machine, and T3 Code's folder.
 func findT3() (binary, home string, err error) {
 	home = os.Getenv("T3CODE_HOME")
@@ -257,9 +261,15 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 	if err != nil {
 		return err
 	}
+	// With no repository, or none T3 Code holds as a project, the thread
+	// starts in T3 Code's own place for a thread of no project.
+	strategy := map[string]any{"type": "root"}
+	if at, base := a.builds(l, st.Repository); at != "" {
+		project, strategy = at, map[string]any{"type": "worktree", "baseRef": base, "startFromOrigin": true}
+	}
 	return l.call("orchestration.launchThread", map[string]any{
 		"commandId": id, "threadId": st.ID, "projectId": project, "title": title, "modelSelection": model, "creationSource": "server",
-		"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": map[string]string{"type": "root"},
+		"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": strategy,
 	}, nil)
 }
 

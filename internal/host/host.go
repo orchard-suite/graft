@@ -34,6 +34,10 @@ type Start struct {
 	Fork string
 	// Name is what the session is called where its person sees it.
 	Name string
+	// Repository is the repository the session builds in, as
+	// host/owner/name, when the hub named one: an agent that can gives a
+	// new session a worktree of it, made for that session alone.
+	Repository string
 	// Emit takes each thing the session does, in order. Every turn the
 	// agent begins ends with a TurnEnded.
 	Emit func(Event)
@@ -84,8 +88,8 @@ type Questioner interface {
 
 // An Abler is an agent that can do more than the contract's verbs: what
 // Can names (the contract's own list: files, limits, rewind, fork,
-// background, secrets, model, effort, persona) goes in the runner's
-// hello, and the hub asks it only for those.
+// background, secrets, model, effort, persona, worktree) goes in the
+// runner's hello, and the hub asks it only for those.
 type Abler interface {
 	Can() []string
 }
@@ -332,6 +336,7 @@ func (h *Host) opens(c Command) {
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
 	from.ID, from.Resume, from.Name, from.Emit, from.Exited = session, ran, c.Name, at.emit, at.exited
+	from.Repository = c.Repository
 	s, err := h.Agent.Open(from)
 	if err != nil {
 		h.refuse(c.ID, NoSession, "The agent did not start: "+err.Error())

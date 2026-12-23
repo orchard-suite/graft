@@ -1,6 +1,7 @@
 package host
 
 import (
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -169,5 +170,49 @@ func TestParseCommandReadsWhereAResumeGoesOnFromAndWhatATurnMayTake(t *testing.T
 	c, _, _ := parseCommand([]byte(`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":0.5,"steps":40}}`))
 	if c.Limits == nil || c.Limits.USD != 0.5 || c.Limits.Steps != 40 {
 		t.Fatalf("the send's limits read as %+v", c.Limits)
+	}
+}
+
+func TestAStartNamesTheRepositoryItsSessionBuildsIn(t *testing.T) {
+	for _, do := range []string{`"do":"start"`, `"do":"resume","session":"s"`} {
+		c, _, ok := parseCommand([]byte(`{` + do + `,"id":"a","conversation":"c","person":"ada@example.com","name":"","repository":"github.com/acme/shop"}`))
+		if !ok || c.Repository != "github.com/acme/shop" {
+			t.Fatalf("the command read as %+v, and its repository was named", c)
+		}
+	}
+	// A remote's address is the repository as the hub names it, whichever way git writes it.
+	for remote, want := range map[string]string{
+		"git@github.com:acme/shop.git":             "github.com/acme/shop",
+		"https://github.com/acme/shop":             "github.com/acme/shop",
+		"https://GitHub.com/acme/shop.git/":        "github.com/acme/shop",
+		"ssh://git@git.example.com:2222/acme/shop": "git.example.com/acme/shop",
+		"https://git.example.com/acme/floor/shop":  "git.example.com/acme/floor/shop",
+		"../shop": "",
+		"":        "",
+	} {
+		if got := repositoryOf(remote); got != want {
+			t.Errorf("repositoryOf(%q) = %q, want %q", remote, got, want)
+		}
+	}
+	// A project T3 Code set aside is never built in, and one it names no repository for is known by its remote.
+	gone := "2026-01-01T00:00:00Z"
+	origin := func(string) string { return "git@github.com:acme/shop.git" }
+	for _, p := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"id":"p","workspaceRoot":"/src/shop","repositoryIdentity":{"canonicalKey":"github.com/acme/shop"}}`, true},
+		{`{"id":"p","workspaceRoot":"/src/shop","repositoryIdentity":{"canonicalKey":"github.com/ada/shop","origin":{"canonicalKey":"github.com/acme/shop"}}}`, true},
+		{`{"id":"p","workspaceRoot":"/src/shop","repositoryIdentity":{"canonicalKey":"github.com/acme/till"}}`, false},
+		{`{"id":"p","workspaceRoot":"/src/shop","repositoryIdentity":null}`, true},
+		{`{"id":"p","workspaceRoot":"/src/shop","repositoryIdentity":{"canonicalKey":"github.com/acme/shop"},"archivedAt":"` + gone + `"}`, false},
+	} {
+		var project t3Project
+		if err := json.Unmarshal([]byte(p.raw), &project); err != nil {
+			t.Fatal(err)
+		}
+		if got := project.names("github.com/acme/shop", origin); got != p.want {
+			t.Errorf("%s names the repository: %v, want %v", p.raw, got, p.want)
+		}
 	}
 }

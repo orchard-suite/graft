@@ -1207,7 +1207,9 @@ It reads the hub's commands on its input and writes its replies and events
 on its output, so it is started by whatever holds the line to the hub, and
 never by hand. `--dir` is the folder Claude Code's sessions work in (the
 person's home; a T3 Code thread works in T3 Code's own place for threads
-with no project), `--state` where it keeps each conversation's session
+with no project, and a run of an item whose repository is a project of
+T3 Code's works in a worktree of it, which T3 Code makes for that thread
+alone and keeps with its own), `--state` where it keeps each conversation's session
 (`~/.config/graft/runner`), `--model` the model to ask for, `--effort`
 how hard it thinks, and `--idle` how long a session may rest before it is
 ended (15m; 0 never). `--instructions` names a file whose words each
