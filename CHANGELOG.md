@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.12.0](https://github.com/orchard-suite/graft/compare/v22.11.1...v22.12.0) (2026-12-23)
+
+### Features
+
+* **graft:** keep a chat's files at each turn end ([ba6424d](https://github.com/orchard-suite/graft/commit/ba6424d48efa095fd45874467d1ee8dcb270879d))
+
 ## [22.11.1](https://github.com/orchard-suite/graft/compare/v22.11.0...v22.11.1) (2026-12-23)
 
 ### Bug Fixes
