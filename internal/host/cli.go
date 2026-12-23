@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const usage = `graft-runner --person <address> [--agent auto|t3-code|claude-code|scripted] [--dir <folder>] [--state <folder>] [--model <name>] [--idle <time>]
+const usage = `graft-runner --person <address> [--agent auto|t3-code|claude-code|scripted] [--dir <folder>] [--state <folder>] [--model <name>] [--effort <level>] [--instructions <file>] [--mcp-config <file>] [--idle <time>]
 
 The runner (ORC-0077): it speaks the host contract for one person, on
 this computer. The hub's commands are read from its input, one JSON frame
@@ -33,6 +33,14 @@ way, so the host's listener starts the new one.
   --state   where the runner keeps each conversation's session
             (~/.config/graft/runner)
   --model   the model to ask for (the person's own default)
+  --effort  how hard the model thinks (the model's own)
+  --instructions
+            a file whose words claude-code adds to the agent's own
+            instructions in every session, as an agent's runner in a
+            sandbox is handed its chat's (Sprout's evals run it so)
+  --mcp-config
+            MCP servers every claude-code session adds to its own, as
+            Claude Code's --mcp-config JSON, in a file
   --idle    end a session no turn has run in for this long (15m; 0 never)`
 
 // Run is the runner as a command: its flags, then the contract on in
@@ -45,6 +53,9 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	dir := fs.String("dir", "", "")
 	state := fs.String("state", "", "")
 	model := fs.String("model", "", "")
+	effort := fs.String("effort", "", "")
+	instructions := fs.String("instructions", "", "")
+	mcpConfig := fs.String("mcp-config", "", "")
 	idle := fs.Duration("idle", 15*time.Minute, "")
 	if err := fs.Parse(args); err != nil || *person == "" || fs.NArg() > 0 {
 		return errors.New(usage)
@@ -80,7 +91,20 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		h.Agent = &ClaudeCode{Binary: binary, Dir: *dir, Model: *model}
+		system := ""
+		if *instructions != "" {
+			b, err := os.ReadFile(*instructions)
+			if err != nil {
+				return fmt.Errorf("the instructions: %w", err)
+			}
+			system = string(b)
+		}
+		if *mcpConfig != "" {
+			if _, err := os.Stat(*mcpConfig); err != nil {
+				return fmt.Errorf("the MCP servers: %w", err)
+			}
+		}
+		h.Agent = &ClaudeCode{Binary: binary, Dir: *dir, Model: *model, Effort: *effort, System: system, MCPConfig: *mcpConfig}
 	case "scripted":
 		h.Agent = &Scripted{Dir: *state, Tick: 2 * time.Millisecond, Later: scriptedLater(), Names: scriptedNames()}
 	default:
