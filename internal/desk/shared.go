@@ -76,6 +76,8 @@ type hosted struct {
 	template *program.Template
 	// model is the model its runs use: see hostedModel.
 	model string
+	// effort is how hard the model thinks, as its person picked it.
+	effort string
 	// holds keeps its Claude Code to the plugins and skills its person's
 	// packs hold, nil where none were read.
 	holds *claude.Holds
@@ -286,7 +288,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	d.mu.Lock()
 	job := h.job != nil
 	d.mu.Unlock()
-	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.chat, h.stack, h.holds, job), HashSecret(secret), &session{id: h.id}, up)
+	d.hostRunner(ctx, h, d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.effort, h.chat, h.stack, h.holds, job), HashSecret(secret), &session{id: h.id}, up)
 }
 
 // hostRunner runs a conversation's runner in its sandbox from start, its
@@ -478,7 +480,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box, h.person, h.template, h.model, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, jobOf(got), holds, got.Chat, stack
+	h.box, h.person, h.template, h.model, h.effort, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, got.Effort, jobOf(got), holds, got.Chat, stack
 	d.mu.Unlock()
 	if err := d.keepGateView(ctx, h, HashSecret(secret)); err != nil {
 		done := context.WithoutCancel(ctx)

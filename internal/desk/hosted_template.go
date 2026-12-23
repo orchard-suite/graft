@@ -50,18 +50,19 @@ func (d *Desk) hostedTemplate(name string) (*program.Template, error) {
 const jobRest = time.Minute
 
 // runnerStart is what a shared conversation's runner starts with: its
-// person, its folder and state, its secret, its model, and its template's
+// person, its folder and state, its secret, its model and how hard it
+// thinks, and its template's
 // instructions and served tools, after what its agent must hear of its
 // last sandbox, then what the hub's chat that draws its words is, then
 // its person's stack (ORC-0080 point 7), held to
 // the plugins and skills its person's packs hold where they were read. A
 // job's rests after jobRest, a chat's after SandboxIdle.
-func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
+func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, effort, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
 	idle := d.cfg.SandboxIdle
 	if job {
 		idle = min(idle, jobRest)
 	}
-	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Model: model, Holds: holds}
+	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Model: model, Effort: effort, Holds: holds}
 	var signing [][2]string
 	if t != nil {
 		s.Instructions += templateInstructions(t)

@@ -38,6 +38,9 @@ type Shared struct {
 	// Model is the model a person's own conversation runs on, as the hub
 	// orders it (ORC-0080 point 6); empty is its template's own.
 	Model string `json:"model,omitempty"`
+	// Effort is how hard the model thinks, where its person picked it
+	// before the chat's first message; empty is the model's own.
+	Effort string `json:"effort,omitempty"`
 	// Chat is what the hub's chat that draws the conversation's words is,
 	// and its role there, for its agent to hear after its template's words
 	// (ORC-0080 point 7); empty for a job, which no chat draws.
