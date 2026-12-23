@@ -450,7 +450,11 @@ func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
 		t.Fatalf("a session the hub handed its stack read an instruction file too: %q", handed)
 	}
 	bare := (&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}}).args(Start{ID: "s2"})
-	if slices.Contains(bare, "--append-system-prompt") {
-		t.Fatalf("a person with no instructions file was given some: %q", bare)
+	if slices.Contains(bare, "--append-system-prompt") || slices.Contains(bare, "--effort") {
+		t.Fatalf("a person with no instructions file and no level was given some: %q", bare)
+	}
+	thinks := (&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}, Effort: "high"}).args(Start{ID: "s4"})
+	if i := slices.Index(thinks, "--effort"); i < 0 || thinks[i+1] != "high" {
+		t.Fatalf("the level the person picked did not reach Claude Code: %q", thinks)
 	}
 }

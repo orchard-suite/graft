@@ -140,7 +140,7 @@ func TestNothingASandboxIsHandedHoldsThePersonsPass(t *testing.T) {
 	if err != nil || grant == nil || len(held) == 0 {
 		t.Fatalf("the gate holds %d passes and grant %v: %v", len(held), grant, err)
 	}
-	start := fx.d.runnerStart("c1", "lead@example.com", "secret-of-c1", tmpl, "", "", "", nil, false)
+	start := fx.d.runnerStart("c1", "lead@example.com", "secret-of-c1", tmpl, "", "", "", "", nil, false)
 	if start.Azure == nil || start.Kubeconfig == "" || !strings.Contains(start.Instructions, "az login --identity") {
 		t.Fatalf("the sandbox was not handed its cloud and cluster: %+v", start)
 	}

@@ -29,6 +29,9 @@ type ClaudeCode struct {
 	Dir string
 	// Model is the model to ask for; empty takes the person's own default.
 	Model string
+	// Effort is how hard the model thinks (Claude Code's --effort); empty
+	// is the model's own.
+	Effort string
 	// System is added to Claude Code's own instructions for every turn: an
 	// agent template's, where the conversation runs on one.
 	System string
@@ -89,6 +92,9 @@ func (a *ClaudeCode) args(st Start) []string {
 		"--permission-mode", "bypassPermissions", "--permission-prompt-tool", "stdio"}
 	if a.Model != "" {
 		args = append(args, "--model", a.Model)
+	}
+	if a.Effort != "" {
+		args = append(args, "--effort", a.Effort)
 	}
 	if system := strings.TrimSpace(a.ownInstructions() + "\n\n" + a.System); system != "" {
 		args = append(args, "--append-system-prompt", system)

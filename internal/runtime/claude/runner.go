@@ -46,7 +46,10 @@ type RunnerStart struct {
 	// conversation runs on (ORC-0077 point 10): the model it asks for, what
 	// is added to the agent's own instructions, and where its served tools
 	// are. None of them where it runs on no template.
-	Model        string            `json:"model,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Effort is how hard the model thinks, as the conversation's person
+	// picked it; empty is the model's own.
+	Effort       string            `json:"effort,omitempty"`
 	Instructions string            `json:"instructions,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
 	// MCP are the template's served tools as MCP servers, by name: each an
@@ -181,7 +184,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed},
 	}
 	return h.Serve(in, out)
 }
