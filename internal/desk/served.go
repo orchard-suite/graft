@@ -125,6 +125,8 @@ func (f *Refusal) Error() string { return f.Why }
 // headers the gate sets on it, after taking out every one the client
 // sent that could carry a credential.
 type Lent struct {
+	// Tool is the tool the call is lent, as its logs name it.
+	Tool   string
 	Target *url.URL
 	Header http.Header
 	// Transport is how the call goes: nil for the default, or one that
@@ -212,7 +214,7 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 		return nil, err
 	}
 	target.RawQuery = query
-	return &Lent{Target: target, Header: h, Transport: transportFor(tool)}, nil
+	return &Lent{Tool: tool.ID, Target: target, Header: h, Transport: transportFor(tool)}, nil
 }
 
 // atHub says whether a tool's address is on the Vantage hub Graft holds

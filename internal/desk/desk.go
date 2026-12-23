@@ -117,7 +117,9 @@ type Desk struct {
 	forgePasses map[string]signin.Pass
 	forgeTrade  sync.Mutex
 	// passes are the passes the gate holds, until shortly before each ends;
-	// products is the client the gate calls a product with.
+	// products is the client the gate calls a product with. It sets no
+	// limit of its own on an answer: a call lasts as long as its caller
+	// waits for it, as a call the gate passes through does.
 	passes   map[passKey]signin.Pass
 	products *http.Client
 	// web is the client the gate fetches the public web with (GRF-2015).
@@ -171,7 +173,7 @@ type Desk struct {
 func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
-		products: &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
+		products: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
 		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
 		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/orchard-suite/graft/internal/program"
 )
@@ -162,13 +163,16 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 		req.Header.Set("Content-Type", "application/json")
 	}
 	withMCP(req, mcp)
+	start := time.Now()
 	resp, err := send(req)
 	if err != nil {
+		LogCall(ctx, d.log, lent.Tool, method, 0, time.Since(start), err)
 		return ServedAnswer{Text: "the product did not answer: " + firstLine(err.Error()), Error: true}, nil
 	}
 	defer resp.Body.Close()
 	d.mcpAnswered(target, mcp, resp.StatusCode)
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	LogCall(ctx, d.log, lent.Tool, method, resp.StatusCode, time.Since(start), err)
 	text := fmt.Sprintf("%d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
 	if len(raw) > maxAnswer {
 		raw, text = raw[:maxAnswer], text+"(the answer was cut; ask for less)\n"
