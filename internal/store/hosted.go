@@ -155,3 +155,37 @@ func (s *Store) HoldsAddress(ctx context.Context, conversation, key string) (boo
 	err := s.queryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hosted_addresses WHERE conversation = $1 AND address = $2)`, conversation, key).Scan(&held)
 	return held, err
 }
+
+// MarkTurn keeps what the gate has counted of the conversation's session
+// so far, as where its next turn's spend is counted from.
+func (s *Store) MarkTurn(ctx context.Context, id, request string) (map[string]Tokens, error) {
+	usage, err := s.GateUsage(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	base := map[string]Tokens{}
+	for _, u := range usage {
+		base[u.Model] = u.Tokens
+	}
+	raw, err := json.Marshal(base)
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.exec(ctx, `UPDATE hosted_conversations SET turn_base = $2 WHERE id = $1`, id, string(raw))
+	return base, err
+}
+
+// TurnBase is what the gate had counted of the conversation when its turn
+// began, or nil where no turn was marked.
+func (s *Store) TurnBase(ctx context.Context, id string) (map[string]Tokens, error) {
+	var raw []byte
+	err := s.queryRow(ctx, `SELECT turn_base FROM hosted_conversations WHERE id = $1`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && raw == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	base := map[string]Tokens{}
+	return base, json.Unmarshal(raw, &base)
+}

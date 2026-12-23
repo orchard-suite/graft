@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
@@ -156,5 +158,62 @@ func TestTheWebLetsThroughOnlyWhatTheEstateLets(t *testing.T) {
 		if lets, _ := c.web.Lets(c.host); lets != c.lets {
 			t.Errorf("%+v lets %s: %v, want %v", c.web, c.host, lets, c.lets)
 		}
+	}
+}
+
+// A turn on the shared host costs what the gate counted of its session
+// since it began, never the agent's own running total, which carries a
+// resumed session's earlier turns: a send marks where its turn starts, its
+// end is priced from there, and a turn the agent begins itself after it
+// counts from that end. A model the catalog gives no price leaves the
+// agent's own count.
+func TestASharedTurnCostsWhatTheGateCountedOfItAlone(t *testing.T) {
+	fx, boxes := conversationFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	fx.hub.models = map[string]hub.ModelPrice{"claude-sonnet-5-5": sonnet}
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+	line.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
+	line.down <- `{"id":"c1","do":"resume","conversation":"conv-a","person":"ana@example.com","name":"","session":"ses-1"}`
+	line.heard(t, re("c1"))
+	fx.d.mu.Lock()
+	h := fx.d.hosted["conv-a"]
+	fx.d.mu.Unlock()
+	count := func(model string, tokens store.Tokens) {
+		if err := fx.st.CountCall(ctx, "conversation:conv-a", model, tokens, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cost := func(line string) float64 {
+		var f struct {
+			Event struct {
+				CostUSD float64 `json:"costUsd"`
+			} `json:"event"`
+		}
+		_ = json.Unmarshal([]byte(line), &f)
+		return f.Event.CostUSD
+	}
+	// The session's earlier turns, which the agent's resumed total carries.
+	count("claude-sonnet-5-5", store.Tokens{Input: 2_000_000, Output: 200_000})
+	fx.d.handIn(ctx, h, `{"id":"c2","do":"send","conversation":"conv-a","turn":"t1","message":"m1","words":"Once more."}`)
+	count("claude-sonnet-5-5", store.Tokens{Input: 100_000, Output: 10_000, CacheRead: 1_000_000})
+	end := `{"conversation":"conv-a","n":3,"event":{"kind":"turn.ended","turn":"t1","outcome":"done","costUsd":9.45}}`
+	if got := cost(fx.d.costed(ctx, h, end)); math.Abs(got-0.75) > 1e-9 {
+		t.Fatalf("the resumed turn cost %v; the gate counted $0.75 of it", got)
+	}
+	count("claude-sonnet-5-5", store.Tokens{Output: 20_000})
+	if got := cost(fx.d.costed(ctx, h, `{"conversation":"conv-a","n":6,"event":{"kind":"turn.ended","turn":"own_1","outcome":"done","costUsd":10.05}}`)); math.Abs(got-0.3) > 1e-9 {
+		t.Fatalf("the agent's own turn cost %v; the gate counted $0.30 of it", got)
+	}
+	count("claude-unpriced", store.Tokens{Output: 5})
+	if got := cost(fx.d.costed(ctx, h, `{"conversation":"conv-a","n":8,"event":{"kind":"turn.ended","turn":"own_2","outcome":"done","costUsd":0.01}}`)); got != 0.01 {
+		t.Fatalf("a turn on a model with no price cost %v; it keeps the agent's count", got)
 	}
 }
