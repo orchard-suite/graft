@@ -73,12 +73,15 @@ var ErrConsent = errors.New("the person's consent no longer stands")
 // stands, and only an admin can grant the agent the scopes.
 var ErrNotGranted = errors.New("the organization has not granted the agent these scopes")
 
-// Scopes are a product's scopes as a provider names them: each scope
-// under the product's address.
+// Scopes are a product's scopes as a provider names them: a bare scope
+// under the product's address, and one that names its own resource
+// (api://…/x, https://…/x, or an app's id as <id>/x) as it is written, for
+// a product whose address is not its audience, such as a cluster's API
+// server.
 func Scopes(product string, scopes []string) []string {
 	out := make([]string, 0, len(scopes))
 	for _, s := range scopes {
-		if strings.Contains(s, "://") {
+		if strings.Contains(s, "/") {
 			out = append(out, s)
 			continue
 		}
