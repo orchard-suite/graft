@@ -319,9 +319,13 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		if left {
 			return
 		}
-		// The gate lends it nothing more, on any copy.
-		if err := d.store.EndHosted(done, h.id); err != nil {
+		// The gate lends it nothing more, on any copy, unless a newer session
+		// of the conversation already took it: then what is counted for it,
+		// and its hold on its person's spend, are that session's.
+		owned, err := d.store.EndHosted(done, h.id, session)
+		if err != nil {
 			d.log.Warn("a shared conversation's gate view not forgotten; its session's end takes it", "conversation", h.id, "error", err)
+			owned = true
 		}
 		// The sandbox ends; the conversation's files go to the hub first, for
 		// the next one (ORC-0077 point 9).
@@ -335,9 +339,11 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		// Its secret and its hold on its person's spend end before its sandbox
 		// does: a quiet conversation holds neither.
 		_ = d.store.CloseSession(done, session)
-		d.releaseBudget(done, owner)
-		if err := d.store.ForgetUsage(done, owner); err != nil {
-			d.log.Warn("a shared conversation's usage was not forgotten", "conversation", h.id, "error", err)
+		if owned {
+			d.releaseBudget(done, owner)
+			if err := d.store.ForgetUsage(done, owner); err != nil {
+				d.log.Warn("a shared conversation's usage was not forgotten", "conversation", h.id, "error", err)
+			}
 		}
 		h.box.Close(done)
 		d.log.Info("shared conversation ended", "conversation", h.id, "run", h.box.Run)
@@ -681,10 +687,12 @@ func (d *Desk) pickUp(ctx context.Context) []pickedUp {
 			d.log.Warn("a conversation left going could not be picked up; it ends", "conversation", k.ID, "error", err)
 			owner := "conversation:" + k.ID
 			done := context.WithoutCancel(ctx)
-			_ = d.store.EndHosted(done, k.ID)
+			owned, err := d.store.EndHosted(done, k.ID, k.Session)
 			_ = d.store.CloseSession(done, k.Session)
-			d.releaseBudget(done, owner)
-			_ = d.store.ForgetUsage(done, owner)
+			if owned || err != nil {
+				d.releaseBudget(done, owner)
+				_ = d.store.ForgetUsage(done, owner)
+			}
 			continue
 		}
 		d.countRestart(ctx, "picked_up")

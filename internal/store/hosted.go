@@ -122,13 +122,21 @@ WHERE h.id = $1 AND s.until > $2`, id, time.Now().UTC()).Scan(&h.Session, &h.Per
 	return &h, nil
 }
 
-// EndHosted forgets a conversation's gate view and the addresses it held.
-func (s *Store) EndHosted(ctx context.Context, id string) error {
-	if _, err := s.exec(ctx, `DELETE FROM hosted_addresses WHERE conversation = $1`, id); err != nil {
-		return err
+// EndHosted forgets a conversation's gate view and the addresses it held,
+// while the session ending still holds it. False when a newer session of
+// the conversation took it, as one does when its sandbox was lost: the
+// view, the addresses, and what is counted for the conversation are that
+// session's now, and stay.
+func (s *Store) EndHosted(ctx context.Context, id, session string) (bool, error) {
+	res, err := s.exec(ctx, `DELETE FROM hosted_conversations WHERE id = $1 AND session = $2`, id, session)
+	if err != nil {
+		return false, err
 	}
-	_, err := s.exec(ctx, `DELETE FROM hosted_conversations WHERE id = $1`, id)
-	return err
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	_, err = s.exec(ctx, `DELETE FROM hosted_addresses WHERE conversation = $1`, id)
+	return err == nil, err
 }
 
 // HoldAddresses keeps web addresses a conversation holds, newest last, and

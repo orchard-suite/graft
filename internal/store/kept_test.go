@@ -36,3 +36,41 @@ func TestAConversationLeftGoingIsKeptUntilItIsPickedUp(t *testing.T) {
 		t.Fatalf("after one was picked up %+v: %v", got, err)
 	}
 }
+
+func TestALostSessionsEndLeavesTheConversationToTheSessionThatTookIt(t *testing.T) {
+	s, ctx := open(t), context.Background()
+	until := time.Now().Add(time.Hour)
+	for _, hash := range []string{"session-old", "session-new"} {
+		if err := s.OpenSession(ctx, hash, "conversation:c1", until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.HostConversation(ctx, Hosted{ID: "c1", Session: "session-old", Person: "ada@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	// Its sandbox was lost, and a new session took the conversation before the old one's end ran.
+	if err := s.HostConversation(ctx, Hosted{ID: "c1", Session: "session-new", Person: "ada@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HoldAddresses(ctx, "c1", []string{"docs.example.com"}, 10); err != nil {
+		t.Fatal(err)
+	}
+	if owned, err := s.EndHosted(ctx, "c1", "session-old"); err != nil || owned {
+		t.Fatalf("the old session's end: owned %v, error %v; want it to own nothing", owned, err)
+	}
+	if h, err := s.HostedConversation(ctx, "c1"); err != nil || h.Session != "session-new" {
+		t.Fatalf("the gate view after the old end: %+v, %v", h, err)
+	}
+	if held, err := s.HoldsAddress(ctx, "c1", "docs.example.com"); err != nil || !held {
+		t.Fatalf("the new session's address after the old end: %v, %v", held, err)
+	}
+	if owned, err := s.EndHosted(ctx, "c1", "session-new"); err != nil || !owned {
+		t.Fatalf("the new session's end: owned %v, error %v", owned, err)
+	}
+	if _, err := s.HostedConversation(ctx, "c1"); err != ErrNotFound {
+		t.Fatalf("the gate view after its own end: %v, want not found", err)
+	}
+	if held, _ := s.HoldsAddress(ctx, "c1", "docs.example.com"); held {
+		t.Fatal("its addresses outlived its end")
+	}
+}
