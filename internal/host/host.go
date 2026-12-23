@@ -68,6 +68,14 @@ type Answerer interface {
 	Answer(call string, a Answer) error
 }
 
+// An AwaySender is a session that runs a turn with its person away, in
+// the background: every call that would wait on them is refused with why,
+// so the agent ends its answer with what it needs from them, and the
+// call shows as a step that failed, never a question that waits.
+type AwaySender interface {
+	SendAway(turn, message, words string) error
+}
+
 // A Questioner is an agent whose sessions are Answerers; the hello of a
 // runner whose agent is not says it cannot answer.
 type Questioner interface {
@@ -470,13 +478,23 @@ func (c *conversation) send(cmd Command) {
 		c.took = map[string]bool{}
 	}
 	c.took[cmd.Turn] = true
+	send := c.s.Send
+	if cmd.Away {
+		away, can := c.s.(AwaySender)
+		if !can {
+			delete(c.took, cmd.Turn)
+			c.mu.Unlock()
+			c.h.refuse(cmd.ID, Cannot, "This agent cannot run a turn in the background.")
+			return
+		}
+		send = away.SendAway
+	}
 	c.sent, c.sentMessage = cmd.Turn, cmd.Message
 	c.limits, c.steps, c.cut = cmd.Limits, 0, ""
 	c.resting(false)
 	c.h.write(reply{Re: cmd.ID, OK: true})
-	s := c.s
 	c.mu.Unlock()
-	if err := s.Send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
+	if err := send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
 		c.end(ending{why: WhyExited, err: "the agent took no message: " + err.Error(), outcome: Failed})
 	}
 }

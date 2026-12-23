@@ -226,7 +226,16 @@ const (
 // waits is whether a call of the tool waits on the person.
 func waits(tool string) bool { return tool == questionTool || tool == planTool || tool == secretTool }
 
-type sentMessage struct{ turn, message, uuid string }
+// sentMessage is a message whose turn has not begun; away runs it in the
+// background.
+type sentMessage struct {
+	turn, message, uuid string
+	away                bool
+}
+
+// awayAsk is why a call that would wait on the person is refused in a
+// turn they sent to the background.
+const awayAsk = "This turn runs in the background, and its person is not here to answer. Do not ask: stop now, and end your answer with what you did and what you need from them. They answer in the conversation."
 
 func (s *claudeSession) write(v any) error {
 	b, err := json.Marshal(v)
@@ -256,6 +265,10 @@ func (s *claudeSession) permit(request string, input json.RawMessage, deny strin
 func (s *claudeSession) control(l line) {
 	r := l.Request
 	if r.Subtype != "can_use_tool" {
+		return
+	}
+	if s.turn != nil && s.turn.away && waits(r.ToolName) {
+		go s.permit(l.RequestID, nil, awayAsk)
 		return
 	}
 	if r.ToolUseID != "" && s.turn != nil && waits(r.ToolName) {
@@ -369,12 +382,22 @@ func (s *claudeSession) Answer(call string, a Answer) error {
 }
 
 func (s *claudeSession) Send(turn, message, words string) error {
+	return s.send(turn, message, words, false)
+}
+
+// SendAway runs the turn in the background: a call that would wait on the
+// person is refused with why, and shows as a step that failed.
+func (s *claudeSession) SendAway(turn, message, words string) error {
+	return s.send(turn, message, words, true)
+}
+
+func (s *claudeSession) send(turn, message, words string, away bool) error {
 	uuid, err := newID()
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
-	s.sent, s.stopped = &sentMessage{turn, message, uuid}, false
+	s.sent, s.stopped = &sentMessage{turn: turn, message: message, uuid: uuid, away: away}, false
 	s.mu.Unlock()
 	return s.write(map[string]any{"type": "user", "uuid": uuid,
 		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": words}}}})
@@ -589,8 +612,8 @@ func (s *claudeSession) read(r io.Reader) {
 }
 
 // begin starts reading a turn and says it started. The caller holds mu.
-func (s *claudeSession) begin(turn, message string) {
-	s.turn = &turnReader{turn: turn, began: time.Now(), pictures: s.pictures}
+func (s *claudeSession) begin(turn, message string, away bool) {
+	s.turn = &turnReader{turn: turn, began: time.Now(), pictures: s.pictures, away: away}
 	s.st.Emit(TurnStarted{Turn: turn, Message: message, Model: s.model})
 }
 
@@ -648,7 +671,7 @@ func (s *claudeSession) take(l line) {
 			if s.sent != nil && l.UUID == s.sent.uuid {
 				sent := s.sent
 				s.sent = nil
-				s.begin(sent.turn, sent.message)
+				s.begin(sent.turn, sent.message, sent.away)
 			}
 			return
 		}
@@ -669,7 +692,7 @@ func (s *claudeSession) take(l line) {
 			return
 		}
 		s.stopped = false
-		s.begin(OwnTurn+id, "")
+		s.begin(OwnTurn+id, "", false)
 	}
 	if (l.Type == "assistant" || l.Type == "user") && l.ParentToolUseID == nil && l.UUID != "" {
 		// The newest entry of the session's own chain: where its person may
@@ -712,7 +735,7 @@ func (s *claudeSession) end(l line) {
 		// this result says.
 		sent := s.sent
 		s.sent = nil
-		s.begin(sent.turn, sent.message)
+		s.begin(sent.turn, sent.message, sent.away)
 	}
 	t := s.turn
 	s.turn = nil

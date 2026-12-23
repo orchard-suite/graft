@@ -405,7 +405,7 @@ conversations say goes up `POST` to the same path, with a beat every 15
 seconds (`vantage/shared.go`). Its hello names no person, and goes once
 as the leader starts. It names in `can` what a conversation here can do
 beyond the contract's verbs (`files`, `limits`, `rewind`, `fork`,
-`secrets`, `model`, `effort`, `persona`), and the hub asks it only for
+`background`, `secrets`, `model`, `effort`, `persona`), and the hub asks it only for
 those. It names in `holds` each conversation it picked up; the hub takes
 every other conversation it thought was open here as gone.
 
@@ -417,7 +417,11 @@ every other conversation it thought was open here as gone.
   A send's `limits.usd` holds the gate's budget for the turn from the
   send on, and a turn the gate stops at it ends `stopped`, at the limit
   `cost`, `resumable`; the runner stops a turn past `limits.steps` of
-  its own tool calls the same way, at `steps`. A picture a tool hands
+  its own tool calls the same way, at `steps`. A send with `away` runs
+  its turn in the background, on the limits its person set on its card:
+  a call that would wait on them (a question, a plan, a secret) is
+  refused with why, shows as the step it was, and the agent ends its
+  answer with what it needs. A picture a tool hands
   the agent the runner puts in its own folder in the sandbox, and names
   by where it is there; the desk reads it out, keeps it at the hub
   (`POST /api/v1/sprout/shared/{id}/pictures`), and sends the event up

@@ -398,6 +398,23 @@ var CASES = [
     }
   ],
   [
+    "a host that named background runs a turn sent away without waiting on its person",
+    async (t) => {
+      if (!t.can("background"))
+        return;
+      const c = t.fresh();
+      await t.start(c);
+      const turn = `trn_away_${t.fresh()}`;
+      const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.question("FIG", "LIME"), away: true });
+      expect(sent.ok, `a send to the background was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
+      const end = await t.ended(c, turn);
+      expect(end.outcome === "done", `the turn in the background ended ${end.outcome}`);
+      const heard = t.bench.heard(c);
+      expect(!heard.some((f) => f.event.kind === "asked"), "a turn in the background waited on its person");
+      expect(heard.some((f) => f.event.kind === "tool.ended" && f.event.error), "the question a turn in the background could not ask shows as no step that failed");
+    }
+  ],
+  [
     "a send the host already took begins nothing when it comes again",
     async (t) => {
       const c = t.fresh();

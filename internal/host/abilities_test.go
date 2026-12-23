@@ -98,6 +98,9 @@ func TestATurnPastItsStepsStopsAtThatLimit(t *testing.T) {
 	if own < 4 || own > 5 {
 		t.Fatalf("the turn ran %d of its own calls on a limit of 3: it stops at the one past", own)
 	}
+	if r := b.ask(map[string]any{"do": "send", "conversation": "cnv_steps", "turn": "trn_away", "message": "msg_away", "words": "once", "away": true}); r["why"] != "cannot" {
+		t.Fatalf("an agent that cannot run a turn in the background took one: %v", r)
+	}
 	limited("trn_2", nil)
 	if end := b.event("cnv_steps", "turn.ended", turnOf("trn_2")); end["outcome"] != "done" || end["limit"] != nil || end["resumable"] != nil || end["point"] != "pt_trn_2" {
 		t.Fatalf("a send with no limits of the hub's ended %v", end)
@@ -156,6 +159,8 @@ func TestParseCommandReadsWhereAResumeGoesOnFromAndWhatATurnMayTake(t *testing.T
 		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":0.5,"steps":40}}`:                 true,
 		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":-1,"steps":40}}`:                  false,
 		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":[1]}`:                                    false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","away":true}`:                                     true,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","away":false}`:                                    false,
 	} {
 		if _, _, ok := parseCommand([]byte(line)); ok != want {
 			t.Errorf("parseCommand(%s) = %v, want %v", line, ok, want)
