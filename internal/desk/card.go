@@ -128,7 +128,7 @@ func bounded(s vantage.Step) vantage.Step {
 			return s
 		}
 		cols := min(len(p.Columns), stepColumns)
-		out := &vantage.Preview{Columns: make([]string, cols)}
+		out := &vantage.Preview{Columns: make([]string, cols), Rows: [][]any{}}
 		for i := range cols {
 			out.Columns[i] = clip(p.Columns[i], stepCell)
 		}

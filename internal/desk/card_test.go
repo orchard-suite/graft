@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -49,6 +50,10 @@ func TestACardedCallTellsTheHubItsCardAndEachStepAndTheAgentGetsTheAnswer(t *tes
 	}
 	if s := facts[2].Step; s.Rows == nil || *s.Rows != 2 || s.Preview == nil || s.Preview.Rows[0][1] != nil {
 		t.Fatalf("the second step read %+v", s)
+	}
+	// A preview with no rows yet still reads as a list: the hub refuses a step whose rows are null.
+	if raw, _ := json.Marshal(bounded(vantage.Step{Message: "Read", Preview: &vantage.Preview{Columns: []string{"id"}}})); !strings.Contains(string(raw), `"rows":[]`) {
+		t.Fatalf("an empty preview read %s", raw)
 	}
 	// A call the agent's runtime gave no id shows on no card, and its product is asked for no stream.
 	if got, _ := fx.d.CallServed(WithRPC(context.Background(), RPC{Method: "tools/call", Name: ServedCall}), session, "files", map[string]any{"path": "/v1.0/me/drive/stream"}); got.Error || !strings.Contains(got.Text, "plan.docx") {
