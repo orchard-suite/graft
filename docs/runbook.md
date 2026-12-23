@@ -362,6 +362,36 @@ again (GRF-5016).
   unserved, since it has no sandbox. A conversation's tool
   in `waits_for` holds each act for its person's Send on the hub's card
   (GRF-2014); a job may not serve one.
+- **A live card** (ORC-0085). A served tool whose calls take a while
+  names `card`, and each call in a conversation shows on a card in the
+  chat while it runs, in place of its plain row:
+
+  ```yaml
+  card:
+    label: Ask Beacon          # the tool, as a person says it
+    title: body.intent         # the input the card leads with
+    shows: body.query          # the input shown as code
+    as: sql                    # sql, json, or text
+    limit: 2m                  # the product's own limit on one call
+  ```
+
+  `title` and `shows` are paths into the call's input: for a tool the
+  gate runs as `call`, its `method`, `path`, `query`, and `body`; for an
+  MCP server, the tool's arguments. The card's timer runs to the agent's
+  own limit on a call, with a mark at `limit`. A product tells its steps
+  as it works one of two ways. A plain product, asked with an `Accept`
+  that names `text/event-stream`, answers as an event stream: `event:
+  progress` frames, each a step, then one `event: answer` whose data is
+  `{"status": 200, "body": <the answer>}`, which the agent reads as if
+  the product had answered plainly. An MCP server sends
+  `notifications/progress` on its streamed answer, the step's details
+  under `_meta["orchard/step"]`. A step is
+  `{"message", "progress", "total", "tone", "rows", "masked", "preview"}`:
+  one line of words, how far along, `ok`, `warn`, or `fail`, the rows so
+  far, the columns it masked, and `{"columns", "rows"}` of the first
+  rows; all but the message may be left out. The gate tells the hub the
+  call began and each step, keyed by the id Claude Code gives the call,
+  at most 50 steps a call. A tool with no card sends nothing new.
 - **A cluster** (GRF-2009 point 3). A tool that acts as the person on a
   Kubernetes API server names `serve: { kubeconfig: <context> }` in
   place of `url`: the sandbox's kubeconfig (`KUBECONFIG`, written

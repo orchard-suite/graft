@@ -90,6 +90,10 @@ func (f *fakeDesk) Identity(_ context.Context, secret, resource string) (desk.Id
 }
 
 // Lend serves one tool, files, to session r1, which reaches /v1/ alone.
+func (f *fakeDesk) CardFeed(context.Context, string, string, string, map[string]any) *desk.Feed {
+	return nil
+}
+
 func (f *fakeDesk) ServedTool(_ context.Context, session, id string) (*program.TemplateTool, error) {
 	if session != "r1" {
 		return nil, desk.ErrNoHandle

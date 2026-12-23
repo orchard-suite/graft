@@ -53,7 +53,11 @@ func (s *Server) served() http.Handler {
 		if !s.lent(w, r, err) {
 			return
 		}
-		s.pass(w, r, lent, id)
+		var feed *desk.Feed
+		if rpc, ok := desk.RPCOf(ctx); ok && rpc.Method == "tools/call" {
+			feed = s.desk.CardFeed(ctx, session, id, rpc.Call, rpc.Arguments)
+		}
+		s.pass(w, r, lent, id, feed)
 	})
 }
 
@@ -135,7 +139,9 @@ func rpcCall(r *http.Request) (desk.RPC, bool) {
 	type call struct {
 		Method string `json:"method"`
 		Params struct {
-			Name string `json:"name"`
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+			Meta      map[string]any `json:"_meta"`
 		} `json:"params"`
 	}
 	var one call
@@ -155,7 +161,8 @@ func rpcCall(r *http.Request) (desk.RPC, bool) {
 	if one.Method == "" {
 		return desk.RPC{}, false
 	}
-	return desk.RPC{Method: one.Method, Name: one.Params.Name}, true
+	id, _ := one.Params.Meta[desk.CallKey].(string)
+	return desk.RPC{Method: one.Method, Name: one.Params.Name, Call: id, Arguments: one.Params.Arguments}, true
 }
 
 // lent answers a call the gate would not lend its authority, and says
@@ -181,7 +188,9 @@ func (s *Server) lent(w http.ResponseWriter, r *http.Request, err error) bool {
 // pass sends a lent call on with its authority in place of every header
 // the client sent that could carry a credential, and streams the answer
 // back as it comes. what names it in the log.
-func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, what string) {
+// A carded call's feed hears each progress its MCP server streams back
+// (ORC-0085), and ends with the answer.
+func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, what string, feed *desk.Feed) {
 	start, status := time.Now(), 0
 	var failed error
 	proxy := &httputil.ReverseProxy{
@@ -201,10 +210,18 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, w
 			// A product's cookie is the person's, and stays at the gate.
 			resp.Header.Del("Set-Cookie")
 			status = resp.StatusCode
+			if feed != nil {
+				if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+					resp.Body = desk.MCPProgress(resp.Body, feed)
+				} else {
+					feed.Close()
+				}
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			failed = err
+			feed.Close()
 			writeError(w, http.StatusBadGateway, "the product did not answer")
 		},
 	}
@@ -263,7 +280,7 @@ func (s *Server) forgeDoor() http.Handler {
 		if !s.lent(w, r, err) {
 			return
 		}
-		s.pass(w, r, lent, "forge")
+		s.pass(w, r, lent, "forge", nil)
 	})
 }
 

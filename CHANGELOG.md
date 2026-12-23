@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.15.0](https://github.com/orchard-suite/graft/compare/v22.14.1...v22.15.0) (2026-12-23)
+
+### Features
+
+* **graft:** show a slow served call on a live card ([21e6f24](https://github.com/orchard-suite/graft/commit/21e6f24d5170c2487edf62c2e1523dfdac940ef0))
+
 ## [22.14.1](https://github.com/orchard-suite/graft/compare/v22.14.0...v22.14.1) (2026-12-23)
 
 ### Bug Fixes

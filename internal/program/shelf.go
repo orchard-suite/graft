@@ -41,8 +41,11 @@ type ShelfTool struct {
 	// machine tool and one only the hub reads names it; a live template,
 	// which has no sandbox, holds the tool unserved.
 	Serve *Serve `yaml:"serve"`
-	MCP   bool   `yaml:"mcp"`
-	CA    string `yaml:"ca"`
+	// Card says how a call of the tool reads on its live card in a
+	// conversation (ORC-0085); a tool with none keeps its plain row.
+	Card *Card  `yaml:"card"`
+	MCP  bool   `yaml:"mcp"`
+	CA   string `yaml:"ca"`
 	// Levels are lowest first.
 	Levels []Level `yaml:"levels"`
 	File   string  `yaml:"-"`
@@ -74,6 +77,10 @@ func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 	if s.Serve != nil {
 		serve := *s.Serve
 		tool.Serve = &serve
+	}
+	if s.Card != nil {
+		card := *s.Card
+		tool.Card = &card
 	}
 	words := []string{strings.TrimSpace(s.Description)}
 	add := func(to []string, more []string) []string {
@@ -119,6 +126,14 @@ func (s *ShelfTool) check() error {
 		}
 	}
 	unserved := s.Authority == AsMachine || s.HubOnly
+	if s.Card != nil {
+		if unserved {
+			return fmt.Errorf("tool %s: card: only a served tool's calls show on a card", s.ID)
+		}
+		if err := s.Card.check(); err != nil {
+			return fmt.Errorf("tool %s: card: %w", s.ID, err)
+		}
+	}
 	if s.Serve == nil && !unserved {
 		return fmt.Errorf("tool %s: a shelf tool is served on the gate; name serve, with the variable that tells its client where", s.ID)
 	}
