@@ -106,6 +106,8 @@ type hosted struct {
 	job *store.Job
 	// over says it took its last command: one that comes now is refused.
 	over bool
+	// keeps packs its files at its turns' ends, one pack at a time.
+	keeps keeping
 }
 
 // command is the part of a command the shared host reads itself: the rest
@@ -340,9 +342,11 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		// The sandbox ends; the conversation's files go to the hub first, for
 		// the next one (ORC-0077 point 9).
 		if h.box.Lost == nil || !h.box.Lost() {
+			h.keeps.packing.Lock()
 			if err := d.keepFiles(done, h.id, h.box.WS); err != nil {
 				d.log.Warn("a shared conversation's files were not kept", "conversation", h.id, "error", err)
 			}
+			h.keeps.packing.Unlock()
 		}
 		// Its secret and its hold on its person's spend end before its sandbox
 		// does: a quiet conversation holds neither.
@@ -393,7 +397,7 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		}
 		return line
 	}
-	ended := relay(ctx, from, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD) }, mend)
+	ended := relay(ctx, from, outR, up, func() { _ = inW.Close() }, func(outcome string, costUSD float64) { d.turnEnded(done, h, outcome, costUSD); d.keepTurn(done, h) }, mend)
 	_ = inW.Close()
 	err := <-ran
 	close(stop)
