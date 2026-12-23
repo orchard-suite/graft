@@ -1595,7 +1595,10 @@ reads the floor again every 20 seconds while it is open.
   waiting, such as the agent's own client; `timeout` is a wait on the
   way that ran out, such as a dial; `failed` is any other error, named
   in `error`. The gate sets no limit of its own on a product's answer:
-  a call lasts as long as its caller waits.
+  a call lasts as long as its caller waits. The agent waits five
+  minutes for each served tool's answer, the `timeout` Graft writes on
+  every MCP server it hands Claude Code; a call still `canceled` near
+  that mark is a product slower than the agent's wait.
 - **Graft does not start.** A setting of the request desk is still set,
   or a key of it is in the program file; the message names it and what
   took its place.
