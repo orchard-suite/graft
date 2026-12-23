@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.5.2](https://github.com/orchard-suite/graft/compare/v22.5.1...v22.5.2) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** send a scope that names its resource ([69c3594](https://github.com/orchard-suite/graft/commit/69c3594b21f7f5c473b3b5296bbf3c3b69fddb65))
+
 ## [22.5.1](https://github.com/orchard-suite/graft/compare/v22.5.0...v22.5.1) (2026-12-23)
 
 ### Bug Fixes
