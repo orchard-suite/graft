@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.14.1](https://github.com/orchard-suite/graft/compare/v22.14.0...v22.14.1) (2026-12-23)
+
+### Bug Fixes
+
+* **graft:** scripted agent reads past the hub's head ([ac6ca32](https://github.com/orchard-suite/graft/commit/ac6ca32194df553aba0cbc2148a776da8f1956bc))
+
 ## [22.14.0](https://github.com/orchard-suite/graft/compare/v22.13.0...v22.14.0) (2026-12-23)
 
 ### Features
