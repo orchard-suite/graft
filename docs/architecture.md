@@ -417,7 +417,11 @@ every other conversation it thought was open here as gone.
   A send's `limits.usd` holds the gate's budget for the turn from the
   send on, and a turn the gate stops at it ends `stopped`, at the limit
   `cost`, `resumable`; the runner stops a turn past `limits.steps` of
-  its own tool calls the same way, at `steps`. A send with `away` runs
+  its own tool calls the same way, at `steps`. A turn's `costUsd` is
+  what the gate counted of its session since the turn began, priced at
+  the catalog's prices: Claude Code's own `total_cost_usd` carries a
+  resumed session's earlier turns, so it stands only for a model with
+  no price. A send with `away` runs
   its turn in the background, on the limits its person set on its card:
   a call that would wait on them (a question, a plan, a secret) is
   refused with why, shows as the step it was, and the agent ends its

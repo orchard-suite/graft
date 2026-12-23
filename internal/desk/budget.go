@@ -55,22 +55,7 @@ func (d *Desk) Admit(ctx context.Context, request string) error {
 	if err != nil {
 		return err
 	}
-	var usd float64
-	var unpriced int64
-	for _, u := range usage {
-		base := b.Baseline[u.Model]
-		t := store.Tokens{Input: u.Input - base.Input, Output: u.Output - base.Output, CacheRead: u.CacheRead - base.CacheRead, CacheWrite: u.CacheWrite - base.CacheWrite}
-		if t.Total() <= 0 {
-			continue
-		}
-		price, err := d.hub.ModelPrice(ctx, u.Model)
-		if err != nil {
-			// A model the catalog gives no price is held to the ceiling.
-			unpriced += t.Total()
-			continue
-		}
-		usd += price.Cost(hub.Tokens{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite})
-	}
+	usd, unpriced := d.priced(ctx, usage, b.Baseline)
 	var why string
 	switch {
 	case usd >= b.USD:
@@ -85,6 +70,26 @@ func (d *Desk) Admit(ctx context.Context, request string) error {
 	}
 	d.log.Info("the gate stopped an agent run at its budget", "request", request, "usd", usd, "budget", b.USD, "unpriced_tokens", unpriced, "ceiling", b.Tokens)
 	return &ErrSpent{Why: why}
+}
+
+// priced is what the gate counted since base, in US dollars at the
+// catalog's prices, and the tokens of models it gives no price.
+func (d *Desk) priced(ctx context.Context, usage []store.ModelUsage, base map[string]store.Tokens) (usd float64, unpriced int64) {
+	for _, u := range usage {
+		was := base[u.Model]
+		t := store.Tokens{Input: u.Input - was.Input, Output: u.Output - was.Output, CacheRead: u.CacheRead - was.CacheRead, CacheWrite: u.CacheWrite - was.CacheWrite}
+		if t.Total() <= 0 {
+			continue
+		}
+		price, err := d.hub.ModelPrice(ctx, u.Model)
+		if err != nil {
+			// A model the catalog gives no price is held to the ceiling.
+			unpriced += t.Total()
+			continue
+		}
+		usd += price.Cost(hub.Tokens{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite})
+	}
+	return usd, unpriced
 }
 
 // IsSpent says the gate refused a call because the run's budget is spent.

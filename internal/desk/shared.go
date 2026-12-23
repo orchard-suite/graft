@@ -386,6 +386,7 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		case "tool.ended":
 			return d.shown(ctx, h, line)
 		case "turn.ended":
+			line = d.costed(ctx, h, line)
 			if why := d.spentTurn(ctx, h); why != "" {
 				return limited(line, why)
 			}
@@ -601,6 +602,8 @@ func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, end
 		if f.Conversation == id && f.N > 0 {
 			s.n = f.N
 			line = mend(f.Event.Kind, line)
+			// The turn ends as it was mended: its cost is the gate's.
+			_ = json.Unmarshal([]byte(line), &f)
 			switch f.Event.Kind {
 			case "turn.started":
 				s.turn = f.Event.Turn

@@ -385,6 +385,11 @@ CREATE TABLE hosted_addresses (
 	// gate fetches only while it is on, and only a site its lists let
 	// through.
 	`ALTER TABLE hosted_conversations ADD COLUMN web JSONB;`,
+	// What the gate had counted of a conversation when its turn began, by
+	// model, so its end is priced from what the gate counted since, never
+	// from the agent's own running total, which carries a resumed
+	// session's earlier turns.
+	`ALTER TABLE hosted_conversations ADD COLUMN turn_base JSONB;`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

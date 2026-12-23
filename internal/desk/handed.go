@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/orchard-suite/graft/internal/runtime/claude"
+	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -23,7 +24,8 @@ import (
 // Sprout's own tools, which the hub serves and the gate hands each call
 // to under Graft's token; and on the way out, the pictures a tool handed
 // the agent, which Graft keeps at the hub before the event that names
-// them, so the hub's line never carries their bytes.
+// them, so the hub's line never carries their bytes, and what each turn
+// cost, as the gate counted it.
 
 // sproutServer is the name Claude Code knows Sprout's own tools by, and
 // sproutPath where on the handle port they are.
@@ -80,6 +82,10 @@ func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 	}
 	if json.Unmarshal([]byte(frame), &c) != nil || c.Do != "send" {
 		return frame
+	}
+	// The turn's spend is counted from what the gate counted of the session before it.
+	if _, err := d.store.MarkTurn(ctx, h.id, hostedSession+h.id); err != nil {
+		d.log.Warn("a shared turn's start not marked at the gate; its end is priced from the agent's own count", "conversation", h.id, "error", err)
 	}
 	if c.Limits != nil {
 		if err := d.store.HoldBudget(ctx, hostedSession+h.id, max(0, c.Limits.USD), d.prog.Limits.Tokens); err != nil {
@@ -219,6 +225,56 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 	}
 	l.left -= int64(len(p))
 	return l.w.Write(p)
+}
+
+// costed is a turn's end as the hub keeps it: what the turn cost is what
+// the gate counted of its session since the turn began, priced at the
+// catalog's prices. The agent's own running total carries a resumed
+// session's earlier turns, so it stands only where the gate cannot price
+// a model it called, or never marked the turn. The next turn the agent
+// begins itself is counted from here.
+func (d *Desk) costed(ctx context.Context, h *hosted, line string) string {
+	ctx = context.WithoutCancel(ctx)
+	request := hostedSession + h.id
+	base, err := d.store.TurnBase(ctx, h.id)
+	if err == nil && base != nil {
+		var usage []store.ModelUsage
+		if usage, err = d.store.GateUsage(ctx, request); err == nil {
+			if usd, unpriced := d.priced(ctx, usage, base); unpriced == 0 {
+				line = withCost(line, usd)
+			}
+		}
+	}
+	if err != nil {
+		d.log.Warn("a shared turn's spend not read at the gate; it keeps the agent's own count", "conversation", h.id, "error", err)
+	}
+	if _, err := d.store.MarkTurn(ctx, h.id, request); err != nil {
+		d.log.Warn("a shared turn's end not marked at the gate", "conversation", h.id, "error", err)
+	}
+	return line
+}
+
+// withCost is a turn's end that says it cost usd.
+func withCost(line string, usd float64) string {
+	var f map[string]json.RawMessage
+	if json.Unmarshal([]byte(line), &f) != nil {
+		return line
+	}
+	var e map[string]any
+	if json.Unmarshal(f["event"], &e) != nil {
+		return line
+	}
+	e["costUsd"] = usd
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return line
+	}
+	f["event"] = raw
+	b, err := json.Marshal(f)
+	if err != nil {
+		return line
+	}
+	return string(b)
 }
 
 // spentTurn says why the gate stopped the conversation's turn at the cost
