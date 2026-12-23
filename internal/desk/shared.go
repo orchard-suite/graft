@@ -48,16 +48,23 @@ type ConversationRunner interface {
 // was picked.
 const sharedAgent = "claude-code"
 
+// sharedCan is what a conversation on the shared host can do beyond the
+// contract's verbs: it runs on the model, the level of thought, and the
+// persona its person picked, which it reads back from the hub.
+var sharedCan = []string{"model", "effort", "persona"}
+
 // sharedHello is the shared host's hello: it runs every person's
-// conversations, so it names no person, and it names the conversations it
-// still holds, which a stopping Graft left going (GRF-1005).
+// conversations, so it names no person; it names what they can do, and the
+// conversations it still holds, which a stopping Graft left going
+// (GRF-1005).
 func sharedHello(holds []string) string {
 	b, _ := json.Marshal(struct {
 		Hello  int      `json:"hello"`
 		Agent  string   `json:"agent"`
 		Person string   `json:"person"`
+		Can    []string `json:"can"`
 		Holds  []string `json:"holds,omitempty"`
-	}{1, sharedAgent, "", holds})
+	}{1, sharedAgent, "", sharedCan, holds})
 	return string(b)
 }
 

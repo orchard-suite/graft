@@ -67,6 +67,14 @@ type Questioner interface {
 	Questions()
 }
 
+// An Abler is an agent that can do more than the contract's verbs: what
+// Can names (the contract's own list: files, limits, rewind, fork,
+// background, secrets, model, effort, persona) goes in the runner's
+// hello, and the hub asks it only for those.
+type Abler interface {
+	Can() []string
+}
+
 // Host runs one person's conversations.
 type Host struct {
 	// Person is who the runner runs for, by sign-in address.
@@ -146,7 +154,11 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	if _, asks := h.Agent.(Questioner); !asks {
 		cannot = append(cannot, "answer")
 	}
-	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Cannot: cannot})
+	var can []string
+	if a, ok := h.Agent.(Abler); ok {
+		can = a.Can()
+	}
+	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Can: can, Cannot: cannot})
 	lines, failed := make(chan string), make(chan error, 1)
 	go func() {
 		defer close(lines)

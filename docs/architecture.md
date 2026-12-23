@@ -403,9 +403,11 @@ own runtime: the hub's commands come down `GET
 /api/v1/shared-host/frames`, as server-sent events, and what the
 conversations say goes up `POST` to the same path, with a beat every 15
 seconds (`vantage/shared.go`). Its hello names no person, and goes once
-as the leader starts. It names in `holds` each conversation it picked
-up; the hub takes every other conversation it thought was open here as
-gone.
+as the leader starts. It names in `can` what a conversation here can do
+beyond the contract's verbs (the model, the level of thought, and the
+persona its person picked), and the hub asks it only for those. It names
+in `holds` each conversation it picked up; the hub takes every other
+conversation it thought was open here as gone.
 
 - **A release never stops a conversation** (GRF-1005). The runner runs
   in the sandbox's engine under the conversation's key
@@ -583,7 +585,10 @@ the suite every host passes.
   told as `steered`, taken or not, before its turn ends. A question the
   agent puts to its person is told as `asked`, and the turn waits in that
   tool call until an `answer` names it; a runner whose agent cannot ask
-  says it `cannot` answer in its hello. An interrupt
+  says it `cannot` answer in its hello, and an agent that can do more
+  than the verbs names it in `can`. A send carries its files by their
+  path at the hub, never their bytes; one with bytes on it is refused as
+  `bad-frame`. An interrupt
   stops the turn and leaves the session open; a turn that does not stop
   within `Halt` is ended with its session. A session no turn ran in for
   `--idle` is ended, and the hub resumes it for the next message. When
