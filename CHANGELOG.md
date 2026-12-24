@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.19.0](https://github.com/orchard-suite/graft/compare/v22.18.1...v22.19.0) (2026-12-24)
+
+### Features
+
+* **graft:** tell the hub an answer's rows ([b7e7c7c](https://github.com/orchard-suite/graft/commit/b7e7c7c36f50765d84c541b8ddf1bf4cd0b1d7ac))
+
 ## [22.18.1](https://github.com/orchard-suite/graft/compare/v22.18.0...v22.18.1) (2026-12-24)
 
 ### Bug Fixes
