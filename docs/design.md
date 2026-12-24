@@ -103,8 +103,13 @@ line in the sandbox works as it does on a laptop, with no key there. A
 shelf tool names `serve`, the variable its client reads the address from, and
 the gate gives each call the tool's own authority and holds it to the
 tool's own reach. A template with an agent whose tool names no `serve` is
-refused with why. A machine tool and a tool only the hub reads belong to
-live templates alone.
+refused with why. A tool only the hub reads belongs to live templates
+alone. A machine tool is a live template's or a workspace job's
+(GRF-2018): a live template holds it unserved and lends each call to
+the person who is there; a workspace job holds it served, and the gate
+calls the hub action through the catalog hub's tool door as the
+template's own agent, for the run's install, never lent to a person.
+A personal job and a conversation hold none.
 
 **A cluster is the person's, through the gate** (GRF-2009 point 3).
 kubectl in the sandbox reaches a cluster as on a laptop: its kubeconfig
@@ -168,8 +173,9 @@ Who protects a branch or a path is the forge's own rules, never Graft's.
 
 **What it needs from the estate** (GRF-6010). A template asks the estate
 only for grants Graft may not give itself: a token for its own agent
-where it signs in as one, and the tier on a live template's machine
-tool's action. Its sandbox needs nothing of its own: every template's
+where it signs in as one, and the tier on a machine tool's action: for
+a live template, through the people its access lets in, and for a
+workspace job, through a grant that names Graft's machine token. Its sandbox needs nothing of its own: every template's
 sandbox record is a run of one action, which an admin grants once, and
 starts from the program's SandboxTemplate unless the template names its
 own in `sandbox`. Its catalog entry lists every piece, found or missing,
@@ -429,7 +435,8 @@ tool call leaves through it.
   `2026-07-28`, keeps what it answers, and asks again after the server
   refuses a call.
 - **A tool that acts as a narrow machine identity.** For a shared system,
-  through the hub's tool door, lent to the person, on a live template.
+  through the hub's tool door: lent to the person, on a live template,
+  or to the template's own agent, on a workspace job (GRF-2018).
 - **Reach is the smallest of three.** The person's own (a pass never
   widens what they may do), the template's (its scopes, its paths, and
   whether it may change anything), and the session's (the secret names
@@ -457,7 +464,7 @@ model price.
 | Who a grant lets in | `POST /v1/access/lets-in`: whether the program file's grants (`admins`, a template's `release`) let a person in, judged on their own record. |
 | A sandbox's record | A run of the sandbox's action, asked by Graft for the person and reported `running`, then `succeeded` or `failed`, with its peaks (GRF-1007). |
 | A job turn's entry | An `agent_run` entity, with its install, run, and cost, so the hub meters each install. |
-| A machine tool | An action with `tool: { tier }`, called through the tool door, lent to the person on the template's action. |
+| A machine tool | An action with `tool: { tier }`, called through the tool door on the template's action: lent to the person for a live session, or to the template's own agent (`as.agent`, Orrery 3.85.0) for a workspace job (GRF-2018). |
 
 ## What Graft asks of the rest of the suite
 

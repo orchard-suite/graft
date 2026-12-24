@@ -341,7 +341,10 @@ func (d *Desk) setup(t *program.Template, res *store.TemplateTest, started, reco
 	}
 	for _, tool := range t.Tools {
 		if tool.Authority == program.AsMachine {
-			line("the hub's to judge", fmt.Sprintf("the tool `%s` calls the action `%s` through the tool door. The access of `%s` lets in who its runs are for, and carries the tier of `%s`. The hub judges each call; a call it refuses is listed on the run's entry.", tool.ID, tool.Action, d.prog.TemplateAction(t.Name), tool.Action))
+			// A workspace job's machine tool is lent to its own agent, as
+			// this Graft's machine token, and needs a hub that lends so
+			// (GRF-2018).
+			line("the hub's to judge", fmt.Sprintf("the tool `%s` calls the action `%s` through the tool door as the job's own agent. The access of `%s` names this Graft's machine token in a grant, and carries the tier of `%s` in its `tiers`; the hub lends a tool to an agent from Orrery 3.85.0. The hub judges each call; a call it refuses is listed on the run's entry.", tool.ID, tool.Action, d.prog.TemplateAction(t.Name), tool.Action))
 		}
 	}
 	if len(lines) == 0 {

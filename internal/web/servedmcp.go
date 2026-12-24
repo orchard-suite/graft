@@ -35,8 +35,10 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 	if !s.lent(w, r, err) {
 		return
 	}
-	// A tool that reads the public web has its fetch; any other, its call.
+	// A tool that reads the public web has its fetch; any other, its call,
+	// whose arguments are a machine tool's inputs (GRF-2018).
 	public := tool.Authority == program.AsPublic
+	machine := tool.Authority == program.AsMachine
 	one := desk.ServedCall
 	if public {
 		one = desk.FetchCall
@@ -74,6 +76,10 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 			answer(map[string]any{"tools": []map[string]any{{"name": desk.FetchCall, "description": desk.FetchBrief(tool), "inputSchema": desk.FetchSchema}}})
 			return
 		}
+		if machine {
+			answer(map[string]any{"tools": []map[string]any{{"name": desk.ServedCall, "description": desk.MachineBrief(tool), "inputSchema": desk.MachineSchema(tool)}}})
+			return
+		}
 		answer(map[string]any{"tools": []map[string]any{{"name": desk.ServedCall, "description": desk.ServedBrief(tool), "inputSchema": desk.ServedSchema}}})
 	case "tools/call":
 		var p struct {
@@ -86,7 +92,16 @@ func (s *Server) servedMCP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var res desk.ServedAnswer
-		if public {
+		if machine {
+			var called *desk.ToolResult
+			called, err = s.desk.CallServedMachine(r.Context(), session, id, p.Arguments)
+			if err == nil {
+				res = desk.ServedAnswer{Text: called.Text, Error: called.State != "succeeded"}
+				if called.Truncated {
+					res.Text += "\n(the answer was cut)"
+				}
+			}
+		} else if public {
 			address, _ := p.Arguments["url"].(string)
 			res, err = s.desk.FetchPublic(r.Context(), session, id, address, desk.OffsetOf(p.Arguments["offset"]))
 		} else {

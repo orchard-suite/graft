@@ -37,9 +37,10 @@ type ShelfTool struct {
 	Undo    bool              `yaml:"undo"`
 	HubOnly bool              `yaml:"hub_only"`
 	Inputs  map[string]string `yaml:"inputs"`
-	// Serve opens the tool to a client in a sandbox. Every tool but a
-	// machine tool and one only the hub reads names it; a live template,
-	// which has no sandbox, holds the tool unserved.
+	// Serve opens the tool to a client in a sandbox. Every tool but one
+	// only the hub reads names it, and a machine tool names it for a
+	// workspace job to hold it (GRF-2018); a live template, which has no
+	// sandbox, holds the tool unserved.
 	Serve *Serve `yaml:"serve"`
 	// Card says how a call of the tool reads on its live card in a
 	// conversation (ORC-0085); a tool with none keeps its plain row.
@@ -125,10 +126,14 @@ func (s *ShelfTool) check() error {
 			return fmt.Errorf("tool %s: undo says what it changes can be undone, and no level changes anything", s.ID)
 		}
 	}
-	unserved := s.Authority == AsMachine || s.HubOnly
+	// A machine tool with no serve is a live template's alone; served, it
+	// is a workspace job's too, and a live template holds it unserved
+	// (GRF-2018).
+	machine := s.Authority == AsMachine
+	unserved := (machine && s.Serve == nil) || s.HubOnly
 	if s.Card != nil {
-		if unserved {
-			return fmt.Errorf("tool %s: card: only a served tool's calls show on a card", s.ID)
+		if unserved || machine {
+			return fmt.Errorf("tool %s: card: only the calls of a tool served to a person's conversation show on a card", s.ID)
 		}
 		if err := s.Card.check(); err != nil {
 			return fmt.Errorf("tool %s: card: %w", s.ID, err)
@@ -138,12 +143,16 @@ func (s *ShelfTool) check() error {
 		return fmt.Errorf("tool %s: a shelf tool is served on the gate; name serve, with the variable that tells its client where", s.ID)
 	}
 	// Each level is checked as the one tool of a template that holds it:
-	// a live one where the tool is never served.
+	// a live one where the tool is never served, and a workspace job where
+	// a machine tool is.
 	for _, l := range s.Levels {
 		tool, _ := s.At(l.Name)
 		probe := &Template{Name: "shelf", Identity: "shelf", Tools: []TemplateTool{tool}, Risks: Risks{Acts: tool.Changes || tool.SendsOut, Strangers: tool.Authority == AsPublic}}
-		if unserved {
+		switch {
+		case unserved:
 			probe.Runs = RunsLive
+		case machine:
+			probe.Runs = RunsWorkspace
 		}
 		if err := probe.checkTools(); err != nil {
 			return fmt.Errorf("level %s: %w", l.Name, err)

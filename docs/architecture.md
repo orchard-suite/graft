@@ -355,9 +355,16 @@ at the handle port's `/model`.
   ledger. The ledger holds the addresses in a send's or a steer's words
   (`desk/shared.go`), each a web search found (the model door's meter,
   `web/meter.go`), and the links on each page fetched.
-- **A machine tool** goes through the hub's tool door, lent to the
-  person on the template's action (`hub.CallTool`): only a live session
-  holds one.
+- **A machine tool** goes through the hub's tool door on the template's
+  action (`hub.CallTool`). A live session's is lent to its person
+  (`CallLive`). A workspace job's is served (GRF-2018,
+  `desk/servedmachine.go`): `lendHosted` answers `ErrMachineTool`, and
+  the handle port's `/serve/<tool>` takes one POST of
+  `{"inputs": {...}}` (`web/servedmachine.go`) while `/mcp/<tool>`
+  offers one tool, `call`, whose arguments are the inputs
+  (`web/servedmcp.go`). Both reach `CallServedMachine`, which refuses
+  anything but a workspace job's run and lends the call to the
+  template's own agent, `hub.Lend{Agent}`, never to a person.
 - **The forge door** (GRF-2013, `desk/forgedoor.go`). Git in the sandbox
   reaches the forge at `/forge/<repository>.git/`: each conversation
   gets `GIT_CONFIG_COUNT` pairs that rewrite the forge's address to the
@@ -706,7 +713,8 @@ the suite every host passes.
 
 Graft uses two hub credentials. A **source token** declares Graft's own
 actions and writes its entities. A **machine access token** asks for the
-sandbox actions' runs, lends a live session's machine tools, reports, and
+sandbox actions' runs, lends a live session's machine tools to its
+person and a workspace job's to its template's agent, reports, and
 checks access (`POST /v1/access/lets-in`, for `admins`).
 
 Each agent template is an `agent_template` entry, and each turn of a

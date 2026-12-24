@@ -237,7 +237,7 @@ func (h *Hub) SetAside(ctx context.Context, b program.Broken) error {
 	fields := map[string]any{"problem": b.Why, "tested": "not run: set aside"}
 	path := "/v1/ingest/entities/" + url.PathEscape(program.TemplateBlueprint) + "/" + url.PathEscape(b.Name)
 	err := h.source.Call(ctx, http.MethodPatch, path, map[string]any{"fields": fields}, nil)
-	if status(err) == http.StatusNotFound {
+	if Status(err) == http.StatusNotFound {
 		err = h.source.Call(ctx, http.MethodPut, path, map[string]any{"title": b.Name, "fields": fields, "vet": true}, nil)
 	}
 	if err != nil {

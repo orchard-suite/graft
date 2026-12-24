@@ -39,6 +39,9 @@ type Desk interface {
 	// CardFeed is the live card of a carded call, or nil (ORC-0085).
 	CardFeed(ctx context.Context, session, id, call string, input map[string]any) *desk.Feed
 	CallServed(ctx context.Context, session, id string, args map[string]any) (desk.ServedAnswer, error)
+	// CallServedMachine calls a workspace job's served machine tool through
+	// the hub's tool door as its template's agent (GRF-2018).
+	CallServedMachine(ctx context.Context, session, id string, inputs map[string]any) (*desk.ToolResult, error)
 	// SproutMCP hands a message of a session's Sprout tools to the hub.
 	SproutMCP(ctx context.Context, session string, message []byte) ([]byte, error)
 	// FetchPublic and Found are a tool that reads the public web, which

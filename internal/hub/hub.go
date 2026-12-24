@@ -108,7 +108,8 @@ func (o orderedInputs) MarshalJSON() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func status(err error) int {
+// Status is the HTTP status the hub refused a call with, or 0.
+func Status(err error) int {
 	var api *orrery.APIError
 	if errors.As(err, &api) {
 		return api.Status
@@ -163,9 +164,13 @@ func (h *Hub) Report(ctx context.Context, id string, report orrery.ActionReport)
 }
 
 // Lend says whose call a tool call serves: the person, and the agent
-// template's action they are judged on (GRF-5009).
+// template's action they are judged on (GRF-5009). Agent in place of
+// Person lends it to the template's own agent, which works for nobody:
+// the call is Graft's own, named for the agent, with the tiers of the
+// action while the action lets Graft's machine token in (GRF-2018).
 type Lend struct {
 	Person string
+	Agent  string
 	Action string
 	Entity string
 	// Run is a run that may carry more tiers.
@@ -177,11 +182,12 @@ func (h *Hub) lend(l Lend) (orrery.EntityRef, *orrery.Lend, error) {
 	if err != nil {
 		return ref, nil, err
 	}
-	return ref, &orrery.Lend{Person: l.Person, Action: l.Action, Entity: ref, Run: l.Run}, nil
+	return ref, &orrery.Lend{Person: l.Person, Agent: l.Agent, Action: l.Action, Entity: ref, Run: l.Run}, nil
 }
 
 // CallTool calls one hub action through the tool door, lent to the
-// person. The hub checks the tier on every call.
+// person or to the template's agent. The hub checks the tier on every
+// call.
 func (h *Hub) CallTool(ctx context.Context, action string, inputs map[string]any, l Lend) (*orrery.ToolAnswer, error) {
 	ref, lend, err := h.lend(l)
 	if err != nil {
@@ -193,7 +199,7 @@ func (h *Hub) CallTool(ctx context.Context, action string, inputs map[string]any
 // Refused says the hub refused a tool call, and why in plain words: the
 // tier is not held, or no runner serves the tool there.
 func Refused(err error) string {
-	switch status(err) {
+	switch Status(err) {
 	case http.StatusForbidden:
 		return "this person does not hold the tier this tool needs"
 	case http.StatusConflict:

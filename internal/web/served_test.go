@@ -65,7 +65,7 @@ func TestAServedCallOutsideItsSessionOrGrantNeverLeaves(t *testing.T) {
 	}{
 		"no secret from an unbound address":  {"/serve/files/v1/mcp", "", http.StatusUnauthorized},
 		"a secret no session holds":          {"/serve/files/v1/mcp", "nope", http.StatusUnauthorized},
-		"a tool the template does not serve": {"/serve/lookup/v1/mcp", "live-secret", http.StatusNotFound},
+		"a tool the template does not serve": {"/serve/tidy/v1/mcp", "live-secret", http.StatusNotFound},
 		"a path outside the tool's paths":    {"/serve/files/admin", "live-secret", http.StatusForbidden},
 	} {
 		req, _ := http.NewRequest("GET", gate.URL+c.path, nil)

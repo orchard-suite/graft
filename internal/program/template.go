@@ -85,8 +85,10 @@ const (
 	// AsPerson trades the person's consent at the estate's sign-in
 	// provider for a pass naming the agent and the person, for one product.
 	AsPerson = "person"
-	// AsMachine goes through the hub's tool door as a narrow machine
-	// identity, for the person.
+	// AsMachine calls a catalog hub action through the hub's tool door,
+	// run by a runner that holds its credentials: lent to the person who
+	// is there, on a live template, or to the template's own agent, served
+	// on the gate, on a workspace job (GRF-2018).
 	AsMachine = "machine"
 	// AsHub calls the Vantage hub's API as the template's own agent, with
 	// its token, which only the gate holds: a workspace job's way to read
@@ -780,16 +782,21 @@ func sendOutFix(t *Template) string {
 // has no way to wait; each variable it sets is its own.
 func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	if tool.Serve == nil {
-		if t.Runs != RunsLive {
-			return fmt.Errorf("tool %s: a conversation reaches its tools only served on the gate (ORC-0077 point 10); name serve, with the variable that tells its client where", tool.ID)
+		switch {
+		case t.Runs == RunsLive:
+			return nil
+		case tool.Authority == AsMachine && t.Runs == RunsWorkspace:
+			return fmt.Errorf("tool %s: a workspace job reaches its machine tool only served on the gate, which calls it through the hub's tool door as the job's own agent (GRF-2018); name serve: { url: <VARIABLE> }, the variable that tells its client where", tool.ID)
 		}
-		return nil
+		return fmt.Errorf("tool %s: a conversation reaches its tools only served on the gate (ORC-0077 point 10); name serve, with the variable that tells its client where", tool.ID)
 	}
 	switch {
 	case t.Runs == RunsLive:
 		return fmt.Errorf("tool %s: serve opens a tool to a client in a sandbox, and a live template has none", tool.ID)
-	case tool.Authority == AsMachine:
-		return fmt.Errorf("tool %s: serve opens a tool that acts as the person, as the template's agent at the hub, at the forge, or reads the public web; a machine tool is a live template's", tool.ID)
+	case tool.Authority == AsMachine && t.Runs == RunsPersonal:
+		return fmt.Errorf("tool %s: a machine tool is lent to the person who is there, on a live template, or to a workspace job's own agent (GRF-2018); a personal job works for its person while they are away, so it holds none", tool.ID)
+	case tool.Authority == AsMachine && !t.Job():
+		return fmt.Errorf("tool %s: a machine tool is lent to the person who is there, on a live template, or to a workspace job's own agent (GRF-2018); a conversation's tools act as its person, so it holds none", tool.ID)
 	case tool.HubOnly:
 		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
 	case slices.Contains(t.WaitsFor, tool.ID) && t.Job():
