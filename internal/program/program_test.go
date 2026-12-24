@@ -57,6 +57,9 @@ func TestParseRefuses(t *testing.T) {
 		"negative tokens":              {"trusted: false", "trusted: false\nlimits: { tokens: -1 }"},
 		"a listed repository withheld": {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  withheld: [acme]"},
 		"an owner as a pattern":        {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  owners: [\"acme/*\"]"},
+		"a withheld star with no name": {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  withheld: [\"acme/*\"]"},
+		"a withheld star mid-path":     {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  withheld: [\"acme/lz-*/state\"]"},
+		"a withheld star on an owner":  {"  url: https://gitlab.example.com/", "  url: https://gitlab.example.com/\n  withheld: [\"ac*\"]"},
 	}
 	for name, c := range cases {
 		doc := strings.Replace(sample, c[0], c[1], 1)

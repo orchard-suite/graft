@@ -154,7 +154,7 @@ forge:
   kind: gitlab            # github or gitlab
   url: https://gitlab.example.com     # required for gitlab; github defaults to https://github.com
   owners: [acme]          # the estate's own at the forge, a GitHub organization or a GitLab group: a conversation that forges as its person reaches every repository under them, and the forge decides what that person may do in each (GRF-2016)
-  withheld: [acme/vault]  # repositories, or groups under an owner, that no sandbox reaches, whoever asks
+  withheld: [acme/vault, "acme/lz-*"]  # repositories, or groups under an owner, that no sandbox reaches, whoever asks; a star at the end withholds every name that starts so, those made later too
 committer:
   name: Graft             # the default
   email: graft@example.com          # required: the address on a conversation's commits that a template's landing signs
