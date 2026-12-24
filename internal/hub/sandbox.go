@@ -106,7 +106,7 @@ func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inp
 		State string `json:"state"`
 	}
 	if err := h.machine.Call(ctx, http.MethodPost, "/v1/actions/"+url.PathEscape(action)+"/run", req, &run); err != nil {
-		if status(err) == http.StatusForbidden {
+		if Status(err) == http.StatusForbidden {
 			// The access is an admin's to set; Graft says which (GRF-6010).
 			return "", fmt.Errorf("%w: %s: %v", ErrMayNotAsk, action, err)
 		}
@@ -127,6 +127,6 @@ func (h *Hub) AskSandbox(ctx context.Context, action, entity, person string, inp
 // RunClosed says a report was refused because the hub holds its run open
 // no more: it ended, or the hub no longer has it.
 func RunClosed(err error) bool {
-	code := status(err)
+	code := Status(err)
 	return code == http.StatusConflict || code == http.StatusNotFound
 }

@@ -149,6 +149,9 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 	if tool == nil || !tool.ServedAt() {
 		return nil, fmt.Errorf("%w: %s", ErrNotServed, id)
 	}
+	if tool.Authority == program.AsMachine {
+		return nil, ErrMachineTool
+	}
 	session := hostedSession + conversation
 	r := &store.Run{ID: session, Person: person, State: store.StateWorking, Job: job, Template: &store.TemplateRef{Name: t.Name, Version: t.Version}}
 	step := annals.Step{Verb: "conversation.tool_called", Items: []kit.Item{{System: "graft", Kind: "tool", ID: t.Name + "/" + id, Access: tool.Authority}},

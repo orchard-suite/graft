@@ -342,8 +342,9 @@ version vets again every template on it only when it changes what they
 reach: a base that only moves its image or its words vets none of them
 again (GRF-5016).
 
-- **A served tool** (GRF-2012). Every shelf tool but a machine tool and a
-  `hub_only` one names `serve: { url: ORRERY_MCP_URL }`, and a plain
+- **A served tool** (GRF-2012). Every shelf tool but a `hub_only` one
+  names `serve: { url: ORRERY_MCP_URL }` (a machine tool names it to be
+  held by a workspace job), and a plain
   client in a sandbox reaches it at the address that variable holds, as it would
   reach the product. Name `token:` too when the client needs a key to
   send: it gets the session's secret, which reaches nothing but Graft.
@@ -357,9 +358,10 @@ again (GRF-5016).
   every MCP request is a POST, and Claude Code reaches that server
   through the gate; any other tool is an MCP server the gate runs, at
   `/mcp/<tool>` on the handle port, whose one tool, `call`, makes one
-  call under the tool's paths. A machine tool and a `hub_only` tool
-  belong to live templates alone, and a live template holds every tool
-  unserved, since it has no sandbox. A conversation's tool
+  call under the tool's paths. A `hub_only` tool belongs to live
+  templates alone, and a live template holds every tool unserved, since
+  it has no sandbox. A machine tool belongs to live templates and
+  workspace jobs (below). A conversation's tool
   in `waits_for` holds each act for its person's Send on the hub's card
   (GRF-2014); a job may not serve one.
 - **A live card** (ORC-0085). A served tool whose calls take a while
@@ -540,7 +542,8 @@ again (GRF-5016).
   version is vetted in the catalog like any other, and a session opened
   on the version before is refused its calls until the hub opens it
   again. A machine tool on the shelf names the hub `action` it calls and
-  its `inputs`.
+  its `inputs`. One that also names `serve` may be held by a workspace
+  job too (below); a live template holds it unserved.
 
   `covers` says whose tools it names (ORC-0067). `covers: workspace` is
   a system a team uses: an admin installs it into a workspace in
@@ -848,6 +851,46 @@ again (GRF-5016).
   runs: workspace
   tools: { hub: work }
   ```
+- **A workspace job that calls the catalog hub's actions** (GRF-2018)
+  holds a shelf machine tool served on the gate. Its client reaches it by
+  the variable `url` names (`token` hands a client that sends a key the
+  session's secret): one `POST` to that address with
+  `{"inputs": {...}}` answers `{state, text, truncated}`, or 403 with
+  why. Claude Code reaches it as an MCP server named for the tool, whose
+  one tool, `call`, takes the action's inputs as its arguments. The gate
+  calls the action through the catalog hub's tool door as the template's
+  own agent for the run's install, never lent to a person; a call from
+  anything but a workspace job's run is refused. A personal job, a
+  conversation, and a live template that serve one are refused with
+  why, and a workspace job that holds one unserved is told to serve it.
+  The hub needs Orrery 3.85.0 or later, which lends a tool to an agent
+  (`as.agent`). The template's action, `graft_<program>_agent_<template>`,
+  gives the agent its tiers: an admin names Graft's machine token in a
+  grant on its access, with the tiers its tools need in `tiers`. The
+  job needs no agent token of its own for this.
+
+  ```yaml
+  # shelf/spend.yaml
+  id: spend
+  description: The estate's cloud spend, through the catalog hub's runner.
+  authority: machine
+  action: acme_spend_read             # a hub action with tool: { tier: read }
+  inputs:
+    month: The month to read, as 2026-12
+  serve: { url: SPEND_URL }           # token: SPEND_TOKEN only where the client sends a key
+  levels:
+  - { name: read, description: Reads a month's spend. }
+  ---
+  # agents/cost-review.yaml, in part
+  runs: workspace
+  tools: { spend: read }
+  ---
+  # on the catalog hub, the template's action, set by an admin
+  # graft_<program>_agent_cost_review
+  access:
+    grants: [{ values: [<Graft's machine token name>] }]
+    tiers: [read]
+  ```
 - **Its model and image in the catalog** (GRF-5009). Where the program
   file names `models.blueprint`, a template's `model` names an entity
   there, keyed by the model's id (`claude-sonnet-5-5`); where it names
@@ -1089,7 +1132,9 @@ Graft declares; the admin grants. None of this is in Graft's files.
 - **Each template's action**, `graft_<program>_agent_<template>`, which
   Graft declares on the `agent_template` blueprint. Its access says whose
   machine tool calls a live session on the template may be lent, and its
-  `tiers` the tool tiers they carry.
+  `tiers` the tool tiers they carry. For a workspace job's machine tools
+  (GRF-2018), its access names Graft's machine token in a grant, and its
+  `tiers` are what the job's agent holds.
 - **The sandbox actions'** access: one grant that lets Graft's machine
   token ask `graft_<program>_sandbox_agents`, with no approval (A sandbox Graft
   makes itself, below).

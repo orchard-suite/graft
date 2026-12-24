@@ -478,7 +478,6 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 		t.Error("two tools of one template set one variable")
 	}
 	for name, change := range map[string][2]string{
-		"a machine tool served":     {"action: acme_lookup,", "action: acme_lookup, serve: { url: LOOKUP_URL },"},
 		"no url":                    {"url: DRIVE_URL, ", ""},
 		"a lower-case name":         {"url: DRIVE_URL", "url: drive_url"},
 		"a credential's name":       {"url: DRIVE_URL", "url: ANTHROPIC_BASE_URL"},
@@ -489,6 +488,44 @@ func TestAnAgentsToolIsServedAndNamesItsVariables(t *testing.T) {
 		if _, err := shelfOf(strings.Replace(shelf, change[0], change[1], 1)); err == nil {
 			t.Errorf("%s: loaded", name)
 		}
+	}
+}
+
+// A machine tool is lent to the person who is there, on a live template,
+// or to a workspace job's own agent, served on the gate (GRF-2018).
+func TestAWorkspaceJobServesAMachineToolAndNoOtherAgentDoes(t *testing.T) {
+	served := strings.Replace(shelf, "action: acme_lookup,", "action: acme_lookup, inputs: { month: The month to review, as 2026-12 }, serve: { url: LOOKUP_URL, token: LOOKUP_TOKEN },", 1)
+	ws := strings.NewReplacer("runs: personal", "runs: workspace", personTools, "lookup: use").Replace(job)
+	tm, err := parseOn(ws, served)
+	if err != nil {
+		t.Fatalf("a workspace job serving a machine tool: %v", err)
+	}
+	got := tm.Served()
+	if len(got) != 1 || got[0].Authority != AsMachine || got[0].Action != "acme_lookup" || got[0].Serve.URL != "LOOKUP_URL" || got[0].Serve.Token != "LOOKUP_TOKEN" {
+		t.Fatalf("served %+v", got)
+	}
+	// A live template holds the same shelf tool unserved.
+	if lt, err := parseOn(live, served); err != nil || lt.Tool("lookup").Serve != nil {
+		t.Fatalf("a live template on a served machine tool: %v", err)
+	}
+	for name, c := range map[string]struct{ src, shelf, says string }{
+		"unserved on a workspace job": {ws, shelf, "name serve: { url: <VARIABLE> }"},
+		"on a personal job":           {strings.Replace(ws, "runs: workspace", "runs: personal", 1), served, "a personal job works for its person"},
+		"on a conversation":           {strings.Replace(ws, "runs: workspace\n", "", 1), served, "a conversation's tools act as its person"},
+		"served by no variable":       {ws, strings.Replace(served, "url: LOOKUP_URL, ", "", 1), "serve names url"},
+		"as an MCP server":            {ws, strings.Replace(served, "action: acme_lookup,", "action: acme_lookup, mcp: true,", 1), "mcp says its product is one MCP server"},
+		"waiting on a job":            {strings.Replace(ws, "risks:", "waits_for: [lookup]\nrisks:", 1), served, "a job has nobody to send it"},
+	} {
+		_, err := parseOn(c.src, c.shelf)
+		if err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := parseOn(live, shelf); err != nil {
+		t.Errorf("a live template on an unserved machine tool: %v", err)
+	}
+	if _, err := shelfOf(strings.Replace(served, "action: acme_lookup,", "action: acme_lookup, card: { label: Lookup },", 1)); err == nil || !strings.Contains(err.Error(), "card") {
+		t.Errorf("a served machine tool with a card: %v", err)
 	}
 }
 

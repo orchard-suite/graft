@@ -50,6 +50,10 @@ func (s *Server) served() http.Handler {
 			return
 		}
 		lent, err := s.desk.Lend(ctx, session, id, method, at, r.URL.RawQuery)
+		if errors.Is(err, desk.ErrMachineTool) {
+			s.servedMachine(w, r.WithContext(ctx), session, id, at)
+			return
+		}
 		if !s.lent(w, r, err) {
 			return
 		}

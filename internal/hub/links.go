@@ -81,7 +81,7 @@ func (h *Hub) entry(ctx context.Context, entity string) (orrery.Record, error) {
 	var rec orrery.Record
 	err = h.machine.Call(ctx, http.MethodGet, "/v1/entities/"+url.PathEscape(ref.Blueprint)+"/"+url.PathEscape(ref.Key), nil, &rec)
 	switch {
-	case status(err) == http.StatusNotFound:
+	case Status(err) == http.StatusNotFound:
 		err = ErrNoEntry
 		h.log.Warn("no entry in the catalog", "entity", entity)
 	case err != nil:

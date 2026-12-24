@@ -101,6 +101,9 @@ func (f *fakeDesk) ServedTool(_ context.Context, session, id string) (*program.T
 	if id == "web" {
 		return &program.TemplateTool{ID: "web", Description: "Reads public pages.", Authority: program.AsPublic, Serve: &program.Serve{}}, nil
 	}
+	if id == "lookup" {
+		return &program.TemplateTool{ID: "lookup", Description: "Looks up a month's spend.", Authority: program.AsMachine, Action: "acme_lookup", Inputs: map[string]string{"month": "The month, as 2026-12"}, Serve: &program.Serve{URL: "LOOKUP_URL"}}, nil
+	}
 	if id != "files" {
 		return nil, desk.ErrNotServed
 	}
@@ -117,6 +120,20 @@ func (f *fakeDesk) CallServed(ctx context.Context, session, id string, args map[
 		return desk.ServedAnswer{Text: err.Error(), Error: true}, nil
 	}
 	return desk.ServedAnswer{Text: "200 OK\n{}"}, nil
+}
+
+// CallServedMachine calls lookup for session r1 as its agent: a month
+// the hub refuses is refused, and any other answers what it was asked.
+func (f *fakeDesk) CallServedMachine(_ context.Context, session, id string, inputs map[string]any) (*desk.ToolResult, error) {
+	switch {
+	case session != "r1":
+		return nil, desk.ErrNoHandle
+	case id != "lookup":
+		return nil, desk.ErrNotServed
+	case inputs["month"] == "1999-01":
+		return &desk.ToolResult{State: "refused", Text: "the agent does not hold the tier"}, nil
+	}
+	return &desk.ToolResult{State: "succeeded", Text: fmt.Sprintf("spend for %v", inputs["month"])}, nil
 }
 
 // FetchPublic fetches for session r1 by its tool web an address its
@@ -141,6 +158,9 @@ func (f *fakeDesk) Lend(_ context.Context, session, tool, method, at, query stri
 	f.lent = append(f.lent, method)
 	if session != "r1" {
 		return nil, desk.ErrNoHandle
+	}
+	if tool == "lookup" {
+		return nil, desk.ErrMachineTool
 	}
 	if tool != "files" {
 		return nil, desk.ErrNotServed

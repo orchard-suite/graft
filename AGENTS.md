@@ -87,10 +87,13 @@ never restate it.
   itself (GRF-6009); a template that names a tool or a level the shelf
   lacks is set aside, and a pack holds it no more.
 - A conversation reaches its template's tools only served on the gate
-  (GRF-2012): every shelf tool but a machine tool and a `hub_only` one
-  names `serve`, the
-  variable its client reads the address from. A machine tool and a tool
-  only the hub reads belong to live templates alone. A served tool that
+  (GRF-2012): every shelf tool but a `hub_only` one names `serve`, the
+  variable its client reads the address from; a machine tool names it
+  for a workspace job to hold it. A machine tool is a live template's,
+  held unserved and lent to the person who is there, or a workspace
+  job's, served and called through the catalog hub's tool door as the
+  template's own agent, never lent to a person (GRF-2018). A tool only
+  the hub reads belongs to live templates alone. A served tool that
   waits holds its act for its person's Send on the hub's card, keeping
   only its shape, and a job may not serve one (GRF-2014).
 - A cluster is reached by kubectl through the gate as the person: a
