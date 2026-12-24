@@ -121,6 +121,12 @@ type Refusal struct {
 
 func (f *Refusal) Error() string { return f.Why }
 
+// CloudRefusal is a refusal of a call from a cloud's command line, which
+// shows a person only an error in its cloud's own shape.
+type CloudRefusal struct{ *Refusal }
+
+func (c CloudRefusal) Unwrap() error { return c.Refusal }
+
 // Lent is where a served call goes and the authority it carries: the
 // headers the gate sets on it, after taking out every one the client
 // sent that could carry a credential.
@@ -159,7 +165,13 @@ func judged(step annals.Step, err error) annals.Step {
 // lend holds the call to the tool's grant and gives it the tool's
 // authority: the person's pass, or the template's agent at the hub for a
 // workspace job's install.
-func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool *program.TemplateTool, method, at, query string) (*Lent, error) {
+func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool *program.TemplateTool, method, at, query string) (lent *Lent, err error) {
+	defer func() {
+		var refused *Refusal
+		if tool.Serve != nil && tool.Serve.Azure != "" && errors.As(err, &refused) {
+			err = CloudRefusal{refused}
+		}
+	}()
 	if tool.Authority == program.AsPublic {
 		return nil, &Refusal{http.StatusNotFound, fmt.Sprintf("%s reads the public web through its MCP server's fetch alone", tool.ID)}
 	}

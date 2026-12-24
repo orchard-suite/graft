@@ -173,7 +173,13 @@ func rpcCall(r *http.Request) (desk.RPC, bool) {
 // whether it was lent.
 func (s *Server) lent(w http.ResponseWriter, r *http.Request, err error) bool {
 	var refused *desk.Refusal
+	var cloud desk.CloudRefusal
 	switch {
+	case errors.As(err, &cloud):
+		// The Azure command line reads an error only in Resource
+		// Manager's shape, and shows nothing of any other.
+		s.log.WarnContext(r.Context(), "gate call refused", "route", r.URL.Path, "reason", cloud.Why)
+		writeJSON(w, cloud.Status, map[string]any{"error": map[string]string{"code": "GateRefused", "message": cloud.Why}})
 	case errors.Is(err, desk.ErrNoHandle):
 		writeError(w, http.StatusUnauthorized, "no request is being worked under this session")
 	case errors.Is(err, desk.ErrNotServed):
