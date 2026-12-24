@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.18.0](https://github.com/orchard-suite/graft/compare/v22.17.0...v22.18.0) (2026-12-24)
+
+### Features
+
+* **graft:** serve a workspace job's machine tools ([740b623](https://github.com/orchard-suite/graft/commit/740b623814f6203bbc4e82c4fdcea19c9e17409c))
+
 ## [22.17.0](https://github.com/orchard-suite/graft/compare/v22.16.3...v22.17.0) (2026-12-24)
 
 ### Features
