@@ -182,7 +182,9 @@ type Forge struct {
 	// and the forge decides what that person may do in each (GRF-2016).
 	Owners []string `yaml:"owners"`
 	// Withheld are repositories, or owners under the estate's, that no
-	// sandbox reaches, whoever asks.
+	// sandbox reaches, whoever asks. One may end in a star, as a name's
+	// start: acme/lz-* withholds every repository and group under acme
+	// whose name starts lz-, those made later too.
 	Withheld []string `yaml:"withheld"`
 }
 
@@ -437,7 +439,12 @@ func (p *Program) HasReach() bool {
 // Withholds says no sandbox reaches the repository at path.
 func (p *Program) Withholds(repoPath string) bool {
 	repoPath = strings.Trim(repoPath, "/")
-	return slices.ContainsFunc(p.Forge.Withheld, func(w string) bool { return beneath(w, repoPath) })
+	return slices.ContainsFunc(p.Forge.Withheld, func(w string) bool {
+		if start, ok := strings.CutSuffix(w, "*"); ok {
+			return strings.HasPrefix(strings.ToLower(repoPath), strings.ToLower(start))
+		}
+		return beneath(w, repoPath)
+	})
 }
 
 // beneath says path is at or below at, as the forge nests them, whatever the
@@ -448,7 +455,8 @@ func beneath(at, path string) bool {
 }
 
 // checkReach checks the owners and what is withheld: each a path as the
-// forge names it, once.
+// forge names it, once. Only a withheld path may end in a star, after the
+// start of a name: a star takes reach away and never gives it.
 func (f *Forge) checkReach() error {
 	for _, set := range []struct {
 		key   string
@@ -457,8 +465,12 @@ func (f *Forge) checkReach() error {
 		seen := map[string]bool{}
 		for i, o := range set.paths {
 			o = strings.Trim(o, "/")
-			if o == "" || strings.ContainsAny(o, " *:") {
-				return fmt.Errorf("%s %q: want a path as the forge names it, such as acme or acme/platform", set.key, set.paths[i])
+			bare := o
+			if start, ok := strings.CutSuffix(o, "*"); ok && set.key == "forge.withheld" && !strings.HasSuffix(start, "/") && strings.Contains(start, "/") {
+				bare = start
+			}
+			if bare == "" || strings.ContainsAny(bare, " *:") {
+				return fmt.Errorf("%s %q: want a path as the forge names it, such as acme or acme/platform%s", set.key, set.paths[i], starFix(set.key))
 			}
 			if seen[strings.ToLower(o)] {
 				return fmt.Errorf("%s %s is named twice", set.key, o)
@@ -468,6 +480,14 @@ func (f *Forge) checkReach() error {
 		}
 	}
 	return nil
+}
+
+// starFix says where a star may go in a path of key.
+func starFix(key string) string {
+	if key == "forge.withheld" {
+		return ", or one that ends in a star after a name's start under an owner, such as acme/lz-*"
+	}
+	return ""
 }
 
 // Repository is the listed repository named path, whatever its case, or nil.
