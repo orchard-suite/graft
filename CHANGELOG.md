@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.18.1](https://github.com/orchard-suite/graft/compare/v22.18.0...v22.18.1) (2026-12-24)
+
+### Bug Fixes
+
+* **graft:** tell az why the gate refused a call ([9e29607](https://github.com/orchard-suite/graft/commit/9e29607b2715ca5c1daa5b093a3b807d9f702e69))
+
 ## [22.18.0](https://github.com/orchard-suite/graft/compare/v22.17.0...v22.18.0) (2026-12-24)
 
 ### Features
