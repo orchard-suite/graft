@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.17.0](https://github.com/orchard-suite/graft/compare/v22.16.3...v22.17.0) (2026-12-24)
+
+### Features
+
+* **graft:** withhold repositories by how names start ([57159ec](https://github.com/orchard-suite/graft/commit/57159ec6d308ae8740c66e0579ddc2cf6a2545d6))
+
 ## [22.16.3](https://github.com/orchard-suite/graft/compare/v22.16.2...v22.16.3) (2026-12-23)
 
 ### Bug Fixes
