@@ -145,7 +145,8 @@ const streamMost = 16 << 20
 // callLent makes one call with the authority the gate lent it, and
 // answers what the product said, cut to what the agent reads. A carded
 // call's feed asks the product for its steps as an event stream, and
-// tells each to the hub as it comes (ORC-0085).
+// tells each to the hub as it comes, then the rows its answer holds
+// (ORC-0085).
 func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []byte, feed *Feed) (ServedAnswer, error) {
 	defer feed.Close()
 	target := lent.Target.String()
@@ -199,6 +200,9 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 		LogCall(ctx, d.log, lent.Tool, method, status, time.Since(start), err)
 	}
 	text := fmt.Sprintf("%d %s\n", status, http.StatusText(status))
+	if len(raw) <= maxAnswer {
+		feed.Answer(status, raw)
+	}
 	if len(raw) > maxAnswer {
 		raw, text = raw[:maxAnswer], text+"(the answer was cut; ask for less)\n"
 	}

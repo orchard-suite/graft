@@ -375,6 +375,11 @@ again (GRF-5016).
     shows: body.query          # the input shown as code
     as: sql                    # sql, json, or text
     limit: 2m                  # the product's own limit on one call
+    product: Beacon            # the product, as a person says it
+    rows:                      # where an answer holds its rows
+      columns: columns
+      rows: rows
+      more: hasMore
   ```
 
   `title` and `shows` are paths into the call's input: for a tool the
@@ -393,7 +398,13 @@ again (GRF-5016).
   far, the columns it masked, and `{"columns", "rows"}` of the first
   rows; all but the message may be left out. The gate tells the hub the
   call began and each step, keyed by the id Claude Code gives the call,
-  at most 50 steps a call. A tool with no card sends nothing new.
+  at most 50 steps a call. Once a plain product answered, the gate
+  reads the answer at the paths `rows` names (its column names, its rows
+  as lists of cells or as objects by column, and whether the product
+  holds more) and tells the hub every row once, at most 10,000, so the
+  card shows them all and a person can download or save them; a tool
+  that names no `rows` shows the rows its steps preview. A tool with no
+  card sends nothing new.
 - **A cluster** (GRF-2009 point 3). A tool that acts as the person on a
   Kubernetes API server names `serve: { kubeconfig: <context> }` in
   place of `url`: the sandbox's kubeconfig (`KUBECONFIG`, written

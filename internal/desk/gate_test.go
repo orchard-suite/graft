@@ -71,7 +71,7 @@ func (p *product) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "event: progress\ndata: {\"message\":\"Guard: allowed\",\"tone\":\"ok\",\"masked\":[\"newvalue\"]}\n\n")
 		fmt.Fprint(w, ": a comment the gate skips\n\n")
 		fmt.Fprint(w, "event: progress\ndata: {\"message\":\"Page 1\",\"rows\":2,\"preview\":{\"columns\":[\"field\",\"newvalue\"],\"rows\":[[\"salary\",null]]}}\n\n")
-		fmt.Fprint(w, "event: answer\ndata: {\"status\":200,\"body\":{\"rows\":[[\"salary\",null]]}}\n\n")
+		fmt.Fprint(w, "event: answer\ndata: {\"status\":200,\"body\":{\"columns\":[\"field\",\"newvalue\"],\"rows\":[[\"salary\",null]],\"hasMore\":true}}\n\n")
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/report") {

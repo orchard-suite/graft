@@ -26,6 +26,22 @@ type Card struct {
 	As    string `yaml:"as"`
 	// Limit is the product's own limit on one call, as a duration.
 	Limit string `yaml:"limit"`
+	// Product names the product as a person says it, as Beacon: the
+	// card's words about its limit and the rows it holds name it.
+	Product string `yaml:"product"`
+	// Rows says where an answer holds its rows, so the card shows every
+	// one and a person can keep them; a tool with none shows the rows its
+	// steps preview.
+	Rows *CardRows `yaml:"rows"`
+}
+
+// CardRows names, as paths into a call's answer, its columns, its rows
+// (each a list of cells in the columns' order, or an object by column),
+// and whether the product holds more rows than it answered.
+type CardRows struct {
+	Columns string `yaml:"columns"`
+	Rows    string `yaml:"rows"`
+	More    string `yaml:"more"`
 }
 
 // CardLanguages are the languages a card shows its input in.
@@ -50,6 +66,17 @@ func (c *Card) check() error {
 	if c.Limit != "" {
 		if _, err := c.LimitOf(); err != nil {
 			return err
+		}
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(c.Product)) > 60 {
+		return fmt.Errorf("product: name the product as a person says it, in at most 60 characters")
+	}
+	if r := c.Rows; r != nil {
+		if !validPath(r.Columns) || !validPath(r.Rows) {
+			return fmt.Errorf("rows: name columns and rows as paths into the call's answer, as columns and rows")
+		}
+		if r.More != "" && !validPath(r.More) {
+			return fmt.Errorf("rows more %q: want a path into the call's answer, as hasMore", r.More)
 		}
 	}
 	return nil
@@ -104,22 +131,7 @@ func (c *Card) Read(input map[string]any, path string) string {
 	if path == "" {
 		return ""
 	}
-	var at any = input
-	for _, part := range strings.Split(path, ".") {
-		if s, ok := at.(string); ok {
-			var inner any
-			if json.Unmarshal([]byte(s), &inner) != nil {
-				return ""
-			}
-			at = inner
-		}
-		m, ok := at.(map[string]any)
-		if !ok {
-			return ""
-		}
-		at = m[part]
-	}
-	switch v := at.(type) {
+	switch v := At(input, path).(type) {
 	case nil:
 		return ""
 	case string:
@@ -131,4 +143,25 @@ func (c *Card) Read(input map[string]any, path string) string {
 		}
 		return string(raw)
 	}
+}
+
+// At is the value at a dotted path in a decoded JSON value, or nil. A
+// string on the way that holds JSON is read through.
+func At(v any, path string) any {
+	at := v
+	for _, part := range strings.Split(path, ".") {
+		if s, ok := at.(string); ok {
+			var inner any
+			if json.Unmarshal([]byte(s), &inner) != nil {
+				return nil
+			}
+			at = inner
+		}
+		m, ok := at.(map[string]any)
+		if !ok {
+			return nil
+		}
+		at = m[part]
+	}
+	return at
 }

@@ -2,6 +2,7 @@ package desk
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
@@ -18,8 +20,9 @@ import (
 // began, with the card read from the call's input, then each step the
 // product tells: a plain product as `event: progress` frames of an event
 // stream it ends with one `event: answer`, an MCP server as
-// notifications/progress. The hub is told in order and off the call's
-// path, so a slow hub never slows a tool.
+// notifications/progress. Once a plain product answered, the hub is told
+// the rows its answer holds, where the shelf entry names them. The hub is
+// told in order and off the call's path, so a slow hub never slows a tool.
 
 const (
 	// feedSteps is the most steps one call tells the hub; feedQueue the
@@ -35,12 +38,17 @@ const (
 	stepRows    = 10
 	stepCell    = 200
 	cardInput   = 8 << 10
+	// Bounds on the rows an answer tells.
+	resultColumns = 100
+	resultRows    = 10_000
+	resultWords   = 2000
 )
 
 // Feed tells the hub one carded call's facts. A nil Feed tells nothing.
 type Feed struct {
 	mu     sync.Mutex
 	queue  chan vantage.Progress
+	rows   *program.CardRows
 	steps  int
 	closed bool
 }
@@ -60,8 +68,8 @@ func (d *Desk) CardFeed(ctx context.Context, session, id, call string, input map
 	c := tool.Card
 	limit, _ := c.LimitOf()
 	card := &vantage.Card{Tool: id, Label: strings.TrimSpace(c.Label), Title: clip(c.Read(input, c.Title), stepWords), Shows: clip(c.Read(input, c.Shows), cardInput),
-		As: c.As, Limit: limit.Milliseconds(), Cap: claude.MCPToolWait.Milliseconds()}
-	f := &Feed{queue: make(chan vantage.Progress, feedQueue)}
+		As: c.As, Limit: limit.Milliseconds(), Cap: claude.MCPToolWait.Milliseconds(), Product: strings.TrimSpace(c.Product)}
+	f := &Feed{queue: make(chan vantage.Progress, feedQueue), rows: c.Rows}
 	tell := context.WithoutCancel(ctx)
 	go func() {
 		for p := range f.queue {
@@ -92,6 +100,102 @@ func (f *Feed) Step(s vantage.Step) {
 	select {
 	case f.queue <- vantage.Progress{Step: &s}:
 	default:
+	}
+}
+
+// Answer tells the hub the rows a call's answer holds, where the tool's
+// shelf entry names them, once. An answer that failed, is cut, or holds
+// no rows where the entry says tells nothing.
+func (f *Feed) Answer(status int, raw []byte) {
+	if f == nil || f.rows == nil || status >= 300 {
+		return
+	}
+	r := answerRows(f.rows, raw)
+	if r == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return
+	}
+	// The queue holds the card, every step, and this, so it is never full here.
+	select {
+	case f.queue <- vantage.Progress{Result: r}:
+	default:
+	}
+}
+
+// answerRows reads an answer's rows at the paths named, bounded: rows as
+// lists of cells in the columns' order, or as objects by column.
+func answerRows(at *program.CardRows, raw []byte) *vantage.Result {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var answer any
+	if dec.Decode(&answer) != nil {
+		return nil
+	}
+	names, _ := program.At(answer, at.Columns).([]any)
+	list, ok := program.At(answer, at.Rows).([]any)
+	if len(names) == 0 || !ok {
+		return nil
+	}
+	r := &vantage.Result{Columns: make([]string, 0, min(len(names), resultColumns)), Rows: make([][]any, 0, min(len(list), resultRows))}
+	for _, n := range names[:min(len(names), resultColumns)] {
+		s, ok := n.(string)
+		if !ok {
+			return nil
+		}
+		r.Columns = append(r.Columns, clip(s, stepCell))
+	}
+	for _, row := range list {
+		if len(r.Rows) == resultRows {
+			r.More = true
+			break
+		}
+		cells := make([]any, len(r.Columns))
+		switch v := row.(type) {
+		case []any:
+			for i := range cells {
+				if i < len(v) {
+					cells[i] = answerCell(v[i])
+				}
+			}
+		case map[string]any:
+			for i, name := range r.Columns {
+				cells[i] = answerCell(v[name])
+			}
+		default:
+			return nil
+		}
+		r.Rows = append(r.Rows, cells)
+	}
+	if more, _ := program.At(answer, at.More).(bool); more && at.More != "" {
+		r.More = true
+	}
+	return r
+}
+
+// answerCell is one cell of an answer's rows: a number as a number while
+// it stays exact, a plain value as it is, a longer string cut, and
+// anything else as its JSON, cut.
+func answerCell(v any) any {
+	switch c := v.(type) {
+	case nil, bool:
+		return c
+	case json.Number:
+		if n, err := c.Int64(); err == nil && n > -1<<53 && n < 1<<53 {
+			return n
+		}
+		if f, err := c.Float64(); err == nil && strings.ContainsAny(c.String(), ".eE") {
+			return f
+		}
+		return c.String()
+	case string:
+		return clip(c, resultWords)
+	default:
+		raw, _ := json.Marshal(c)
+		return clip(string(raw), resultWords)
 	}
 }
 
