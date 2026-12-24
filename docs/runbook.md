@@ -438,7 +438,9 @@ again (GRF-5016).
   gate. The gate knows the session by it and lends each call the
   person's pass for `scopes`, held to the level: a level with no
   `calls` reads, by GET alone, so `az group list` works and `az group
-  create` is refused. The Azure command line sends a token only over
+  create` is refused. A refusal answers in Resource Manager's error
+  shape, code `GateRefused`, since `az` shows no other: the agent reads
+  why, not a bare "Forbidden". The Azure command line sends a token only over
   TLS, so the handle port answers TLS beside plain HTTP on the same
   port, with a certificate of the gate's own for the handle's host
   (`GRAFT_HANDLE_URL`), made once and kept sealed, so it needs

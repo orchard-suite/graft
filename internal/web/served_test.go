@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"encoding/json"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/program"
 )
 
@@ -194,5 +196,23 @@ func TestGitClonesAndPushesThroughTheGateAndARefusedPushSaysWhy(t *testing.T) {
 	out, err := exec.Command(git, "-C", clone, "-c", "http.extraHeader=Authorization: Bearer seat-secret", "push", "-q", "origin", "main").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "this template grants no forge") {
 		t.Fatalf("a push the gate refuses: %v\n%s", err, out)
+	}
+}
+
+// A cloud's command line is refused in Resource Manager's error shape,
+// the only one it shows a person.
+func TestACloudRefusalIsAnsweredInResourceManagersShape(t *testing.T) {
+	s := &Server{log: discard}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/serve/azure/subscriptions/s1/resourcegroups/probe", nil)
+	if s.lent(rec, req, desk.CloudRefusal{Refusal: &desk.Refusal{Status: http.StatusForbidden, Why: "azure reads only: PUT changes something"}}) {
+		t.Fatal("a refused call was lent")
+	}
+	var body struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	if rec.Code != http.StatusForbidden || json.Unmarshal(rec.Body.Bytes(), &body) != nil ||
+		body.Error.Code != "GateRefused" || body.Error.Message != "azure reads only: PUT changes something" {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
 	}
 }

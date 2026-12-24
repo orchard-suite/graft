@@ -59,6 +59,16 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 		t.Fatalf("lent %+v %v", lent, err)
 	}
 
+	// A refusal reaches the command line in the cloud's own error shape,
+	// and is still the gate's refusal.
+	tmpl.Tool("files").Changes = false
+	_, err = fx.d.Lend(ctx, session, "files", "PUT", "/subscriptions/s1/resourcegroups/probe", "")
+	var cloud CloudRefusal
+	var said *Refusal
+	if !errors.As(err, &cloud) || !errors.As(err, &said) || said.Status != http.StatusForbidden || !strings.Contains(said.Why, "reads only") {
+		t.Fatalf("a change on a cloud that reads only: %v", err)
+	}
+
 	// A session whose template serves no cloud has no identity.
 	tmpl.Tool("files").Serve = &program.Serve{URL: "FILES_URL"}
 	hostOn(fx, "c2", nil)
