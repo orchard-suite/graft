@@ -22,6 +22,8 @@ type Card struct {
 	As    string `json:"as,omitempty"`
 	Limit int64  `json:"limit,omitempty"`
 	Cap   int64  `json:"cap,omitempty"`
+	// Product names the product as a person says it.
+	Product string `json:"product,omitempty"`
 }
 
 // Step is one step a product told while a call ran: a line of words, how
@@ -44,11 +46,21 @@ type Preview struct {
 	Rows    [][]any  `json:"rows"`
 }
 
+// Result is every row a call's answer held, as its tool's shelf entry
+// names them: its columns, each row's cells in their order, and whether
+// the product holds more than it answered.
+type Result struct {
+	Columns []string `json:"columns"`
+	Rows    [][]any  `json:"rows"`
+	More    bool     `json:"more"`
+}
+
 // Progress is one fact of a carded call: that it began, with its card,
-// or one step.
+// one step, or the rows its answer held.
 type Progress struct {
-	Card *Card `json:"card,omitempty"`
-	Step *Step `json:"step,omitempty"`
+	Card   *Card   `json:"card,omitempty"`
+	Step   *Step   `json:"step,omitempty"`
+	Result *Result `json:"result,omitempty"`
 }
 
 // ToolProgress tells the hub one fact of a conversation's carded call:

@@ -28,19 +28,23 @@ func told(t *testing.T, fx *fixture, id, call string, n int) []vantage.Progress 
 
 func TestACardedCallTellsTheHubItsCardAndEachStepAndTheAgentGetsTheAnswer(t *testing.T) {
 	fx, p := servedFixture(t)
-	fx.d.prog.Agents[0].Tool("files").Card = &program.Card{Label: "Files", Shows: "path", As: "text", Limit: "2m"}
+	fx.d.prog.Agents[0].Tool("files").Card = &program.Card{Label: "Files", Shows: "path", As: "text", Limit: "2m", Product: "Files", Rows: &program.CardRows{Columns: "columns", Rows: "rows", More: "hasMore"}}
 	session := hostOn(fx, "c1", nil)
 	ctx := WithRPC(context.Background(), RPC{Method: "tools/call", Name: ServedCall, Call: "toolu_1"})
 	got, err := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/drive/stream"})
-	if err != nil || got.Error || got.Text != "200 OK\n"+`{"rows":[["salary",null]]}` {
+	if err != nil || got.Error || got.Text != "200 OK\n"+`{"columns":["field","newvalue"],"rows":[["salary",null]],"hasMore":true}` {
 		t.Fatalf("the agent read %+v %v", got, err)
 	}
 	if a := p.headers[len(p.headers)-1].Get("Accept"); !strings.Contains(a, "text/event-stream") {
 		t.Fatalf("the product was not asked for its steps: %q", a)
 	}
-	facts := told(t, fx, "c1", "toolu_1", 3)
-	if len(facts) != 3 || facts[0].Card == nil || facts[1].Step == nil || facts[2].Step == nil {
+	facts := told(t, fx, "c1", "toolu_1", 4)
+	if len(facts) != 4 || facts[0].Card == nil || facts[1].Step == nil || facts[2].Step == nil || facts[3].Result == nil {
 		t.Fatalf("the hub heard %+v", facts)
+	}
+	// The answer's rows reach the hub once, as the shelf entry names them, so a person can keep them.
+	if r := facts[3].Result; len(r.Columns) != 2 || len(r.Rows) != 1 || r.Rows[0][0] != "salary" || r.Rows[0][1] != nil || !r.More {
+		t.Fatalf("the rows read %+v", r)
 	}
 	if c := facts[0].Card; c.Tool != "files" || c.Label != "Files" || c.Shows != "/v1.0/me/drive/stream" || c.Limit != 120000 || c.Cap <= c.Limit {
 		t.Fatalf("the card read %+v", c)
@@ -58,6 +62,21 @@ func TestACardedCallTellsTheHubItsCardAndEachStepAndTheAgentGetsTheAnswer(t *tes
 	// A call the agent's runtime gave no id shows on no card, and its product is asked for no stream.
 	if got, _ := fx.d.CallServed(WithRPC(context.Background(), RPC{Method: "tools/call", Name: ServedCall}), session, "files", map[string]any{"path": "/v1.0/me/drive/stream"}); got.Error || !strings.Contains(got.Text, "plan.docx") {
 		t.Fatalf("an uncarded call read %+v", got)
+	}
+}
+
+func TestAnAnswersRowsReadAsObjectsByColumnAndKeepTheirNumbersExact(t *testing.T) {
+	at := &program.CardRows{Columns: "columns", Rows: "rows", More: "hasMore"}
+	r := answerRows(at, []byte(`{"columns":["id","name","big","rate"],"rows":[{"name":"Avery","id":7,"big":12345678901234567890,"rate":0.25}],"hasMore":false}`))
+	if r == nil || r.More || len(r.Rows) != 1 {
+		t.Fatalf("the rows read %+v", r)
+	}
+	if row := r.Rows[0]; row[0] != int64(7) || row[1] != "Avery" || row[2] != "12345678901234567890" || row[3] != 0.25 {
+		t.Fatalf("the row read %#v", row)
+	}
+	// An answer that names no columns, or was cut, tells nothing.
+	if answerRows(at, []byte(`{"rows":[[1]]}`)) != nil || answerRows(at, []byte(`{"columns":["id"],"rows":[[1]`)) != nil {
+		t.Fatal("an answer with no columns, or a cut one, told rows")
 	}
 }
 
