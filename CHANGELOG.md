@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.20.0](https://github.com/orchard-suite/graft/compare/v22.19.0...v22.20.0) (2026-12-26)
+
+### Features
+
+* **graft:** hold a builder and count its running work ([dfa3232](https://github.com/orchard-suite/graft/commit/dfa3232b4792beb0f8e4cbf47e1f7f82afdc90c5))
+
 ## [22.19.0](https://github.com/orchard-suite/graft/compare/v22.18.1...v22.19.0) (2026-12-24)
 
 ### Features
