@@ -685,7 +685,13 @@ the suite every host passes.
   list as it changes, for as long as it runs (`t3tidy.go`), and settles
   each thread it started once that thread is through: its last run ended
   done, nothing it left running is under way, and nothing waits on its
-  person. So a hand-out leaves the person's list even when its last run
+  person. A thread that builds an item is the hub's to let go: a send that
+  says `hold` keeps it in the list however long it rests, and the hub's
+  `settle` lets it go, since only the hub knows whether the item starts
+  again. Work a turn leaves running (a test run, a build, a subagent) is
+  the agent at work: the turn's end says `running`, so the hub starts no
+  second builder, and the session does not rest until that work ends or
+  passes the runner's work limit. So a hand-out leaves the person's list even when its last run
   began by itself or ended while no session followed it; T3 Code brings
   one back with the next message, and a run that stopped or failed stays
   in sight. The runner

@@ -54,9 +54,10 @@ const sharedAgent = "claude-code"
 // into its sandbox, holds a turn to the limits the hub sets, goes back to
 // a point of its session or on from another conversation's, runs a turn
 // in the background that never waits on its person, asks its person for a
-// secret, and runs on the model, the level of thought, and the persona its
-// person picked, which it reads back from the hub.
-var sharedCan = []string{"files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona"}
+// secret, runs on the model, the level of thought, and the persona its
+// person picked, which it reads back from the hub, and says at a turn's end
+// whether work the turn left still runs.
+var sharedCan = []string{"files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona", "hold"}
 
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names no person; it names what they can do, and the
@@ -237,7 +238,7 @@ func (d *Desk) isJob(conversation string) bool {
 
 // unopened answers a command for a conversation no sandbox here holds.
 func unopened(c command) string {
-	if c.Do == "stop" {
+	if c.Do == "stop" || c.Do == "settle" {
 		return `{"re":` + jsonString(c.ID) + `,"ok":true}`
 	}
 	return refusal(c.ID, "no-conversation", "That conversation is not open on this host.")

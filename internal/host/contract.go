@@ -75,6 +75,10 @@ type Command struct {
 	// away: it never waits on them, and ends with what it needs from
 	// them; to a runner that named background.
 	Away bool
+	// Hold is a send to an item's builder: its conversation stays in its
+	// person's list while it rests, until a settle; to a runner that named
+	// hold.
+	Hold bool
 }
 
 // From is where a resume goes on from: At, an entry of the session, where
@@ -216,6 +220,12 @@ func parseCommand(line []byte) (Command, string, bool) {
 				}
 				c.Away = true
 			}
+			if raw := bytes.TrimSpace(o["hold"]); len(raw) > 0 {
+				if string(raw) != "true" {
+					ok = false
+				}
+				c.Hold = true
+			}
 		}
 	case "answer":
 		c.Call = filled("call")
@@ -233,7 +243,7 @@ func parseCommand(line []byte) (Command, string, bool) {
 		} else {
 			c.After = *after
 		}
-	case "interrupt", "stop":
+	case "interrupt", "settle", "stop":
 	default:
 		ok = false
 	}
@@ -376,8 +386,8 @@ type (
 	}
 	// TurnEnded ends a turn: Point is the session's newest entry the turn
 	// wrote, where a resume may go on from; Limit the limit that ended it;
-	// and Resumable a turn the host cut short, which its person may go on
-	// with.
+	// Resumable a turn the host cut short, which its person may go on
+	// with; and Running says work the agent left going still runs.
 	TurnEnded struct {
 		Turn      string
 		Outcome   string
@@ -389,6 +399,7 @@ type (
 		Point     string
 		Limit     string
 		Resumable bool
+		Running   bool
 	}
 	// Suggestion is what the person might say next, after the turn that
 	// ended.
@@ -501,6 +512,9 @@ func wire(e Event) map[string]any {
 		}
 		if e.Resumable {
 			m["resumable"] = true
+		}
+		if e.Running {
+			m["running"] = true
 		}
 	case Suggestion:
 		m["turn"], m["text"] = e.Turn, e.Text

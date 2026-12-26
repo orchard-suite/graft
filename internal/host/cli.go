@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const usage = `graft-runner --person <address> [--agent auto|t3-code|claude-code|scripted] [--dir <folder>] [--state <folder>] [--model <name>] [--effort <level>] [--instructions <file>] [--mcp-config <file>] [--idle <time>]
+const usage = `graft-runner --person <address> [--agent auto|t3-code|claude-code|scripted] [--dir <folder>] [--state <folder>] [--model <name>] [--effort <level>] [--instructions <file>] [--mcp-config <file>] [--idle <time>] [--work <time>]
 
 The runner (ORC-0077): it speaks the host contract for one person, on
 this computer. The hub's commands are read from its input, one JSON frame
@@ -41,7 +41,9 @@ way, so the host's listener starts the new one.
   --mcp-config
             MCP servers every claude-code session adds to its own, as
             Claude Code's --mcp-config JSON, in a file
-  --idle    end a session no turn has run in for this long (15m; 0 never)`
+  --idle    end a session no turn has run in for this long (15m; 0 never)
+  --work    how long a command a turn left running keeps its session from
+            resting out (2h; 0 for as long as it takes)`
 
 // Run is the runner as a command: its flags, then the contract on in
 // and out.
@@ -57,6 +59,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	instructions := fs.String("instructions", "", "")
 	mcpConfig := fs.String("mcp-config", "", "")
 	idle := fs.Duration("idle", 15*time.Minute, "")
+	work := fs.Duration("work", 2*time.Hour, "")
 	if err := fs.Parse(args); err != nil || *person == "" || fs.NArg() > 0 {
 		return errors.New(usage)
 	}
@@ -70,7 +73,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	if *state == "" {
 		*state = filepath.Join(home, ".config", "graft", "runner")
 	}
-	h := &Host{Person: *person, Kept: &Kept{Dir: *state}, Idle: *idle, Program: program()}
+	h := &Host{Person: *person, Kept: &Kept{Dir: *state}, Idle: *idle, Work: *work, Program: program()}
 	if *agent == "auto" {
 		*agent = "claude-code"
 		if _, _, err := findT3(); err == nil {
@@ -84,7 +87,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		t3 := &T3Code{Binary: binary, Home: t3home, Model: *model}
-		go t3.Tidy(h.Kept.Has)
+		go t3.Tidy(h.Kept.Rests)
 		h.Agent = t3
 	case "claude-code":
 		binary, err := findClaude()

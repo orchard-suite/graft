@@ -276,9 +276,10 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 	}
 	if m := askLater.FindStringSubmatch(words); m != nil {
 		call(m[1], "Command running in background.", true)
+		s.st.Emit(TaskStarted{Task: "task_" + turn, Description: m[1], Call: "call_" + turn, Background: true})
 		say("STARTED")
 		s.wg.Add(1)
-		go s.wake(m[2])
+		go s.wake("task_"+turn, m[2])
 		return Done
 	}
 	if m := askPick.FindStringSubmatch(words); m != nil {
@@ -319,12 +320,13 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 
 // wake begins a turn of the agent's own once the work it left running
 // ended and no turn runs.
-func (s *scriptedSession) wake(word string) {
+func (s *scriptedSession) wake(task, word string) {
 	defer s.wg.Done()
 	never := make(chan struct{})
 	if !s.pause(s.a.Later, never) {
 		return
 	}
+	s.st.Emit(TaskEnded{Task: task, Status: "completed"})
 	for {
 		s.mu.Lock()
 		free := s.turn == ""

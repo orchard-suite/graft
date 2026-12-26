@@ -94,6 +94,20 @@ type Abler interface {
 	Can() []string
 }
 
+// A Leaver is a session that tells work it left running from beside its
+// own stream. Left has it tell what runs now; it is asked once the
+// conversation is open.
+type Leaver interface {
+	Left()
+}
+
+// A Tidier is an agent that keeps the runner's conversations in its
+// person's list, and puts one away once it is through. Settled says the
+// hub no longer holds the session, so it looks at it again.
+type Tidier interface {
+	Settled(session string)
+}
+
 // Host runs one person's conversations.
 type Host struct {
 	// Person is who the runner runs for, by sign-in address.
@@ -103,6 +117,9 @@ type Host struct {
 	Kept *Kept
 	// Idle ends a session no turn has run in for this long; 0 never does.
 	Idle time.Duration
+	// Work is how long work a turn left running keeps its session from
+	// resting out; 0 has no limit.
+	Work time.Duration
 	// Halt is how long an interrupted turn may take to stop before its
 	// session is ended under it.
 	Halt time.Duration
@@ -159,6 +176,9 @@ type conversation struct {
 	limits *TurnLimits
 	steps  int
 	cut    string
+	// tasks are the work the agent set going that has not ended: what is
+	// left of them when a turn ends still runs.
+	tasks map[string]bool
 }
 
 // Serve speaks the contract on in and out until in ends, or its program is
@@ -182,6 +202,8 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	if a, ok := h.Agent.(Abler); ok {
 		can = a.Can()
 	}
+	// The runner itself holds a conversation for the hub, whatever its agent.
+	can = append(append([]string{}, can...), "hold")
 	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Can: can, Cannot: cannot})
 	lines, failed := make(chan string), make(chan error, 1)
 	go func() {
@@ -251,6 +273,10 @@ func (h *Host) handle(line []byte) {
 		h.opens(c)
 		return
 	}
+	if c.Do == "settle" {
+		h.settle(c)
+		return
+	}
 	h.mu.Lock()
 	at := h.open[c.Conversation]
 	h.mu.Unlock()
@@ -271,6 +297,20 @@ func (h *Host) handle(line []byte) {
 		at.stream(c)
 	case "stop":
 		at.stop(c)
+	}
+}
+
+// settle lets go of a conversation the hub held, open or not: the agent
+// may put it away as any other that rests.
+func (h *Host) settle(c Command) {
+	session, err := h.Kept.Hold(c.Conversation, false)
+	if err != nil {
+		h.refuse(c.ID, Cannot, "This host could not let go of that conversation: "+err.Error())
+		return
+	}
+	h.write(reply{Re: c.ID, OK: true})
+	if t, can := h.Agent.(Tidier); can && session != "" {
+		go t.Settled(session)
 	}
 }
 
@@ -347,6 +387,9 @@ func (h *Host) opens(c Command) {
 	h.open[c.Conversation] = at
 	zero := 0
 	h.write(reply{Re: c.ID, OK: true, Session: session, At: &zero})
+	if l, can := s.(Leaver); can {
+		go l.Left()
+	}
 }
 
 // forget takes a conversation out of the open ones, if it is still the one
@@ -391,12 +434,24 @@ func (c *conversation) emit(said Event) {
 		delete(c.untold, e.Message)
 	case ToolStarted:
 		c.counted(e)
+	case TaskStarted:
+		if c.tasks == nil {
+			c.tasks = map[string]bool{}
+		}
+		c.tasks[e.Task] = true
+	case TaskEnded:
+		if c.tasks[e.Task] {
+			delete(c.tasks, e.Task)
+			// The session rests from here, where no turn follows.
+			defer c.rest()
+		}
 	case TurnEnded:
 		if c.cut != "" {
 			// A limit stopped it: its person may go on with it.
 			e.Outcome, e.Limit, e.Resumable, e.Error = Stopped, c.cut, true, c.cutWhy()
-			said = e
 		}
+		e.Running = len(c.tasks) > 0
+		said = e
 		c.limits, c.steps, c.cut = nil, 0, ""
 		c.tellUntold()
 		if c.running == e.Turn {
@@ -457,8 +512,17 @@ func (c *conversation) resting(on bool) {
 		c.idle.Stop()
 		c.idle = nil
 	}
-	if on && c.h.Idle > 0 && !c.busy() {
-		c.idle = time.AfterFunc(c.h.Idle, func() { c.end(ending{why: WhyIdle, outcome: Stopped, resting: true}) })
+	if !on || c.busy() {
+		return
+	}
+	// Work a turn left running is the agent at work: it has the time work
+	// may take, not the time a session may rest.
+	last, why := c.h.Idle, ending{why: WhyIdle, outcome: Stopped, resting: true}
+	if len(c.tasks) > 0 {
+		last, why.err = c.h.Work, "a command it left running did not end in "+c.h.Work.String()
+	}
+	if last > 0 {
+		c.idle = time.AfterFunc(last, func() { c.end(why) })
 	}
 }
 
@@ -493,6 +557,9 @@ func (c *conversation) send(cmd Command) {
 			return
 		}
 		send = away.SendAway
+	}
+	if cmd.Hold {
+		_, _ = c.h.Kept.Hold(c.id, true)
 	}
 	c.sent, c.sentMessage = cmd.Turn, cmd.Message
 	c.limits, c.steps, c.cut = cmd.Limits, 0, ""

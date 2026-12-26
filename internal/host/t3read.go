@@ -19,6 +19,8 @@ type t3Reader struct {
 	// sent is the message whose run has not begun.
 	sent *t3Sent
 	runs map[string]*t3Run
+	// ended is the run whose end was read last.
+	ended string
 }
 
 type t3Sent struct{ turn, message, id string }
@@ -217,6 +219,7 @@ func (r *t3Reader) run(s t3RunState, made bool) []Event {
 		}
 	}
 	delete(r.runs, s.ID)
+	r.ended = s.ID
 	return append(out, end)
 }
 

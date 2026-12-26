@@ -56,6 +56,11 @@ const jobRest = time.Minute
 // stray sweep keeps its own, longer wait (GRF-1004).
 const chatRest = 2 * time.Minute
 
+// workRest is how long work a turn left running, such as a test run or a
+// build, keeps its sandbox: the agent is at work until it ends, and a
+// command that never ends must not hold a sandbox for good.
+const workRest = 2 * time.Hour
+
 // runnerStart is what a shared conversation's runner starts with: its
 // person, its folder and state, its secret, its model and how hard it
 // thinks, and its template's
@@ -69,7 +74,7 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	if job {
 		idle = min(idle, jobRest)
 	}
-	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Model: model, Effort: effort, Holds: holds}
+	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), WorkSeconds: int(workRest / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Model: model, Effort: effort, Holds: holds}
 	var signing [][2]string
 	if t != nil {
 		s.Instructions += templateInstructions(t)

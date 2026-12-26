@@ -43,6 +43,8 @@ type T3Code struct {
 	// project and model are where and with what a new thread starts.
 	project string
 	model   *t3Model
+	// list is what T3 Code's list says, as Tidy reads it.
+	list t3Watched
 }
 
 type t3Model struct {
@@ -248,6 +250,7 @@ func (a *T3Code) Open(st Start) (Session, error) {
 		a.open = map[string]*t3Session{}
 	}
 	a.open[st.ID] = s
+	a.list.follow(s, true)
 	return s, nil
 }
 
@@ -288,6 +291,7 @@ func t3Title(name string) string {
 }
 
 func (a *T3Code) forget(s *t3Session) {
+	a.list.follow(s, false)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.open[s.st.ID] == s {
@@ -308,6 +312,47 @@ type t3Session struct {
 	// stopping says an interrupt came before the sent message's run did.
 	stopping bool
 	closing  bool
+
+	// telling keeps what the thread left running told in order; tasks is
+	// what of it was told and has not ended.
+	telling sync.Mutex
+	tasks   map[string]bool
+}
+
+// t3Lag is how long the runner waits for T3 Code's list to say what a run
+// that ended left running.
+const t3Lag = 5 * time.Second
+
+// left tells what the thread set running, and what of it has ended.
+func (s *t3Session) left(t t3Listed) {
+	s.telling.Lock()
+	defer s.telling.Unlock()
+	now := map[string]bool{}
+	for _, task := range t.Background {
+		if task.ID == "" {
+			continue
+		}
+		now[task.ID] = true
+		if !s.tasks[task.ID] {
+			s.st.Emit(TaskStarted{Task: task.ID, Description: task.Description, Background: true})
+		}
+	}
+	for task := range s.tasks {
+		if !now[task] {
+			s.st.Emit(TaskEnded{Task: task, Status: "completed"})
+		}
+	}
+	s.tasks = now
+}
+
+// Left tells what the thread left running before the session followed it.
+func (s *t3Session) Left() {
+	s.a.list.mu.Lock()
+	t, ok := s.a.list.threads[s.st.ID]
+	s.a.list.mu.Unlock()
+	if ok {
+		s.left(t)
+	}
 }
 
 // subscribe follows the thread on a line: from its newest place, or, going
@@ -385,12 +430,19 @@ func (s *t3Session) take(raw json.RawMessage) {
 		s.seq = item.Sequence
 		events = s.reader.take(item.Event)
 	}
+	ended := s.reader.ended
 	stop := s.stopping && len(s.reader.under()) > 0
 	if stop {
 		s.stopping = false
 	}
 	s.mu.Unlock()
 	for _, e := range events {
+		if _, end := e.(TurnEnded); end {
+			// What the run left running is said before its end, so its end says it.
+			if t, ok := s.a.list.at(s.st.ID, ended, t3Lag); ok {
+				s.left(t)
+			}
+		}
 		s.st.Emit(e)
 	}
 	if item.Kind == "event" && item.Event.Type == "thread.removed" {
