@@ -1253,7 +1253,9 @@ in `~/.t3/bin`, or `GRAFT_T3` naming one), each conversation is a thread
 of T3 Code, named for what it is behind a 🤖, and T3 Code must be open
 when one starts. A thread the runner started is settled once it is
 through (its last run ended done, and nothing it left running is under
-way), and comes back with the next message. Elsewhere it needs the `claude` command on the machine's path,
+way), and comes back with the next message; one that builds an item is
+settled only when the hub lets it go: the item closed, waits, or asks its
+person. Elsewhere it needs the `claude` command on the machine's path,
 signed in as the person, or `GRAFT_CLAUDE` naming one. `--agent t3-code`
 or `--agent claude-code` picks one; `auto` is the default.
 
@@ -1269,8 +1271,9 @@ with no project, and a run of an item whose repository is a project of
 T3 Code's works in a worktree of it, which T3 Code makes for that thread
 alone and keeps with its own), `--state` where it keeps each conversation's session
 (`~/.config/graft/runner`), `--model` the model to ask for, `--effort`
-how hard it thinks, and `--idle` how long a session may rest before it is
-ended (15m; 0 never). `--instructions` names a file whose words each
+how hard it thinks, `--idle` how long a session may rest before it is ended (15m; 0 never),
+and `--work` how long a command a turn left running keeps its session from
+resting (2h; 0 never ends one). `--instructions` names a file whose words each
 Claude Code session adds to its own, and `--mcp-config` a file of MCP
 servers it adds, in Claude Code's `--mcp-config` form, as a sandbox's
 runner is handed its chat's: Vantage's Sprout evals run the runner so,

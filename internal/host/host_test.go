@@ -177,6 +177,55 @@ func TestASessionThatRestsTooLongIsEnded(t *testing.T) {
 	}
 }
 
+func TestWorkATurnLeftRunningKeepsItsSessionPastTheIdleTime(t *testing.T) {
+	h, dir := scripted(t)
+	h.Idle, h.Work = 20*time.Millisecond, time.Hour
+	h.Agent = &Scripted{Dir: dir, Tick: time.Millisecond, Later: 150 * time.Millisecond}
+	b := serve(t, h)
+	b.start("cnv_work")
+	b.send("cnv_work", "trn_1", "Run this in the background: sleep 3 && echo WOKE\nThen stop.")
+	if e := b.event("cnv_work", "turn.ended", nil); e["running"] != true {
+		t.Fatalf("a turn that left a command running ended as %v", e)
+	}
+	// The command ends, and its turn comes: the session was not rested out under it.
+	end := b.event("cnv_work", "turn.ended", func(e map[string]any) bool { return e["turn"] != "trn_1" })
+	if end["running"] != nil {
+		t.Fatalf("the agent's own turn ended as %v", end)
+	}
+	if e := b.event("cnv_work", "session.ended", nil); e["error"] != nil {
+		t.Fatalf("a session at rest ended with %v", e["error"])
+	}
+	// Work that does not end is cut at its limit, and the end says so.
+	h.Agent = &Scripted{Dir: dir, Tick: time.Millisecond, Later: time.Hour}
+	h.Work = 30 * time.Millisecond
+	b.start("cnv_stuck")
+	b.send("cnv_stuck", "trn_1", "Run this in the background: sleep 3 && echo WOKE\nThen stop.")
+	if e := b.event("cnv_stuck", "session.ended", nil); e["why"] != "idle" || e["error"] == nil {
+		t.Fatalf("a command past its limit ended the session as %v", e)
+	}
+}
+
+func TestAConversationIsHeldUntilTheHubSettlesIt(t *testing.T) {
+	h, _ := scripted(t)
+	b := serve(t, h)
+	session := b.start("cnv_held")
+	if !h.Kept.Rests(session) {
+		t.Error("a conversation the hub never held is held")
+	}
+	b.ask(map[string]any{"do": "send", "conversation": "cnv_held", "turn": "trn_1", "message": "msg_1", "words": "Reply with exactly this one word and nothing else: REST", "hold": true})
+	b.event("cnv_held", "turn.ended", nil)
+	if h.Kept.Rests(session) {
+		t.Error("a builder's conversation is let go while the hub holds it")
+	}
+	b.ask(map[string]any{"do": "stop", "conversation": "cnv_held"})
+	if r := b.ask(map[string]any{"do": "settle", "conversation": "cnv_held"}); r["ok"] != true {
+		t.Fatalf("a settle of a closed conversation was refused: %v", r)
+	}
+	if !h.Kept.Rests(session) {
+		t.Error("a settled conversation is still held")
+	}
+}
+
 func TestATurnKeepsItsSessionFromRestingOut(t *testing.T) {
 	h, _ := scripted(t)
 	h.Idle = 20 * time.Millisecond

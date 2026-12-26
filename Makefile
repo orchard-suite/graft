@@ -53,7 +53,7 @@ land:
 # of the repository that holds packages/host>. It needs bun.
 host-suite:
 	@test -n "$(CONTRACT)" || { echo "make host-suite CONTRACT=<checkout of the contract's repository>"; exit 2; }
-	bun build $(CONTRACT)/packages/host/src/check-main.ts --target node --outfile internal/host/testdata/host-suite.mjs
+	cd $(CONTRACT) && bun build packages/host/src/check-main.ts --target node --outfile $(CURDIR)/internal/host/testdata/host-suite.mjs
 	git -C $(CONTRACT) describe --tags --always > internal/host/testdata/host-suite.version
 
 image:

@@ -1,6 +1,6 @@
 // packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
-var ABILITIES = ["files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona"];
+var ABILITIES = ["files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona", "worktree", "hold"];
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
 var OPTIONAL = ["interrupt", "steer", "answer", "stream"];
@@ -39,7 +39,7 @@ function eventFits(o) {
     case "asked":
       return filled(o, "turn") && filled(o, "call") && isAsk(o["ask"]);
     case "turn.ended":
-      return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error") && optStr(o, "point") && (o["limit"] === undefined || o["limit"] === "cost" || o["limit"] === "steps") && (o["resumable"] === undefined || o["resumable"] === true);
+      return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error") && optStr(o, "point") && (o["limit"] === undefined || o["limit"] === "cost" || o["limit"] === "steps") && (o["resumable"] === undefined || o["resumable"] === true) && (o["running"] === undefined || o["running"] === true);
     case "suggestion":
       return filled(o, "turn") && filled(o, "text");
     case "task.started":
@@ -573,6 +573,24 @@ ${ASKS.reply("HEADED")}`);
       const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.reply("FILED"), files });
       expect(sent.ok, `a send with files was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
       expect((await t.ended(c, turn)).outcome === "done", "the turn with files did not end done");
+    }
+  ],
+  [
+    "a host that named hold says work a turn left goes on, and takes a settle for a conversation that is closed",
+    async (t) => {
+      if (!t.can("hold"))
+        return;
+      const c = t.fresh();
+      await t.start(c);
+      const turn = `trn_hold_${t.fresh()}`;
+      const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.later("HELD"), hold: true });
+      expect(sent.ok, `a send with hold was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
+      await t.ended(c, turn);
+      const end = t.bench.heard(c).find((f) => f.event.kind === "turn.ended")?.event;
+      expect(end?.kind === "turn.ended" && end.running === true, "a turn that left a command running did not say so");
+      await t.bench.ask({ do: "stop", conversation: c });
+      const settled = await t.bench.ask({ do: "settle", conversation: c });
+      expect(settled.ok, `a settle of a closed conversation was refused: ${settled.ok ? "" : `${settled.why}: ${settled.says}`}`);
     }
   ],
   [

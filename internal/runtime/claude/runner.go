@@ -34,6 +34,9 @@ type RunnerStart struct {
 	Dir string `json:"dir"`
 	// IdleSeconds ends a session no turn ran in for this long; 0 never.
 	IdleSeconds int `json:"idleSeconds,omitempty"`
+	// WorkSeconds is how long work a turn left running, such as a test run,
+	// keeps its session from resting; 0 never ends one.
+	WorkSeconds int `json:"workSeconds,omitempty"`
 	// Token is the conversation's secret: Claude Code presents it to the
 	// gate, at the address the engine was given.
 	Token string `json:"token,omitempty"`
@@ -192,6 +195,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Person: s.Person,
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
+		Work:   time.Duration(s.WorkSeconds) * time.Second,
 		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures")},
 	}
 	return h.Serve(in, out)

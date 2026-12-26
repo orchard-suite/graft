@@ -93,6 +93,32 @@ func TestT3CodeRunTheHubDidNotSendIsTheAgentsOwnTurn(t *testing.T) {
 	}
 }
 
+func TestT3CodeWorkAThreadLeftRunningIsToldUntilItEnds(t *testing.T) {
+	a := &T3Code{}
+	var told []Event
+	s := &t3Session{a: a, st: Start{ID: "t1", Emit: func(e Event) { told = append(told, e) }}}
+	a.list.follow(s, true)
+	listed := func(more string) t3Listed {
+		var th t3Listed
+		if err := json.Unmarshal([]byte(`{"id":"t1","status":"completed","latestRunId":"run1","latestRunCompletedAt":"2026-01-02T10:00:00Z"`+more+`}`), &th); err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+	if _, ok := a.list.at("t1", "run1", time.Millisecond); ok {
+		t.Error("the list said a run ended before it was read")
+	}
+	go a.list.saw(listed(`,"pendingBackgroundTasks":[{"taskId":"b1","description":"make check"}]`))
+	if th, ok := a.list.at("t1", "run1", 10*time.Second); !ok || len(th.Background) != 1 {
+		t.Fatalf("the end of the run was read as %+v", th)
+	}
+	s.Left()
+	a.list.saw(listed(`,"pendingBackgroundTasks":[]`))
+	if got := kinds(told); len(got) != 2 || got[0] != "task.started" || got[1] != "task.ended" {
+		t.Errorf("a command the thread left running was told as %v", got)
+	}
+}
+
 func TestT3CodeOnlyAThreadThatIsThroughCloses(t *testing.T) {
 	done := `"status":"completed","latestRunId":"run1","latestRunCompletedAt":"2026-01-02T10:00:00Z","activeRunId":null,"pendingBackgroundTasks":[],"pendingRuntimeRequest":null,"settledOverride":null,"archivedAt":null,"deletedAt":null`
 	for _, c := range []struct {
