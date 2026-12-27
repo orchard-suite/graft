@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.21.4](https://github.com/orchard-suite/graft/compare/v22.21.3...v22.21.4) (2026-12-27)
+
+### Bug Fixes
+
+* **graft:** run claude code that knows 5.6 ([1f4ba11](https://github.com/orchard-suite/graft/commit/1f4ba11932c110d609eb6c4130655ca763ed443c))
+
 ## [22.21.3](https://github.com/orchard-suite/graft/compare/v22.21.2...v22.21.3) (2026-12-27)
 
 ### Bug Fixes
