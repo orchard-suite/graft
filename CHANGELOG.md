@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.21.0](https://github.com/orchard-suite/graft/compare/v22.20.1...v22.21.0) (2026-12-27)
+
+### Features
+
+* **graft:** run a session on the hub's model ([b871500](https://github.com/orchard-suite/graft/commit/b8715008ae2b16588938523dd4088e676852a52b))
+
 ## [22.20.1](https://github.com/orchard-suite/graft/compare/v22.20.0...v22.20.1) (2026-12-27)
 
 ### Bug Fixes
