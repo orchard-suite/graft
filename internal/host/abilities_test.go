@@ -2,6 +2,8 @@ package host
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -279,6 +281,23 @@ func TestAThreadStartsOnTheModelTheHubNames(t *testing.T) {
 		}
 		if got, _ := json.Marshal(pick); string(got) != x.want {
 			t.Errorf("a thread that goes on with %q at %q runs on %s, want %s", x.model, x.effort, got, x.want)
+		}
+	}
+}
+
+// An estate whose gateway serves an older Opus says so in Claude Code's
+// settings; a thread sent to the newest one there never ends.
+func TestAFamilysNameIsTheModelThisMachineIsServed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	t.Setenv("ANTHROPIC_DEFAULT_OPUS_MODEL", "")
+	t.Setenv("ANTHROPIC_DEFAULT_SONNET_MODEL", "claude-sonnet-8")
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_DEFAULT_OPUS_MODEL":"claude-opus-9"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for named, want := range map[string]string{"opus": "claude-opus-9", "sonnet": "claude-sonnet-8", "haiku": "haiku", "claude-opus-9-1": "claude-opus-9-1", "": ""} {
+		if got := claudeMeans(named); got != want {
+			t.Errorf("%q means %q on this machine, want %q", named, got, want)
 		}
 	}
 }

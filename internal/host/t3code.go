@@ -208,6 +208,32 @@ type t3Config struct {
 	} `json:"providers"`
 }
 
+// claudeMeans answers the model a family's name (opus) stands for on this
+// machine, where Claude Code's own setting says: ANTHROPIC_DEFAULT_OPUS_MODEL,
+// in the environment or in its settings file. An estate whose gateway does
+// not serve the newest model names there the one it does. T3 Code lists every
+// model it knows of, served or not, so its own reading of the name comes
+// after. Any other name is answered as it is.
+func claudeMeans(model string) string {
+	if model == "" || strings.ContainsAny(model, "-.") {
+		return model
+	}
+	key := "ANTHROPIC_DEFAULT_" + strings.ToUpper(model) + "_MODEL"
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".claude")
+	}
+	var settings struct {
+		Env map[string]string `json:"env"`
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "settings.json")); err == nil {
+		_ = json.Unmarshal(b, &settings)
+	}
+	// The settings file wins over the environment, as in Claude Code.
+	return firstOf(settings.Env[key], os.Getenv(key), model)
+}
+
 // starts answers the model a thread runs on: the one asked for, by its id
 // or another of its names, else the one it is on, else T3 Code's own
 // default. A model T3 Code does not offer is refused, never swapped for
@@ -320,7 +346,7 @@ func (s *t3Session) moves(l *t3Line) error {
 	s.mu.Lock()
 	on := s.on
 	s.mu.Unlock()
-	model, err := config.starts(on, s.st.Model, s.st.Effort)
+	model, err := config.starts(on, claudeMeans(s.st.Model), s.st.Effort)
 	if err != nil {
 		return err
 	}
@@ -340,7 +366,7 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 	if err := l.call("server.getConfig", struct{}{}, &config); err != nil {
 		return err
 	}
-	model, err := config.starts(nil, firstOf(st.Model, a.Model), st.Effort)
+	model, err := config.starts(nil, claudeMeans(firstOf(st.Model, a.Model)), st.Effort)
 	if err != nil {
 		return err
 	}
