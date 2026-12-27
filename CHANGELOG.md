@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.21.2](https://github.com/orchard-suite/graft/compare/v22.21.1...v22.21.2) (2026-12-27)
+
+### Bug Fixes
+
+* **graft:** lend sprout tools on every replica ([806af43](https://github.com/orchard-suite/graft/commit/806af43623fdfe1f0c16a6e7405ac75319fb4e85))
+
 ## [22.21.1](https://github.com/orchard-suite/graft/compare/v22.21.0...v22.21.1) (2026-12-27)
 
 ### Bug Fixes
