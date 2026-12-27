@@ -700,7 +700,10 @@ the suite every host passes.
   Code's own commands, and reads the thread's live events back as the
   contract's (`t3read.go`). A new thread starts on the model and the
   effort the hub names, which T3 Code finds by the model's id or another
-  of its names (`opus` is its newest Opus). A model T3 Code does not
+  of its names (`opus` is its newest Opus). Where Claude Code's settings
+  on the machine say what a family's name stands for
+  (`ANTHROPIC_DEFAULT_OPUS_MODEL`), that model is the one: T3 Code lists
+  models an estate's gateway may not serve. A model T3 Code does not
   offer is refused with why, never swapped. With none named, the thread
   takes T3 Code's default, read again at every start. A resume moves
   the thread to the model and effort the hub names then, on the account
