@@ -55,12 +55,12 @@ func (d *Desk) SproutMCP(ctx context.Context, session string, message []byte) ([
 	if !ok {
 		return nil, ErrNoSprout
 	}
-	d.mu.Lock()
-	h := d.hosted[id]
-	held := h != nil && h.sprout
-	d.mu.Unlock()
-	if !held {
+	v, err := d.gateViewOf(ctx, id)
+	if errors.Is(err, ErrNoHandle) || (err == nil && !v.sprout) {
 		return nil, ErrNoSprout
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read what the gate lends the conversation: %w", err)
 	}
 	return d.vantage.SproutMCP(ctx, id, message)
 }

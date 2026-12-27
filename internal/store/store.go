@@ -390,6 +390,9 @@ CREATE TABLE hosted_addresses (
 	// from the agent's own running total, which carries a resumed
 	// session's earlier turns.
 	`ALTER TABLE hosted_conversations ADD COLUMN turn_base JSONB;`,
+	// Whether a conversation holds Sprout's own tools, so every copy's
+	// gate hands their calls to the hub.
+	`ALTER TABLE hosted_conversations ADD COLUMN sprout BOOLEAN NOT NULL DEFAULT FALSE;`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.
