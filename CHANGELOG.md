@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.21.3](https://github.com/orchard-suite/graft/compare/v22.21.2...v22.21.3) (2026-12-27)
+
+### Bug Fixes
+
+* **graft:** take a model name as claude means it ([211a785](https://github.com/orchard-suite/graft/commit/211a7853cc6410c6e4e3d11a234be9e6b8d3c35e))
+
 ## [22.21.2](https://github.com/orchard-suite/graft/compare/v22.21.1...v22.21.2) (2026-12-27)
 
 ### Bug Fixes
