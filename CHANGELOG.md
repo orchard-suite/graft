@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.21.1](https://github.com/orchard-suite/graft/compare/v22.21.0...v22.21.1) (2026-12-27)
+
+### Bug Fixes
+
+* **graft:** resume a thread on the hub's model ([44b549e](https://github.com/orchard-suite/graft/commit/44b549efeb00cad3bd7a1e94296a2b842552153a))
+
 ## [22.21.0](https://github.com/orchard-suite/graft/compare/v22.20.1...v22.21.0) (2026-12-27)
 
 ### Features
