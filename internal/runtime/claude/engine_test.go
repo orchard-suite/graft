@@ -17,7 +17,7 @@ import (
 
 // The test binary stands in for Claude Code when GRAFT_FAKE_CLAUDE names a
 // file: it writes its arguments and its key there, and answers each user
-// message it reads as Claude Code 2.1.331 does in stream-json, one result a
+// message it reads as Claude Code does in stream-json, one result a
 // message, with the usage of that message alone. A message that says SLOW
 // takes a while; one that says REFUSED ends its turn as the gate's refusal
 // does.
