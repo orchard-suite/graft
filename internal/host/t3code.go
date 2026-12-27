@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -207,12 +208,16 @@ type t3Config struct {
 	} `json:"providers"`
 }
 
-// starts answers the model a new thread starts on: the one asked for, by
-// its id or another of its names, else T3 Code's own default. A model T3
-// Code does not offer is refused, never swapped for another. Where two
-// accounts offer it, the default's own account runs it.
-func (c t3Config) starts(model, effort string) (t3Model, error) {
-	own := c.Settings.Default
+// starts answers the model a thread runs on: the one asked for, by its id
+// or another of its names, else the one it is on, else T3 Code's own
+// default. A model T3 Code does not offer is refused, never swapped for
+// another. Where two accounts offer it, the account the thread is on runs
+// it, or the default's for a new thread. on is nil for a new thread.
+func (c t3Config) starts(on *t3Model, model, effort string) (t3Model, error) {
+	own := on
+	if own == nil {
+		own = c.Settings.Default
+	}
 	var pick t3Model
 	// Claude Code's own word for no pick.
 	if model == "" || model == "default" {
@@ -235,9 +240,13 @@ func (c t3Config) starts(model, effort string) (t3Model, error) {
 		if pick.Model == "" {
 			return t3Model{}, fmt.Errorf("T3 Code offers no model named %s", model)
 		}
-		// The default's own settings go with it, and with no other model.
-		if own != nil && pick.InstanceID == own.InstanceID && pick.Model == own.Model {
-			pick = *own
+		// A model's settings, the thread's or the default's, go with it
+		// and with no other model.
+		for _, had := range []*t3Model{on, c.Settings.Default} {
+			if had != nil && pick.InstanceID == had.InstanceID && pick.Model == had.Model {
+				pick = *had
+				break
+			}
 		}
 	}
 	if effort != "" {
@@ -283,12 +292,42 @@ func (a *T3Code) Open(st Start) (Session, error) {
 		}
 		return nil, err
 	}
+	if st.Resume {
+		if err := s.moves(l); err != nil {
+			l.drop(s.sub)
+			return nil, err
+		}
+	}
 	if a.open == nil {
 		a.open = map[string]*t3Session{}
 	}
 	a.open[st.ID] = s
 	a.list.follow(s, true)
 	return s, nil
+}
+
+// moves puts a thread that goes on onto the model and the effort the hub
+// names now, which may have moved since it started: a family's name is its
+// newest model. With neither named, the thread stays on what it is on.
+func (s *t3Session) moves(l *t3Line) error {
+	if s.st.Model == "" && s.st.Effort == "" {
+		return nil
+	}
+	var config t3Config
+	if err := l.call("server.getConfig", struct{}{}, &config); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	on := s.on
+	s.mu.Unlock()
+	model, err := config.starts(on, s.st.Model, s.st.Effort)
+	if err != nil {
+		return err
+	}
+	if on != nil && reflect.DeepEqual(*on, model) {
+		return nil
+	}
+	return s.dispatch("thread.model-selection.set", map[string]any{"modelSelection": model})
 }
 
 func (a *T3Code) launch(l *t3Line, st Start) error {
@@ -301,7 +340,7 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 	if err := l.call("server.getConfig", struct{}{}, &config); err != nil {
 		return err
 	}
-	model, err := config.starts(firstOf(st.Model, a.Model), st.Effort)
+	model, err := config.starts(nil, firstOf(st.Model, a.Model), st.Effort)
 	if err != nil {
 		return err
 	}
@@ -355,6 +394,8 @@ type t3Session struct {
 	// sub is the subscription to the thread, and seq the place read to.
 	sub string
 	seq int
+	// on is what the thread ran on when it was read.
+	on *t3Model
 	// stopping says an interrupt came before the sent message's run did.
 	stopping bool
 	closing  bool
@@ -416,10 +457,11 @@ func (s *t3Session) subscribe(l *t3Line, on bool) error {
 		switch {
 		case first:
 			first = false
-			opened <- ended
-			if ended != nil {
-				return
+			if ended == nil {
+				s.take(item)
 			}
+			opened <- ended
+			return
 		case ended != nil:
 			// A line that closed is opened again by the agent's watch.
 			select {
@@ -455,8 +497,13 @@ func (s *t3Session) subscribe(l *t3Line, on bool) error {
 // take reads one item of the thread's stream.
 func (s *t3Session) take(raw json.RawMessage) {
 	var item struct {
-		Kind     string  `json:"kind"`
-		Snapshot int     `json:"snapshotSequence"`
+		Kind       string `json:"kind"`
+		Snapshot   int    `json:"snapshotSequence"`
+		Projection struct {
+			Thread struct {
+				Model *t3Model `json:"modelSelection"`
+			} `json:"thread"`
+		} `json:"projection"`
 		Sequence int     `json:"sequence"`
 		Event    t3Event `json:"event"`
 	}
@@ -471,7 +518,7 @@ func (s *t3Session) take(raw json.RawMessage) {
 	var events []Event
 	switch item.Kind {
 	case "snapshot":
-		s.seq = item.Snapshot
+		s.seq, s.on = item.Snapshot, item.Projection.Thread.Model
 	case "event":
 		s.seq = item.Sequence
 		events = s.reader.take(item.Event)
