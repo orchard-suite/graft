@@ -493,6 +493,13 @@ func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
 	if i := slices.Index(thinks, "--effort"); i < 0 || thinks[i+1] != "high" {
 		t.Fatalf("the level the person picked did not reach Claude Code: %q", thinks)
 	}
+	// The hub's word on a conversation comes before the runner's own, on a resume too.
+	for _, st := range []Start{{ID: "s5", Model: "sonnet", Effort: "low"}, {ID: "s5", Resume: true, Model: "sonnet", Effort: "low"}} {
+		named := strings.Join((&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}, Model: "opus", Effort: "high"}).args(st), " ")
+		if !strings.Contains(named, "--model sonnet --effort low") || strings.Contains(named, "opus") {
+			t.Fatalf("the hub named sonnet and the session starts with %q", named)
+		}
+	}
 }
 
 // Beside its answer a turn tells what else its session did: the tasks

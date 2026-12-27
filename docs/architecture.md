@@ -698,15 +698,20 @@ the suite every host passes.
   keeps no process for it: it holds one socket to T3 Code's server on the
   machine (`t3line.go`), sends each message, steer, and interrupt as T3
   Code's own commands, and reads the thread's live events back as the
-  contract's (`t3read.go`). Its hello names `worktree`: a start that
+  contract's (`t3read.go`). A new thread starts on the model and the
+  effort the hub names, which T3 Code finds by the model's id or another
+  of its names (`opus` is its newest Opus). A model T3 Code does not
+  offer is refused with why, never swapped. With none named, the thread
+  takes T3 Code's default, read again at every start. A thread that is
+  there already keeps its own. Its hello names `worktree`: a start that
   names the repository its session builds in, as the hub does for a run
   of an item, opens the thread in the T3 Code project that holds that
   repository, in a worktree T3 Code makes for the thread alone, cut from
   origin's default branch (`t3worktree.go`). So two builders the hub
   starts at once never share a folder. With no repository named, or none
   T3 Code holds as a project, the thread starts where a thread of no
-  project does. Claude Code under the runner names no `worktree`, and
-  its sessions work in the one folder it was given. `--agent auto`, the
+  project does. Claude Code under the runner takes the hub's model and
+  effort too, names no `worktree`, and its sessions work in the one folder it was given. `--agent auto`, the
   default, takes T3 Code where it is on the machine, else Claude Code. `Scripted`
   (`scripted.go`) is the agent the contract's suite runs against with no
   model.

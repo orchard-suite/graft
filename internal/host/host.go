@@ -38,6 +38,11 @@ type Start struct {
 	// host/owner/name, when the hub named one: an agent that can gives a
 	// new session a worktree of it, made for that session alone.
 	Repository string
+	// Model and Effort are what the hub says the session runs on; empty is
+	// the agent's own. An agent that cannot run the model named refuses the
+	// start with why, and never runs another in its place.
+	Model  string
+	Effort string
 	// Emit takes each thing the session does, in order. Every turn the
 	// agent begins ends with a TurnEnded.
 	Emit func(Event)
@@ -376,7 +381,7 @@ func (h *Host) opens(c Command) {
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
 	from.ID, from.Resume, from.Name, from.Emit, from.Exited = session, ran, c.Name, at.emit, at.exited
-	from.Repository = c.Repository
+	from.Repository, from.Model, from.Effort = c.Repository, c.Model, c.Effort
 	s, err := h.Agent.Open(from)
 	if err != nil {
 		h.refuse(c.ID, NoSession, "The agent did not start: "+err.Error())

@@ -216,3 +216,53 @@ func TestAStartNamesTheRepositoryItsSessionBuildsIn(t *testing.T) {
 		}
 	}
 }
+
+// The model and the effort the hub names on a start and a resume reach the
+// agent.
+func TestAStartRunsOnTheModelTheHubNames(t *testing.T) {
+	agent := &stepper{}
+	b := serve(t, &Host{Person: ada, Kept: &Kept{Dir: t.TempDir()}, Agent: agent})
+	r := b.ask(map[string]any{"do": "start", "conversation": "cnv_model", "person": ada, "name": "", "model": "sonnet", "effort": "low"})
+	b.ask(map[string]any{"do": "stop", "conversation": "cnv_model"})
+	b.event("cnv_model", "session.ended", nil)
+	b.ask(map[string]any{"do": "resume", "conversation": "cnv_model", "person": ada, "name": "", "session": r["session"], "model": "opus"})
+	got := agent.opened()
+	if len(got) != 2 || got[0].Model != "sonnet" || got[0].Effort != "low" || got[1].Model != "opus" || got[1].Effort != "" {
+		t.Fatalf("the hub named sonnet at low, then opus, and the agent was opened with %+v", got)
+	}
+}
+
+// A thread starts on the model the hub names, found by its id or another of
+// its names, and never on another in its place. With none named it takes
+// T3 Code's default, with that default's settings.
+func TestAThreadStartsOnTheModelTheHubNames(t *testing.T) {
+	var c t3Config
+	if err := json.Unmarshal([]byte(`{
+		"settings":{"defaultModelSelection":{"instanceId":"team","model":"claude-opus-9-1","options":[{"id":"effort","value":"medium"},{"id":"fastMode","value":true}]}},
+		"providers":[
+			{"instanceId":"off","enabled":false,"models":[{"slug":"claude-haiku-9","aliases":["haiku"]}]},
+			{"instanceId":"own","enabled":true,"models":[{"slug":"claude-opus-9-1","aliases":["opus"]},{"slug":"claude-fable-9","aliases":["fable"]}]},
+			{"instanceId":"team","enabled":true,"models":[{"slug":"claude-opus-9-1","aliases":["opus"]},{"slug":"claude-opus-9","aliases":["opus-9"]},{"slug":"claude-sonnet-9","aliases":["sonnet"]}]}
+		]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ model, effort, want string }{
+		{"", "", `{"instanceId":"team","model":"claude-opus-9-1","options":[{"id":"effort","value":"medium"},{"id":"fastMode","value":true}]}`},
+		{"default", "", `{"instanceId":"team","model":"claude-opus-9-1","options":[{"id":"effort","value":"medium"},{"id":"fastMode","value":true}]}`},
+		{"opus", "high", `{"instanceId":"team","model":"claude-opus-9-1","options":[{"id":"effort","value":"high"},{"id":"fastMode","value":true}]}`},
+		{"sonnet", "", `{"instanceId":"team","model":"claude-sonnet-9"}`},
+		{"claude-opus-9", "low", `{"instanceId":"team","model":"claude-opus-9","options":[{"id":"effort","value":"low"}]}`},
+		{"fable", "", `{"instanceId":"own","model":"claude-fable-9"}`},
+	} {
+		pick, err := c.starts(x.model, x.effort)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := json.Marshal(pick); string(got) != x.want {
+			t.Errorf("a start that names %q at %q runs on %s, want %s", x.model, x.effort, got, x.want)
+		}
+	}
+	if pick, err := c.starts("haiku", ""); err == nil {
+		t.Fatalf("a model T3 Code does not offer started %+v in its place", pick)
+	}
+}
