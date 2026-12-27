@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.20.1](https://github.com/orchard-suite/graft/compare/v22.20.0...v22.20.1) (2026-12-27)
+
+### Bug Fixes
+
+* **graft:** commit as the conversation's person ([16da609](https://github.com/orchard-suite/graft/commit/16da609201c82a9eb246e13f3896129ead203706))
+
 ## [22.20.0](https://github.com/orchard-suite/graft/compare/v22.19.0...v22.20.0) (2026-12-26)
 
 ### Features
