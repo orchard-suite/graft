@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
@@ -189,4 +190,23 @@ func landingKey(t *testing.T) (key, allowed string) {
 	allowed = filepath.Join(dir, "allowed_signers")
 	write(t, dir, "allowed_signers", fp+` namespaces="release-damnit-landing" `+strings.TrimSpace(string(pub))+"\n")
 	return key, allowed
+}
+
+// A person's conversation that wrote its commits under Graft's name would
+// read at the forge as no one's work; a job has no person to write as.
+func TestAPersonsConversationCommitsAsThem(t *testing.T) {
+	fx := newFixture(t)
+	for _, c := range []struct {
+		name string
+		job  bool
+		want program.Committer
+	}{
+		{"Ana  Reyes\n", false, program.Committer{Name: "Ana Reyes", Email: "ana@example.com"}},
+		{"Ana Reyes", true, fx.d.prog.Committer},
+		{"", false, fx.d.prog.Committer},
+	} {
+		if got := fx.d.commitsAs("ana@example.com", c.name, c.job); got != c.want {
+			t.Errorf("name %q, job %v: commits as %+v, want %+v", c.name, c.job, got, c.want)
+		}
+	}
 }

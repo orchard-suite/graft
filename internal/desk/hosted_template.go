@@ -69,7 +69,7 @@ const workRest = 2 * time.Hour
 // its person's stack (ORC-0080 point 7), held to
 // the plugins and skills its person's packs hold where they were read. A
 // job's rests after jobRest, a chat's after chatRest.
-func (d *Desk) runnerStart(conversation, person, secret string, t *program.Template, model, effort, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
+func (d *Desk) runnerStart(conversation, person, name, secret string, t *program.Template, model, effort, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
 	idle := min(d.cfg.SandboxIdle, chatRest)
 	if job {
 		idle = min(idle, jobRest)
@@ -86,7 +86,8 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 		if t.ChangesRepositories() {
 			s.Instructions += d.landsItsOwn(t)
 			signing, s.Signer = d.lentSigning()
-			signing = append(signing, [2]string{"user.name", d.prog.Committer.Name}, [2]string{"user.email", d.prog.Committer.Email})
+			by := d.commitsAs(person, name, job)
+			signing = append(signing, [2]string{"user.name", by.Name}, [2]string{"user.email", by.Email})
 		}
 	}
 	if chat = strings.TrimSpace(chat); chat != "" && !job {
@@ -102,6 +103,17 @@ func (d *Desk) runnerStart(conversation, person, secret string, t *program.Templ
 	// other why not.
 	s.Env = d.forgeEnv(secret, s.Env, signing...)
 	return s
+}
+
+// commitsAs is whose name a conversation's commits carry: its person's own,
+// as on their machine (GRF-2016), or the program's committer for a job,
+// which has no person there, and where the hub gave no name.
+func (d *Desk) commitsAs(person, name string, job bool) program.Committer {
+	name = strings.Join(strings.Fields(name), " ")
+	if job || name == "" || person == "" {
+		return d.prog.Committer
+	}
+	return program.Committer{Name: name, Email: person}
 }
 
 // landsItsOwn tells a conversation on a template that changes

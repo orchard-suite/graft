@@ -87,6 +87,8 @@ type hosted struct {
 	// on, nil for none: the gate lends its tools to them alone.
 	person   string
 	template *program.Template
+	// name is its person's name, which its commits carry.
+	name string
 	// model is the model its runs use: see hostedModel.
 	model string
 	// effort is how hard the model thinks, as its person picked it.
@@ -295,7 +297,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	d.mu.Lock()
 	job := h.job != nil
 	d.mu.Unlock()
-	start := d.runnerStart(h.id, open.Person, secret, h.template, h.model, h.effort, h.chat, h.stack, h.holds, job)
+	start := d.runnerStart(h.id, open.Person, h.name, secret, h.template, h.model, h.effort, h.chat, h.stack, h.holds, job)
 	if h.sprout {
 		start.MCP = withSprout(start.MCP, d.cfg.HandleURL, secret)
 	}
@@ -505,7 +507,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		return "", err
 	}
 	d.mu.Lock()
-	h.box, h.person, h.template, h.model, h.effort, h.job, h.holds, h.chat, h.stack = box, got.Person, t, model, got.Effort, jobOf(got), holds, got.Chat, stack
+	h.box, h.person, h.name, h.template, h.model, h.effort, h.job, h.holds, h.chat, h.stack = box, got.Person, got.PersonName, t, model, got.Effort, jobOf(got), holds, got.Chat, stack
 	h.sprout, h.web = got.Sprout && jobOf(got) == nil, webOf(got)
 	d.mu.Unlock()
 	// The session takes the conversation before it holds its person's
