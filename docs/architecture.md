@@ -702,8 +702,9 @@ the suite every host passes.
   effort the hub names, which T3 Code finds by the model's id or another
   of its names (`opus` is its newest Opus). A model T3 Code does not
   offer is refused with why, never swapped. With none named, the thread
-  takes T3 Code's default, read again at every start. A thread that is
-  there already keeps its own. Its hello names `worktree`: a start that
+  takes T3 Code's default, read again at every start. A resume moves
+  the thread to the model and effort the hub names then, on the account
+  it is on; with none named it stays on its own. Its hello names `worktree`: a start that
   names the repository its session builds in, as the hub does for a run
   of an item, opens the thread in the T3 Code project that holds that
   repository, in a worktree T3 Code makes for the thread alone, cut from

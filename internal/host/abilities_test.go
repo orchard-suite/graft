@@ -254,7 +254,7 @@ func TestAThreadStartsOnTheModelTheHubNames(t *testing.T) {
 		{"claude-opus-9", "low", `{"instanceId":"team","model":"claude-opus-9","options":[{"id":"effort","value":"low"}]}`},
 		{"fable", "", `{"instanceId":"own","model":"claude-fable-9"}`},
 	} {
-		pick, err := c.starts(x.model, x.effort)
+		pick, err := c.starts(nil, x.model, x.effort)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +262,23 @@ func TestAThreadStartsOnTheModelTheHubNames(t *testing.T) {
 			t.Errorf("a start that names %q at %q runs on %s, want %s", x.model, x.effort, got, x.want)
 		}
 	}
-	if pick, err := c.starts("haiku", ""); err == nil {
+	if pick, err := c.starts(nil, "haiku", ""); err == nil {
 		t.Fatalf("a model T3 Code does not offer started %+v in its place", pick)
+	}
+	// A thread that goes on moves to the hub's model on the account it is
+	// on, and keeps its own settings only for the model they were for.
+	old := &t3Model{InstanceID: "own", Model: "claude-fable-9", Options: []t3Option{{ID: "effort", Value: json.RawMessage(`"max"`)}}}
+	for _, x := range []struct{ model, effort, want string }{
+		{"opus", "", `{"instanceId":"own","model":"claude-opus-9-1"}`},
+		{"fable", "", `{"instanceId":"own","model":"claude-fable-9","options":[{"id":"effort","value":"max"}]}`},
+		{"", "low", `{"instanceId":"own","model":"claude-fable-9","options":[{"id":"effort","value":"low"}]}`},
+	} {
+		pick, err := c.starts(old, x.model, x.effort)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := json.Marshal(pick); string(got) != x.want {
+			t.Errorf("a thread that goes on with %q at %q runs on %s, want %s", x.model, x.effort, got, x.want)
+		}
 	}
 }
