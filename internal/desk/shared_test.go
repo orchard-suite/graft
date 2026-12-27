@@ -552,7 +552,7 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-r", Person: "ana@example.com", Open: true, BudgetUSD: 2})
+	fx.vantage.PutShared(vantage.Shared{ID: "conv-r", Person: "ana@example.com", Open: true, BudgetUSD: 2, Sprout: true})
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
@@ -579,6 +579,9 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 		}
 		if !again.holdsAddress(bg, "conv-r", "https://docs.example.com/count") {
 			t.Fatalf("%s, the other copy's gate does not know the address a search found", when)
+		}
+		if _, err := again.SproutMCP(bg, hostedSession+"conv-r", []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)); err != nil {
+			t.Fatalf("%s, the other copy's gate refuses Sprout's tools: %v", when, err)
 		}
 	}
 	// A web search the model ran through it is the conversation's, on
@@ -651,6 +654,9 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	for _, d := range []*Desk{fx.d, again} {
 		if _, err := d.gateViewOf(bg, "conv-r"); !errors.Is(err, ErrNoHandle) {
 			t.Fatalf("an ended conversation's gate still answers: %v", err)
+		}
+		if _, err := d.SproutMCP(bg, hostedSession+"conv-r", nil); !errors.Is(err, ErrNoSprout) {
+			t.Fatalf("an ended conversation's gate still hands on Sprout's tools: %v", err)
 		}
 	}
 }

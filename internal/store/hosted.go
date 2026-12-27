@@ -28,6 +28,8 @@ type Hosted struct {
 	// Web is the web it may read, nil for none of the hub's: a job's
 	// template says.
 	Web *Web
+	// Sprout says it holds Sprout's own tools, which the hub serves.
+	Sprout bool
 }
 
 // Web is the web a conversation may read: on or off, and the sites
@@ -86,8 +88,8 @@ func (s *Store) HostConversation(ctx context.Context, h Hosted) error {
 	if h.Template != nil {
 		template = jsonText(h.Template)
 	}
-	_, err := s.exec(ctx, `INSERT INTO hosted_conversations (id, session, person, template, job, web) VALUES ($1,$2,$3,$4,$5,$6)
-ON CONFLICT (id) DO UPDATE SET session = excluded.session, person = excluded.person, template = excluded.template, job = excluded.job, web = excluded.web`, h.ID, h.Session, h.Person, template, job, web)
+	_, err := s.exec(ctx, `INSERT INTO hosted_conversations (id, session, person, template, job, web, sprout) VALUES ($1,$2,$3,$4,$5,$6,$7)
+ON CONFLICT (id) DO UPDATE SET session = excluded.session, person = excluded.person, template = excluded.template, job = excluded.job, web = excluded.web, sprout = excluded.sprout`, h.ID, h.Session, h.Person, template, job, web, h.Sprout)
 	return err
 }
 
@@ -96,8 +98,8 @@ ON CONFLICT (id) DO UPDATE SET session = excluded.session, person = excluded.per
 func (s *Store) HostedConversation(ctx context.Context, id string) (*Hosted, error) {
 	h := Hosted{ID: id}
 	var template, job, web []byte
-	err := s.queryRow(ctx, `SELECT h.session, h.person, h.template, h.job, h.web FROM hosted_conversations h JOIN sessions s ON s.hash = h.session
-WHERE h.id = $1 AND s.until > $2`, id, time.Now().UTC()).Scan(&h.Session, &h.Person, &template, &job, &web)
+	err := s.queryRow(ctx, `SELECT h.session, h.person, h.template, h.job, h.web, h.sprout FROM hosted_conversations h JOIN sessions s ON s.hash = h.session
+WHERE h.id = $1 AND s.until > $2`, id, time.Now().UTC()).Scan(&h.Session, &h.Person, &template, &job, &web, &h.Sprout)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

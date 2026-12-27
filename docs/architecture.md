@@ -215,8 +215,8 @@ tests, the records, the strays, the spares, the declarations, and the
 heartbeats (`Store.Lead`). A sandbox's calls reach the gate on any copy,
 so the gate never reads a conversation from the leader's memory: the
 leader keeps what the gate lends each conversation, its person, its
-template as its session holds it, and its job, in `hosted_conversations`
-while its session runs, and the web addresses it holds in
+template as its session holds it, its job, and whether it holds Sprout's
+own tools, in `hosted_conversations` while its session runs, and the web addresses it holds in
 `hosted_addresses` (`desk/gateview.go`). A copy that stops, or loses its
 connection, lets the lead go, and another takes it within seconds and
 picks up each conversation the first left going (GRF-1005); the gate
