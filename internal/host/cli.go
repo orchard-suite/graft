@@ -32,8 +32,10 @@ way, so the host's listener starts the new one.
             home); a T3 Code thread works where T3 Code puts it
   --state   where the runner keeps each conversation's session
             (~/.config/graft/runner)
-  --model   the model to ask for (the person's own default)
-  --effort  how hard the model thinks (the model's own)
+  --model   the model to ask for when the hub names none (the person's
+            own default)
+  --effort  how hard the model thinks when the hub does not say (the
+            model's own)
   --instructions
             a file whose words claude-code adds to the agent's own
             instructions in every session, as an agent's runner in a

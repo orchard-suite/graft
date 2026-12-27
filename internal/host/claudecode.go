@@ -53,6 +53,10 @@ type ClaudeCode struct {
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
 
+// Can names what a session can do beyond the contract's verbs: it runs on
+// the model and the effort the hub names.
+func (a *ClaudeCode) Can() []string { return []string{"model", "effort"} }
+
 // Questions says its sessions put a question to their person.
 func (a *ClaudeCode) Questions() {}
 
@@ -93,11 +97,12 @@ func (a *ClaudeCode) args(st Start) []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
 		"--permission-mode", "bypassPermissions", "--permission-prompt-tool", "stdio"}
-	if a.Model != "" {
-		args = append(args, "--model", a.Model)
+	// The hub's word on the conversation comes before the machine's own.
+	if model := firstOf(st.Model, a.Model); model != "" {
+		args = append(args, "--model", model)
 	}
-	if a.Effort != "" {
-		args = append(args, "--effort", a.Effort)
+	if effort := firstOf(st.Effort, a.Effort); effort != "" {
+		args = append(args, "--effort", effort)
 	}
 	// What the person might say next comes after each turn.
 	args = append(args, "--prompt-suggestions")

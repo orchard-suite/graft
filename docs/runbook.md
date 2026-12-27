@@ -1270,8 +1270,8 @@ person's home; a T3 Code thread works in T3 Code's own place for threads
 with no project, and a run of an item whose repository is a project of
 T3 Code's works in a worktree of it, which T3 Code makes for that thread
 alone and keeps with its own), `--state` where it keeps each conversation's session
-(`~/.config/graft/runner`), `--model` the model to ask for, `--effort`
-how hard it thinks, `--idle` how long a session may rest before it is ended (15m; 0 never),
+(`~/.config/graft/runner`), `--model` the model to ask for when the hub names none, `--effort`
+how hard it then thinks, `--idle` how long a session may rest before it is ended (15m; 0 never),
 and `--work` how long a command a turn left running keeps its session from
 resting (2h; 0 never ends one). `--instructions` names a file whose words each
 Claude Code session adds to its own, and `--mcp-config` a file of MCP

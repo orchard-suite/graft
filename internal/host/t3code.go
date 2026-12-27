@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,8 +32,8 @@ type T3Code struct {
 	Home string
 	// Binary is the t3 command.
 	Binary string
-	// Model is the model to ask for; empty takes the one T3 Code starts a
-	// new thread with.
+	// Model is the model to ask for when the hub names none; empty takes
+	// the one T3 Code starts a new thread with.
 	Model string
 	// Env is the t3 command's environment; nil is the runner's own.
 	Env []string
@@ -40,16 +41,23 @@ type T3Code struct {
 	mu   sync.Mutex
 	line *t3Line
 	open map[string]*t3Session
-	// project and model are where and with what a new thread starts.
+	// project is where a new thread of no repository starts.
 	project string
-	model   *t3Model
 	// list is what T3 Code's list says, as Tidy reads it.
 	list t3Watched
 }
 
 type t3Model struct {
-	InstanceID string `json:"instanceId"`
-	Model      string `json:"model"`
+	InstanceID string     `json:"instanceId"`
+	Model      string     `json:"model"`
+	Options    []t3Option `json:"options,omitempty"`
+}
+
+// t3Option is one setting of a model, such as its effort. Its value is
+// text or a yes or no, kept as T3 Code wrote it.
+type t3Option struct {
+	ID    string          `json:"id"`
+	Value json.RawMessage `json:"value"`
 }
 
 // t3SessionLife is how long the session the runner signs in with lasts.
@@ -60,8 +68,9 @@ const t3SessionLife = "12h"
 func (a *T3Code) Name() string { return "t3-code" }
 
 // Can names what a thread of T3 Code can do beyond the contract's verbs:
-// a session that builds in a repository starts in a worktree of its own.
-func (a *T3Code) Can() []string { return []string{"worktree"} }
+// a session starts on the model and the effort the hub names, and one that
+// builds in a repository starts in a worktree of its own.
+func (a *T3Code) Can() []string { return []string{"model", "effort", "worktree"} }
 
 // findT3 is the t3 command on this machine, and T3 Code's folder.
 func findT3() (binary, home string, err error) {
@@ -166,54 +175,82 @@ func (a *T3Code) watch(l *t3Line) {
 	}
 }
 
-// starts answers where a new thread starts, and with which model. The
-// caller holds mu.
-func (a *T3Code) starts(l *t3Line) (string, t3Model, error) {
+// scratch is T3 Code's own place for a thread that belongs to no project.
+// The caller holds mu.
+func (a *T3Code) scratch(l *t3Line) (string, error) {
 	if a.project == "" {
 		var scratch struct {
 			ProjectID string `json:"projectId"`
 		}
-		// T3 Code's own place for a thread that belongs to no project.
 		if err := l.call("projects.ensureScratch", struct{}{}, &scratch); err != nil {
-			return "", t3Model{}, err
+			return "", err
 		}
 		a.project = scratch.ProjectID
 	}
-	if a.model == nil {
-		var config struct {
-			Settings struct {
-				Default *t3Model `json:"defaultModelSelection"`
-			} `json:"settings"`
-			Providers []struct {
-				InstanceID string `json:"instanceId"`
-				Enabled    bool   `json:"enabled"`
-				Models     []struct {
-					Slug string `json:"slug"`
-				} `json:"models"`
-			} `json:"providers"`
+	return a.project, nil
+}
+
+// t3Config is what T3 Code says of the models it has.
+type t3Config struct {
+	Settings struct {
+		Default *t3Model `json:"defaultModelSelection"`
+	} `json:"settings"`
+	Providers []struct {
+		InstanceID string `json:"instanceId"`
+		Enabled    bool   `json:"enabled"`
+		Models     []struct {
+			Slug string `json:"slug"`
+			// Aliases are its other names: a family's own name, such as
+			// opus, is its newest model's.
+			Aliases []string `json:"aliases"`
+		} `json:"models"`
+	} `json:"providers"`
+}
+
+// starts answers the model a new thread starts on: the one asked for, by
+// its id or another of its names, else T3 Code's own default. A model T3
+// Code does not offer is refused, never swapped for another. Where two
+// accounts offer it, the default's own account runs it.
+func (c t3Config) starts(model, effort string) (t3Model, error) {
+	own := c.Settings.Default
+	var pick t3Model
+	// Claude Code's own word for no pick.
+	if model == "" || model == "default" {
+		if own == nil {
+			return t3Model{}, errors.New("T3 Code has no model to start a thread with. Pick one in its settings")
 		}
-		if err := l.call("server.getConfig", struct{}{}, &config); err != nil {
-			return "", t3Model{}, err
-		}
-		switch {
-		case a.Model == "" && config.Settings.Default != nil:
-			a.model = config.Settings.Default
-		case a.Model == "":
-			return "", t3Model{}, errors.New("T3 Code has no model to start a thread with. Pick one in its settings")
-		default:
-			for _, p := range config.Providers {
-				for _, m := range p.Models {
-					if p.Enabled && m.Slug == a.Model && a.model == nil {
-						a.model = &t3Model{InstanceID: p.InstanceID, Model: a.Model}
-					}
+		pick = *own
+	} else {
+		for _, p := range c.Providers {
+			if !p.Enabled || (pick.Model != "" && (own == nil || p.InstanceID != own.InstanceID)) {
+				continue
+			}
+			for _, m := range p.Models {
+				if m.Slug == model || slices.Contains(m.Aliases, model) {
+					pick = t3Model{InstanceID: p.InstanceID, Model: m.Slug}
+					break
 				}
 			}
-			if a.model == nil {
-				return "", t3Model{}, fmt.Errorf("T3 Code offers no model named %s", a.Model)
-			}
+		}
+		if pick.Model == "" {
+			return t3Model{}, fmt.Errorf("T3 Code offers no model named %s", model)
+		}
+		// The default's own settings go with it, and with no other model.
+		if own != nil && pick.InstanceID == own.InstanceID && pick.Model == own.Model {
+			pick = *own
 		}
 	}
-	return a.project, *a.model, nil
+	if effort != "" {
+		value, _ := json.Marshal(effort)
+		options := []t3Option{{ID: "effort", Value: value}}
+		for _, o := range pick.Options {
+			if o.ID != "effort" {
+				options = append(options, o)
+			}
+		}
+		pick.Options = options
+	}
+	return pick, nil
 }
 
 func t3Command(kind, thread string, more map[string]any) map[string]any {
@@ -255,7 +292,16 @@ func (a *T3Code) Open(st Start) (Session, error) {
 }
 
 func (a *T3Code) launch(l *t3Line, st Start) error {
-	project, model, err := a.starts(l)
+	project, err := a.scratch(l)
+	if err != nil {
+		return err
+	}
+	// Read at every start: its person may have changed it since the last.
+	var config t3Config
+	if err := l.call("server.getConfig", struct{}{}, &config); err != nil {
+		return err
+	}
+	model, err := config.starts(firstOf(st.Model, a.Model), st.Effort)
 	if err != nil {
 		return err
 	}
