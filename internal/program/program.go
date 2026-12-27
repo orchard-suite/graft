@@ -188,7 +188,8 @@ type Forge struct {
 	Withheld []string `yaml:"withheld"`
 }
 
-// Committer is the identity on every commit Graft and its agent write.
+// Committer is the identity on a commit no person's conversation wrote: a
+// job's. A person's conversation commits as its person (GRF-2016).
 type Committer struct {
 	Name  string `yaml:"name"`
 	Email string `yaml:"email"`
@@ -387,7 +388,7 @@ func (p *Program) check() error {
 		p.Committer.Name = "Graft"
 	}
 	if !email.MatchString(p.Committer.Email) {
-		return fmt.Errorf("committer.email is required: the address on Graft's commits")
+		return fmt.Errorf("committer.email is required: the address on a job's commits")
 	}
 	if err := checkGrants("admins", p.Admins); err != nil {
 		return err

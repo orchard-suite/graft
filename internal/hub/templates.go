@@ -66,6 +66,8 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 				"description": "The estate's SandboxTemplate its sandbox starts from, where Graft makes its sandboxes from one. Only Graft writes it."},
 			SandboxImageField: map[string]any{"type": "string", "title": "Sandbox image", "overridable": false,
 				"description": "The image its sandbox's engine starts from. Only Graft writes it."},
+			IdentityField: map[string]any{"type": "string", "title": "Identity", "overridable": false,
+				"description": "The agent's own identity at the estate's sign-in provider, by its client id, which a system it signs in to knows it by. Only Graft writes it."},
 			"problem": text("Problem", "Why Graft set the template aside and runs none of it: its file did not load, it does not fit the program, or its agent could not sign in. Empty while it runs."),
 		},
 	}
@@ -158,6 +160,9 @@ func (h *Hub) offerTemplates(ctx context.Context) error {
 const (
 	SandboxField      = "sandbox"
 	SandboxImageField = "sandbox_image"
+	// IdentityField is the agent's own identity, so a system it signs in to
+	// can say which template it is.
+	IdentityField = "identity"
 )
 
 // Entry is what Graft says of a template on its entry besides the file:
@@ -196,7 +201,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "runs": t.Runs, "repositories": strings.Join(t.Repositories, ", "),
 		"reach": reachLine(t), "tools": toolsLine(t), "tested": state,
-		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "after": t.After, "covers": t.Covers, "setup": e.Setup, "hosted": t.Hosted()}
+		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "after": t.After, "covers": t.Covers, "setup": e.Setup, "hosted": t.Hosted(), IdentityField: t.Identity}
 	if e.Sandbox != "" && !t.Live() {
 		fields[SandboxField], fields[SandboxImageField] = e.Sandbox, t.Image
 	}

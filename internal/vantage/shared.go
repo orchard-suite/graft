@@ -25,6 +25,9 @@ type Shared struct {
 	ID string `json:"id"`
 	// Person is who it runs for, by sign-in address.
 	Person string `json:"person"`
+	// PersonName is their name, for what their conversation writes under it,
+	// such as a commit; empty for a job.
+	PersonName string `json:"person_name,omitempty"`
 	// Open says it still runs on the shared host: its person neither
 	// deleted it nor moved it.
 	Open bool `json:"open"`

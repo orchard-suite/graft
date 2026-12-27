@@ -156,8 +156,8 @@ forge:
   owners: [acme]          # the estate's own at the forge, a GitHub organization or a GitLab group: a conversation that forges as its person reaches every repository under them, and the forge decides what that person may do in each (GRF-2016)
   withheld: [acme/vault, "acme/lz-*"]  # repositories, or groups under an owner, that no sandbox reaches, whoever asks; a star at the end withholds every name that starts so, those made later too
 committer:
-  name: Graft             # the default
-  email: graft@example.com          # required: the address on a conversation's commits that a template's landing signs
+  name: Graft             # the default, on a job's commits
+  email: graft@example.com          # required: the address on a job's commits; a person's conversation commits as its person (GRF-2016)
 admins:                   # who runs Graft's page and reads the whole program (GRF-2011), as the hub's grants on a person
 - { path: teams, values: [platform] }
 repositories:             # the repositories a template may name, lent with the forge's own token; a person's conversation reaches these too
