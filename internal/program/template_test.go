@@ -80,6 +80,8 @@ func TestATemplateIsParsedStrictly(t *testing.T) {
 	for name, change := range map[string][2]string{
 		"a key it does not know":             {"lives: 2h", "lives: 2h\nlive: 2h"},
 		"a repository that is no path":       {"reach:", "repositories: [api]\nreach:"},
+		"a plugin from no repository":        {"reach:", "plugins: [{ repository: handbook }]\nreach:"},
+		"a plugin at a ref that is a flag":   {"reach:", "plugins: [{ repository: acme/handbook, ref: --upload-pack=x }]\nreach:"},
 		"no version":                         {"version: 3", "version: 0"},
 		"a window below one run":             {"window: 200", "window: 1"},
 		"a person's tool and no identity":    {"identity: agent-writer\n", ""},

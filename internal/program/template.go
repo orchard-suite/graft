@@ -139,6 +139,9 @@ type Template struct {
 	// fetch and push, through the gate's forge door. None, and the gate
 	// lends it no forge.
 	Repositories []string `yaml:"repositories"`
+	// Plugins are the plugins its conversations load from a repository,
+	// read as their person at the forge (plugins.go).
+	Plugins []PluginSource `yaml:"plugins"`
 	// Covers is whose tools a live template names, CoversPersonal or
 	// CoversWorkspace. Only a live template says.
 	Covers string `yaml:"covers"`
@@ -408,13 +411,14 @@ func (t *Template) reaches(stack []string) string {
 		Covers                string `json:",omitempty"`
 		Hosts, WaitsFor       []string
 		Tools                 []tool
-		Repositories          []string `json:",omitempty"`
-		Systems               string   `json:",omitempty"`
+		Repositories          []string       `json:",omitempty"`
+		Plugins               []PluginSource `json:",omitempty"`
+		Systems               string         `json:",omitempty"`
 		Risks                 Risks
 		// Stack is each base it stands on, so moving to another base
 		// vets it again (ORC-0075).
 		Stack []string `json:",omitempty"`
-	}{Stack: stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Systems: t.Systems, Risks: t.Risks}
+	}{Stack: stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Plugins: t.Plugins, Systems: t.Systems, Risks: t.Risks}
 	for _, x := range t.Tools {
 		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
@@ -595,6 +599,8 @@ func (t *Template) check() error {
 		return t.checkLive()
 	case t.Job() && len(t.Repositories) > 0:
 		return fmt.Errorf("runs %s: a job changes no repository, so it names no repositories", t.Runs)
+	case t.Job() && len(t.Plugins) > 0:
+		return fmt.Errorf("runs %s: a job has no person there to read a plugin's repository as, so it names no plugins", t.Runs)
 	case t.Runs == RunsWorkspace && t.PersonTools():
 		return fmt.Errorf("runs %s: a workspace job acts for no one person, so no tool acts as the person", t.Runs)
 	case t.Runs != RunsWorkspace && t.HubTools():
@@ -634,6 +640,9 @@ func (t *Template) check() error {
 			return fmt.Errorf("repositories %q: a repository as the forge names it, such as acme/api", r)
 		}
 	}
+	if err := checkPlugins(t.Plugins); err != nil {
+		return err
+	}
 	for _, h := range t.Reach {
 		if h == "" || strings.ContainsAny(h, "/:* ") {
 			return fmt.Errorf("reach %q: a host name, such as registry.npmjs.org", h)
@@ -670,6 +679,8 @@ func (t *Template) checkLive() error {
 		return fmt.Errorf("runs %s: it has no sandbox, so it names no reach", t.Runs)
 	case len(t.Repositories) > 0:
 		return fmt.Errorf("runs %s: it has no agent to change a repository, so it names no repositories", t.Runs)
+	case len(t.Plugins) > 0:
+		return fmt.Errorf("runs %s: it has no agent to load a plugin, so it names no plugins", t.Runs)
 	case len(t.Tests) > 0 || len(t.Release) > 0:
 		return fmt.Errorf("runs %s: it has no agent to test, so it names no tests and no release group; the catalog's vetting holds a new version", t.Runs)
 	case len(t.Settings) > 0 || t.Work != "" || t.Fence != "" || t.After != "":
