@@ -43,6 +43,9 @@ func (s *stepSession) Send(turn, message, words string) error {
 		if words == "MANY" {
 			calls = 50
 		}
+		if words == "TWO" {
+			calls = 2
+		}
 		for i := 0; i < calls; i++ {
 			select {
 			case <-s.stop:
@@ -67,6 +70,50 @@ func (s *stepSession) Interrupt() error {
 	return nil
 }
 func (s *stepSession) Close() {}
+
+// refuser is a stepper whose sessions ask before each tool call, and whose
+// agent calls on whatever it is told.
+type refuser struct{ stepper }
+type refuserSession struct{ Session }
+
+func (refuserSession) Refuses() {}
+func (a *refuser) Open(st Start) (Session, error) {
+	s, err := a.stepper.Open(st)
+	return refuserSession{s}, err
+}
+
+// An agent that calls tools on past its limit, each refused, is stopped a
+// few steps on: a turn at its limit always ends. One told to wind down as
+// it nears its cost ends at that limit, and one that was done by then
+// ends as done.
+func TestATurnToldToWindDownEndsAtItsLimit(t *testing.T) {
+	b := serve(t, &Host{Person: ada, Kept: &Kept{Dir: t.TempDir()}, Agent: &refuser{}})
+	b.start("cnv_1")
+	send := func(turn, words string, limits map[string]any) {
+		if r := b.ask(map[string]any{"do": "send", "conversation": "cnv_1", "turn": turn, "message": "msg_" + turn, "words": words, "limits": limits}); r["ok"] != true {
+			t.Fatalf("the send was refused: %v", r)
+		}
+	}
+	send("trn_steps", "MANY", map[string]any{"usd": 1, "steps": 3})
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_steps")); end["limit"] != "steps" || end["resumable"] != true {
+		t.Fatalf("a turn that called on past its steps ended %v", end)
+	}
+	send("trn_cost", "MANY", map[string]any{"usd": 1, "steps": 40})
+	b.event("cnv_1", "tool.started", turnOf("trn_cost"))
+	if r := b.ask(map[string]any{"do": "wind-down", "conversation": "cnv_1", "turn": "trn_cost"}); r["ok"] != true {
+		t.Fatalf("the turn was not told to wind down: %v", r)
+	}
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_cost")); end["limit"] != "cost" || end["resumable"] != true || end["error"] != "It reached its cost limit for one turn." {
+		t.Fatalf("a turn at its cost ended %v", end)
+	}
+	if r := b.ask(map[string]any{"do": "wind-down", "conversation": "cnv_1", "turn": "trn_cost"}); r["why"] != "no-turn" {
+		t.Fatalf("a turn that ended was told to wind down: %v", r)
+	}
+	send("trn_two", "TWO", map[string]any{"usd": 1, "steps": 2})
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_two")); end["outcome"] != "done" || end["limit"] != nil {
+		t.Fatalf("a turn that was done at its last step ended %v", end)
+	}
+}
 
 // A turn that calls more of its own tools than its limit of steps is
 // stopped there, and ends at that limit for its person to go on with; a

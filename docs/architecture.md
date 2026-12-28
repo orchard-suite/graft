@@ -437,8 +437,15 @@ every other conversation it thought was open here as gone.
   where; one the hub names outside the conversation is said missing.
   A send's `limits.usd` holds the gate's budget for the turn from the
   send on, and a turn the gate stops at it ends `stopped`, at the limit
-  `cost`, `resumable`; the runner stops a turn past `limits.steps` of
-  its own tool calls the same way, at `steps`. A turn's `costUsd` is
+  `cost`, `resumable`; the runner ends a turn past `limits.steps` the
+  same way, at `steps`: a step is one answer of the agent's own, with
+  every tool it calls. Either way the agent ends the turn in its own
+  words: the step past the limit has its tools refused with why, before
+  they run (Claude Code's `PreToolUse` hook, answered on its own line),
+  and one that calls tools for three steps more is interrupted. A fifth of
+  the cost is held back for those words (GRF-6002): once the gate counted
+  four fifths, the desk sends the runner `wind-down`, a command of its
+  own, whose answer never goes up to the hub. A turn's `costUsd` is
   what the gate counted of its session since the turn began, priced at
   the catalog's prices: Claude Code's own `total_cost_usd` carries a
   resumed session's earlier turns, so it stands only for a model with

@@ -96,8 +96,9 @@ type From struct {
 }
 
 // TurnLimits are what one turn may take: its cost in US dollars, which
-// the meter of the host's model holds it to, and its steps, its own tool
-// calls, which the runner does.
+// the meter of the host's model holds it to, and its steps, which the
+// runner counts: a step is one answer of the agent's own, with every tool
+// it calls.
 type TurnLimits struct {
 	USD   float64 `json:"usd"`
 	Steps int     `json:"steps"`
@@ -253,6 +254,8 @@ func parseCommand(line []byte) (Command, string, bool) {
 		} else {
 			c.After = *after
 		}
+	case "wind-down":
+		c.Turn = filled("turn")
 	case "interrupt", "settle", "stop":
 	default:
 		ok = false
@@ -372,6 +375,9 @@ type (
 		Name   string
 		Input  json.RawMessage
 		Parent string
+		// Answer is the agent's answer the call came in, where the agent names
+		// them: calls of one answer are one step. It stays off the wire.
+		Answer string
 	}
 	// ToolEnded is a call's end, with each picture it handed the agent, by
 	// a path the other side fetches: on the runner's own line, where the

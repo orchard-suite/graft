@@ -208,7 +208,16 @@ func TestASharedTurnCostsWhatTheGateCountedOfItAlone(t *testing.T) {
 	if got := cost(fx.d.costed(ctx, h, end)); math.Abs(got-0.75) > 1e-9 {
 		t.Fatalf("the resumed turn cost %v; the gate counted $0.75 of it", got)
 	}
+	// One held to a cost of its own is told once to wind down, as it nears it.
+	fx.d.handIn(ctx, h, `{"id":"c3","do":"send","conversation":"conv-a","turn":"t2","message":"m2","words":"Again.","limits":{"usd":0.35,"steps":40}}`)
+	limited := func() string { fx.d.mu.Lock(); defer fx.d.mu.Unlock(); return h.limited }
+	if fx.d.nearCost(ctx, h); limited() != "t2" {
+		t.Fatal("a turn that spent nothing was told to wind down")
+	}
 	count("claude-sonnet-5-5", store.Tokens{Output: 20_000})
+	if fx.d.nearCost(ctx, h); limited() != "" {
+		t.Fatal("a turn four fifths through its cost was not told to wind down")
+	}
 	if got := cost(fx.d.costed(ctx, h, `{"conversation":"conv-a","n":6,"event":{"kind":"turn.ended","turn":"own_1","outcome":"done","costUsd":10.05}}`)); math.Abs(got-0.3) > 1e-9 {
 		t.Fatalf("the agent's own turn cost %v; the gate counted $0.30 of it", got)
 	}

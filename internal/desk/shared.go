@@ -110,6 +110,9 @@ type hosted struct {
 	job *store.Job
 	// over says it took its last command: one that comes now is refused.
 	over bool
+	// limited is the turn sent with a cost limit of its own, until it is
+	// told to wind down.
+	limited string
 	// keeps packs its files at its turns' ends, one pack at a time.
 	keeps keeping
 }
@@ -372,6 +375,8 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 	}()
 	mend := func(kind, line string) string {
 		switch kind {
+		case "tool.started":
+			d.nearCost(ctx, h)
 		case "tool.ended":
 			return d.shown(ctx, h, line)
 		case "turn.ended":
@@ -577,6 +582,7 @@ func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, end
 		line := strings.TrimSpace(lines.Text())
 		var f struct {
 			Hello        *int   `json:"hello"`
+			Re           string `json:"re"`
 			Conversation string `json:"conversation"`
 			N            int    `json:"n"`
 			Event        struct {
@@ -586,7 +592,7 @@ func relay(ctx context.Context, s *session, out io.Reader, up chan<- string, end
 				CostUSD float64 `json:"costUsd"`
 			} `json:"event"`
 		}
-		if line == "" || json.Unmarshal([]byte(line), &f) != nil || f.Hello != nil {
+		if line == "" || json.Unmarshal([]byte(line), &f) != nil || f.Hello != nil || strings.HasPrefix(f.Re, windID) {
 			continue
 		}
 		if f.Conversation == id && f.N > 0 {
