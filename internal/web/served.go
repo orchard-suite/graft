@@ -209,7 +209,7 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, w
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL = lent.Target
 			pr.Out.Host = lent.Target.Host
-			for _, h := range []string{"Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization"} {
+			for _, h := range []string{"Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization", "Private-Token", "Job-Token", "X-Http-Method-Override"} {
 				pr.Out.Header.Del(h)
 			}
 			for k, v := range lent.Header {
@@ -220,6 +220,11 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, w
 			// A product's cookie is the person's, and stays at the gate.
 			resp.Header.Del("Set-Cookie")
 			status = resp.StatusCode
+			if lent.Answer != nil {
+				if err := lent.Answer(resp); err != nil {
+					return err
+				}
+			}
 			if feed != nil {
 				if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 					resp.Body = desk.MCPProgress(resp.Body, feed)
@@ -245,6 +250,10 @@ func (s *Server) servedSession(r *http.Request) (string, bool) {
 	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
+	}
+	if secret == "" {
+		// glab's, for the forge's API.
+		secret = r.Header.Get("Private-Token")
 	}
 	// The Azure command line sends the stand-in the gate's identity
 	// answered, which carries the session's secret.
@@ -292,6 +301,22 @@ func (s *Server) forgeDoor() http.Handler {
 		}
 		s.pass(w, r, lent, "forge", nil)
 	})
+}
+
+// forgeAPI is the forge's API on the handle port, as its own command line
+// calls it: with the session's secret where its token goes, which the gate
+// takes out before it adds the person's.
+func (s *Server) forgeAPI(w http.ResponseWriter, r *http.Request) {
+	session, ok := s.servedSession(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+		return
+	}
+	lent, err := s.desk.ForgeAPI(r.Context(), session, r.Method, strings.TrimPrefix(r.URL.EscapedPath(), desk.ForgeAPIPath), r.URL.RawQuery)
+	if !s.lent(w, r, err) {
+		return
+	}
+	s.pass(w, r, lent, "forge", nil)
 }
 
 // gitCalls are the calls git's smart HTTP makes under a repository's

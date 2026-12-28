@@ -173,6 +173,7 @@ func (w *Template) add(upper *Template, shelf []ShelfTool) error {
 	set(&w.Covers, upper.Covers)
 	set(&w.Work, upper.Work)
 	set(&w.Fence, upper.Fence)
+	set(&w.Systems, upper.Systems)
 	set(&w.After, upper.After)
 	w.Release, w.Tests, w.Fits, w.Settings = upper.Release, upper.Tests, upper.Fits, upper.Settings
 	w.Name = upper.Name

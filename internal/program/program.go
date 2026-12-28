@@ -182,7 +182,8 @@ type Forge struct {
 	// and the forge decides what that person may do in each (GRF-2016).
 	Owners []string `yaml:"owners"`
 	// Withheld are repositories, or owners under the estate's, that no
-	// sandbox reaches, whoever asks. One may end in a star, as a name's
+	// sandbox changes, whoever asks: each is fetched as any other, and a
+	// push to it is refused. One may end in a star, as a name's
 	// start: acme/lz-* withholds every repository and group under acme
 	// whose name starts lz-, those made later too.
 	Withheld []string `yaml:"withheld"`
@@ -422,13 +423,10 @@ func (p *Program) check() error {
 
 // Reaches says a conversation that forges as its person may reach the
 // repository at path: one the program lists, or one under an owner it
-// names, and never one it withholds.
+// names. One it withholds is reached to read, never to change.
 func (p *Program) Reaches(repoPath string) bool {
 	repoPath = strings.Trim(repoPath, "/")
-	if p.Withholds(repoPath) {
-		return false
-	}
-	return p.Repository(repoPath) != nil || slices.ContainsFunc(p.Forge.Owners, func(o string) bool { return beneath(o, repoPath) })
+	return p.Repository(repoPath) != nil || slices.ContainsFunc(p.Forge.Owners, func(o string) bool { return Beneath(o, repoPath) })
 }
 
 // HasReach says the program lends a conversation any repository: it lists
@@ -437,20 +435,21 @@ func (p *Program) HasReach() bool {
 	return len(p.Repositories) > 0 || len(p.Forge.Owners) > 0
 }
 
-// Withholds says no sandbox reaches the repository at path.
+// Withholds says no sandbox changes the repository at path: it is
+// fetched, and never pushed to.
 func (p *Program) Withholds(repoPath string) bool {
 	repoPath = strings.Trim(repoPath, "/")
 	return slices.ContainsFunc(p.Forge.Withheld, func(w string) bool {
 		if start, ok := strings.CutSuffix(w, "*"); ok {
 			return strings.HasPrefix(strings.ToLower(repoPath), strings.ToLower(start))
 		}
-		return beneath(w, repoPath)
+		return Beneath(w, repoPath)
 	})
 }
 
-// beneath says path is at or below at, as the forge nests them, whatever the
+// Beneath says path is at or below at, as the forge nests them, whatever the
 // case.
-func beneath(at, path string) bool {
+func Beneath(at, path string) bool {
 	at, path = strings.ToLower(at), strings.ToLower(path)
 	return path == at || strings.HasPrefix(path, at+"/")
 }

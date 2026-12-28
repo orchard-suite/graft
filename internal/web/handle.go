@@ -41,6 +41,8 @@ func (s *Server) Handle() http.Handler {
 	// The forge, for the program's repositories: a run's fetch (GRF-2013),
 	// a conversation's fetch and push (ORC-0077 point 7).
 	mux.Handle("/forge/", s.forgeDoor())
+	// The forge's API, where glab calls it (GRF-2016).
+	mux.HandleFunc(desk.ForgeAPIPath, s.forgeAPI)
 	// A managed identity's token, for the Azure command line: the gate's
 	// stand-in, worth nothing past it (GRF-2009 point 3).
 	mux.HandleFunc("GET /identity", s.identity)

@@ -167,6 +167,11 @@ type Template struct {
 	// Risks are the three it declares; with strangers and private data, a
 	// tool that sends out must wait (GRF-2010).
 	Risks Risks `yaml:"risks"`
+	// Systems is ReadOnly where its conversations change no repository,
+	// cluster, or cloud, whatever level their person's packs hold: each
+	// such tool is held at its highest level that changes nothing
+	// (ORC-0080). A template above may set it, and never take it off.
+	Systems string `yaml:"systems"`
 	// Release is the small group a released version serves first, until
 	// its test tasks pass.
 	Release []Grant `yaml:"release"`
@@ -404,11 +409,12 @@ func (t *Template) reaches(stack []string) string {
 		Hosts, WaitsFor       []string
 		Tools                 []tool
 		Repositories          []string `json:",omitempty"`
+		Systems               string   `json:",omitempty"`
 		Risks                 Risks
 		// Stack is each base it stands on, so moving to another base
 		// vets it again (ORC-0075).
 		Stack []string `json:",omitempty"`
-	}{Stack: stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Risks: t.Risks}
+	}{Stack: stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Systems: t.Systems, Risks: t.Risks}
 	for _, x := range t.Tools {
 		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
@@ -454,16 +460,37 @@ func (t *Template) PersonTools() bool {
 	return false
 }
 
+// ReadOnly is the one value of a template's systems.
+const ReadOnly = "read"
+
+// System says the tool reaches a system an estate's changes land in: its
+// forge, a cluster, or a cloud.
+func (tool *TemplateTool) System() bool {
+	return tool.Authority == AsForge || (tool.Serve != nil && (tool.Serve.Kubeconfig != "" || tool.Serve.Azure != ""))
+}
+
 // ForgesAsPerson says a tool of the template lends git the person's own
-// sign-in at the forge.
+// sign-in at the forge, to fetch at least.
 func (t *Template) ForgesAsPerson() bool {
 	return slices.ContainsFunc(t.Tools, func(tool TemplateTool) bool { return tool.Authority == AsForge })
+}
+
+// PushesAsPerson says a tool of the template lends git the person's own
+// sign-in at the forge at a level that changes.
+func (t *Template) PushesAsPerson() bool {
+	return slices.ContainsFunc(t.Tools, func(tool TemplateTool) bool { return tool.Authority == AsForge && tool.Changes })
+}
+
+// ReachesForge says a conversation on the template fetches: the
+// repositories it names, or as its person at the forge.
+func (t *Template) ReachesForge() bool {
+	return len(t.Repositories) > 0 || t.ForgesAsPerson()
 }
 
 // ChangesRepositories says a conversation on the template pushes: to the
 // repositories it names, or as its person at the forge.
 func (t *Template) ChangesRepositories() bool {
-	return len(t.Repositories) > 0 || t.ForgesAsPerson()
+	return len(t.Repositories) > 0 || t.PushesAsPerson()
 }
 
 // HubTools says a tool of the template calls the hub as its own agent.
@@ -592,6 +619,10 @@ func (t *Template) check() error {
 		return fmt.Errorf("lives: how long a run may work")
 	case len(t.Tests) == 0:
 		return fmt.Errorf("tests: at least one test task with a known answer")
+	case t.Systems != "" && t.Systems != ReadOnly:
+		return fmt.Errorf("systems %q: want %s, where its conversations change no repository, cluster, or cloud; leave it out otherwise", t.Systems, ReadOnly)
+	case t.Systems == ReadOnly && len(t.Repositories) > 0:
+		return fmt.Errorf("systems %s: it changes no repository, so it names no repositories", ReadOnly)
 	case t.Sandbox != "" && !sandboxName.MatchString(t.Sandbox):
 		return fmt.Errorf("sandbox %q: a SandboxTemplate, by name: lowercase letters, digits, and -", t.Sandbox)
 	}
@@ -715,8 +746,8 @@ func (t *Template) checkTools() error {
 			switch {
 			case tool.Product != "" || len(tool.Scopes) > 0 || len(tool.Paths) > 0 || tool.Action != "" || len(tool.Calls) > 0 || tool.CA != "":
 				return fmt.Errorf("tool %s: a tool that lends git the person's sign-in at the forge reaches the program's repositories, so it names no product, scopes, paths, calls, action, or ca", tool.ID)
-			case !tool.Changes || tool.SendsOut || tool.Undo || tool.MCP || tool.HubOnly:
-				return fmt.Errorf("tool %s: a tool that lends git the forge fetches and pushes to the estate's own repositories: name changes: true, and none of sends_out, undo, mcp, or hub_only", tool.ID)
+			case tool.SendsOut || tool.Undo || tool.MCP || tool.HubOnly:
+				return fmt.Errorf("tool %s: a tool that lends git the forge fetches the estate's own repositories, and pushes to them at a level with changes: true, so it names none of sends_out, undo, mcp, or hub_only", tool.ID)
 			case tool.Serve == nil:
 				return fmt.Errorf("tool %s: git reaches the forge through the gate's forge door; name serve: {}", tool.ID)
 			case t.Job():
@@ -744,6 +775,9 @@ func (t *Template) checkTools() error {
 		}
 		if err := t.checkServe(tool, envs); err != nil {
 			return err
+		}
+		if t.Systems == ReadOnly && tool.System() && (tool.Changes || tool.SendsOut) {
+			return fmt.Errorf("tool %s at %s: it changes a system, and the template says systems: %s; name a level that only reads", tool.ID, tool.Level, ReadOnly)
 		}
 		acts = acts || tool.Changes || tool.SendsOut
 	}

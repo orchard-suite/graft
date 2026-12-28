@@ -582,8 +582,9 @@ func TestAPublicToolNamesNoProductAndOnlyReads(t *testing.T) {
 }
 
 // A forge tool lends git the person's sign-in at the forge, for the
-// program's repositories: it names no product, changes, sends nothing out
-// of the estate, is served by the forge door alone, and is no job's.
+// program's repositories: it names no product, pushes only at a level that
+// changes, sends nothing out of the estate, is served by the forge door
+// alone, and is no job's.
 func TestAForgeToolNamesNoProductAndIsNoJobs(t *testing.T) {
 	forge := strings.Replace(writer, "tools: {", "tools: { git: use,", 1)
 	tm, err := parseWriter(forge)
@@ -593,12 +594,18 @@ func TestAForgeToolNamesNoProductAndIsNoJobs(t *testing.T) {
 	if slices.ContainsFunc(tm.Served(), func(tool TemplateTool) bool { return tool.ID == "git" }) {
 		t.Fatal("a forge tool is served at an address of its own")
 	}
+	reads, err := parseOn(forge, strings.Replace(shelf, "name: use, changes: true }", "name: use }", 1))
+	if err != nil || !reads.ReachesForge() || reads.ChangesRepositories() {
+		t.Fatalf("a forge tool at a level that only reads: %v", err)
+	}
+	if _, err := parseWriter(strings.Replace(forge, "identity: agent-writer", "identity: agent-writer\nsystems: read", 1)); err == nil || !strings.Contains(err.Error(), "only reads") {
+		t.Errorf("a template that only reads systems took the forge at a level that pushes: %v", err)
+	}
 	if _, err := parseWriter(strings.Replace(forge, "identity: agent-writer", "identity: agent-writer\nruns: personal", 1)); err == nil {
 		t.Error("a job's: parsed")
 	}
 	for name, change := range map[string][2]string{
 		"a product":  {"authority: forge,", "authority: forge, product: https://example.com,"},
-		"no change":  {"name: use, changes: true }", "name: use }"},
 		"sends out":  {"name: use, changes: true }", "name: use, changes: true, sends_out: true }"},
 		"a variable": {"authority: forge, serve: {}", "authority: forge, serve: { url: GIT_URL }"},
 		"not served": {"authority: forge, serve: {},", "authority: forge,"},

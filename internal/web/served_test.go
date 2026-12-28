@@ -146,6 +146,32 @@ func TestTheForgeDoorLendsTheForgesAuthorityToAProgramRepository(t *testing.T) {
 	}
 }
 
+// glab calls the forge's API at the gate with the session's secret where
+// its token goes: the forge gets the person's sign-in, and never the
+// secret or a header that renames the call.
+func TestTheForgesCommandLineReachesItsAPIAndItsSecretStaysAtTheGate(t *testing.T) {
+	gate, got := servedSite(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("[]")) })
+	req, _ := http.NewRequest("GET", gate.URL+"/api/v4/projects/forge%2Facme%2Fapi/pipelines?page=1", nil)
+	req.Header.Set("Private-Token", "live-secret")
+	req.Header.Set("X-Http-Method-Override", "DELETE")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(*got) != 1 {
+		t.Fatalf("%d, the forge got %d calls", resp.StatusCode, len(*got))
+	}
+	r := (*got)[0]
+	if r.URL.EscapedPath() != "/api/v4/projects/forge%2Facme%2Fapi/pipelines" || r.URL.RawQuery != "page=1" || r.Header.Get("Authorization") != "Bearer the-persons-pass" || r.Header.Get("Private-Token") != "" || r.Header.Get("X-Http-Method-Override") != "" {
+		t.Fatalf("the forge got %s with %v", r.URL, r.Header)
+	}
+	req.Header.Set("Private-Token", "nope")
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("a secret no session holds: %v %v", resp, err)
+	}
+}
+
 func TestGitClonesAndPushesThroughTheGateAndARefusedPushSaysWhy(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {

@@ -442,7 +442,7 @@ func forgeSignIn(cfg config.Config) signin.Provider {
 		return nil
 	}
 	web := cfg.Program.Forge.URL
-	ends := oauth.GitLab(web)
+	ends := oauth.GitLab(web, cfg.ForgeScopes)
 	if cfg.Program.Forge.Kind == "github" {
 		ends = oauth.GitHub(web, github.APIBase(web))
 	}

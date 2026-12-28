@@ -233,6 +233,17 @@ func (f *fakeDesk) ConsentURL(_ context.Context, a desk.Ask) (string, error) {
 func (f *fakeDesk) Holds(_ context.Context, person string) (bool, error) {
 	return person == "user@example.com", nil
 }
+func (f *fakeDesk) ForgeAPI(_ context.Context, session, _, at, query string) (*desk.Lent, error) {
+	if session != "r1" {
+		return nil, desk.ErrNoHandle
+	}
+	target, err := url.Parse(f.product + desk.ForgeAPIPath + at)
+	if err != nil {
+		return nil, err
+	}
+	target.RawQuery = query
+	return &desk.Lent{Target: target, Header: http.Header{"Authorization": {"Bearer the-persons-pass"}}}, nil
+}
 func (f *fakeDesk) ForgeConnect(_ context.Context, person string) (string, error) {
 	return "https://forge.example.com/login/oauth/authorize?state=f1&for=" + person, nil
 }

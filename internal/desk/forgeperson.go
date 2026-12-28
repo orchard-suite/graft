@@ -87,20 +87,29 @@ func (d *Desk) ForgeDeclined(ctx context.Context, state string) {
 }
 
 // forgeAsPerson is the user and password git sends as person, from their
-// pass at the forge. One they have not signed in for is refused with the
-// link that signs them in.
+// pass at the forge.
 func (d *Desk) forgeAsPerson(ctx context.Context, person string) (string, string, error) {
+	token, err := d.forgeToken(ctx, person)
+	if err != nil {
+		return "", "", err
+	}
+	user, password := d.forge.AsPerson(token)
+	return user, password, nil
+}
+
+// forgeToken is person's own token at the forge. One they have not signed
+// in for is refused with the link that signs them in.
+func (d *Desk) forgeToken(ctx context.Context, person string) (string, error) {
 	pass, err := d.forgePass(ctx, person)
 	switch {
 	case errors.Is(err, ErrNoForgeSignIn):
-		return "", "", &Refusal{http.StatusServiceUnavailable, err.Error()}
+		return "", &Refusal{http.StatusServiceUnavailable, err.Error()}
 	case errors.Is(err, consentNeeded):
-		return "", "", &Refusal{http.StatusForbidden, person + " has not signed in to the forge for their conversations yet. Give them this link to sign in, once; then fetch or push again: " + d.cfg.PublicURL + ForgeConnectPath}
+		return "", &Refusal{http.StatusForbidden, person + " has not signed in to the forge for their conversations yet. Give them this link to sign in, once; then fetch or push again: " + d.cfg.PublicURL + ForgeConnectPath}
 	case err != nil:
-		return "", "", err
+		return "", err
 	}
-	user, password := d.forge.AsPerson(pass.Token)
-	return user, password, nil
+	return pass.Token, nil
 }
 
 // forgePass is person's pass at the forge: kept until shortly before it
