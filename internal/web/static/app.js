@@ -348,6 +348,7 @@
     parts.push(facts([
       ["Runs as", { workspace: "a workspace's job", personal: "a person's own job", live: "tools for the hub's agent, live" }[t.runs] || "an agent a conversation runs on"],
       ["Changes", (t.repositories || []).join(", ")],
+      ["Loads as its person", (t.plugins || []).join(", ")],
       ["Covers", t.covers],
       ["Owner", t.owner],
       ["Model", t.model],

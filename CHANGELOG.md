@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.26.1](https://github.com/orchard-suite/graft/compare/v22.26.0...v22.26.1) (2026-12-28)
+
+### Bug Fixes
+
+* **graft:** show a template's plugins to its vetter ([b247d01](https://github.com/orchard-suite/graft/commit/b247d01b6b0dc98068dec87c1ef18a91a8c0e4d8))
+
 ## [22.26.0](https://github.com/orchard-suite/graft/compare/v22.25.0...v22.26.0) (2026-12-28)
 
 ### Features
