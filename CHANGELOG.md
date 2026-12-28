@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.22.1](https://github.com/orchard-suite/graft/compare/v22.22.0...v22.22.1) (2026-12-28)
+
+### Bug Fixes
+
+* **graft:** let a turn at its limit wrap up ([1c0e97f](https://github.com/orchard-suite/graft/commit/1c0e97ff428d93b1d82e0092d31ff2c3fb1a843f))
+
 ## [22.22.0](https://github.com/orchard-suite/graft/compare/v22.21.4...v22.22.0) (2026-12-28)
 
 ### Features
