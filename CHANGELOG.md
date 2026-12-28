@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.23.0](https://github.com/orchard-suite/graft/compare/v22.22.2...v22.23.0) (2026-12-28)
+
+### Features
+
+* **graft:** grow a turn that still gets somewhere ([bf95d20](https://github.com/orchard-suite/graft/commit/bf95d20ac482dbb1ef7e70ddf8a33218ff3e1684))
+
 ## [22.22.2](https://github.com/orchard-suite/graft/compare/v22.22.1...v22.22.2) (2026-12-28)
 
 ### Bug Fixes
