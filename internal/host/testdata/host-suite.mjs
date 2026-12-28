@@ -1,6 +1,6 @@
 // packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
-var ABILITIES = ["files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona", "worktree", "hold"];
+var ABILITIES = ["files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "worktree", "hold"];
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
 var OPTIONAL = ["interrupt", "steer", "answer", "stream"];
@@ -19,6 +19,7 @@ function json(line) {
   }
 }
 var isFile = (v) => isObject(v) && filled(v, "name") && str(v, "type") && count(v, "size") && filled(v, "path") && String(v["path"]).startsWith("/") && !("data" in v);
+var isBudget = (v) => isObject(v) && num(v, "usd") && v["usd"] >= 0 && count(v, "steps");
 var isQuestion = (v) => isObject(v) && filled(v, "question") && str(v, "header") && typeof v["multiSelect"] === "boolean" && Array.isArray(v["options"]) && v["options"].every((x) => isObject(x) && str(x, "label") && str(x, "description"));
 var isAsk = (v) => isObject(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan") || v["kind"] === "secret" && filled(v, "name") && filled(v, "label") && str(v, "reason"));
 var isTokens = (v) => isObject(v) && num(v, "input") && num(v, "output") && num(v, "cacheRead") && num(v, "cacheWrite");
@@ -38,6 +39,8 @@ function eventFits(o) {
       return filled(o, "turn") && Array.isArray(o["todos"]) && o["todos"].every(isTodo);
     case "asked":
       return filled(o, "turn") && filled(o, "call") && isAsk(o["ask"]);
+    case "turn.grew":
+      return filled(o, "turn") && (o["why"] === "cost" || o["why"] === "steps") && isBudget(o) && (o["costUsd"] === undefined || num(o, "costUsd"));
     case "turn.ended":
       return filled(o, "turn") && ["done", "stopped", "failed"].includes(String(o["outcome"])) && str(o, "model") && isTokens(o["tokens"]) && num(o, "costUsd") && num(o, "ms") && optStr(o, "error") && optStr(o, "point") && (o["limit"] === undefined || o["limit"] === "cost" || o["limit"] === "steps") && (o["resumable"] === undefined || o["resumable"] === true) && (o["running"] === undefined || o["running"] === true);
     case "suggestion":
@@ -386,8 +389,8 @@ ${ASKS.reply("HEADED")}`);
       const turn = await t.send(c, ASKS.question("FIG", "LIME"));
       if (t.cannot("answer")) {
         await t.ended(c, turn);
-        const asked2 = t.bench.heard(c).some((f) => f.event.kind === "asked");
-        expect(!asked2, "the host said it cannot answer, and it raised a question no answer can reach");
+        const asked = t.bench.heard(c).some((f) => f.event.kind === "asked");
+        expect(!asked, "the host said it cannot answer, and it raised a question no answer can reach");
         return;
       }
       const asked = await t.bench.event(c, "asked", (e) => e.turn === turn);
@@ -405,20 +408,18 @@ ${ASKS.reply("HEADED")}`);
     }
   ],
   [
-    "a host that named background runs a turn sent away without waiting on its person",
+    "a host that named grow takes a send whose limits name a bigger budget",
     async (t) => {
-      if (!t.can("background"))
+      if (!t.can("grow"))
         return;
       const c = t.fresh();
       await t.start(c);
-      const turn = `trn_away_${t.fresh()}`;
-      const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.question("FIG", "LIME"), away: true });
-      expect(sent.ok, `a send to the background was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
+      const turn = `trn_grow_${t.fresh()}`;
+      const sent = await t.bench.ask({ do: "send", conversation: c, turn, message: `msg_${turn}`, words: ASKS.reply("FIG"), limits: { usd: 1, steps: 40, more: { usd: 2, steps: 80 } } });
+      expect(sent.ok, `a send with a bigger budget was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
       const end = await t.ended(c, turn);
-      expect(end.outcome === "done", `the turn in the background ended ${end.outcome}`);
-      const heard = t.bench.heard(c);
-      expect(!heard.some((f) => f.event.kind === "asked"), "a turn in the background waited on its person");
-      expect(heard.some((f) => f.event.kind === "tool.ended" && f.event.error), "the question a turn in the background could not ask shows as no step that failed");
+      expect(end.outcome === "done", `the turn with a bigger budget ended ${end.outcome}`);
+      expect(!t.bench.heard(c).some((f) => f.event.kind === "turn.grew"), "a turn of one answer said it grew");
     }
   ],
   [

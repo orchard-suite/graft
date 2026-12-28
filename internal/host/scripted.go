@@ -76,11 +76,9 @@ type scriptedSession struct {
 
 	mu   sync.Mutex
 	said []string
-	// turn is the turn under way, and stop ends it part way; away runs it
-	// with its person away, so it asks them nothing.
+	// turn is the turn under way, and stop ends it part way.
 	turn string
 	stop chan struct{}
-	away bool
 	own  int
 	// steers wait for the turn's next step, as a real agent reads one
 	// between its steps.
@@ -107,20 +105,10 @@ func (s *scriptedSession) remember(words string) error {
 }
 
 func (s *scriptedSession) Send(turn, message, words string) error {
-	return s.send(turn, message, words, false)
-}
-
-// SendAway runs the turn with its person away: the question it would ask
-// is refused, as a step that failed, and it picks nothing.
-func (s *scriptedSession) SendAway(turn, message, words string) error {
-	return s.send(turn, message, words, true)
-}
-
-func (s *scriptedSession) send(turn, message, words string, away bool) error {
 	s.mu.Lock()
 	earlier := append([]string{}, s.said...)
 	stop := make(chan struct{})
-	s.turn, s.stop, s.steers, s.away = turn, stop, nil, away
+	s.turn, s.stop, s.steers = turn, stop, nil
 	err := s.remember(words)
 	s.mu.Unlock()
 	if err != nil {
@@ -283,15 +271,6 @@ func (s *scriptedSession) answer(turn, words string, earlier []string, stop chan
 		return Done
 	}
 	if m := askPick.FindStringSubmatch(words); m != nil {
-		s.mu.Lock()
-		away := s.away
-		s.mu.Unlock()
-		if away {
-			s.st.Emit(ToolStarted{Turn: turn, Call: "ask_" + turn, Name: questionTool, Input: json.RawMessage(`{}`)})
-			s.st.Emit(ToolEnded{Call: "ask_" + turn, Output: awayAsk, Error: true})
-			say("NONE")
-			return Done
-		}
 		pick, ok := s.ask(turn, m[1:], stop)
 		if !ok {
 			return Stopped

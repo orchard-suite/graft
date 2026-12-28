@@ -27,7 +27,7 @@ func (d *Desk) holdBudget(ctx context.Context, request string, usd float64) erro
 	if usd <= 0 {
 		return nil
 	}
-	return d.store.HoldBudget(ctx, request, usd, d.prog.Limits.Tokens)
+	return d.store.HoldBudget(ctx, request, store.Hold{USD: usd, Tokens: d.prog.Limits.Tokens})
 }
 
 // releaseBudget stops holding the request's run, and says why the gate

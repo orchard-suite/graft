@@ -80,14 +80,6 @@ type Answerer interface {
 	Answer(call string, a Answer) error
 }
 
-// An AwaySender is a session that runs a turn with its person away, in
-// the background: every call that would wait on them is refused with why,
-// so the agent ends its answer with what it needs from them, and the
-// call shows as a step that failed, never a question that waits.
-type AwaySender interface {
-	SendAway(turn, message, words string) error
-}
-
 // A Refuser is a session that asks its Start's Refuse before each tool
 // call, and hands the agent why where one is refused: a turn at its limit
 // then ends in the agent's own words. The turn of a session that is not
@@ -191,12 +183,15 @@ type conversation struct {
 	// the agent's that called tools, and newest is the last of them. wind is the
 	// step past which the turn may take no more, once it neared its cost.
 	// cut names the limit the turn went past, and cutAt the step that did.
+	// calls are the turn's newest calls of its own, which say whether it is
+	// still getting somewhere.
 	limits *TurnLimits
 	steps  int
 	newest string
 	wind   *int
 	cut    string
 	cutAt  int
+	calls  []did
 	// tasks are the work the agent set going that has not ended: what is
 	// left of them when a turn ends still runs.
 	tasks map[string]bool
@@ -457,6 +452,8 @@ func (c *conversation) emit(said Event) {
 		delete(c.untold, e.Message)
 	case ToolStarted:
 		c.counted(e)
+	case ToolEnded:
+		c.answered(e)
 	case TaskStarted:
 		if c.tasks == nil {
 			c.tasks = map[string]bool{}
@@ -500,7 +497,63 @@ const stepsToEnd = 3
 // unlimited starts the count over for a turn held to limits, nil for none.
 // The caller holds mu.
 func (c *conversation) unlimited(limits *TurnLimits) {
-	c.limits, c.steps, c.newest, c.wind, c.cut, c.cutAt = limits, 0, "", nil, "", 0
+	c.limits, c.steps, c.newest, c.wind, c.cut, c.cutAt, c.calls = limits, 0, "", nil, "", 0, nil
+}
+
+// did is one call the turn made of its own: what it asked, and whether it
+// failed.
+type did struct {
+	call, what string
+	failed     bool
+}
+
+// callsKept is how many of a turn's newest calls say whether it goes in
+// circles: it does when they are fewSame calls or fewer said over again,
+// or the last allFailed of them failed.
+const (
+	callsKept = 12
+	fewSame   = 4
+	allFailed = 8
+)
+
+// answered keeps whether a call of the turn's own failed. The caller holds
+// mu.
+func (c *conversation) answered(e ToolEnded) {
+	for i := range c.calls {
+		if c.calls[i].call == e.Call {
+			c.calls[i].failed = e.Error
+		}
+	}
+}
+
+// circling says the turn makes no progress: it makes the same few calls
+// over and over, or every call it makes fails. The caller holds mu.
+func (c *conversation) circling() bool {
+	same, failed := map[string]bool{}, 0
+	for _, d := range c.calls {
+		same[d.what] = true
+		failed++
+		if !d.failed {
+			failed = 0
+		}
+	}
+	return failed >= allFailed || (len(c.calls) == callsKept && len(same) <= fewSame)
+}
+
+// grow moves the turn to the bigger budget its send allowed, once, where
+// it gives more of what the turn nears and the turn is still getting
+// somewhere. The caller holds mu.
+func (c *conversation) grow(why string) bool {
+	if c.limits == nil || c.limits.More == nil || c.running == "" {
+		return false
+	}
+	more := *c.limits.More
+	if (why == LimitCost && more.USD <= c.limits.USD) || (why == LimitSteps && more.Steps <= c.limits.Steps) || c.circling() {
+		return false
+	}
+	c.limits = &more
+	c.put(TurnGrew{Turn: c.running, Why: why, USD: more.USD, Steps: more.Steps})
+	return true
 }
 
 // counted counts the turn's steps: a step is one answer of the agent's
@@ -511,6 +564,7 @@ func (c *conversation) counted(e ToolStarted) {
 	if e.Parent != "" {
 		return
 	}
+	defer c.made(e)
 	if e.Answer != "" && e.Answer == c.newest {
 		return
 	}
@@ -519,6 +573,9 @@ func (c *conversation) counted(e ToolStarted) {
 	if c.cut == "" {
 		switch {
 		case c.limits != nil && c.limits.Steps > 0 && c.steps > c.limits.Steps:
+			if c.grow(LimitSteps) {
+				return
+			}
 			c.cut = LimitSteps
 		case c.wind != nil && c.steps > *c.wind:
 			c.cut = LimitCost
@@ -536,6 +593,15 @@ func (c *conversation) counted(e ToolStarted) {
 	go func() { _ = s.Interrupt() }()
 }
 
+// made keeps a call of the turn's own among its newest. The caller holds
+// mu.
+func (c *conversation) made(e ToolStarted) {
+	c.calls = append(c.calls, did{call: e.Call, what: e.Name + " " + string(e.Input)})
+	if over := len(c.calls) - callsKept; over > 0 {
+		c.calls = append(c.calls[:0:0], c.calls[over:]...)
+	}
+}
+
 // refuse says why a tool may not run now, empty where it may.
 func (c *conversation) refuse() string {
 	c.mu.Lock()
@@ -546,8 +612,9 @@ func (c *conversation) refuse() string {
 	return c.cutWhy() + " No tool runs in it any more, so call none. End the turn now with your answer: say what you did and found, and what is left to do. Your person can have you go on from there."
 }
 
-// windDown has the turn named end with the step under way, since it nears
-// what it may cost: the next step's tools are refused.
+// windDown is the turn named nearing what it may cost: it goes on with the
+// bigger budget its send allowed, or ends with the step under way, the
+// next step's tools refused.
 func (c *conversation) windDown(cmd Command) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -555,7 +622,7 @@ func (c *conversation) windDown(cmd Command) {
 		c.h.refuse(cmd.ID, NoTurn, "That turn is not running.")
 		return
 	}
-	if c.wind == nil {
+	if c.wind == nil && !c.grow(LimitCost) {
 		at := c.steps
 		c.wind = &at
 	}
@@ -627,17 +694,6 @@ func (c *conversation) send(cmd Command) {
 		c.took = map[string]bool{}
 	}
 	c.took[cmd.Turn] = true
-	send := c.s.Send
-	if cmd.Away {
-		away, can := c.s.(AwaySender)
-		if !can {
-			delete(c.took, cmd.Turn)
-			c.mu.Unlock()
-			c.h.refuse(cmd.ID, Cannot, "This agent cannot run a turn in the background.")
-			return
-		}
-		send = away.SendAway
-	}
 	if cmd.Hold {
 		_, _ = c.h.Kept.Hold(c.id, true)
 	}
@@ -646,7 +702,7 @@ func (c *conversation) send(cmd Command) {
 	c.resting(false)
 	c.h.write(reply{Re: cmd.ID, OK: true})
 	c.mu.Unlock()
-	if err := send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
+	if err := c.s.Send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
 		c.end(ending{why: WhyExited, err: "the agent took no message: " + err.Error(), outcome: Failed})
 	}
 }

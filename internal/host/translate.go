@@ -36,9 +36,6 @@ type turnReader struct {
 	// pictures is the folder a tool's pictures are put in; empty tells
 	// none.
 	pictures string
-	// away is a turn its person sent to the background: a call that would
-	// wait on them is refused, and shows as the step it was.
-	away bool
 }
 
 type part struct {
@@ -135,7 +132,7 @@ func (t *turnReader) calls(l line) []Event {
 		if b.Type != "tool_use" && b.Type != "server_tool_use" && b.Type != "mcp_tool_use" {
 			continue
 		}
-		if waits(b.Name) && l.ParentToolUseID == nil && !t.away {
+		if waits(b.Name) && l.ParentToolUseID == nil {
 			// It is told as the Asked its call waits in.
 			if t.hidden == nil {
 				t.hidden = map[string]bool{}

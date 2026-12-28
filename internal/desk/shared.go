@@ -52,12 +52,12 @@ const sharedAgent = "claude-code"
 // sharedCan is what a conversation on the shared host can do beyond the
 // contract's verbs (ORC-0063 point 11): it takes the files its person sent
 // into its sandbox, holds a turn to the limits the hub sets, goes back to
-// a point of its session or on from another conversation's, runs a turn
-// in the background that never waits on its person, asks its person for a
-// secret, runs on the model, the level of thought, and the persona its
+// a point of its session or on from another conversation's, moves
+// a turn that nears its limits to the bigger budget its send allowed, asks
+// its person for a secret, runs on the model, the level of thought, and the persona its
 // person picked, which it reads back from the hub, and says at a turn's end
 // whether work the turn left still runs.
-var sharedCan = []string{"files", "limits", "rewind", "fork", "background", "secrets", "model", "effort", "persona", "hold"}
+var sharedCan = []string{"files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "hold"}
 
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names no person; it names what they can do, and the
@@ -110,9 +110,6 @@ type hosted struct {
 	job *store.Job
 	// over says it took its last command: one that comes now is refused.
 	over bool
-	// limited is the turn sent with a cost limit of its own, until it is
-	// told to wind down.
-	limited string
 	// keeps packs its files at its turns' ends, one pack at a time.
 	keeps keeping
 }
@@ -379,6 +376,8 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 			d.nearCost(ctx, h)
 		case "tool.ended":
 			return d.shown(ctx, h, line)
+		case "turn.grew":
+			return d.grew(ctx, h, line)
 		case "turn.ended":
 			line = d.costed(ctx, h, line)
 			if why := d.spentTurn(ctx, h); why != "" {
@@ -520,7 +519,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	err = d.keepGateView(ctx, h, HashSecret(secret))
 	if err != nil {
 		err = fmt.Errorf("keep what the gate lends it: %w", err)
-	} else if err = d.store.HoldBudget(ctx, owner, got.BudgetUSD, d.prog.Limits.Tokens); err != nil {
+	} else if err = d.store.HoldBudget(ctx, owner, store.Hold{USD: got.BudgetUSD, Tokens: d.prog.Limits.Tokens}); err != nil {
 		_, _ = d.store.EndHosted(context.WithoutCancel(ctx), h.id, HashSecret(secret), owner)
 	}
 	if err != nil {

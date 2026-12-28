@@ -78,7 +78,10 @@ func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 		Words   string         `json:"words"`
 		Files   []vantage.File `json:"files"`
 		Limits  *struct {
-			USD float64 `json:"usd"`
+			USD  float64 `json:"usd"`
+			More *struct {
+				USD float64 `json:"usd"`
+			} `json:"more"`
 		} `json:"limits"`
 	}
 	if json.Unmarshal([]byte(frame), &c) != nil || c.Do != "send" {
@@ -88,14 +91,12 @@ func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 	if _, err := d.store.MarkTurn(ctx, h.id, hostedSession+h.id); err != nil {
 		d.log.Warn("a shared turn's start not marked at the gate; its end is priced from the agent's own count", "conversation", h.id, "error", err)
 	}
-	d.mu.Lock()
-	h.limited = ""
 	if c.Limits != nil {
-		h.limited = c.Turn
-	}
-	d.mu.Unlock()
-	if c.Limits != nil {
-		if err := d.store.HoldBudget(ctx, hostedSession+h.id, max(0, c.Limits.USD), d.prog.Limits.Tokens); err != nil {
+		hold := store.Hold{USD: max(0, c.Limits.USD), Tokens: d.prog.Limits.Tokens, Turn: c.Turn}
+		if c.Limits.More != nil {
+			hold.More = c.Limits.More.USD
+		}
+		if err := d.store.HoldBudget(ctx, hostedSession+h.id, hold); err != nil {
 			d.log.Warn("a shared turn's cost limit not held; its person's budget holds it", "conversation", h.id, "error", err)
 		}
 	}
@@ -261,7 +262,7 @@ func (d *Desk) costed(ctx context.Context, h *hosted, line string) string {
 	return line
 }
 
-// withCost is a turn's end that says it cost usd.
+// withCost is a turn's event that says it cost usd.
 func withCost(line string, usd float64) string {
 	var f map[string]json.RawMessage
 	if json.Unmarshal([]byte(line), &f) != nil {
@@ -293,19 +294,14 @@ const writeAt = 0.8
 // answer stays here.
 const windID = "graft-wind-"
 
-// nearCost tells the runner to have the agent end its turn in its own
-// words once the turn spent its working share of what its send allowed.
-// The gate still refuses the turn's next model call past the whole of it.
+// nearCost tells the runner once that the turn spent its working share of
+// what it may cost: the runner moves it to the bigger budget its send
+// allowed (grew), or has the agent end it in its own words. The gate still
+// refuses the turn's next model call past the whole of it.
 func (d *Desk) nearCost(ctx context.Context, h *hosted) {
-	d.mu.Lock()
-	turn := h.limited
-	d.mu.Unlock()
-	if turn == "" {
-		return
-	}
 	request := hostedSession + h.id
 	b, err := d.store.Budget(ctx, request)
-	if err != nil || b == nil || b.Spent != "" {
+	if err != nil || b == nil || b.Turn == "" || b.Told || b.Spent != "" {
 		return
 	}
 	usage, err := d.store.GateUsage(ctx, request)
@@ -317,18 +313,46 @@ func (d *Desk) nearCost(ctx context.Context, h *hosted) {
 	if usd < b.USD*writeAt && (b.Tokens <= 0 || float64(unpriced) < float64(b.Tokens)*writeAt) {
 		return
 	}
-	frame, _ := json.Marshal(map[string]string{"id": windID + turn, "do": "wind-down", "conversation": h.id, "turn": turn})
+	frame, _ := json.Marshal(map[string]string{"id": windID + b.Turn, "do": "wind-down", "conversation": h.id, "turn": b.Turn})
 	select {
 	case h.in <- string(frame):
 	default:
 		// Its line is full: the next call tells it.
 		return
 	}
-	d.mu.Lock()
-	if h.limited == turn {
-		h.limited = ""
+	if err := d.store.ToldBudget(ctx, request, b.Turn); err != nil {
+		d.log.Warn("a shared turn told to wind down may be told again", "conversation", h.id, "error", err)
 	}
-	d.mu.Unlock()
+}
+
+// grew moves the gate's hold on the turn to the bigger budget its send
+// allowed, never to a number the runner says, counted from where the turn
+// began; and says in the event what the turn had spent by then.
+func (d *Desk) grew(ctx context.Context, h *hosted, line string) string {
+	var f struct {
+		Event struct {
+			Turn string `json:"turn"`
+		} `json:"event"`
+	}
+	request := hostedSession + h.id
+	if json.Unmarshal([]byte(line), &f) != nil {
+		return line
+	}
+	if err := d.store.GrowBudget(ctx, request, f.Event.Turn); err != nil {
+		d.log.Warn("a shared turn's bigger budget not held; it ends at its first one", "conversation", h.id, "error", err)
+	}
+	b, err := d.store.Budget(ctx, request)
+	if err != nil || b == nil {
+		return line
+	}
+	usage, err := d.store.GateUsage(ctx, request)
+	if err != nil {
+		return line
+	}
+	if usd, unpriced := d.priced(ctx, usage, b.Baseline); unpriced == 0 {
+		line = withCost(line, usd)
+	}
+	return line
 }
 
 // spentTurn says why the gate stopped the conversation's turn at the cost

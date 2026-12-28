@@ -12,7 +12,7 @@ import (
 // host-suite), and node runs it against the runner as a command, with the
 // scripted agent, once naming no ability and once naming every one.
 func TestTheRunnerPassesTheContractSuite(t *testing.T) {
-	for _, can := range []string{"", "files,limits,rewind,fork,background,secrets,model,effort,persona"} {
+	for _, can := range []string{"", "files,limits,rewind,fork,grow,secrets,model,effort,persona"} {
 		t.Run("can="+can, func(t *testing.T) { suite(t, can) })
 	}
 }
