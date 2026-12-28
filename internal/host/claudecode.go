@@ -152,6 +152,10 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 		return nil, err
 	}
 	s := &claudeSession{st: st, cmd: cmd, stdin: stdin, gone: make(chan struct{}), pictures: a.Pictures}
+	// Claude Code asks before each tool call from here on, whatever its
+	// permissions let run. A process already gone tells so on its own.
+	_ = s.write(map[string]any{"type": "control_request", "request_id": "initialize", "request": map[string]any{
+		"subtype": "initialize", "hooks": map[string]any{"PreToolUse": []map[string]any{{"hookCallbackIds": []string{"before-tool"}}}}}})
 	go func() {
 		s.read(stdout)
 		err := cmd.Wait()
@@ -264,11 +268,30 @@ func (s *claudeSession) permit(request string, input json.RawMessage, deny strin
 		"response": map[string]any{"subtype": "success", "request_id": request, "response": answer}})
 }
 
-// control reads one of Claude Code's own requests. A tool that waits on
-// the person is told as an Asked and waits for the answer; every other
-// tool runs. The caller holds mu, so the answer is written after.
+// Refuses says each tool call is asked of the host before it runs.
+func (s *claudeSession) Refuses() {}
+
+// beforeTool answers Claude Code's hook before a tool call: nothing to
+// say, or deny it with why, which the agent reads as the call's result.
+func (s *claudeSession) beforeTool(request, deny string) {
+	answer := map[string]any{}
+	if deny != "" {
+		answer["hookSpecificOutput"] = map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": deny}
+	}
+	_ = s.write(map[string]any{"type": "control_response",
+		"response": map[string]any{"subtype": "success", "request_id": request, "response": answer}})
+}
+
+// control reads one of Claude Code's own requests. A turn at its limit has
+// every tool refused. A tool that waits on the person is told as an Asked
+// and waits for the answer; every other tool runs. The caller holds mu, so
+// the answer is written after.
 func (s *claudeSession) control(l line) {
 	r := l.Request
+	if r.Subtype == "hook_callback" {
+		go s.beforeTool(l.RequestID, s.st.Refuse())
+		return
+	}
 	if r.Subtype != "can_use_tool" {
 		return
 	}
@@ -529,6 +552,8 @@ type line struct {
 		RequestID string          `json:"request_id"`
 	} `json:"request"`
 	Message struct {
+		// ID is the model's answer the line is a part of.
+		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 	IsError        bool     `json:"is_error"`

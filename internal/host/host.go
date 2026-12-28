@@ -48,6 +48,9 @@ type Start struct {
 	Emit func(Event)
 	// Exited says the session's process ended by itself, and why.
 	Exited func(why string)
+	// Refuse says why the agent may call no tool now, empty where it may; a
+	// Refuser asks it once the call was told with its ToolStarted.
+	Refuse func() string
 }
 
 // A Session is one conversation's agent, while its process lives.
@@ -83,6 +86,14 @@ type Answerer interface {
 // call shows as a step that failed, never a question that waits.
 type AwaySender interface {
 	SendAway(turn, message, words string) error
+}
+
+// A Refuser is a session that asks its Start's Refuse before each tool
+// call, and hands the agent why where one is refused: a turn at its limit
+// then ends in the agent's own words. The turn of a session that is not
+// one is interrupted there.
+type Refuser interface {
+	Refuses()
 }
 
 // A Questioner is an agent whose sessions are Answerers; the hello of a
@@ -176,11 +187,16 @@ type conversation struct {
 	idle  *time.Timer
 	halt  *time.Timer
 	began time.Time
-	// limits are what the turn sent may take; steps counts its own tool
-	// calls, and cut names the limit that stopped it.
+	// limits are what the turn sent may take. steps counts the answers of
+	// the agent's that called tools, and newest is the last of them. wind is the
+	// step past which the turn may take no more, once it neared its cost.
+	// cut names the limit the turn went past, and cutAt the step that did.
 	limits *TurnLimits
 	steps  int
+	newest string
+	wind   *int
 	cut    string
+	cutAt  int
 	// tasks are the work the agent set going that has not ended: what is
 	// left of them when a turn ends still runs.
 	tasks map[string]bool
@@ -296,6 +312,8 @@ func (h *Host) handle(line []byte) {
 		at.steer(c)
 	case "answer":
 		at.answer(c)
+	case "wind-down":
+		at.windDown(c)
 	case "interrupt":
 		at.interrupt(c)
 	case "stream":
@@ -380,7 +398,7 @@ func (h *Host) opens(c Command) {
 		session = id
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
-	from.ID, from.Resume, from.Name, from.Emit, from.Exited = session, ran, c.Name, at.emit, at.exited
+	from.ID, from.Resume, from.Name, from.Emit, from.Exited, from.Refuse = session, ran, c.Name, at.emit, at.exited, at.refuse
 	from.Repository, from.Model, from.Effort = c.Repository, c.Model, c.Effort
 	s, err := h.Agent.Open(from)
 	if err != nil {
@@ -457,7 +475,7 @@ func (c *conversation) emit(said Event) {
 		}
 		e.Running = len(c.tasks) > 0
 		said = e
-		c.limits, c.steps, c.cut = nil, 0, ""
+		c.unlimited(nil)
 		c.tellUntold()
 		if c.running == e.Turn {
 			c.running = ""
@@ -475,23 +493,80 @@ func (c *conversation) emit(said Event) {
 	c.put(said)
 }
 
-// counted counts one of the turn's own tool calls against its limit of
-// steps, and stops the turn once a call goes past it. The caller holds mu.
+// stepsToEnd are the steps a turn at its limit has to end in its own
+// words, every tool refused, before it is interrupted.
+const stepsToEnd = 3
+
+// unlimited starts the count over for a turn held to limits, nil for none.
+// The caller holds mu.
+func (c *conversation) unlimited(limits *TurnLimits) {
+	c.limits, c.steps, c.newest, c.wind, c.cut, c.cutAt = limits, 0, "", nil, "", 0
+}
+
+// counted counts the turn's steps: a step is one answer of the agent's
+// own, with every tool it calls. The step past a limit has its tools
+// refused, so the agent ends the turn with what it did and what is left;
+// one that calls on past stepsToEnd is interrupted. The caller holds mu.
 func (c *conversation) counted(e ToolStarted) {
-	if e.Parent != "" || c.limits == nil || c.limits.Steps <= 0 || c.cut != "" {
+	if e.Parent != "" {
 		return
 	}
+	if e.Answer != "" && e.Answer == c.newest {
+		return
+	}
+	c.newest = e.Answer
 	c.steps++
-	if c.steps <= c.limits.Steps {
+	if c.cut == "" {
+		switch {
+		case c.limits != nil && c.limits.Steps > 0 && c.steps > c.limits.Steps:
+			c.cut = LimitSteps
+		case c.wind != nil && c.steps > *c.wind:
+			c.cut = LimitCost
+		default:
+			return
+		}
+		c.cutAt = c.steps
+		if _, can := c.s.(Refuser); can {
+			return
+		}
+	} else if c.steps != c.cutAt+stepsToEnd {
 		return
 	}
-	c.cut = LimitSteps
 	s := c.s
 	go func() { _ = s.Interrupt() }()
 }
 
+// refuse says why a tool may not run now, empty where it may.
+func (c *conversation) refuse() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cut == "" {
+		return ""
+	}
+	return c.cutWhy() + " No tool runs in it any more, so call none. End the turn now with your answer: say what you did and found, and what is left to do. Your person can have you go on from there."
+}
+
+// windDown has the turn named end with the step under way, since it nears
+// what it may cost: the next step's tools are refused.
+func (c *conversation) windDown(cmd Command) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.over || c.running == "" || c.running != cmd.Turn {
+		c.h.refuse(cmd.ID, NoTurn, "That turn is not running.")
+		return
+	}
+	if c.wind == nil {
+		at := c.steps
+		c.wind = &at
+	}
+	c.h.write(reply{Re: cmd.ID, OK: true})
+}
+
 // cutWhy says which limit stopped the turn. The caller holds mu.
 func (c *conversation) cutWhy() string {
+	if c.cut == LimitCost {
+		return "It reached its cost limit for one turn."
+	}
 	return "It reached its limit of " + strconv.Itoa(c.limits.Steps) + " steps for one turn."
 }
 
@@ -567,7 +642,7 @@ func (c *conversation) send(cmd Command) {
 		_, _ = c.h.Kept.Hold(c.id, true)
 	}
 	c.sent, c.sentMessage = cmd.Turn, cmd.Message
-	c.limits, c.steps, c.cut = cmd.Limits, 0, ""
+	c.unlimited(cmd.Limits)
 	c.resting(false)
 	c.h.write(reply{Re: cmd.ID, OK: true})
 	c.mu.Unlock()

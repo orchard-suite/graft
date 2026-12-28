@@ -201,6 +201,31 @@ func fakeClaude(file string) {
 				emit(map[string]any{"type": "assistant", "uuid": "u-a2", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "Shot."}}}})
 				result("success", "completed", false)
 				emit(map[string]any{"type": "prompt_suggestion", "suggestion": "Now price it."})
+			case strings.Contains(words, "STEPS"):
+				// Two calls in each answer, until one is refused: then it writes.
+				said := ""
+				for step := 0; said == ""; step++ {
+					stream(map[string]any{"type": "message_start"})
+					for _, half := range []string{"a", "b"} {
+						id := fmt.Sprintf("toolu_%d%s", step, half)
+						emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": fmt.Sprintf("msg_%d", step),
+							"content": []map[string]any{{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{"command": "ls"}}}}})
+						emit(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "hook_callback", "callback_id": "before-tool", "tool_use_id": id}})
+						for l := range lines {
+							r, ok := l["response"].(map[string]any)
+							if !ok || r["request_id"] != id {
+								continue
+							}
+							if out, ok := r["response"].(map[string]any)["hookSpecificOutput"].(map[string]any); ok {
+								said = fmt.Sprint(out["permissionDecision"], ": ", out["permissionDecisionReason"])
+							}
+							break
+						}
+						emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": id, "content": "ok"}}}})
+					}
+				}
+				says(0, said)
+				result("success", "completed", false)
 			case strings.Contains(words, "TODO"):
 				assistant(map[string]any{"type": "tool_use", "id": "toolu_2", "name": "TodoWrite", "input": map[string]any{"todos": []map[string]any{
 					{"content": "Write the notes", "status": "in_progress", "activeForm": "Writing the notes"}, {"content": "No status"}}}})
@@ -612,6 +637,36 @@ func TestClaudeCodeInTheBackgroundAsksItsPersonNothing(t *testing.T) {
 
 // A resume at a point goes on from that entry of its session, and a fork
 // goes on from another session's entry under an id of its own.
+// A step is one answer with every tool it calls. The step past the limit
+// has its tools refused with why, so the turn ends in the agent's own
+// words, at its limit, for its person to go on with.
+func TestClaudeCodeAtItsStepsWritesWhatItDidBeforeItStops(t *testing.T) {
+	h, _ := claudeHost(t)
+	b := serve(t, h)
+	b.start("cnv_1")
+	if r := b.ask(map[string]any{"do": "send", "conversation": "cnv_1", "turn": "trn_1", "message": "msg_1", "words": "STEPS", "limits": map[string]any{"usd": 1, "steps": 3}}); r["ok"] != true {
+		t.Fatalf("the send was refused: %v", r)
+	}
+	text, _ := b.event("cnv_1", "text", turnOf("trn_1"))["delta"].(string)
+	if !strings.HasPrefix(text, "deny: It reached its limit of 3 steps for one turn.") {
+		t.Fatalf("the agent at its limit was told %q", text)
+	}
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_1")); end["outcome"] != "stopped" || end["limit"] != "steps" || end["resumable"] != true {
+		t.Fatalf("the turn at its limit ended %v", end)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	calls := 0
+	for _, f := range b.frames {
+		if e, ok := f["event"].(map[string]any); ok && e["kind"] == "tool.started" {
+			calls++
+		}
+	}
+	if calls != 8 {
+		t.Fatalf("three steps of two calls, and the refused one, showed %d calls", calls)
+	}
+}
+
 func TestClaudeCodeResumesAtAPointAndForksAnothersSession(t *testing.T) {
 	a := &ClaudeCode{}
 	at := strings.Join(a.args(Start{ID: "ses_1", Resume: true, At: "u-9"}), " ")

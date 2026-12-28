@@ -73,6 +73,7 @@ func (d *Desk) SproutMCP(ctx context.Context, session string, message []byte) ([
 func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 	var c struct {
 		Do      string         `json:"do"`
+		Turn    string         `json:"turn"`
 		Message string         `json:"message"`
 		Words   string         `json:"words"`
 		Files   []vantage.File `json:"files"`
@@ -87,6 +88,12 @@ func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 	if _, err := d.store.MarkTurn(ctx, h.id, hostedSession+h.id); err != nil {
 		d.log.Warn("a shared turn's start not marked at the gate; its end is priced from the agent's own count", "conversation", h.id, "error", err)
 	}
+	d.mu.Lock()
+	h.limited = ""
+	if c.Limits != nil {
+		h.limited = c.Turn
+	}
+	d.mu.Unlock()
 	if c.Limits != nil {
 		if err := d.store.HoldBudget(ctx, hostedSession+h.id, max(0, c.Limits.USD), d.prog.Limits.Tokens); err != nil {
 			d.log.Warn("a shared turn's cost limit not held; its person's budget holds it", "conversation", h.id, "error", err)
@@ -275,6 +282,53 @@ func withCost(line string, usd float64) string {
 		return line
 	}
 	return string(b)
+}
+
+// writeAt is the share of a turn's cost it may spend at work: the rest is
+// held back for the agent to write what it did and what is left
+// (GRF-6002).
+const writeAt = 0.8
+
+// windID begins the id of the desk's own command to a runner, whose
+// answer stays here.
+const windID = "graft-wind-"
+
+// nearCost tells the runner to have the agent end its turn in its own
+// words once the turn spent its working share of what its send allowed.
+// The gate still refuses the turn's next model call past the whole of it.
+func (d *Desk) nearCost(ctx context.Context, h *hosted) {
+	d.mu.Lock()
+	turn := h.limited
+	d.mu.Unlock()
+	if turn == "" {
+		return
+	}
+	request := hostedSession + h.id
+	b, err := d.store.Budget(ctx, request)
+	if err != nil || b == nil || b.Spent != "" {
+		return
+	}
+	usage, err := d.store.GateUsage(ctx, request)
+	if err != nil {
+		d.log.Warn("a shared turn's spend not read at the gate; it is not told to wind down", "conversation", h.id, "error", err)
+		return
+	}
+	usd, unpriced := d.priced(ctx, usage, b.Baseline)
+	if usd < b.USD*writeAt && (b.Tokens <= 0 || float64(unpriced) < float64(b.Tokens)*writeAt) {
+		return
+	}
+	frame, _ := json.Marshal(map[string]string{"id": windID + turn, "do": "wind-down", "conversation": h.id, "turn": turn})
+	select {
+	case h.in <- string(frame):
+	default:
+		// Its line is full: the next call tells it.
+		return
+	}
+	d.mu.Lock()
+	if h.limited == turn {
+		h.limited = ""
+	}
+	d.mu.Unlock()
 }
 
 // spentTurn says why the gate stopped the conversation's turn at the cost

@@ -154,7 +154,7 @@ func (t *turnReader) calls(l line) []Event {
 			}
 			continue
 		}
-		call := ToolStarted{Turn: t.turn, Call: b.ID, Name: b.Name, Input: b.Input}
+		call := ToolStarted{Turn: t.turn, Call: b.ID, Name: b.Name, Input: b.Input, Answer: l.Message.ID}
 		if l.ParentToolUseID != nil {
 			call.Parent = *l.ParentToolUseID
 		}
