@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.22.2](https://github.com/orchard-suite/graft/compare/v22.22.1...v22.22.2) (2026-12-28)
+
+### Bug Fixes
+
+* **graft:** close a thread t3 code compacted ([69f69a6](https://github.com/orchard-suite/graft/commit/69f69a6a1244cd45ae49b7cf399b533eec894ade))
+
 ## [22.22.1](https://github.com/orchard-suite/graft/compare/v22.22.0...v22.22.1) (2026-12-28)
 
 ### Bug Fixes
