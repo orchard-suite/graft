@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/seal"
 	"github.com/orchard-suite/graft/internal/signin"
 )
@@ -107,6 +108,32 @@ func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t 
 	}
 	if _, err := fx.d.Sign(ctx, hostedSession+"c-chat", nil, 0); !errors.As(err, &refused) || !strings.Contains(refused.Why, "work item") {
 		t.Fatalf("a chat's signature: %v", err)
+	}
+
+	// A template that loads a plugin is lent its repository to fetch as the
+	// person, under whatever owner, and nothing else: no push, no other
+	// repository, and none before the person signed in.
+	loads := programtest.Template(t, strings.Replace(briefWriter, "tools: { ", "plugins: [{ repository: elsewhere/handbook }]\ntools: { ", 1), writerShelf)
+	hold(fx, &hosted{id: "c-loads", person: "ana@example.com", template: loads, box: &Box{}})
+	hold(fx, &hosted{id: "c-other", person: "bo@example.com", template: loads, box: &Box{}})
+	fetch := func(conversation, repo string) (*Lent, error) {
+		return fx.d.Forge(ctx, hostedSession+conversation, repo, "GET", "/info/refs", "service=git-upload-pack")
+	}
+	lent, err := fetch("c-loads", "elsewhere/handbook")
+	if err != nil {
+		t.Fatalf("the plugin's repository: %v", err)
+	}
+	if raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(lent.Header.Get("Authorization"), "Basic ")); !strings.HasPrefix(string(raw), "oauth2:pass-") {
+		t.Fatalf("the plugin's repository was lent %q, not the person's pass", raw)
+	}
+	if _, err := fetch("c-other", "elsewhere/handbook"); !errors.As(err, &refused) || !strings.Contains(refused.Why, "/api/forge/connect") {
+		t.Fatalf("a person who never signed in at the forge: %v", err)
+	}
+	if _, err := fetch("c-loads", "acme/web"); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+		t.Fatalf("a repository its template does not name: %v", err)
+	}
+	if _, err := fx.d.Forge(ctx, hostedSession+"c-loads", "elsewhere/handbook", "POST", "/git-receive-pack", ""); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+		t.Fatalf("a push to the plugin's repository: %v", err)
 	}
 
 	// The person takes it back at the forge: their grant is forgotten, and

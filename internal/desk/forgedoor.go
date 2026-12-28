@@ -25,7 +25,9 @@ import (
 // tool is lent every repository the program reaches, under the owners its
 // forge names, with the person's own sign-in at the forge, which holds the
 // call to what they may do there (GRF-2016); held at a level that only
-// reads, it is lent the fetch alone. One on any other template is lent
+// reads, it is lent the fetch alone. One whose template loads a plugin
+// from a repository is lent the fetch of that one the same way, wherever
+// it is at the forge. One on any other template is lent
 // nothing, and a repository the program withholds is fetched and never
 // pushed to. What a forge's own command line asks beside git is in
 // forgeapi.go.
@@ -93,17 +95,21 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	session := hostedSession + conversation
 	step := annals.Step{Verb: "conversation.forge", Items: []kit.Item{{System: "graft", Kind: "repository", ID: repo, Access: access}},
 		Labels: map[string]string{"repository": repo, "template": t.Key(), "agent": t.Name, "conversation": conversation}}
+	asPerson := func(ctx context.Context, _ string) (string, string, error) { return d.forgeAsPerson(ctx, person) }
 	var lent *Lent
 	switch {
 	case slices.ContainsFunc(t.Repositories, func(r string) bool { return strings.EqualFold(r, strings.Trim(repo, "/")) }):
 		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Repository(repo) != nil, d.forge.Basic)
+	case !push && t.LoadsPlugin(repo):
+		step.Labels["as"], step.Labels["for"] = "person", "plugin"
+		lent, err = d.forgeLend(ctx, repo, method, at, query, true, asPerson)
 	case push && t.ForgesAsPerson() && !t.PushesAsPerson():
 		err = readsOnly(t)
 	case t.ForgesAsPerson():
 		step.Labels["as"] = "person"
-		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Reaches(repo), func(ctx context.Context, _ string) (string, string, error) {
-			return d.forgeAsPerson(ctx, person)
-		})
+		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Reaches(repo), asPerson)
+	case !t.ReachesForge():
+		err = lendsNone(t)
 	default:
 		err = &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, changes %s alone; the gate lends it no other repository", t.Key(), strings.Join(t.Repositories, ", "))}
 	}
@@ -139,14 +145,20 @@ func (d *Desk) hostedReach(ctx context.Context, conversation string) (*program.T
 		return nil, "", err
 	}
 	t, person := v.template, v.person
-	if t == nil || !t.ReachesForge() {
-		name := sharedAgent
-		if t != nil {
-			name = t.Key()
-		}
-		return nil, "", &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, grants no forge: it changes no repository, and its person holds no forge tool, so the gate lends it no fetch, push, or landing. A person starts a conversation on a template that changes repositories for that, or holds the forge in a pack", name)}
+	if t == nil || !t.ReachesForge() && len(t.Plugins) == 0 {
+		return nil, "", lendsNone(t)
 	}
 	return t, person, nil
+}
+
+// lendsNone refuses a conversation whose template, or no template, reaches
+// no forge.
+func lendsNone(t *program.Template) *Refusal {
+	name := sharedAgent
+	if t != nil {
+		name = t.Key()
+	}
+	return &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, grants no forge: it changes no repository, and its person holds no forge tool, so the gate lends it no fetch, push, or landing. A person starts a conversation on a template that changes repositories for that, or holds the forge in a pack", name)}
 }
 
 // The git services a call to the forge door is for.

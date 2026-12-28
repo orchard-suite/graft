@@ -83,6 +83,7 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 		if served.Azure != nil {
 			s.Instructions += azureInstructions(*served.Azure)
 		}
+		s.Plugins = d.pluginRepositories(t)
 		if t.ChangesRepositories() {
 			s.Instructions += d.landsItsOwn(t)
 			signing, s.Signer = d.lentSigning()
@@ -105,6 +106,18 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 	// other why not.
 	s.Env = d.forgeEnv(secret, s.Env, signing...)
 	return s
+}
+
+// pluginRepositories are the plugins t's conversations fetch as they start.
+func (d *Desk) pluginRepositories(t *program.Template) []claude.PluginRepository {
+	if d.forge == nil {
+		return nil
+	}
+	var out []claude.PluginRepository
+	for _, p := range t.Plugins {
+		out = append(out, claude.PluginRepository{URL: d.forge.CloneURL(p.Repository), Ref: p.Ref})
+	}
+	return out
 }
 
 // commitsAs is whose name a conversation's commits carry: its person's own,

@@ -73,6 +73,9 @@ type RunnerStart struct {
 	// Holds keeps the conversation to the plugins and skills its person's
 	// packs hold; nil loads every one the image installs.
 	Holds *Holds `json:"holds,omitempty"`
+	// Plugins are the repositories it fetches a plugin from as it starts,
+	// beside those Holds names; one its person may not read is left out.
+	Plugins []PluginRepository `json:"plugins,omitempty"`
 	// Signer is where the agent's landing proof is signed, for a
 	// conversation that lands its own change; nil for any other.
 	Signer *Signer `json:"signer,omitempty"`
@@ -177,6 +180,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 	if settings, err = denied(settings, s.Deny); err != nil {
 		return ErrLaunch("the conversation's settings could not be made: " + err.Error())
 	}
+	plugins := fetchPlugins(s.Token, s.Plugins, vars)
 	if s.Handed {
 		vars = append(vars, "VANTAGE_STACK_HANDED=1")
 	}
@@ -196,7 +200,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
 		Work:   time.Duration(s.WorkSeconds) * time.Second,
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures")},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Plugins: plugins, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures")},
 	}
 	return h.Serve(in, out)
 }
