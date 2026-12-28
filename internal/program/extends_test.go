@@ -102,6 +102,9 @@ func TestATemplateStacksItsChainOfBasesLowestFirst(t *testing.T) {
 }
 
 func TestATemplateNeverLoosensItsBase(t *testing.T) {
+	if ts, broken, err := LoadTemplates(folder(t, map[string]string{"globex": strings.Replace(estateBase, "base: true", "base: true\nsystems: read", 1), "engineering": strings.ReplaceAll(domainBase, "repositories:", "#"), "shop-builder": strings.ReplaceAll(builder, "repositories:", "#")}), mustShelf(t, catalogShelf), nil); err != nil || len(ts) != 1 || ts[0].Systems != ReadOnly {
+		t.Fatalf("a base that only reads systems: %v, set aside %+v, %v", ts, broken, err)
+	}
 	for name, change := range map[string][3]string{
 		"a higher level":             {"catalog: read", "catalog: all", "never a higher one"},
 		"a level the shelf lacks":    {"catalog: read", "catalog: admin", "no level admin"},

@@ -47,11 +47,11 @@ func GitHub(web, api string) Endpoints {
 	return Endpoints{Name: "github", Authorize: web + "/login/oauth/authorize", Token: web + "/login/oauth/access_token", User: strings.TrimRight(api, "/") + "/user", Login: "login"}
 }
 
-// GitLab is a GitLab application's sign-in, for the GitLab at web, with
-// what git needs: read the person, and fetch and push.
-func GitLab(web string) Endpoints {
+// GitLab is a GitLab application's sign-in, for the GitLab at web, asking
+// for scopes, each one the application holds.
+func GitLab(web, scopes string) Endpoints {
 	web = strings.TrimRight(web, "/")
-	return Endpoints{Name: "gitlab", Authorize: web + "/oauth/authorize", Token: web + "/oauth/token", User: web + "/api/v4/user", Login: "username", Scope: "read_user read_repository write_repository"}
+	return Endpoints{Name: "gitlab", Authorize: web + "/oauth/authorize", Token: web + "/oauth/token", User: web + "/api/v4/user", Login: "username", Scope: scopes}
 }
 
 // Provider signs people in to one forge, as the app whose client id it

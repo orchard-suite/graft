@@ -127,6 +127,40 @@ func TestAHeldPublicToolMakesATemplateReadStrangers(t *testing.T) {
 	}
 }
 
+// A template that only reads systems holds a person's forge, cluster, and
+// cloud at the highest level that changes nothing, whatever their packs
+// hold, and none that has no such level; what is no system keeps its level
+// (ORC-0080).
+func TestAChatThatOnlyReadsSystemsHoldsNoLevelThatChangesOne(t *testing.T) {
+	p := shelfProgram(t)
+	for _, src := range []string{
+		"id: git\ndescription: Git as you.\nauthority: forge\nserve: {}\nlevels:\n  - { name: read }\n  - { name: use, changes: true }\n",
+		"id: cluster\ndescription: Kubernetes as you.\nauthority: person\nproduct: https://k8s.example.com\nserve: { kubeconfig: acme }\nlevels:\n  - { name: use, scopes: [api://k8s/.default], paths: [/], changes: true }\n",
+	} {
+		s, err := ParseShelfTool([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Shelf = append(p.Shelf, *s)
+	}
+	held := []Held{{"git", "use"}, {"cluster", "use"}, {"catalog", "write"}}
+	chat := &Template{Name: "chat", Identity: "agent-1", Systems: ReadOnly, Risks: Risks{Acts: true}}
+	got, off := p.Equipped(chat, held)
+	if g := got.Tool("git"); g == nil || g.Level != "read" || !got.ReachesForge() || got.ChangesRepositories() {
+		t.Fatalf("the forge: %+v", g)
+	}
+	if got.Tool("cluster") != nil || len(off) != 1 || !strings.Contains(off[0], "changes nothing") {
+		t.Fatalf("a cluster with no level that only reads: %v %v", got.Tools, off)
+	}
+	if c := got.Tool("catalog"); c == nil || c.Level != "write" {
+		t.Fatalf("what is no system lost its level: %+v", c)
+	}
+	chat.Systems = ""
+	if got, off := p.Equipped(chat, held); !got.ChangesRepositories() || got.Tool("cluster") == nil || len(off) != 0 {
+		t.Fatalf("a builder: %v %v", got.Tools, off)
+	}
+}
+
 // A pack's forge tool lends a conversation git as its person; a job pushes
 // to its template's repositories alone.
 func TestAPacksForgeToolIsAConversationsAndNeverAJobs(t *testing.T) {

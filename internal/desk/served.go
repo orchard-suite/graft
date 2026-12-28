@@ -138,6 +138,9 @@ type Lent struct {
 	// Transport is how the call goes: nil for the default, or one that
 	// trusts the tool's own authority (TemplateTool.CA).
 	Transport http.RoundTripper
+	// Answer reads and may change the product's answer before the sandbox
+	// does; nil passes it on as it came.
+	Answer func(*http.Response) error
 }
 
 // Lend lends a served call its authority: the tool of the session's

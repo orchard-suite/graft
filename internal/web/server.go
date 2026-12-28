@@ -52,6 +52,9 @@ type Desk interface {
 	// Forge lends a git call the forge: a run's fetch (GRF-2013), or a
 	// conversation's fetch and push (ORC-0077 point 7).
 	Forge(ctx context.Context, session, repo, method, at, query string) (*desk.Lent, error)
+	// ForgeAPI lends a call of the forge's own command line the forge's API,
+	// as a conversation's person (GRF-2016).
+	ForgeAPI(ctx context.Context, session, method, at, query string) (*desk.Lent, error)
 	// Identity answers a session that serves a cloud the gate's stand-in
 	// for a resource, as a managed identity's endpoint does (GRF-2009
 	// point 3).

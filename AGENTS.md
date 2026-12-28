@@ -61,10 +61,12 @@ never restate it.
   and push for its template's repositories with the forge's token, and
   refuses any other with why (ORC-0077 point 7). A conversation whose
   template or person's pack holds a forge tool (`authority: forge`) is
-  lent every repository under the estate's owners at the forge, but
-  those it withholds, with its person's own sign-in at the
-  forge, which they give once on Graft's page; a job never holds one
-  (GRF-2016). Its landing proof is signed through the gate's sign door;
+  lent every repository under the estate's owners at the forge, with its
+  person's own sign-in at the forge, which they give once on Graft's
+  page; a push needs a level that changes, and is refused to one the
+  estate withholds; a job never holds one (GRF-2016). A template with
+  `systems: read` holds no forge, cluster, or cloud at a level that
+  changes it (ORC-0080). Its landing proof is signed through the gate's sign door;
   the key stays in Graft's container.
 - An agent session's sandbox is opened for that session and shut after it.
   Only the package caches under `/cache` outlive one (GRF-1001). A sandbox

@@ -375,14 +375,25 @@ at the handle port's `/model`.
   way its repository says (ORC-0077 point 7). A conversation whose
   template holds a forge tool (`authority: forge`, GRF-2016) is lent
   every repository the program reaches (`Program.Reaches`: under an
-  owner `forge.owners` names, or listed, and not in `forge.withheld`)
+  owner `forge.owners` names, or listed)
   with its person's own token at the forge (`forgeAsPerson`, `desk/forgeperson.go`): the person signs
   in once at `/api/forge/connect`, behind the front door, through the
   forge's sign-in adapter (`signin/oauth`), and the grant is sealed in
-  `person_grants` under the provider `forge`. Any other repository, any
-  the program withholds, and any repository for a conversation on a
-  template that holds neither, is refused. A refusal of git's first call is answered as git's own `ERR`
+  `person_grants` under the provider `forge`. A push is refused where the
+  tool's level changes nothing (`Template.PushesAsPerson`) and where the
+  program withholds the repository (`forge.withheld`), which is fetched
+  like any other. Any other repository, and any repository for a
+  conversation on a template that holds neither, is refused. A refusal of git's first call is answered as git's own `ERR`
   line, so the agent reads why.
+- **The forge's API** (`desk/forgeapi.go`). `glab` in the sandbox calls
+  `/api/v4/` on the handle port, with the session's secret as its token
+  (`forgeCLI`). `ForgeAPI` lends the calls `projectReads` and
+  `projectActs` list, on a project the program reaches, with the
+  person's token as a bearer, and takes a project's `runners_token` out
+  of the answer (`Lent.Answer`).
+- **What only reads** (ORC-0080). A template with `systems: read` holds a
+  person's forge, cluster, and cloud tools at the highest level that
+  changes nothing (`Program.Equipped`, `ShelfTool.ReadAt`).
 - **The sign door** (`desk/signdoor.go`, `runtime/claude/signer.go`). A
   conversation that lands its own change signs release-damnit's landing
   proof with the deployment's key, which never enters a sandbox: git is

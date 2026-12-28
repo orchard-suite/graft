@@ -88,6 +88,8 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 			signing, s.Signer = d.lentSigning()
 			by := d.commitsAs(person, name, job)
 			signing = append(signing, [2]string{"user.name", by.Name}, [2]string{"user.email", by.Email})
+		} else if t.ReachesForge() {
+			s.Instructions += d.readsCode(t)
 		}
 	}
 	if chat = strings.TrimSpace(chat); chat != "" && !job {
@@ -99,7 +101,7 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 		s.Handed = true
 	}
 	// Every conversation's git reaches the forge through the gate, which
-	// lends it to one whose template changes repositories and tells any
+	// lends it to one whose template reaches repositories and tells any
 	// other why not.
 	s.Env = d.forgeEnv(secret, s.Env, signing...)
 	return s
@@ -123,16 +125,9 @@ func (d *Desk) landsItsOwn(t *program.Template) string {
 	reach := strings.Join(t.Repositories, ", ")
 	lends := "the forge's token"
 	if t.ForgesAsPerson() {
-		var all []string
-		for _, o := range d.prog.Forge.Owners {
-			all = append(all, "every repository under "+o)
-		}
-		for _, r := range d.prog.Repositories {
-			all = append(all, r.Path)
-		}
-		reach = strings.Join(all, ", ")
+		reach = d.everyRepository()
 		if len(d.prog.Forge.Withheld) > 0 {
-			reach += ", except " + strings.Join(d.prog.Forge.Withheld, ", ")
+			reach += ". You fetch these and never push to them: " + strings.Join(d.prog.Forge.Withheld, ", ")
 		}
 		lends = "your person's own sign-in at the forge, so it reaches what they may"
 		if len(t.Repositories) > 0 {
@@ -143,7 +138,30 @@ func (d *Desk) landsItsOwn(t *program.Template) string {
 
 You reach ` + reach + `. Clone each one the job needs into its own folder here, and work in it as you would on your person's machine: one conversation carries the whole job, across every repository it touches. You land your own change, the way the repository's own instructions say: its check, its delivery rule, and its landing command. Your git reaches the forge through Graft's gate, which lends each fetch and push ` + lends + `; you hold no forge credential, and need none. git signs with a key the gate holds: release-damnit's landing proof is signed through the SSH agent in your sandbox, and the gate signs nothing else. Clone a repository by its usual address. A call the gate refuses says why: that is final.
 
-`
+` + d.forgeCLIWords(t)
+}
+
+// everyRepository names what a conversation that forges as its person
+// reaches.
+func (d *Desk) everyRepository() string {
+	var all []string
+	for _, o := range d.prog.Forge.Owners {
+		all = append(all, "every repository under "+o)
+	}
+	for _, r := range d.prog.Repositories {
+		all = append(all, r.Path)
+	}
+	return strings.Join(all, ", ")
+}
+
+// readsCode tells a conversation that reads repositories and changes none
+// what it reaches, and where a change goes.
+func (d *Desk) readsCode(t *program.Template) string {
+	return `## The code you can read
+
+You read ` + d.everyRepository() + `, as your person: git fetches through Graft's gate with their own sign-in at the forge, which the gate holds. Clone a repository by its usual address and read it to answer from the code itself. You change none: the gate refuses a push. When your person wants a change, it goes out as a work item, which starts an agent that makes it in a sandbox of its own. A call the gate refuses says why: that is final.
+
+` + d.forgeCLIWords(t)
 }
 
 // templateInstructions are what a template tells its agent first.

@@ -144,6 +144,9 @@ type Config struct {
 	// forge as no person.
 	ForgeClientID         string
 	ForgeClientSecretFile string
+	// ForgeScopes is what a person's sign-in at a GitLab asks for. The
+	// forge's API, which glab calls, needs api among them.
+	ForgeScopes string
 
 	// SigningKeyFile is the SSH private key the runner signs landing proofs
 	// with, a mounted file. Empty, a repository whose release config names
@@ -259,6 +262,7 @@ func FromEnv() (Config, error) {
 		ForgeTokenFile:        os.Getenv("GRAFT_FORGE_TOKEN_FILE"),
 		ForgeClientID:         os.Getenv("GRAFT_FORGE_CLIENT_ID"),
 		ForgeClientSecretFile: os.Getenv("GRAFT_FORGE_CLIENT_SECRET_FILE"),
+		ForgeScopes:           env("GRAFT_FORGE_SCOPES", "read_user read_repository write_repository"),
 		SigningKeyFile:        os.Getenv("GRAFT_SIGNING_KEY_FILE"),
 		ModelURL:              strings.TrimRight(env("GRAFT_MODEL_URL", "https://api.anthropic.com"), "/"),
 		ModelKeyFile:          os.Getenv("GRAFT_MODEL_KEY_FILE"),

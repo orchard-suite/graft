@@ -24,9 +24,11 @@ import (
 // its repository says (ORC-0077 point 7). One whose person holds a forge
 // tool is lent every repository the program reaches, under the owners its
 // forge names, with the person's own sign-in at the forge, which holds the
-// call to what they may do there (GRF-2016). One on any other template is
-// lent nothing, and no conversation is lent a repository the program
-// withholds.
+// call to what they may do there (GRF-2016); held at a level that only
+// reads, it is lent the fetch alone. One on any other template is lent
+// nothing, and a repository the program withholds is fetched and never
+// pushed to. What a forge's own command line asks beside git is in
+// forgeapi.go.
 
 // forgePath is where on the handle port the forge door is.
 const forgePath = "/forge/"
@@ -53,6 +55,7 @@ func (d *Desk) forgeEnv(secret string, env map[string]string, more ...[2]string)
 		env[fmt.Sprintf("GIT_CONFIG_KEY_%d", i)] = p[0]
 		env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)] = p[1]
 	}
+	d.forgeCLI(secret, env)
 	return env
 }
 
@@ -78,7 +81,7 @@ func (d *Desk) Forge(ctx context.Context, session, repo, method, at, query strin
 // forgeHosted lends a shared conversation's git call the forge, when its
 // template changes repositories.
 func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, query string) (*Lent, error) {
-	t, person, err := d.hostedChange(ctx, conversation)
+	t, person, err := d.hostedReach(ctx, conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +97,8 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	switch {
 	case slices.ContainsFunc(t.Repositories, func(r string) bool { return strings.EqualFold(r, strings.Trim(repo, "/")) }):
 		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Repository(repo) != nil, d.forge.Basic)
+	case push && t.ForgesAsPerson() && !t.PushesAsPerson():
+		err = readsOnly(t)
 	case t.ForgesAsPerson():
 		step.Labels["as"] = "person"
 		lent, err = d.forgeLend(ctx, repo, method, at, query, d.prog.Reaches(repo), func(ctx context.Context, _ string) (string, string, error) {
@@ -109,16 +114,32 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	return lent, err
 }
 
-// hostedChange is the template and person of a conversation open on the
-// shared host whose template changes repositories. Any other is refused,
-// in words its agent reads.
+// readsOnly refuses a change on a template whose conversations read
+// repositories and change none, with where a change goes.
+func readsOnly(t *program.Template) *Refusal {
+	return &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, reads repositories and changes none. A change goes out as a work item, which starts an agent that changes code in a sandbox of its own", t.Key())}
+}
+
+// hostedChange is hostedReach for a conversation whose template changes
+// repositories; one that only reads them is refused.
 func (d *Desk) hostedChange(ctx context.Context, conversation string) (*program.Template, string, error) {
+	t, person, err := d.hostedReach(ctx, conversation)
+	if err == nil && !t.ChangesRepositories() {
+		return nil, "", readsOnly(t)
+	}
+	return t, person, err
+}
+
+// hostedReach is the template and person of a conversation open on the
+// shared host whose template reaches the forge. Any other is refused, in
+// words its agent reads.
+func (d *Desk) hostedReach(ctx context.Context, conversation string) (*program.Template, string, error) {
 	v, err := d.gateViewOf(ctx, conversation)
 	if err != nil {
 		return nil, "", err
 	}
 	t, person := v.template, v.person
-	if t == nil || !t.ChangesRepositories() {
+	if t == nil || !t.ReachesForge() {
 		name := sharedAgent
 		if t != nil {
 			name = t.Key()
@@ -157,13 +178,19 @@ func forgeJudged(step annals.Step, err error) annals.Step {
 	return step
 }
 
+// withheld refuses a change to a repository the program withholds.
+func (d *Desk) withheld(repo string) *Refusal {
+	return &Refusal{http.StatusForbidden, fmt.Sprintf("%s withholds changes to %s from every sandbox: read it here, and a person changes it from their own machine", d.prog.Name, repo)}
+}
+
 // forgeLend gives a git call to a repository the program reaches the
-// credential basic names: a fetch or a push. reached says the program
+// credential basic names: a fetch, or a push to one the program does not
+// withhold. reached says the program
 // lends this conversation that repository.
 func (d *Desk) forgeLend(ctx context.Context, repo, method, at, query string, reached bool, basic func(context.Context, string) (string, string, error)) (*Lent, error) {
 	switch {
-	case d.prog.Withholds(repo):
-		return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("%s withholds %s from every sandbox: a person changes it from their own machine", d.prog.Name, repo)}
+	case d.prog.Withholds(repo) && gitService(method, at, query) != uploadPack:
+		return nil, d.withheld(repo)
 	case !reached:
 		return nil, &Refusal{http.StatusNotFound, fmt.Sprintf("%s is not a repository of %s: it is under none of the owners its program file names, and the file does not list it", repo, d.prog.Name)}
 	}

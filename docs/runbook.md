@@ -154,7 +154,7 @@ forge:
   kind: gitlab            # github or gitlab
   url: https://gitlab.example.com     # required for gitlab; github defaults to https://github.com
   owners: [acme]          # the estate's own at the forge, a GitHub organization or a GitLab group: a conversation that forges as its person reaches every repository under them, and the forge decides what that person may do in each (GRF-2016)
-  withheld: [acme/vault, "acme/lz-*"]  # repositories, or groups under an owner, that no sandbox reaches, whoever asks; a star at the end withholds every name that starts so, those made later too
+  withheld: [acme/vault, "acme/lz-*"]  # repositories, or groups under an owner, that a sandbox reads and none changes, whoever asks: a fetch is lent, a push is refused; a star at the end withholds every name that starts so, those made later too
 committer:
   name: Graft             # the default, on a job's commits
   email: graft@example.com          # required: the address on a job's commits; a person's conversation commits as its person (GRF-2016)
@@ -213,6 +213,7 @@ lives: 2h                   # how long one test task may work
 reach: [registry.npmjs.org] # hosts its sandbox reaches besides Graft; none gets a credential
 ceiling: { memory: 1Gi, cpu: "1" }   # the most a conversation's sandbox on it may use; a part left out is limits.ceiling's, else 1Gi and one core. Past its memory every process in the agent's container is killed, the person reads why, and its next sandbox's agent is told first (ORC-0077 point 15). A template never raises its base's
 sandbox: graft-mail         # with agent-sandbox: the estate's SandboxTemplate its tests start from; left out, GRAFT_SANDBOX_TEMPLATE (GRF-6010)
+systems: read               # its conversations change no repository, cluster, or cloud: each such tool a person's pack holds is held at its highest level that changes nothing, and left off when it has none (ORC-0080); leave it out for a template that builds
 repositories: [acme/web]    # the program's repositories its conversations may fetch and push through the forge door, and land in; none, and it is lent no forge
 tools: { files: read, mail: send }   # tools from the shelf, each by its name and a level (ORC-1023); a template writes no tool out
 risks: { strangers: false, private: true, acts: true }   # with strangers and private data, a tool that sends out must wait, so only a live template may hold one
@@ -493,11 +494,12 @@ again (GRF-5016).
      never given it.
   4. A product no public authority signs names its own in `ca`.
 - **The forge, as the person** (GRF-2016). A tool with `authority:
-  forge` names no product, scopes, paths, or calls, a level with
-  `changes: true`, and `serve: {}`: git in the conversation fetches and pushes
-  every repository under the program's `forge.owners`, and every one it
-  lists, with its person's own sign-in at the forge, but none in
-  `forge.withheld`. The person signs in once at `/api/forge/connect` on
+  forge` names no product, scopes, paths, or calls, and `serve: {}`: git
+  in the conversation fetches every repository under the program's
+  `forge.owners`, and every one it lists, with its person's own sign-in
+  at the forge. A level with `changes: true` pushes too, to every one but
+  those in `forge.withheld`. Name both levels, so a template with
+  `systems: read` holds the first. The person signs in once at `/api/forge/connect` on
   Graft's page, which the gate's refusal links; set
   `GRAFT_FORGE_CLIENT_ID` and `GRAFT_FORGE_CLIENT_SECRET_FILE`. A job
   never holds one.
@@ -508,8 +510,18 @@ again (GRF-5016).
   authority: forge
   serve: {}
   levels:
-    - { name: use, changes: true }
+    - { name: read, description: Reads them. }
+    - { name: use, changes: true, description: Changes them too. }
   ```
+- **The forge's command line.** At a GitLab, `glab` works in the same
+  conversation, where its sandbox's image holds it: Graft sets
+  `GITLAB_HOST`, `API_PROTOCOL`, and `GITLAB_TOKEN` to the gate, and the
+  gate lends a call as the person. It lends a list: projects, their code,
+  pipelines, jobs and logs, merge requests, issues, and releases to read,
+  and, at a level that changes, opening or editing a merge request and
+  retrying or cancelling a pipeline or a job. It never lends a CI
+  variable, a token, a key, a hook, a runner, a setting, a merge, or a
+  new pipeline. It needs the `api` scope (The forge credential, below).
 - **The public web** (GRF-2015). A tool with `authority: public` names
   no product, scopes, paths, or calls, and `serve: {}`: the gate fetches
   a page for the conversation by GET, with no credential, from a public
@@ -1191,6 +1203,7 @@ Graft declares; the admin grants. None of this is in Graft's files.
 | `GRAFT_GITHUB_APP_KEY_FILE` | | The App's private key (PEM) |
 | `GRAFT_FORGE_CLIENT_ID` | | The forge's sign-in for people: the GitHub App's client id, or a GitLab application's id. Its callback is `GRAFT_PUBLIC_URL` with `/api/forge/callback`. Unset, git in a conversation reaches the forge as no person, and a forge tool's fetch or push is refused |
 | `GRAFT_FORGE_CLIENT_SECRET_FILE` | | With `GRAFT_FORGE_CLIENT_ID`: a file holding its client secret, read on each use |
+| `GRAFT_FORGE_SCOPES` | `read_user read_repository write_repository` | What a person's sign-in at a GitLab asks for. Add `api` for `glab`, once the application holds it |
 | `GRAFT_MODEL_URL` | `https://api.anthropic.com` | The model provider's API the gate passes a sandbox's model calls to |
 | `GRAFT_MODEL_KEY_FILE` | required | The model's credential, mounted in Graft's container alone; read on each call |
 | `GRAFT_MODEL_KEY_HEADER` | `x-api-key` | Where the gate puts the credential: `x-api-key`, or `authorization` as a bearer token |
@@ -1488,7 +1501,13 @@ pushes with its person's own token from the forge's sign-in:
   person and the App may, so the App is installed on each repository,
   with Contents (write).
 - **GitLab.** An application with the scopes `read_user`,
-  `read_repository`, and `write_repository`, and the same callback.
+  `read_repository`, and `write_repository`, and the same callback. For
+  `glab`, give the application the `api` scope as well, then set
+  `GRAFT_FORGE_SCOPES` to `read_user read_repository write_repository
+  api`: in that order, since GitLab refuses a sign-in that asks for a
+  scope its application lacks. Each person then signs in again once at
+  `<GRAFT_PUBLIC_URL>/api/forge/connect`; until they do, git works as
+  before and a `glab` call answers with that link.
 
 ## The landing key
 

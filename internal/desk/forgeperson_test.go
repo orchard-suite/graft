@@ -84,10 +84,29 @@ func TestAConversationWithAForgeToolReachesTheProgramsRepositoriesAsItsPerson(t 
 	if _, err := push("elsewhere/repo"); !errors.As(err, &refused) || refused.Status != http.StatusNotFound {
 		t.Fatalf("a repository under no owner the program names: %v", err)
 	}
+	for _, repo := range []string{"acme/vault", "acme/lz-east"} {
+		if _, err := fx.d.Forge(ctx, hostedSession+"c-mine", repo, "POST", "/git-upload-pack", ""); err != nil {
+			t.Fatalf("a fetch of %s, which the program withholds changes to: %v", repo, err)
+		}
+	}
 	for _, repo := range []string{"acme/vault", "acme/vault/keys", "acme/lz-east", "ACME/LZ-West/state"} {
 		if _, err := push(repo); !errors.As(err, &refused) || refused.Status != http.StatusForbidden || !strings.Contains(refused.Why, "withholds") {
 			t.Fatalf("%s, which the program withholds: %v", repo, err)
 		}
+	}
+
+	// A chat that holds the forge at a level that only reads fetches the
+	// same repositories, and pushes and signs nothing.
+	chat := writerWith(t, "forge", "read", "- { id: forge, authority: forge, description: Git as you., serve: {}, levels: [{ name: read }, { name: use, changes: true }] }")
+	hold(fx, &hosted{id: "c-chat", person: "ana@example.com", template: chat, box: &Box{}})
+	if _, err := fx.d.Forge(ctx, hostedSession+"c-chat", "acme/web", "GET", "/info/refs", "service=git-upload-pack"); err != nil {
+		t.Fatalf("a chat's fetch: %v", err)
+	}
+	if _, err := fx.d.Forge(ctx, hostedSession+"c-chat", "acme/web", "POST", "/git-receive-pack", ""); !errors.As(err, &refused) || !strings.Contains(refused.Why, "work item") {
+		t.Fatalf("a chat's push: %v", err)
+	}
+	if _, err := fx.d.Sign(ctx, hostedSession+"c-chat", nil, 0); !errors.As(err, &refused) || !strings.Contains(refused.Why, "work item") {
+		t.Fatalf("a chat's signature: %v", err)
 	}
 
 	// The person takes it back at the forge: their grant is forgotten, and

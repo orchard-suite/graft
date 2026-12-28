@@ -102,6 +102,17 @@ func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 	return tool, true
 }
 
+// ReadAt is the tool at its highest level, at or below level, that changes
+// nothing and sends nothing out. False when it has none.
+func (s *ShelfTool) ReadAt(level string) (TemplateTool, bool) {
+	for i := s.rank(level); i >= 0; i-- {
+		if tool, _ := s.At(s.Levels[i].Name); !tool.Changes && !tool.SendsOut {
+			return tool, true
+		}
+	}
+	return TemplateTool{}, false
+}
+
 // rank is the place of level among the tool's levels, lowest first, or -1.
 func (s *ShelfTool) rank(level string) int {
 	return slices.IndexFunc(s.Levels, func(l Level) bool { return l.Name == level })
@@ -272,7 +283,9 @@ type Held struct {
 // tool that sends out on a template that reads strangers and private data
 // waits for the person's Send in a conversation (GRF-2014), and is left
 // off a job's. A held tool that reads the public web makes the template
-// read strangers, with the same waits (GRF-2015). t itself is not changed.
+// read strangers, with the same waits (GRF-2015). On a template that only
+// reads systems, a held forge, cluster, or cloud is held at its highest
+// level that changes nothing (ORC-0080). t itself is not changed.
 func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 	out := *t
 	out.Tools = slices.Clone(t.Tools)
@@ -322,6 +335,12 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		if !ok {
 			off = append(off, fmt.Sprintf("%s: it has no level %s (%s)", h.Tool, h.Level, levelNames(s)))
 			continue
+		}
+		if out.Systems == ReadOnly && tool.System() {
+			if tool, ok = s.ReadAt(h.Level); !ok {
+				off = append(off, fmt.Sprintf("%s: template %s only reads systems, and the tool has no level at or below %s that changes nothing", h.Tool, t.Name, h.Level))
+				continue
+			}
 		}
 		// The public web is strangers' text: a template that reaches
 		// private data and holds it holds each tool that sends out to its

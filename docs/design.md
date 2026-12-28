@@ -165,8 +165,11 @@ with its person's own sign-in at the forge, which they give once on
 Graft's page, so the forge holds each push to what they may do
 (GRF-2016). That is what the person's own machine reaches, so one
 conversation carries a job across every repository it touches, as it
-would there (ORC-0074). A repository the estate withholds is lent to no
-sandbox. One on any other template is lent nothing, and a refusal says
+would there (ORC-0074). A repository the estate withholds is fetched and
+never pushed to. A chat reads and a builder changes (ORC-0080): a template
+that says `systems: read` holds a person's forge, clusters, and clouds at
+the level that changes nothing, so the person's pack stays one and the
+template decides. One on any other template is lent nothing, and a refusal says
 why. A conversation that lands signs its
 landing proof through the gate's sign door, so the key stays in Graft.
 Who protects a branch or a path is the forge's own rules, never Graft's.
