@@ -357,7 +357,8 @@ func ReachLine(t *program.Template) string {
 	return strings.Join(reach, ", ")
 }
 
-// ToolsLine is a template's tools as its catalog entry says them.
+// ToolsLine is a template's tools as its catalog entry says them, and each
+// plugin its conversations fetch, so whoever vets it reads both.
 func ToolsLine(t *program.Template) string {
 	var tools []string
 	for _, tool := range t.Tools {
@@ -366,6 +367,9 @@ func ToolsLine(t *program.Template) string {
 			line += ", every act waits for a person"
 		}
 		tools = append(tools, line)
+	}
+	for _, p := range t.Plugins {
+		tools = append(tools, "plugin "+p.Named()+": person")
 	}
 	return strings.Join(tools, "; ")
 }

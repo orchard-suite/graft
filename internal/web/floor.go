@@ -86,6 +86,7 @@ type TemplateView struct {
 	Owner        string     `json:"owner"`
 	Runs         string     `json:"runs,omitempty"`
 	Repositories []string   `json:"repositories,omitempty"`
+	Plugins      []string   `json:"plugins,omitempty"`
 	Covers       string     `json:"covers,omitempty"`
 	Model        string     `json:"model,omitempty"`
 	Image        string     `json:"image,omitempty"`
@@ -266,6 +267,9 @@ func (s *Server) templateView(ctx context.Context, t *program.Template, asks []s
 	v := &TemplateView{Name: t.Name, Version: t.Version, Owner: t.Owner, Runs: t.Runs, Repositories: t.Repositories, Covers: t.Covers, Model: t.Model, Image: t.Image,
 		RunUSD: t.Budget.Run, WindowUSD: t.Budget.Window, WindowHours: window.Hours(), LivesMinutes: t.RunLives().Minutes(),
 		Risks: RisksView{Strangers: t.Risks.Strangers, Private: t.Risks.Private, Acts: t.Risks.Acts}, Fits: t.Fits, Fence: t.Fence, Tools: []ToolView{}}
+	for _, p := range t.Plugins {
+		v.Plugins = append(v.Plugins, p.Named())
+	}
 	for _, tool := range t.Tools {
 		v.Tools = append(v.Tools, ToolView{ID: tool.ID, Level: tool.Level, Description: tool.Description, Authority: tool.Authority, Product: tool.Product, Changes: tool.Changes, SendsOut: tool.SendsOut, Undo: tool.Undo})
 	}
