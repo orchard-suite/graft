@@ -77,10 +77,6 @@ type Command struct {
 	// Limits are what a send's turn may take, nil for no limit of the
 	// hub's; to a runner that named limits.
 	Limits *TurnLimits
-	// Away is a send whose turn runs in the background, with its person
-	// away: it never waits on them, and ends with what it needs from
-	// them; to a runner that named background.
-	Away bool
 	// Hold is a send to an item's builder: its conversation stays in its
 	// person's list while it rests, until a settle; to a runner that named
 	// hold.
@@ -98,10 +94,18 @@ type From struct {
 // TurnLimits are what one turn may take: its cost in US dollars, which
 // the meter of the host's model holds it to, and its steps, which the
 // runner counts: a step is one answer of the agent's own, with every tool
-// it calls.
+// it calls. More is the bigger budget the turn moves to by itself when it
+// nears a limit and is still getting somewhere, nil for none; to a runner
+// that named grow.
 type TurnLimits struct {
-	USD   float64 `json:"usd"`
-	Steps int     `json:"steps"`
+	USD   float64     `json:"usd"`
+	Steps int         `json:"steps"`
+	More  *TurnLimits `json:"more"`
+}
+
+// fits says whether the limits are ones a turn can be held to.
+func (l TurnLimits) fits() bool {
+	return l.USD >= 0 && l.Steps >= 0 && (l.More == nil || (l.More.More == nil && l.More.fits()))
 }
 
 // File is a file on the wire: never its bytes, which would hold back every
@@ -219,17 +223,11 @@ func parseCommand(line []byte) (Command, string, bool) {
 			}
 			if raw := bytes.TrimSpace(o["limits"]); len(raw) > 0 {
 				var l TurnLimits
-				if raw[0] != '{' || json.Unmarshal(raw, &l) != nil || l.USD < 0 || l.Steps < 0 {
+				if raw[0] != '{' || json.Unmarshal(raw, &l) != nil || !l.fits() {
 					ok = false
 				} else {
 					c.Limits = &l
 				}
-			}
-			if raw := bytes.TrimSpace(o["away"]); len(raw) > 0 {
-				if string(raw) != "true" {
-					ok = false
-				}
-				c.Away = true
 			}
 			if raw := bytes.TrimSpace(o["hold"]); len(raw) > 0 {
 				if string(raw) != "true" {
@@ -400,6 +398,14 @@ type (
 		Call string
 		Ask  Ask
 	}
+	// TurnGrew says the turn neared the limit Why and went on, on the
+	// bigger budget its send allowed.
+	TurnGrew struct {
+		Turn  string
+		Why   string
+		USD   float64
+		Steps int
+	}
 	// TurnEnded ends a turn: Point is the session's newest entry the turn
 	// wrote, where a resume may go on from; Limit the limit that ended it;
 	// Resumable a turn the host cut short, which its person may go on
@@ -472,6 +478,7 @@ func (ToolStarted) kind() string  { return "tool.started" }
 func (ToolEnded) kind() string    { return "tool.ended" }
 func (Todos) kind() string        { return "todos" }
 func (Asked) kind() string        { return "asked" }
+func (TurnGrew) kind() string     { return "turn.grew" }
 func (TurnEnded) kind() string    { return "turn.ended" }
 func (Steered) kind() string      { return "steered" }
 func (SessionEnded) kind() string { return "session.ended" }
@@ -515,6 +522,8 @@ func wire(e Event) map[string]any {
 		m["turn"], m["todos"] = e.Turn, append([]Todo{}, e.Todos...)
 	case Asked:
 		m["turn"], m["call"], m["ask"] = e.Turn, e.Call, e.Ask
+	case TurnGrew:
+		m["turn"], m["why"], m["usd"], m["steps"] = e.Turn, e.Why, e.USD, e.Steps
 	case TurnEnded:
 		m["turn"], m["outcome"], m["model"], m["tokens"], m["costUsd"], m["ms"] = e.Turn, e.Outcome, e.Model, e.Tokens, e.CostUSD, e.Ms
 		if e.Error != "" {

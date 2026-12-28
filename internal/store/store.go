@@ -393,6 +393,10 @@ CREATE TABLE hosted_addresses (
 	// Whether a conversation holds Sprout's own tools, so every copy's
 	// gate hands their calls to the hub.
 	`ALTER TABLE hosted_conversations ADD COLUMN sprout BOOLEAN NOT NULL DEFAULT FALSE;`,
+	// The turn a budget was sent with, the bigger one it may move to, and
+	// whether it was told it nears it, so the next Graft holds a turn the
+	// last one left going as the last one did.
+	`ALTER TABLE run_budgets ADD COLUMN turn TEXT NOT NULL DEFAULT '', ADD COLUMN more_usd DOUBLE PRECISION NOT NULL DEFAULT 0, ADD COLUMN told BOOLEAN NOT NULL DEFAULT FALSE;`,
 }
 
 // migrateLock is the advisory lock the copies of Graft migrate under.

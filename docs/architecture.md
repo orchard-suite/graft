@@ -412,7 +412,7 @@ conversations say goes up `POST` to the same path, with a beat every 15
 seconds (`vantage/shared.go`). Its hello names no person, and goes once
 as the leader starts. It names in `can` what a conversation here can do
 beyond the contract's verbs (`files`, `limits`, `rewind`, `fork`,
-`background`, `secrets`, `model`, `effort`, `persona`), and the hub asks it only for
+`grow`, `secrets`, `model`, `effort`, `persona`), and the hub asks it only for
 those. It names in `holds` each conversation it picked up; the hub takes
 every other conversation it thought was open here as gone.
 
@@ -445,7 +445,14 @@ every other conversation it thought was open here as gone.
   and one that calls tools for three steps more is interrupted. A fifth of
   the cost is held back for those words (GRF-6002): once the gate counted
   four fifths, the desk sends the runner `wind-down`, a command of its
-  own, whose answer never goes up to the hub. A turn's `costUsd` is
+  own, whose answer never goes up to the hub. A send's `limits.more` is a
+  bigger budget the turn moves to by itself, once: at its steps, or told
+  to wind down, the runner raises both limits, says `turn.grew`, and the
+  turn goes on. It does not where the turn goes in circles: its last
+  twelve calls are four or fewer said over again, or its last eight all
+  failed. The desk moves the gate's hold to the `more` the hub sent,
+  never to a number the runner says, and adds to the event what the turn
+  had spent. A turn's `costUsd` is
   what the gate counted of its session since the turn began, priced at
   the catalog's prices: Claude Code's own `total_cost_usd` carries a
   resumed session's earlier turns, so it stands only for a model with
@@ -454,11 +461,7 @@ every other conversation it thought was open here as gone.
   step, first, and only while it still holds the conversation: when its
   sandbox was lost and a newer session took the conversation first, all
   three are the newer session's and stay. A newer session takes the
-  conversation before it holds its person's spend. A send with `away` runs
-  its turn in the background, on the limits its person set on its card:
-  a call that would wait on them (a question, a plan, a secret) is
-  refused with why, shows as the step it was, and the agent ends its
-  answer with what it needs. A picture a tool hands
+  conversation before it holds its person's spend. A picture a tool hands
   the agent the runner puts in its own folder in the sandbox, and names
   by where it is there; the desk reads it out, keeps it at the hub
   (`POST /api/v1/sprout/shared/{id}/pictures`), and sends the event up

@@ -208,15 +208,38 @@ func TestASharedTurnCostsWhatTheGateCountedOfItAlone(t *testing.T) {
 	if got := cost(fx.d.costed(ctx, h, end)); math.Abs(got-0.75) > 1e-9 {
 		t.Fatalf("the resumed turn cost %v; the gate counted $0.75 of it", got)
 	}
-	// One held to a cost of its own is told once to wind down, as it nears it.
-	fx.d.handIn(ctx, h, `{"id":"c3","do":"send","conversation":"conv-a","turn":"t2","message":"m2","words":"Again.","limits":{"usd":0.35,"steps":40}}`)
-	limited := func() string { fx.d.mu.Lock(); defer fx.d.mu.Unlock(); return h.limited }
-	if fx.d.nearCost(ctx, h); limited() != "t2" {
-		t.Fatal("a turn that spent nothing was told to wind down")
+	// One held to a cost of its own is told as it nears it, and moves to the
+	// bigger budget its send allowed, never the runner's number, counted from
+	// where the turn began; then it is told again as it nears that.
+	fx.d.handIn(ctx, h, `{"id":"c3","do":"send","conversation":"conv-a","turn":"t2","message":"m2","words":"Again.","limits":{"usd":0.35,"steps":40,"more":{"usd":0.7,"steps":400}}}`)
+	told := func(usd float64) bool {
+		t.Helper()
+		fx.d.nearCost(ctx, h)
+		b, err := fx.st.Budget(ctx, "conversation:conv-a")
+		if err != nil || b.USD != usd {
+			t.Fatalf("the gate holds the turn to %+v, %v; want $%v", b, err, usd)
+		}
+		return b.Told
+	}
+	if told(0.35) {
+		t.Fatal("a turn that spent nothing was told it nears its cost")
 	}
 	count("claude-sonnet-5-5", store.Tokens{Output: 20_000})
-	if fx.d.nearCost(ctx, h); limited() != "" {
-		t.Fatal("a turn four fifths through its cost was not told to wind down")
+	if !told(0.35) {
+		t.Fatal("a turn four fifths through its cost was not told")
+	}
+	if got := cost(fx.d.grew(ctx, h, `{"conversation":"conv-a","n":5,"event":{"kind":"turn.grew","turn":"t2","why":"cost","usd":900,"steps":400}}`)); math.Abs(got-0.3) > 1e-9 {
+		t.Fatalf("the turn that grew had spent %v; the gate counted $0.30 of it", got)
+	}
+	if told(0.7) {
+		t.Fatal("a turn that grew was told at once that it nears its bigger budget")
+	}
+	fx.d.grew(ctx, h, `{"conversation":"conv-a","n":5,"event":{"kind":"turn.grew","turn":"t2","why":"cost","usd":900,"steps":400}}`)
+	if told(0.7) {
+		t.Fatal("a turn grew twice")
+	}
+	if err := fx.d.Admit(ctx, "conversation:conv-a"); err != nil {
+		t.Fatalf("the gate refused a turn within its bigger budget: %v", err)
 	}
 	if got := cost(fx.d.costed(ctx, h, `{"conversation":"conv-a","n":6,"event":{"kind":"turn.ended","turn":"own_1","outcome":"done","costUsd":10.05}}`)); math.Abs(got-0.3) > 1e-9 {
 		t.Fatalf("the agent's own turn cost %v; the gate counted $0.30 of it", got)

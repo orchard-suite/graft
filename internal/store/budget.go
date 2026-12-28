@@ -17,11 +17,25 @@ type RunBudget struct {
 	Tokens   int64
 	Baseline map[string]Tokens
 	Spent    string
+	// Turn is the turn the budget was sent with, empty for none, and Told
+	// says it was told it nears it.
+	Turn string
+	Told bool
 }
 
-// HoldBudget starts holding a request's run to b, from what the gate has
+// Hold is what a run is held to: its budget, its tokens on models with no
+// price, and for a turn sent with limits of its own, the turn and the
+// bigger budget it may move to, 0 for none.
+type Hold struct {
+	USD    float64
+	Tokens int64
+	Turn   string
+	More   float64
+}
+
+// HoldBudget starts holding a request's run to h, from what the gate has
 // counted of the request so far. A run before it is held no more.
-func (s *Store) HoldBudget(ctx context.Context, request string, usd float64, tokens int64) error {
+func (s *Store) HoldBudget(ctx context.Context, request string, h Hold) error {
 	usage, err := s.GateUsage(ctx, request)
 	if err != nil {
 		return err
@@ -34,8 +48,23 @@ func (s *Store) HoldBudget(ctx context.Context, request string, usd float64, tok
 	if err != nil {
 		return err
 	}
-	_, err = s.exec(ctx, `INSERT INTO run_budgets (request, usd, tokens, baseline, spent) VALUES ($1, $2, $3, $4, '')
-ON CONFLICT (request) DO UPDATE SET usd = EXCLUDED.usd, tokens = EXCLUDED.tokens, baseline = EXCLUDED.baseline, spent = ''`, request, usd, tokens, string(raw))
+	_, err = s.exec(ctx, `INSERT INTO run_budgets (request, usd, tokens, baseline, spent, turn, more_usd, told) VALUES ($1, $2, $3, $4, '', $5, $6, FALSE)
+ON CONFLICT (request) DO UPDATE SET usd = EXCLUDED.usd, tokens = EXCLUDED.tokens, baseline = EXCLUDED.baseline, spent = '', turn = EXCLUDED.turn, more_usd = EXCLUDED.more_usd, told = FALSE`,
+		request, h.USD, h.Tokens, string(raw), h.Turn, h.More)
+	return err
+}
+
+// GrowBudget moves the hold on the request's turn to the bigger budget it
+// was sent with, once, counted from where the turn began. A turn that has
+// none, or is not the one held, stays as it is.
+func (s *Store) GrowBudget(ctx context.Context, request, turn string) error {
+	_, err := s.exec(ctx, `UPDATE run_budgets SET usd = more_usd, more_usd = 0, told = FALSE WHERE request = $1 AND turn = $2 AND more_usd > usd`, request, turn)
+	return err
+}
+
+// ToldBudget says the request's turn was told it nears its budget.
+func (s *Store) ToldBudget(ctx context.Context, request, turn string) error {
+	_, err := s.exec(ctx, `UPDATE run_budgets SET told = TRUE WHERE request = $1 AND turn = $2`, request, turn)
 	return err
 }
 
@@ -43,7 +72,7 @@ ON CONFLICT (request) DO UPDATE SET usd = EXCLUDED.usd, tokens = EXCLUDED.tokens
 func (s *Store) Budget(ctx context.Context, request string) (*RunBudget, error) {
 	var b RunBudget
 	var raw string
-	err := s.queryRow(ctx, `SELECT usd, tokens, baseline, spent FROM run_budgets WHERE request = $1`, request).Scan(&b.USD, &b.Tokens, &raw, &b.Spent)
+	err := s.queryRow(ctx, `SELECT usd, tokens, baseline, spent, turn, told FROM run_budgets WHERE request = $1`, request).Scan(&b.USD, &b.Tokens, &raw, &b.Spent, &b.Turn, &b.Told)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

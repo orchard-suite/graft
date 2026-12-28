@@ -87,7 +87,7 @@ func TestASessionsEndForgetsWhatTheGateCountedForItAtOnce(t *testing.T) {
 	if err := s.HostConversation(ctx, Hosted{ID: "c1", Session: "session-old", Person: "ada@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.HoldBudget(ctx, request, 5, 1000); err != nil {
+	if err := s.HoldBudget(ctx, request, Hold{USD: 5, Tokens: 1000}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CountCall(ctx, request, "m", Tokens{Input: 10, Output: 20}, true); err != nil {
@@ -107,7 +107,7 @@ func TestASessionsEndForgetsWhatTheGateCountedForItAtOnce(t *testing.T) {
 	if err := s.HostConversation(ctx, Hosted{ID: "c1", Session: "session-new", Person: "ada@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.HoldBudget(ctx, request, 5, 1000); err != nil {
+	if err := s.HoldBudget(ctx, request, Hold{USD: 5, Tokens: 1000}); err != nil {
 		t.Fatal(err)
 	}
 	if base, err := s.MarkTurn(ctx, "c1", request); err != nil || len(base) != 0 {

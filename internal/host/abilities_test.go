@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func (s *stepSession) Send(turn, message, words string) error {
 	go func() {
 		s.st.Emit(TurnStarted{Turn: turn, Message: message})
 		calls := 1
-		if words == "MANY" {
+		if words == "MANY" || words == "WIDE" || words == "FAILS" {
 			calls = 50
 		}
 		if words == "TWO" {
@@ -54,9 +55,14 @@ func (s *stepSession) Send(turn, message, words string) error {
 			case <-time.After(2 * time.Millisecond):
 			}
 			call := "call_" + string(rune('a'+i%26))
-			s.st.Emit(ToolStarted{Turn: turn, Call: call, Name: "Bash"})
+			// MANY says one call over again; the others get on with new ones.
+			var input json.RawMessage
+			if words != "MANY" {
+				input = json.RawMessage(strconv.Itoa(i))
+			}
+			s.st.Emit(ToolStarted{Turn: turn, Call: call, Name: "Bash", Input: input})
 			s.st.Emit(ToolStarted{Turn: turn, Call: call + "_sub", Name: "Read", Parent: call})
-			s.st.Emit(ToolEnded{Call: call, Output: "ok"})
+			s.st.Emit(ToolEnded{Call: call, Output: "ok", Error: words == "FAILS"})
 		}
 		s.st.Emit(TurnEnded{Turn: turn, Outcome: Done, Point: "pt_" + turn})
 	}()
@@ -115,6 +121,59 @@ func TestATurnToldToWindDownEndsAtItsLimit(t *testing.T) {
 	}
 }
 
+// A turn that nears a limit and still gets somewhere moves to the bigger
+// budget its send allowed, once, and is held to that one; a turn that says
+// the same call over again, or whose every call fails, ends at the first.
+func TestATurnStillGettingSomewhereMovesToItsBiggerBudget(t *testing.T) {
+	b := serve(t, &Host{Person: ada, Kept: &Kept{Dir: t.TempDir()}, Agent: &refuser{}})
+	b.start("cnv_1")
+	send := func(turn, words string, more map[string]any) {
+		limits := map[string]any{"usd": 1, "steps": 14, "more": more}
+		if r := b.ask(map[string]any{"do": "send", "conversation": "cnv_1", "turn": turn, "message": "msg_" + turn, "words": words, "limits": limits}); r["ok"] != true {
+			t.Fatalf("the send was refused: %v", r)
+		}
+	}
+	windDown := func(turn string) {
+		if r := b.ask(map[string]any{"do": "wind-down", "conversation": "cnv_1", "turn": turn}); r["ok"] != true {
+			t.Fatalf("the turn was not told it nears its cost: %v", r)
+		}
+	}
+	send("trn_big", "WIDE", map[string]any{"usd": 4, "steps": 400})
+	if grew := b.event("cnv_1", "turn.grew", turnOf("trn_big")); grew["why"] != "steps" || grew["usd"] != 4.0 || grew["steps"] != 400.0 {
+		t.Fatalf("a big job grew as %v", grew)
+	}
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_big")); end["outcome"] != "done" || end["limit"] != nil {
+		t.Fatalf("a big job on its bigger budget ended %v", end)
+	}
+	send("trn_bigger", "WIDE", map[string]any{"usd": 4, "steps": 20})
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_bigger")); end["limit"] != "steps" || end["error"] != "It reached its limit of 20 steps for one turn." {
+		t.Fatalf("a turn past its bigger budget ended %v", end)
+	}
+	send("trn_cost", "WIDE", map[string]any{"usd": 4, "steps": 400})
+	b.event("cnv_1", "tool.started", turnOf("trn_cost"))
+	windDown("trn_cost")
+	if grew := b.event("cnv_1", "turn.grew", turnOf("trn_cost")); grew["why"] != "cost" {
+		t.Fatalf("a turn near its cost grew as %v", grew)
+	}
+	windDown("trn_cost")
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_cost")); end["limit"] != "cost" {
+		t.Fatalf("a turn near its bigger cost ended %v", end)
+	}
+	for turn, words := range map[string]string{"trn_same": "MANY", "trn_fails": "FAILS"} {
+		send(turn, words, map[string]any{"usd": 4, "steps": 400})
+		if end := b.event("cnv_1", "turn.ended", turnOf(turn)); end["limit"] != "steps" || end["error"] != "It reached its limit of 14 steps for one turn." {
+			t.Fatalf("a turn that goes in circles ended %v", end)
+		}
+	}
+	// One with nothing more to give on what it nears ends there.
+	send("trn_left", "WIDE", map[string]any{"usd": 1, "steps": 400})
+	b.event("cnv_1", "tool.started", turnOf("trn_left"))
+	windDown("trn_left")
+	if end := b.event("cnv_1", "turn.ended", turnOf("trn_left")); end["limit"] != "cost" {
+		t.Fatalf("a turn with no more to spend ended %v", end)
+	}
+}
+
 // A turn that calls more of its own tools than its limit of steps is
 // stopped there, and ends at that limit for its person to go on with; a
 // subagent's calls are its call's, and count for nothing more. The next
@@ -147,9 +206,6 @@ func TestATurnPastItsStepsStopsAtThatLimit(t *testing.T) {
 	b.mu.Unlock()
 	if own < 4 || own > 5 {
 		t.Fatalf("the turn ran %d of its own calls on a limit of 3: it stops at the one past", own)
-	}
-	if r := b.ask(map[string]any{"do": "send", "conversation": "cnv_steps", "turn": "trn_away", "message": "msg_away", "words": "once", "away": true}); r["why"] != "cannot" {
-		t.Fatalf("an agent that cannot run a turn in the background took one: %v", r)
 	}
 	limited("trn_2", nil)
 	if end := b.event("cnv_steps", "turn.ended", turnOf("trn_2")); end["outcome"] != "done" || end["limit"] != nil || end["resumable"] != nil || end["point"] != "pt_trn_2" {
@@ -203,14 +259,13 @@ func TestAResumeGoesOnFromAPointAndAForkFromAnothersSession(t *testing.T) {
 
 func TestParseCommandReadsWhereAResumeGoesOnFromAndWhatATurnMayTake(t *testing.T) {
 	for line, want := range map[string]bool{
-		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":{"at":"p"}}`:              true,
-		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":{"at":null,"fork":"c0"}}`: true,
-		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":"p"}`:                     false,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":0.5,"steps":40}}`:                 true,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":-1,"steps":40}}`:                  false,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":[1]}`:                                    false,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","away":true}`:                                     true,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","away":false}`:                                    false,
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":{"at":"p"}}`:                       true,
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":{"at":null,"fork":"c0"}}`:          true,
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"","session":"s","from":"p"}`:                              false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":0.5,"steps":40}}`:                          true,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":-1,"steps":40}}`:                           false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":[1]}`:                                             false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":"","limits":{"usd":1,"steps":4,"more":{"usd":2,"steps":-1}}}`: false,
 	} {
 		if _, _, ok := parseCommand([]byte(line)); ok != want {
 			t.Errorf("parseCommand(%s) = %v, want %v", line, ok, want)
