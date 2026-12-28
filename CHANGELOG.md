@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.24.0](https://github.com/orchard-suite/graft/compare/v22.23.0...v22.24.0) (2026-12-28)
+
+### Features
+
+* **graft:** keep a chat at read level on systems ([cae6dcc](https://github.com/orchard-suite/graft/commit/cae6dcc3587fcdb91d2c6367053e0fd631f2678f))
+
 ## [22.23.0](https://github.com/orchard-suite/graft/compare/v22.22.2...v22.23.0) (2026-12-28)
 
 ### Features
