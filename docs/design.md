@@ -337,7 +337,8 @@ Graft answers the session's secret, once, with its tools:
   "hub_tools": ["files.preview"],
   "skipped": [],
   "all_risks": true,
-  "hub_waits": ["vantage_publish"]
+  "hub_waits": ["vantage_publish"],
+  "max_file": 262144000
 }
 ```
 
@@ -347,21 +348,32 @@ Graft holds the person's grant; without one the hub sends them through
 the pass before a tool that acts as them works.
 
 **Call.** The hub's agent lists and calls the session's tools on the
-gate, with the secret: `GET /tools` and `POST /tools/<template>.<tool>/call`
-with `{ "inputs": { ... } }`. A tool that acts as the person is called
-with a pass traded for their one grant, held to the tool's paths and
-methods. A machine tool goes through the hub's tool door, lent to the
-person. Past a read, a tool that names its `calls` makes only those: the
-mail template's draft tool may `POST /v1.0/me/messages` and may not
-`POST /v1.0/me/messages/{id}/send`, whatever scopes the person's pass
-carries. A file crosses as bytes: `file` sends one and `save` takes one,
-so the hub turns a Word or Excel file into text and back and the model
-never reads its bytes. A save carries the version stamp it read and keeps
-the file's label, and the product's 412 and 423 come back as a file that
-changed and one open somewhere (VAN-5028). A `hub_only` tool is in no
-agent's list: its answer is a key for the person's browser, and the hub
-calls it. The session's answer names such tools apart, in `hub_tools`, so
-the hub knows what it holds and never offers one to its agent. Nothing of a call is kept: Annals gets the call's shape.
+gate, with the secret: `GET /tools` and `POST
+/tools/<template>.<tool>/call` with `{ "inputs": { ... } }`. A tool that
+acts as the person is called with a pass traded for their one grant,
+held to the tool's paths and methods. A machine tool goes through the
+hub's tool door, lent to the person. Past a read, a tool that names its
+`calls` makes only those: the mail template's draft tool may `POST
+/v1.0/me/messages` and may not `POST /v1.0/me/messages/{id}/send`,
+whatever scopes the person's pass carries. A file crosses as bytes:
+`file` sends one and `save` takes one, so the hub turns a Word or Excel
+file into text and back and the model never reads its bytes. A save
+carries the version stamp it read and keeps the file's label, and the
+product's 412 and 423 come back as a file that changed and one open
+somewhere (VAN-5028). A file past 10 MB, or a part of one, crosses as a
+stream: `GET` or `PUT /tools/<template>.<tool>/file`, with the product's
+path and query in the headers `Graft-Path` and `Graft-Query`, the file's
+own bytes as the body, `Range` on a read, and the stamp in `If-Match` on
+a save (none makes a new file). It takes files up to `max_file` bytes,
+250 MB. The product's status and headers come back as they are under
+`Graft-Answer: product`; the gate's own refusal is a call's JSON under
+`Graft-Answer: gate`. The gate keeps a save on its disk while it checks
+the label, and of the file as it is now reads only the parts that name
+it. A `hub_only` tool is in no agent's list: its answer is a key for the
+person's browser, and the hub calls it. The session's answer names such
+tools apart, in `hub_tools`, so the hub knows what it holds and never
+offers one to its agent. Nothing of a call is kept: Annals gets the
+call's shape.
 
 **The three risks, on the whole set.** When a session opens, Graft checks
 the set it holds: every template's risks and the hub's. A set that reads

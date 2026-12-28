@@ -90,6 +90,10 @@ func (f *fakeDesk) LiveTools(*store.LiveSession) desk.ToolList {
 	return desk.ToolList{Default: program.NonProduction, Tools: []desk.ToolInfo{{ID: "desk.files", Tier: "person"}, {ID: "desk.send", Tier: "person", Waits: true}}}
 }
 
+func (f *fakeDesk) StreamLive(_ context.Context, _ *store.LiveSession, _ string, _ desk.FileAsk) (*desk.FileAnswer, error) {
+	return nil, desk.ErrNoTool
+}
+
 func (f *fakeDesk) CallLive(_ context.Context, ls *store.LiveSession, id string, _ map[string]any) (*desk.ToolResult, error) {
 	f.live.calls = append(f.live.calls, ls.ID+" "+id)
 	switch {

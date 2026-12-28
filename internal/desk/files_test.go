@@ -215,14 +215,18 @@ func TestASaveKeepsTheFilesLabelAndNeverSetsOrRemovesOne(t *testing.T) {
 	}
 }
 
+func labelsOf(data []byte) ([]string, bool) {
+	return officeLabels(bytes.NewReader(data), int64(len(data)))
+}
+
 func TestOfficeLabelsAreReadFromTheFilesCustomProperties(t *testing.T) {
-	if ids, office := officeLabels(docx(t, "x", "b-2", "a-1")); !office || strings.Join(ids, ",") != "a-1,b-2" {
+	if ids, office := labelsOf(docx(t, "x", "b-2", "a-1")); !office || strings.Join(ids, ",") != "a-1,b-2" {
 		t.Errorf("labels: %v %v", ids, office)
 	}
-	if ids, office := officeLabels(docx(t, "x")); !office || len(ids) != 0 {
+	if ids, office := labelsOf(docx(t, "x")); !office || len(ids) != 0 {
 		t.Errorf("no labels: %v %v", ids, office)
 	}
-	if _, office := officeLabels([]byte("plain text")); office {
+	if _, office := labelsOf([]byte("plain text")); office {
 		t.Error("plain text is no Office file")
 	}
 }
