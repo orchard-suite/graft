@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -406,6 +407,35 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	boxes.mu.Unlock()
 	if !strings.Contains(st.Instructions, "Write briefs") || strings.Contains(st.Instructions, "Write poems.") {
 		t.Fatalf("the conversation ran the version that waits: %s", st.Instructions)
+	}
+	// A hub that names the copy decides, whatever the catalog shows: the one
+	// approved before a version that waits, or none, with why (ORC-2008).
+	fx.hub.released = nil
+	for i, c := range []struct {
+		serves vantage.Served
+		why    string
+	}{
+		{vantage.Served{Name: tmpl.Name, Version: released.Version, Mark: released.Mark}, ""},
+		{vantage.Served{Name: tmpl.Name, Version: 1, Mark: "gone"}, "keeps no copy"},
+		{vantage.Served{Name: tmpl.Name, Why: "nobody gave you brief-writer"}, "nobody gave you brief-writer"},
+		{vantage.Served{Name: "other", Version: 4, Mark: hub.Mark(tmpl)}, "runs on other"},
+	} {
+		conv, id := fmt.Sprintf("conv-n%d", i), fmt.Sprintf("n%d", i)
+		fx.vantage.PutShared(vantage.Shared{ID: conv, Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus", Template: &c.serves})
+		line.down <- `{"id":"` + id + `","do":"start","conversation":"` + conv + `","person":"ana@example.com","name":"","template":"brief-writer"}`
+		r := line.heard(t, re(id))
+		if c.why != "" {
+			if r["ok"] != false || !strings.Contains(r["says"].(string), c.why) {
+				t.Errorf("the hub's word was %+v, and the start answered %v", c.serves, r)
+			}
+			continue
+		}
+		boxes.mu.Lock()
+		st = boxes.runners[len(boxes.runners)-1]
+		boxes.mu.Unlock()
+		if r["ok"] != true || !strings.Contains(st.Instructions, "Write briefs") {
+			t.Errorf("the copy the hub named did not run: %v %s", r, st.Instructions)
+		}
 	}
 }
 

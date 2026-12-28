@@ -190,10 +190,17 @@ with an agent is. A new template, and each version whose reach changed,
 is written marked to vet again (GRF-5016); a version that changes only
 its words is not, and its tests gate it. So a hub that holds the
 blueprint shows it only to its vetting audience until a person releases
-it (ORY-2005). Graft lends a template to a person only while the hub
-shows them its entry, or, while a new version waits, the version the hub
-says was released to them before it: Graft keeps a copy of each version
-it declares, and runs that one (ORY-2005 point 5).
+it (ORY-2005).
+
+**Who may use it.** The Vantage hub says so (ORC-2008). Graft tells it
+which templates exist (`PUT /api/v1/runtime/templates`): when its line
+to the hub opens, on every pass over the templates, and after a
+version's tests run. Each read-back then names the copy that runs, by
+its version and its mark, or why none does. A new version waits at the
+hub for an admin's yes only when its reach changed, and the approved one
+runs meanwhile, from the copy Graft keeps of each version. A hub from
+before it kept the list names no copy; there the catalog still answers,
+by whether it shows the person the entry.
 
 ## Conversations on the shared host
 

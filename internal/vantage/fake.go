@@ -28,6 +28,10 @@ type Fake struct {
 	// path; sprout each conversation's messages to Sprout's own tools.
 	files  map[string][]byte
 	sprout map[string][]string
+	// announced is each list of templates it was told.
+	announced []Templates
+	// NoList says the hub is from before it kept the list of templates.
+	NoList bool
 	// Down says the hub takes nothing.
 	Down bool
 }

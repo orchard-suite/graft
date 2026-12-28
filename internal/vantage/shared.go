@@ -38,6 +38,9 @@ type Shared struct {
 	// one (ORC-0077 point 1); nil for a person's own conversation. Its
 	// BudgetUSD is then what the install may still spend.
 	Job *SharedJob `json:"job,omitempty"`
+	// Template is which copy of the conversation's template runs, or why
+	// its person may not use it.
+	Template *Served `json:"template,omitempty"`
 	// Model is the model a person's own conversation runs on, as the hub
 	// orders it (ORC-0080 point 6); empty is its template's own.
 	Model string `json:"model,omitempty"`

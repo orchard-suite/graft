@@ -57,6 +57,8 @@ type Vantage interface {
 	Install(ctx context.Context, id, person string) (vantage.Install, error)
 	Strongest(ctx context.Context) (string, error)
 	Switch(ctx context.Context, template, person string) (vantage.Switch, error)
+	// Announce tells the hub which templates exist.
+	Announce(ctx context.Context, t vantage.Templates) error
 	KeepFiles(ctx context.Context, id string, pack io.Reader) error
 	KeptFiles(ctx context.Context, id string) (io.ReadCloser, error)
 	HoldAct(ctx context.Context, id string, h vantage.Held) error
@@ -175,6 +177,9 @@ type Desk struct {
 	// templates runs beside the main loop.
 	testing sync.Mutex
 	keeping atomic.Bool
+	// announced says the conversations' hub took the list of templates since
+	// its line last opened.
+	announced atomic.Bool
 	// testsWait is how often a job's open looks again for its version's
 	// tests, while it waits for them.
 	testsWait time.Duration

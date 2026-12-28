@@ -191,13 +191,14 @@ never restate it.
   template's own agent, through a tool with `authority: hub`. Its token
   (`workspace: installs`) stays in the gate, and every call names the
   install (GRF-5012).
-- Each template is a catalog entry. A new template or version is written
-  `vet: true`, and a template is offered only to a person the hub shows
-  its entry to; Graft keeps no list of its own of what is vetted
-  (ORY-2005). Graft keeps each version it declares (`template_versions`,
-  by version and the mark of what it reaches), so while a new version
-  waits, a conversation runs the version the catalog says was released to
-  its person before it (point 5, `desk/kept_versions.go`).
+- The Vantage hub says who may use a template and which version of it
+  runs (ORC-2008); Graft keeps no list of its own of either. It tells the
+  hub which templates exist (`desk/announce.go`), and each read-back
+  names the copy to run by its version and mark, or why none does. Graft
+  keeps each version it declares (`template_versions`), so the approved
+  one runs while a newer one waits (`desk/kept_versions.go`). Only a hub
+  that names no copy leaves it to what the catalog shows the person.
+- Each template is a catalog entry too, for the inventory (ORY-2005).
 - The gate holds every session to its budget, never the engine: once a
   session's priced spend reaches the budget the hub gave it, or its
   tokens of models with no price the program's ceiling, the gate refuses

@@ -25,19 +25,33 @@ func (d *Desk) keepVersion(ctx context.Context, t *program.Template) error {
 // kept none, the newest Graft declared before t. Nil when Graft keeps no
 // such copy.
 func (d *Desk) keptVersion(ctx context.Context, t *program.Template, r *hub.Released) (*program.Template, error) {
-	var doc []byte
-	var err error
 	if r.Known {
-		doc, err = d.store.TemplateVersion(ctx, t.Name, r.Version, r.Mark)
-	} else {
-		doc, err = d.store.TemplateVersionBefore(ctx, t.Name, t.Version, hub.Mark(t))
+		return d.keptCopy(ctx, t.Name, r.Version, r.Mark)
 	}
-	if err != nil || doc == nil {
+	doc, err := d.store.TemplateVersionBefore(ctx, t.Name, t.Version, hub.Mark(t))
+	if err != nil {
 		return nil, err
+	}
+	return keptTemplate(t.Name, doc)
+}
+
+// keptCopy is Graft's copy of one version of a template, at this mark;
+// nil when it keeps none.
+func (d *Desk) keptCopy(ctx context.Context, name string, version int, mark string) (*program.Template, error) {
+	doc, err := d.store.TemplateVersion(ctx, name, version, mark)
+	if err != nil {
+		return nil, err
+	}
+	return keptTemplate(name, doc)
+}
+
+func keptTemplate(name string, doc []byte) (*program.Template, error) {
+	if doc == nil {
+		return nil, nil
 	}
 	var old program.Template
 	if err := json.Unmarshal(doc, &old); err != nil {
-		return nil, fmt.Errorf("read the kept copy of %s: %w", t.Name, err)
+		return nil, fmt.Errorf("read the kept copy of %s: %w", name, err)
 	}
 	return &old, nil
 }

@@ -150,12 +150,18 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 // catalog's links say now, and again after any test it tried, so the
 // entry says how that went.
 func (d *Desk) KeepTemplates(ctx context.Context) {
-	if err := d.DeclareTemplates(ctx); err != nil {
-		d.log.Warn("templates not written to the catalog", "error", err)
-	}
+	d.tellTemplates(ctx)
 	if !d.testTemplates(ctx) || ctx.Err() != nil {
 		return
 	}
+	d.tellTemplates(ctx)
+}
+
+// tellTemplates tells both hubs what Graft's templates are now: the
+// conversations' hub, which says who may use each, and the catalog, which
+// lists them.
+func (d *Desk) tellTemplates(ctx context.Context) {
+	d.announce(ctx)
 	if err := d.DeclareTemplates(ctx); err != nil {
 		d.log.Warn("templates not written to the catalog", "error", err)
 	}
@@ -274,9 +280,7 @@ func (d *Desk) TestAsked(ctx context.Context) {
 			d.log.Error("template test ask not dropped", "template", t.Key(), "error", err)
 		}
 		d.log.Info("template tested", "template", t.Key(), "passed", got.Passed, "tasks", len(got.Tasks), "asked", true)
-		if err := d.DeclareTemplates(ctx); err != nil {
-			d.log.Warn("templates not written to the catalog", "error", err)
-		}
+		d.tellTemplates(ctx)
 	}(*next)
 }
 
