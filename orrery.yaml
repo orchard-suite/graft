@@ -4,6 +4,7 @@
 # and `relations` place it in the estate's platform pillars (plat_pillar);
 # an API key is the providing service's key and its id.
 service: github/orchard-suite/graft/cmd/graft
+program: graft
 icon:
   name: graft
   file: logo.svg
@@ -31,7 +32,7 @@ consumes:
 # telemetry relay, the process commands (serve, workspace, git-credential,
 # version), and what Graft declares to the suite at start are plumbing and
 # belong to no feature.
-areas:
+domains:
 - id: console
   title: The admins' console
 - id: requests
@@ -43,64 +44,64 @@ areas:
 features:
 - id: floor
   title: The floor and the map
-  area: console
+  domain: console
   status: released
   surfaces:
     api: [GET /api/me, GET /api/floor]
     pages: [/]
 - id: template-tests
   title: Running a template's tests again
-  area: console
+  domain: console
   status: released
   surfaces:
     api: ["POST /api/templates/{name}/tests"]
 - id: ask
   title: Test requests from the page
-  area: console
+  domain: console
   status: released
   surfaces:
     api: [POST /api/requests]
 - id: app-intake
   title: Intake from applications
-  area: requests
+  domain: requests
   status: released
   surfaces:
     api: [GET /v1/requests, "GET /v1/requests/**", POST /v1/requests]
 - id: follow
   title: Following a request
-  area: requests
+  domain: requests
   status: released
   surfaces:
     api: [GET /api/requests, "GET /api/requests/**"]
 - id: retry-withdraw
   title: Retrying and withdrawing
-  area: requests
+  domain: requests
   status: released
   surfaces:
     api: ["POST /api/requests/{id}/retry", "POST /api/requests/{id}/withdraw"]
 - id: stop-switch
   title: Stop switch
-  area: repositories
+  domain: repositories
   status: released
   surfaces:
     api: [POST /api/repositories/stop, POST /api/repositories/start]
 - id: tool-door
   title: Live tools through the hub
-  area: agent-sessions
+  domain: agent-sessions
   status: released
   surfaces:
     api: [GET /tools, "POST /tools/{id}/call"]
     commands: [graft tool list, graft tool call]
 - id: evidence
   title: Evidence
-  area: agent-sessions
+  domain: agent-sessions
   status: released
   surfaces:
     api: [POST /evidence]
     commands: [graft evidence add]
 - id: run-reports
   title: Run reports and proof
-  area: agent-sessions
+  domain: agent-sessions
   status: released
   surfaces:
     commands: [graft report *]
