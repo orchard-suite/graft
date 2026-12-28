@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.25.0](https://github.com/orchard-suite/graft/compare/v22.24.0...v22.25.0) (2026-12-28)
+
+### Features
+
+* **graft:** tell the hub which templates exist ([d5cf652](https://github.com/orchard-suite/graft/commit/d5cf652a675ab47be054db0b3dc37a2bdb07b6a8))
+
 ## [22.24.0](https://github.com/orchard-suite/graft/compare/v22.23.0...v22.24.0) (2026-12-28)
 
 ### Features
