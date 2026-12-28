@@ -382,7 +382,12 @@ at the handle port's `/model`.
   `person_grants` under the provider `forge`. A push is refused where the
   tool's level changes nothing (`Template.PushesAsPerson`) and where the
   program withholds the repository (`forge.withheld`), which is fetched
-  like any other. Any other repository, and any repository for a
+  like any other. A template's `plugins` names repositories lent to fetch
+  alone, as the person too, under any owner; the runner clones each one
+  outside the conversation's kept folder as it starts and gives it to
+  Claude Code as `--plugin-dir` (`runtime/claude/plugins.go`), and one
+  that does not come is left out with a line in the log. Any other
+  repository, and any repository for a
   conversation on a template that holds neither, is refused. A refusal of git's first call is answered as git's own `ERR`
   line, so the agent reads why.
 - **The forge's API** (`desk/forgeapi.go`). `glab` in the sandbox calls

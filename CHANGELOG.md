@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.26.0](https://github.com/orchard-suite/graft/compare/v22.25.0...v22.26.0) (2026-12-28)
+
+### Features
+
+* **graft:** load a plugin its person may read ([974af48](https://github.com/orchard-suite/graft/commit/974af482ee8f3d47bbfedb36028b37956a318da1))
+
 ## [22.25.0](https://github.com/orchard-suite/graft/compare/v22.24.0...v22.25.0) (2026-12-28)
 
 ### Features

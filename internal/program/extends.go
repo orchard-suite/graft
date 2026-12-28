@@ -148,6 +148,7 @@ func (w *Template) add(upper *Template, shelf []ShelfTool) error {
 	if len(upper.Repositories) > 0 {
 		w.Repositories = upper.Repositories
 	}
+	w.Plugins = addPlugins(w.Plugins, upper.Plugins)
 	picks := w.Picks
 	for _, p := range upper.Picks {
 		i := slices.IndexFunc(picks, func(x Pick) bool { return x.Tool == p.Tool })

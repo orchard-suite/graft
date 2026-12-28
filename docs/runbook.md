@@ -215,6 +215,7 @@ ceiling: { memory: 1Gi, cpu: "1" }   # the most a conversation's sandbox on it m
 sandbox: graft-mail         # with agent-sandbox: the estate's SandboxTemplate its tests start from; left out, GRAFT_SANDBOX_TEMPLATE (GRF-6010)
 systems: read               # its conversations change no repository, cluster, or cloud: each such tool a person's pack holds is held at its highest level that changes nothing, and left off when it has none (ORC-0080); leave it out for a template that builds
 repositories: [acme/web]    # the program's repositories its conversations may fetch and push through the forge door, and land in; none, and it is lent no forge
+plugins: [{ repository: acme/handbook, ref: released }]     # plugins its conversations load that only some people may read: each is fetched as the conversation starts, as its person at the forge; ref left out is the default branch
 tools: { files: read, mail: send }   # tools from the shelf, each by its name and a level (ORC-1023); a template writes no tool out
 risks: { strangers: false, private: true, acts: true }   # with strangers and private data, a tool that sends out must wait, so only a live template may hold one
 release: [{ values: [lead@example.com] }]                   # who a version serves until its tests pass
@@ -1027,6 +1028,19 @@ installs, so the image installs every one a session pack hands out. A
 Toolshed with no answer gives the person's last one; with none, the
 session holds its template alone and none of the image's plugins or
 skills. A job's run loads no packs.
+
+A plugin only some people may read goes in neither the image nor the
+shed. A template names its repository in `plugins`, and each
+conversation on it fetches the plugin as it starts, through the forge
+door, with its person's own sign-in at the forge (GRF-2016). The
+repository may be under an owner `forge.owners` does not name; it is lent
+to fetch alone, and the plugin's manifest, `.claude-plugin/plugin.json`,
+is at its top. A person who may not read it, or has not signed in at the
+forge, gets a conversation without it: the engine logs `a conversation
+starts without a plugin`, with the repository and what git said. It is
+fetched again at each start and never kept with the conversation, so a
+right taken back is gone from the next session. A job names none. A new
+entry is new reach, so the version is vetted again (GRF-5016).
 
 A live session holds a person's pack tools too (GRF-2017). As it opens,
 Graft reads the same `/v1/people/<person>/packs?target=session` and adds

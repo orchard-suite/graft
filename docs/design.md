@@ -168,7 +168,9 @@ would there (ORC-0074). A repository the estate withholds is fetched and
 never pushed to. A chat reads and a builder changes (ORC-0080): a template
 that says `systems: read` holds a person's forge, clusters, and clouds at
 the level that changes nothing, so the person's pack stays one and the
-template decides. One on any other template is lent nothing, and a refusal says
+template decides. A plugin only some people may read is fetched into a
+conversation as its person, so one who may not read it works without it.
+One on any other template is lent nothing, and a refusal says
 why. A conversation that lands signs its
 landing proof through the gate's sign door, so the key stays in Graft.
 Who protects a branch or a path is the forge's own rules, never Graft's.

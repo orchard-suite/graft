@@ -430,9 +430,9 @@ func (p *Program) Reaches(repoPath string) bool {
 }
 
 // HasReach says the program lends a conversation any repository: it lists
-// one or names an owner.
+// one, names an owner, or has a template that loads a plugin from one.
 func (p *Program) HasReach() bool {
-	return len(p.Repositories) > 0 || len(p.Forge.Owners) > 0
+	return len(p.Repositories) > 0 || len(p.Forge.Owners) > 0 || slices.ContainsFunc(p.Agents, func(t *Template) bool { return len(t.Plugins) > 0 })
 }
 
 // Withholds says no sandbox changes the repository at path: it is

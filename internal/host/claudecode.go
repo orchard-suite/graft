@@ -43,6 +43,9 @@ type ClaudeCode struct {
 	// Settings are Claude Code settings every session takes over its own,
 	// as --settings JSON; empty takes none.
 	Settings string
+	// Plugins are folders that each hold a plugin every session loads
+	// beside the installed ones (Claude Code's --plugin-dir).
+	Plugins []string
 	// Handed says System holds the person's whole stack from the hub, so
 	// their own instructions are read from no file here.
 	Handed bool
@@ -114,6 +117,9 @@ func (a *ClaudeCode) args(st Start) []string {
 	}
 	if a.Settings != "" {
 		args = append(args, "--settings", a.Settings)
+	}
+	for _, dir := range a.Plugins {
+		args = append(args, "--plugin-dir", dir)
 	}
 	if st.Name != "" {
 		args = append(args, "--name", st.Name)
