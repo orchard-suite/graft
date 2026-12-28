@@ -90,7 +90,7 @@ func (d *Desk) LiveSender(sender string) bool {
 // OpenLive opens the live session the hub says it started for person. The
 // hub's word is a hint: the session is read back from the hub, and each
 // template it names is held only while the install behind it names the
-// person, is on, and the catalog offers them the template. A template
+// person, is on, and serves the copy Graft runs. A template
 // Graft cannot hold is skipped, with why. The three risks are checked on
 // the whole set, the hub's own tools included (ORC-0068).
 func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpened, error) {
@@ -243,7 +243,7 @@ func (d *Desk) livePacks(ls *store.LiveSession) *program.Template {
 // liveGrant says why a live session does not hold a template the hub
 // named for its person, or nothing when it does: the template runs live
 // at the version the hub names, the consent behind it is read back from
-// the hub, and the catalog offers them the template (ORY-2005). A
+// the hub, and the copy it says runs is the one Graft runs (ORC-2008). A
 // workspace template's consent is the install that names the person; a
 // personal template's is the organization's switch (ORC-0067).
 func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant) (string, error) {
