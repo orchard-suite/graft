@@ -21,6 +21,15 @@ type PluginSource struct {
 	Ref string `yaml:"ref"`
 }
 
+// Named is the source as a person reads it: its repository, and its ref
+// where it names one.
+func (s PluginSource) Named() string {
+	if s.Ref == "" {
+		return s.Repository
+	}
+	return s.Repository + " at " + s.Ref
+}
+
 // checkPlugins checks each source, and that no repository is named twice.
 func checkPlugins(sources []PluginSource) error {
 	seen := map[string]bool{}
