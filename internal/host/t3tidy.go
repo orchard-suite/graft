@@ -2,6 +2,8 @@ package host
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -26,6 +28,7 @@ type t3Listed struct {
 	PendingGuests      int             `json:"pendingGuestMessageCount"`
 	Settled            *string         `json:"settledOverride"`
 	Unsettled          string          `json:"unsettledAt"`
+	Updated            string          `json:"updatedAt"`
 	Archived           *string         `json:"archivedAt"`
 	Deleted            *string         `json:"deletedAt"`
 }
@@ -36,19 +39,16 @@ type t3Task struct {
 	Description string `json:"description"`
 }
 
-// through is the run to settle a thread at, when the thread is through.
-// A thread its person brought back after its last run ended stays.
-func (t t3Listed) through() string {
+// through says whether a thread is done and may close. A thread its
+// person brought back after its last run ended stays.
+func (t t3Listed) through() bool {
 	waits := len(t.PendingRequest) > 0 && string(t.PendingRequest) != "null"
 	if t.Status != "completed" || t.LatestRunID == "" || t.ActiveRunID != nil ||
 		len(t.Background) > 0 || waits || t.PendingGuests > 0 ||
 		(t.Settled != nil && *t.Settled == "settled") || t.Archived != nil || t.Deleted != nil {
-		return ""
+		return false
 	}
-	if t.Unsettled != "" && !later(t.LatestRunCompleted, t.Unsettled) {
-		return ""
-	}
-	return t.LatestRunID
+	return t.Unsettled == "" || later(t.LatestRunCompleted, t.Unsettled)
 }
 
 func later(a, b string) bool {
@@ -157,19 +157,33 @@ func (a *T3Code) Tidy(ours func(thread string) bool) {
 
 // tidy settles each of the runner's threads that is through, from the
 // list as it stands and then as it changes, until the line closes.
+//
+// It settles a thread as the list read it, by the time the thread last
+// changed, and T3 Code refuses when the thread changed since. The run the
+// list names is no guard: T3 Code compacts an idle thread in a run of its
+// own, which the list leaves out. A refused thread is tried again when it
+// changes.
 func (a *T3Code) tidy(l *t3Line, ours func(string) bool) {
 	var one sync.Mutex
 	sent := map[string]string{}
 	look := func(t t3Listed) {
-		run := t.through()
 		one.Lock()
-		if run == "" || sent[t.ID] == run || !ours(t.ID) {
+		if !t.through() || sent[t.ID] == t.Updated || !ours(t.ID) {
 			one.Unlock()
 			return
 		}
-		sent[t.ID] = run
+		sent[t.ID] = t.Updated
 		one.Unlock()
-		_ = l.call("orchestration.dispatchCommand", t3Command("thread.settle", t.ID, map[string]any{"expectedLatestRunId": run}), nil)
+		err := l.call("orchestration.dispatchCommand", t3Command("thread.auto-settle", t.ID, map[string]any{"snapshotAt": t.Updated}), nil)
+		if err == nil {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "T3 Code did not close thread %s: %v\n", t.ID, err)
+		one.Lock()
+		if sent[t.ID] == t.Updated {
+			delete(sent, t.ID)
+		}
+		one.Unlock()
 	}
 	a.list.mu.Lock()
 	a.list.look = look
