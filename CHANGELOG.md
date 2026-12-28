@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.27.0](https://github.com/orchard-suite/graft/compare/v22.26.1...v22.27.0) (2026-12-28)
+
+### Features
+
+* **graft:** let the hub alone say who runs what ([693d6b5](https://github.com/orchard-suite/graft/commit/693d6b5d360a1ab53f25796ed905f3e3936ba548))
+
 ## [22.26.1](https://github.com/orchard-suite/graft/compare/v22.26.0...v22.26.1) (2026-12-28)
 
 ### Bug Fixes
