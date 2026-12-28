@@ -123,24 +123,24 @@ func TestT3CodeOnlyAThreadThatIsThroughCloses(t *testing.T) {
 	done := `"status":"completed","latestRunId":"run1","latestRunCompletedAt":"2026-01-02T10:00:00Z","activeRunId":null,"pendingBackgroundTasks":[],"pendingRuntimeRequest":null,"settledOverride":null,"archivedAt":null,"deletedAt":null`
 	for _, c := range []struct {
 		why, more string
-		settles   string
+		settles   bool
 	}{
-		{"its last run ended done", ``, "run1"},
-		{"its last run failed", `,"status":"failed"`, ""},
-		{"its last run was stopped", `,"status":"interrupted"`, ""},
-		{"a run is under way", `,"activeRunId":"run2"`, ""},
-		{"work it left running is still under way", `,"pendingBackgroundTasks":[{"taskId":"b1"}]`, ""},
-		{"it asks its person something", `,"pendingRuntimeRequest":{"id":"q1"}`, ""},
-		{"it is settled already", `,"settledOverride":"settled"`, ""},
-		{"its person brought it back after its run ended", `,"unsettledAt":"2026-01-02T11:00:00Z"`, ""},
-		{"a run ended after its person brought it back", `,"unsettledAt":"2026-01-02T09:00:00Z"`, "run1"},
+		{"its last run ended done", ``, true},
+		{"its last run failed", `,"status":"failed"`, false},
+		{"its last run was stopped", `,"status":"interrupted"`, false},
+		{"a run is under way", `,"activeRunId":"run2"`, false},
+		{"work it left running is still under way", `,"pendingBackgroundTasks":[{"taskId":"b1"}]`, false},
+		{"it asks its person something", `,"pendingRuntimeRequest":{"id":"q1"}`, false},
+		{"it is settled already", `,"settledOverride":"settled"`, false},
+		{"its person brought it back after its run ended", `,"unsettledAt":"2026-01-02T11:00:00Z"`, false},
+		{"a run ended after its person brought it back", `,"unsettledAt":"2026-01-02T09:00:00Z"`, true},
 	} {
 		var th t3Listed
 		if err := json.Unmarshal([]byte(`{"id":"t1",`+done+c.more+`}`), &th); err != nil {
 			t.Fatal(err)
 		}
 		if got := th.through(); got != c.settles {
-			t.Errorf("when %s, the runner settles at %q, and %q was expected", c.why, got, c.settles)
+			t.Errorf("when %s, the runner said it is through: %v, and %v was expected", c.why, got, c.settles)
 		}
 	}
 }
