@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.22.0](https://github.com/orchard-suite/graft/compare/v22.21.4...v22.22.0) (2026-12-28)
+
+### Features
+
+* **graft:** stream files up to 250 MB each way ([fb36fd2](https://github.com/orchard-suite/graft/commit/fb36fd27649f52ac97918e77bb9cf919f3961fa2))
+
 ## [22.21.4](https://github.com/orchard-suite/graft/compare/v22.21.3...v22.21.4) (2026-12-27)
 
 ### Bug Fixes
