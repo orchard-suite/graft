@@ -68,7 +68,7 @@ func (d *Desk) CallLive(ctx context.Context, ls *store.LiveSession, id string, i
 		return res, nil
 	}
 	if t.Version != g.Version {
-		// A new version is vetted again before it serves anyone, so a
+		// A new version waits for its own yes before it is lent, so a
 		// session opened on the one before does not carry over.
 		why := fmt.Sprintf("%s changed since this session opened. The hub opens the session again to take its new version.", t.Name)
 		return done(&ToolResult{State: "refused", Text: why}, annals.Refused, "the template's version changed since the session opened")

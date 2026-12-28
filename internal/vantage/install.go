@@ -107,6 +107,7 @@ func (f *Fake) Install(_ context.Context, id, person string) (Install, error) {
 		return Install{}, ErrNoInstall
 	}
 	in := got.in
+	in.Serves = f.runs(in.Serves, in.Template)
 	if on, named := got.people[strings.ToLower(person)]; named && person != "" {
 		in.Person = &InstallPerson{Address: strings.ToLower(person), On: on}
 	}

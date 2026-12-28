@@ -330,7 +330,7 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 	tmpl.Tool("lookup").Serve = &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
 	// The hub names the model the conversation runs on and how hard it thinks, what its chat is, and its person's stack (ORC-0080).
 	stack := &vantage.SharedStack{Text: "<person-instructions>Call me Ana.</person-instructions>", Version: "v1", Parts: []vantage.StackPart{{Layer: "person", Name: "standing", Version: "1a"}}}
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-t", Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus", Effort: "high", Chat: "How the chat shows your words.", Stack: stack})
+	fx.vantage.PutSharedOn(vantage.Shared{ID: "conv-t", Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus", Effort: "high", Chat: "How the chat shows your words.", Stack: stack}, tmpl.Name)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
 		cancel()
@@ -384,38 +384,18 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	// While a new version waits to be vetted, the version released before
-	// it runs, from the copy Graft kept when it declared it (ORY-2005 point 5).
+	// The hub names the copy that runs: the one approved before a version
+	// that waits, from the copy Graft kept, or none, with why (ORC-2008).
 	if err := fx.d.keepVersion(ctx, tmpl); err != nil {
 		t.Fatal(err)
 	}
-	entity, released := program.TemplateEntity(tmpl.Name), &hub.Released{Known: true, Version: tmpl.Version, Mark: hub.Mark(tmpl)}
+	approved := vantage.Served{Name: tmpl.Name, Version: tmpl.Version, Mark: hub.Mark(tmpl)}
 	tmpl.Version, tmpl.Instructions = 4, "Write poems."
-	fx.hub.hidden, fx.hub.released = map[string]bool{entity: true}, map[string]*hub.Released{entity: {Known: true, Version: 1, Mark: "gone"}}
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-v", Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus"})
-	line.down <- `{"id":"c4","do":"start","conversation":"conv-v","person":"ana@example.com","name":"","template":"brief-writer"}`
-	if r := line.heard(t, re("c4")); r["ok"] != false || !strings.Contains(r["says"].(string), "keeps no copy") {
-		t.Fatalf("a version released before that Graft never kept ran: %v", r)
-	}
-	fx.hub.released[entity] = released
-	line.down <- `{"id":"c5","do":"start","conversation":"conv-v","person":"ana@example.com","name":"","template":"brief-writer"}`
-	if r := line.heard(t, re("c5")); r["ok"] != true {
-		t.Fatalf("the version released before did not run while the new one waits: %v", r)
-	}
-	boxes.mu.Lock()
-	st = boxes.runners[len(boxes.runners)-1]
-	boxes.mu.Unlock()
-	if !strings.Contains(st.Instructions, "Write briefs") || strings.Contains(st.Instructions, "Write poems.") {
-		t.Fatalf("the conversation ran the version that waits: %s", st.Instructions)
-	}
-	// A hub that names the copy decides, whatever the catalog shows: the one
-	// approved before a version that waits, or none, with why (ORC-2008).
-	fx.hub.released = nil
 	for i, c := range []struct {
 		serves vantage.Served
 		why    string
 	}{
-		{vantage.Served{Name: tmpl.Name, Version: released.Version, Mark: released.Mark}, ""},
+		{approved, ""},
 		{vantage.Served{Name: tmpl.Name, Version: 1, Mark: "gone"}, "keeps no copy"},
 		{vantage.Served{Name: tmpl.Name, Why: "nobody gave you brief-writer"}, "nobody gave you brief-writer"},
 		{vantage.Served{Name: "other", Version: 4, Mark: hub.Mark(tmpl)}, "runs on other"},
@@ -433,7 +413,7 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 		boxes.mu.Lock()
 		st = boxes.runners[len(boxes.runners)-1]
 		boxes.mu.Unlock()
-		if r["ok"] != true || !strings.Contains(st.Instructions, "Write briefs") {
+		if r["ok"] != true || !strings.Contains(st.Instructions, "Write briefs") || strings.Contains(st.Instructions, "Write poems.") {
 			t.Errorf("the copy the hub named did not run: %v %s", r, st.Instructions)
 		}
 	}
@@ -452,8 +432,8 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 	tool := tmpl.Tool("lookup")
 	tool.Authority, tool.Paths, tool.Serve = program.AsHub, []string{"/items"}, &program.Serve{URL: "LOOKUP_URL", Token: "LOOKUP_TOKEN"}
 	fx.d.doors = map[string]vantage.Door{"brief-writer": vantage.NewAgent("http://hub.example.com", "agent-token")}
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2, Chat: "How the chat shows your words.",
-		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ben@example.com"}})
+	fx.vantage.PutSharedOn(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2, Chat: "How the chat shows your words.",
+		Job: &vantage.SharedJob{Install: "ins-1", Run: "run-1", Workspace: "shop", Mode: vantage.ModePersonal, By: "ben@example.com"}}, tmpl.Name)
 	fx.vantage.PutInstall(vantage.Install{ID: "ins-1", Template: "brief-writer", Workspace: "shop", Mode: vantage.ModePersonal, On: true}, map[string]bool{"ana@example.com": true})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
@@ -523,8 +503,8 @@ func TestAJobConversationRunsOnItsInstallsModel(t *testing.T) {
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
 	fx.d.prog.Template("brief-writer").Model = program.Strongest
 	for _, c := range []struct{ id, install, model string }{{"conv-s", "ins-s", "claude-opus-5-5"}, {"conv-n", "ins-n", ""}} {
-		fx.vantage.PutShared(vantage.Shared{ID: c.id, Person: "ana@example.com", Open: true, BudgetUSD: 2,
-			Job: &vantage.SharedJob{Install: c.install, Run: "run-" + c.id, Workspace: "shop", Mode: vantage.ModePersonal, By: "ana@example.com"}})
+		fx.vantage.PutSharedOn(vantage.Shared{ID: c.id, Person: "ana@example.com", Open: true, BudgetUSD: 2,
+			Job: &vantage.SharedJob{Install: c.install, Run: "run-" + c.id, Workspace: "shop", Mode: vantage.ModePersonal, By: "ana@example.com"}}, "brief-writer")
 		fx.vantage.PutInstall(vantage.Install{ID: c.install, Template: "brief-writer", Workspace: "shop", Mode: vantage.ModePersonal, Model: c.model, On: true}, map[string]bool{"ana@example.com": true})
 	}
 	ctx, cancel := context.WithCancel(context.Background())

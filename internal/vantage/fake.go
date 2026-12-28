@@ -30,8 +30,11 @@ type Fake struct {
 	sprout map[string][]string
 	// announced is each list of templates it was told.
 	announced []Templates
-	// NoList says the hub is from before it kept the list of templates.
-	NoList bool
+	// Runs is the copy of a template the hub says runs, where the install,
+	// the switch, or the conversation put on it names none.
+	Runs func(template string) *Served
+	// on is the template each conversation put with PutSharedOn runs on.
+	on map[string]string
 	// Down says the hub takes nothing.
 	Down bool
 }
@@ -40,6 +43,14 @@ type Fake struct {
 const FakeAgent = "agt_graft"
 
 var errDown = errors.New("the hub is down")
+
+// runs is what Runs says of a template, unless said already.
+func (f *Fake) runs(said *Served, template string) *Served {
+	if said != nil || f.Runs == nil || template == "" {
+		return said
+	}
+	return f.Runs(template)
+}
 
 // PutInstall keeps an install on the fake, with the people it names and
 // whether each is on.
@@ -70,6 +81,18 @@ func (f *Fake) PutShared(s Shared) {
 		f.shared = map[string]Shared{}
 	}
 	f.shared[s.ID] = s
+}
+
+// PutSharedOn keeps a conversation that runs on a template, at the copy
+// Runs names when it is read.
+func (f *Fake) PutSharedOn(s Shared, template string) {
+	f.PutShared(s)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.on == nil {
+		f.on = map[string]string{}
+	}
+	f.on[s.ID] = template
 }
 
 // PutSwitch keeps an organization's switch on the fake. It covers every

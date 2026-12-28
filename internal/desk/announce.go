@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -47,8 +46,6 @@ func (d *Desk) announce(ctx context.Context) {
 	err := d.vantage.Announce(ctx, list)
 	d.announced.Store(err == nil)
 	switch {
-	case errors.Is(err, vantage.ErrNoList):
-		d.log.Debug("the hub keeps no list of templates yet")
 	case err != nil:
 		d.log.Warn("templates not told to the hub", "error", err)
 	default:
@@ -65,11 +62,19 @@ func announced(t *program.Template, tested string) vantage.Template {
 		Repositories: strings.Join(t.Repositories, ", "), Reach: hub.ReachLine(t), Tools: hub.ToolsLine(t)}
 }
 
+// unnamed says the hub did not say which copy of a template runs: it has
+// not taken the list yet, so nothing runs on a guess.
+func unnamed(name string) string {
+	return fmt.Sprintf("the hub has not said which version of %s runs yet; try again in a minute", name)
+}
+
 // named is the copy of a template the hub says runs, or why none does. A
 // newer version waits at the hub for an admin's yes, and the one approved
 // before it runs meanwhile, from the copy Graft kept.
 func (d *Desk) named(ctx context.Context, t *program.Template, s *vantage.Served) (*program.Template, string, error) {
 	switch {
+	case s == nil:
+		return nil, unnamed(t.Name), nil
 	case s.Why != "":
 		return nil, s.Why, nil
 	case s.Name != t.Name:
@@ -95,14 +100,14 @@ func current(t *program.Template, s *vantage.Served) bool {
 // liveServes says why a live template's version is not lent, or nothing
 // when it is: the hub names the copy Graft runs. An older version of a
 // live template is never lent.
-func (d *Desk) liveServes(ctx context.Context, t *program.Template, s *vantage.Served, person string) (string, error) {
+func liveServes(t *program.Template, s *vantage.Served) string {
 	switch {
 	case s == nil:
-		return d.jobServes(ctx, t, person)
+		return unnamed(t.Name)
 	case s.Why != "":
-		return s.Why, nil
+		return s.Why
 	case !current(t, s):
-		return fmt.Sprintf("version %d of %s waits until an admin of the hub approves it", t.Version, t.Name), nil
+		return fmt.Sprintf("version %d of %s waits until an admin of the hub approves it", t.Version, t.Name)
 	}
-	return "", nil
+	return ""
 }

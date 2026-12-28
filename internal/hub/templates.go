@@ -18,10 +18,8 @@ import (
 )
 
 // Each agent template is a catalog entry, and so is each run of one
-// (ORC-0060, GRF-5009). A new template, and each new version, is written
-// marked to vet again, so a hub that holds the template blueprint keeps it
-// to its vetting audience until a person releases it (ORY-2005). Graft
-// offers a template to a person only while the hub lets them see it.
+// (ORC-0060, GRF-5009), for the inventory. Who sees an entry says nothing
+// of who may use the template: the conversations' hub does (ORC-2008).
 
 // RunBlueprint is the catalog blueprint of a run of an agent template.
 const RunBlueprint = "agent_run"
@@ -43,10 +41,10 @@ func (h *Hub) templateBlueprint() orrery.Blueprint {
 	bp := orrery.Blueprint{
 		"id":          program.TemplateBlueprint,
 		"title":       "Agent template",
-		"description": "One agent an estate runs through Graft: its version, who answers for it, its model and image, its tools and how each gets its authority, the repositories it may change, and what its sandbox may reach. Who may use it is the access of its action; where a job runs is each install's, in the Vantage hub.",
+		"description": "One agent an estate runs through Graft: its version, who answers for it, its model and image, its tools and how each gets its authority, the repositories it may change, and what its sandbox may reach. Who may use it, and which version runs, the Vantage hub says; where a job runs is each install's there.",
 		"icon":        "bot",
 		"fields": map[string]any{
-			"version": map[string]any{"type": "number", "title": "Version", "description": "Raised by each change to the template's file; each new version waits to be vetted again where the hub holds this blueprint."},
+			"version": map[string]any{"type": "number", "title": "Version", "description": "Raised by each change to the template's file. The version that runs is the one the Vantage hub approved."},
 			"owner":   map[string]any{"type": "user", "title": "Owner", "description": "Who answers for the template, by sign-in."},
 			"runs": map[string]any{"type": "string", "title": "Runs", "enum": []string{program.RunsWorkspace, program.RunsPersonal, program.RunsLive},
 				"description": "Whom a job acts for, or that it has no agent: workspace, a workspace job an install fires; personal, a personal job an install fires for each person it names; live, tools the hub's own agent calls for a person who is there, with no agent, image, or sandbox of its own. Empty: an agent a conversation runs on, a chat or an item a person dispatches to it."},
@@ -176,17 +174,15 @@ type Entry struct {
 }
 
 // PutTemplate writes a template as its catalog entry, and declares its
-// action, whose access says who may hand it work and on which a tool call
-// lent for its runs is judged. vet marks the write a change to vet again:
-// a new template, or a new version of one.
-func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet bool) error {
+// action, on whose access a tool call lent for its runs is judged.
+func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry) error {
 	if err := h.offerTemplates(ctx); err != nil {
 		return err
 	}
 	id := h.prog.TemplateAction(t.Name)
 	action := orrery.Action{
-		"title":       fmt.Sprintf("Graft %s: hand work to %s", h.prog.Name, t.Name),
-		"description": fmt.Sprintf("Who may ask this action may hand an item to the agent template %s, and a tool its runs or its live sessions call through the tool door is judged on it. Graft asks nothing of it itself; it reads its access.", t.Name),
+		"title":       fmt.Sprintf("Graft %s: tools lent to %s", h.prog.Name, t.Name),
+		"description": fmt.Sprintf("A tool the runs or the live sessions of the agent template %s call through the tool door is judged on who may ask this action. Graft asks nothing of it itself. Who may use the template is the Vantage hub's to say.", t.Name),
 		"group":       "Graft",
 		"blueprint":   []string{program.TemplateBlueprint},
 		"form":        false,
@@ -221,9 +217,6 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 	if len(relations) > 0 {
 		body["relations"] = relations
 	}
-	if vet {
-		body["vet"] = true
-	}
 	path := "/v1/ingest/entities/" + url.PathEscape(program.TemplateBlueprint) + "/" + url.PathEscape(t.Name)
 	if err := h.source.Call(ctx, http.MethodPut, path, body, nil); err != nil {
 		return fmt.Errorf("template %s: %w", t.Name, err)
@@ -234,7 +227,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 // SetAside says on a template's entry why Graft set it aside: its file did
 // not load, it does not fit the program, or its agent could not sign in.
 // The entry keeps what it said of the version that last loaded; a
-// template with no entry yet gets one that says only why, to be vetted.
+// template with no entry yet gets one that says only why.
 func (h *Hub) SetAside(ctx context.Context, b program.Broken) error {
 	if err := h.offerTemplates(ctx); err != nil {
 		return err
@@ -243,7 +236,7 @@ func (h *Hub) SetAside(ctx context.Context, b program.Broken) error {
 	path := "/v1/ingest/entities/" + url.PathEscape(program.TemplateBlueprint) + "/" + url.PathEscape(b.Name)
 	err := h.source.Call(ctx, http.MethodPatch, path, map[string]any{"fields": fields}, nil)
 	if Status(err) == http.StatusNotFound {
-		err = h.source.Call(ctx, http.MethodPut, path, map[string]any{"title": b.Name, "fields": fields, "vet": true}, nil)
+		err = h.source.Call(ctx, http.MethodPut, path, map[string]any{"title": b.Name, "fields": fields}, nil)
 	}
 	if err != nil {
 		return fmt.Errorf("template %s set aside: %w", b.Name, err)
@@ -374,60 +367,9 @@ func ToolsLine(t *program.Template) string {
 	return strings.Join(tools, "; ")
 }
 
-// Mark names what a template reaches, as its catalog entry says it: two
-// copies of one version with one mark are the copy a person vetted.
-func Mark(t *program.Template) string { return markOf(ReachLine(t), ToolsLine(t)) }
-
-func markOf(reach, tools string) string {
-	sum := sha256.Sum256([]byte(reach + "\x00" + tools))
+// Mark names what a template reaches, by its reach and its tools: two
+// copies of one version with one mark are the copy an admin approved.
+func Mark(t *program.Template) string {
+	sum := sha256.Sum256([]byte(ReachLine(t) + "\x00" + ToolsLine(t)))
 	return hex.EncodeToString(sum[:])
-}
-
-// Seen is whether a person sees an entity, and, kept from a version that
-// waits to be vetted again, the version released to them before it.
-type Seen struct {
-	LetsIn bool
-	// Released is the version the catalog still serves them (ORY-2005
-	// point 5), nil when it serves them none.
-	Released *Released
-}
-
-// Released is the version released before one that waits: its version
-// and mark, as a person released them, or Known false when the catalog
-// kept none (one open before it was ever held).
-type Released struct {
-	Known   bool
-	Version int
-	Mark    string
-}
-
-// Sees asks the hub whether a person sees an entity as it would show it to
-// them: its blueprint's rule, and no hold on it they are kept from
-// (ORY-2005). A template held for vetting is seen by its vetting audience
-// alone, and its version released before still serves whoever it was
-// released to.
-func (h *Hub) Sees(ctx context.Context, address, entity string) (Seen, error) {
-	var out struct {
-		LetsIn   bool `json:"letsIn"`
-		Released *struct {
-			Values *struct {
-				Version float64 `json:"version"`
-				Reach   string  `json:"reach"`
-				Tools   string  `json:"tools"`
-			} `json:"values"`
-		} `json:"released"`
-	}
-	if err := h.machine.Call(ctx, http.MethodPost, "/v1/access/lets-in", map[string]any{"address": address, "entity": entity}, &out); err != nil {
-		return Seen{}, err
-	}
-	seen := Seen{LetsIn: out.LetsIn}
-	switch {
-	case out.Released == nil:
-	case out.Released.Values == nil:
-		seen.Released = &Released{}
-	default:
-		v := out.Released.Values
-		seen.Released = &Released{Known: true, Version: int(v.Version), Mark: markOf(v.Reach, v.Tools)}
-	}
-	return seen, nil
 }

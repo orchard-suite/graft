@@ -124,14 +124,9 @@ type fakeHub struct {
 	reports []orrery.ActionReport
 	lends   []hub.Lend
 	tool    func(action string) (*orrery.ToolAnswer, error)
-	// templates are each template entry written, with whether it was
-	// marked to vet again; runEntries each run entry; hidden the entities
-	// the catalog shows nobody.
+	// templates are each template entry written; runEntries each run entry.
 	templates  []string
 	runEntries []hub.Run
-	hidden     map[string]bool
-	// released is the version the catalog still serves for a hidden entity.
-	released map[string]*hub.Released
 	// models are the models' entries in the catalog, by id; modelErr is
 	// what a read of any model answers, while it is set.
 	models   map[string]hub.ModelPrice
@@ -180,10 +175,10 @@ func (h *fakeHub) ModelPrice(_ context.Context, model string) (hub.ModelPrice, e
 	return p, nil
 }
 
-func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, e hub.Entry, vet bool) error {
+func (h *fakeHub) PutTemplate(_ context.Context, t *program.Template, e hub.Entry) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.templates = append(h.templates, fmt.Sprintf("%s tested=%s vet=%v", t.Key(), e.Tested, vet))
+	h.templates = append(h.templates, fmt.Sprintf("%s tested=%s", t.Key(), e.Tested))
 	if h.entries == nil {
 		h.entries = map[string]hub.Entry{}
 	}
@@ -203,15 +198,6 @@ func (h *fakeHub) PutRun(_ context.Context, r hub.Run) error {
 	defer h.mu.Unlock()
 	h.runEntries = append(h.runEntries, r)
 	return nil
-}
-
-func (h *fakeHub) Sees(_ context.Context, _ string, entity string) (hub.Seen, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.hidden[entity] {
-		return hub.Seen{LetsIn: true}, nil
-	}
-	return hub.Seen{Released: h.released[entity]}, nil
 }
 
 func (h *fakeHub) RunURL(run string) string { return "https://hub.example.com/actions/runs/" + run }
@@ -321,6 +307,14 @@ func newFixtureOf(t *testing.T, programFile string) *fixture {
 	}
 	fx.d = New(cfg, Deps{Store: st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: &Shared{Workspace: workspace.NewClient(srv.URL), Runtime: fx.rt}, Hub: fx.hub,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	// The hub says the copy Graft declares now runs, unless a test says else.
+	fx.vantage.Runs = func(name string) *vantage.Served {
+		t := fx.d.prog.Template(name)
+		if t == nil {
+			return nil
+		}
+		return &vantage.Served{Name: t.Name, Version: t.Version, Mark: hub.Mark(t)}
+	}
 	return fx
 }
 

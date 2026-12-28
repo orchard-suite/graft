@@ -157,9 +157,6 @@ func TestABasesNewReachVetsEveryTemplateOnItAgainAndItsNewImageDoesNot(t *testin
 	if before.Reaches() != words.Reaches() {
 		t.Fatalf("a base's new version that changed only its words changed the reach of a template on it, so it would be vetted again (GRF-5016)")
 	}
-	if before.ReachesAsVersioned() == words.ReachesAsVersioned() {
-		t.Fatal("the versioned form does not name the base's version")
-	}
 	wider := load(strings.Replace(strings.Replace(domainBase, "version: 5", "version: 6", 1), "reach: [proxy.golang.org]", "reach: [proxy.golang.org, sum.golang.org]", 1))
 	if before.Reaches() == wider.Reaches() {
 		t.Fatal("a base that reaches a new host left the reach of a template on it unchanged, so it would not be vetted again")

@@ -234,6 +234,7 @@ func (f *Fake) Shared(_ context.Context, id string) (Shared, error) {
 	if !ok {
 		return Shared{}, ErrNoShared
 	}
+	s.Template = f.runs(s.Template, f.on[id])
 	return s, nil
 }
 

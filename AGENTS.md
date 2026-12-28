@@ -196,9 +196,10 @@ never restate it.
   hub which templates exist (`desk/announce.go`), and each read-back
   names the copy to run by its version and mark, or why none does. Graft
   keeps each version it declares (`template_versions`), so the approved
-  one runs while a newer one waits (`desk/kept_versions.go`). Only a hub
-  that names no copy leaves it to what the catalog shows the person.
-- Each template is a catalog entry too, for the inventory (ORY-2005).
+  one runs while a newer one waits (`desk/kept_versions.go`). While the
+  hub has not named a copy, nothing runs.
+- Each template is a catalog entry too, for the inventory alone: who sees
+  the entry decides nothing here (ORC-2008).
 - The gate holds every session to its budget, never the engine: once a
   session's priced spend reaches the budget the hub gave it, or its
   tokens of models with no price the program's ceiling, the gate refuses

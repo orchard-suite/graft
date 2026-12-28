@@ -450,22 +450,14 @@ func (d *Desk) awaitTests(ctx context.Context, id string, t *program.Template) {
 
 // hostedCopy is the copy of a conversation's template that runs: the one
 // the hub names (ORC-2008), once its tests let it serve the person
-// (GRF-5009). A hub that names none leaves it to the catalog.
+// (GRF-5009).
 func (d *Desk) hostedCopy(ctx context.Context, id string, t *program.Template, got vantage.Shared) (*program.Template, error) {
-	run, why := t, ""
-	var err error
-	if got.Template != nil {
-		run, why, err = d.named(ctx, t, got.Template)
-	}
+	run, why, err := d.named(ctx, t, got.Template)
 	if err == nil && why == "" {
 		if jobOf(got) != nil {
 			d.awaitTests(ctx, id, run)
 		}
-		if got.Template != nil {
-			why, err = d.serves(ctx, run, got.Person)
-		} else {
-			run, why, err = d.offered(ctx, t, got.Person)
-		}
+		why, err = d.serves(ctx, run, got.Person)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read whether %s serves its person: %w", t.Name, err)

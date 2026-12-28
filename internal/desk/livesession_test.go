@@ -17,7 +17,6 @@ import (
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
 	"github.com/orchard-suite/graft/internal/annals"
-	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -208,21 +207,10 @@ func TestALiveSessionHoldsOnlyWhatAnInstallGivesItsPerson(t *testing.T) {
 			t.Errorf("%s: skipped %+v, tools %d, want %q", name, out.Skipped, len(out.Tools), c.why)
 		}
 	}
-	// A template the catalog holds for vetting serves nobody it hides it from.
-	fx.hub.hidden = map[string]bool{program.TemplateEntity("desk"): true}
-	if out := fx.opened(hubLive("live-vet", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "does not offer desk") {
-		t.Errorf("a template held for vetting: %+v", out)
-	}
-	// Where the hub names the copy, the hub decides (ORC-2008): the one Graft
-	// runs is lent, whatever the catalog shows, and one that waits is not.
-	desk := fx.d.prog.Template("desk")
+	// The hub decides which copy runs (ORC-2008): one that waits there is not
+	// lent, and nothing is while the hub has not said.
 	in, _ := fx.vantage.Install(ctx, "ins_live", "user@example.com")
 	people := map[string]bool{"user@example.com": true, "off@example.com": false}
-	in.Serves = &vantage.Served{Name: "desk", Version: 2, Mark: hub.Mark(desk)}
-	fx.vantage.PutInstall(in, people)
-	if out := fx.opened(hubLive("live-named", "user@example.com")); len(out.Tools) != 3 {
-		t.Errorf("the copy the hub names: %+v", out)
-	}
 	in.Serves = &vantage.Served{Name: "desk", Version: 1, Mark: "before"}
 	fx.vantage.PutInstall(in, people)
 	if out := fx.opened(hubLive("live-waits", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "waits until an admin") {
@@ -230,7 +218,12 @@ func TestALiveSessionHoldsOnlyWhatAnInstallGivesItsPerson(t *testing.T) {
 	}
 	in.Serves = nil
 	fx.vantage.PutInstall(in, people)
-	fx.hub.hidden = nil
+	runs := fx.vantage.Runs
+	fx.vantage.Runs = nil
+	if out := fx.opened(hubLive("live-unsaid", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "has not said") {
+		t.Errorf("a template the hub said nothing of: %+v", out)
+	}
+	fx.vantage.Runs = runs
 	// A session with a template it cannot hold still holds the rest.
 	l := hubLive("live-mixed", "user@example.com")
 	l.Grants = append([]vantage.LiveGrant{{Template: "mail", Install: "ins_live", Workspace: "sales"}}, l.Grants...)
@@ -313,7 +306,7 @@ func TestALiveSessionsToolCallIsMadeAsThePersonWithinTheToolsReachAndItsShapeGoe
 			t.Errorf("Annals was sent %q", never)
 		}
 	}
-	// A new version is vetted again, so the session does not carry over.
+	// A new version waits for its own yes, so the session does not carry over.
 	fx.d.prog.Agents[0].Version = 3
 	if res := fx.calls(out.Secret, "desk.files", inputs); res.State != "refused" || !strings.Contains(res.Text, "opens the session again") || len(p.calls) != 1 {
 		t.Fatalf("a call after the template changed: %+v", res)
@@ -509,7 +502,7 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 		t.Fatalf("the hub was told %+v, and Graft keeps %v of it: %v", a, got, err)
 	}
 	// A hub that did not take the list is told again.
-	fx.vantage.NoList = true
+	fx.vantage.Down = true
 	fx.d.announce(ctx)
 	if fx.d.announced.Load() {
 		t.Fatal("a list the hub did not take counts as told")
@@ -625,10 +618,6 @@ func TestAnAdminSwitchesAPersonalTemplateOnForTheWholeOrganizationAndOffAgain(t 
 		t.Fatalf("a switch that could not be read: %v", err)
 	}
 	fx.vantage.Down = false
-	// The catalog still decides who a version serves.
-	fx.hub.hidden = map[string]bool{program.TemplateEntity("mail"): true}
-	skipped("live-vet", "user@example.com", "does not offer mail")
-	fx.hub.hidden = nil
 	// Off again, the same way.
 	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, By: "admin@example.com"})
 	skipped("live-off", "user@example.com", "switched off for the organization")

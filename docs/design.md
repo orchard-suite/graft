@@ -29,8 +29,7 @@ in a window, and how long a run may work. There are no kinds of run. A
 person picks a template in the hub and talks to it; an item a person
 hands to an agent enters at build, as a conversation whose first message
 is the item, and the agent works it through the hub's own tools. Who may
-use a template is the hub's access on its catalog entry, never a list in
-Graft.
+use a template is the Vantage hub's to say, never a list in Graft.
 
 The program file names the folder an estate keeps its templates in; each
 is one file, changed by review, parsed strictly. Graft ships none. A key
@@ -188,11 +187,8 @@ and how to give it.
 
 **In the catalog.** Each template is a catalog entry, with its version,
 its owner, what it may reach, and whether it is `hosted`: every template
-with an agent is. A new template, and each version whose reach changed,
-is written marked to vet again (GRF-5016); a version that changes only
-its words is not, and its tests gate it. So a hub that holds the
-blueprint shows it only to its vetting audience until a person releases
-it (ORY-2005).
+with an agent is. The entry is the inventory's: who sees it decides
+nothing about who may use the template.
 
 **Who may use it.** The Vantage hub says so (ORC-2008). Graft tells it
 which templates exist (`PUT /api/v1/runtime/templates`): when its line
@@ -200,9 +196,9 @@ to the hub opens, on every pass over the templates, and after a
 version's tests run. Each read-back then names the copy that runs, by
 its version and its mark, or why none does. A new version waits at the
 hub for an admin's yes only when its reach changed, and the approved one
-runs meanwhile, from the copy Graft keeps of each version. A hub from
-before it kept the list names no copy; there the catalog still answers,
-by whether it shows the person the entry.
+runs meanwhile, from the copy Graft keeps of each version. A version
+that changes only its words is approved by itself, and its tests gate it
+(GRF-5016). While the hub names no copy, nothing runs.
 
 ## Conversations on the shared host
 
@@ -284,7 +280,7 @@ hub with no sandbox (ORC-0063). Its tools outside the hub are a template
 that runs `live`: tools, how each gets its authority, and its risks. It
 names no image, model, instructions, budget, or tests, because it has no
 agent of its own, and no tool that calls the hub, because the hub's agent
-already holds the hub's. It is a catalog entry, vetted like any other.
+already holds the hub's. It is a catalog entry like any other.
 
 A live template says whose tools it names (ORC-0067). `covers: workspace`
 names tools over a system a team uses: an admin installs it into one
@@ -332,8 +328,7 @@ reads the organization's switch back
 ```
 
 The switch must be on, for the version Graft serves, and `covers` must say
-the person is one of the organization's. The catalog must also offer the
-person the template. A template that fails any of this is skipped, with
+the person is one of the organization's. A template that fails any of this is skipped, with
 why, and the session holds the rest. `hub` is what the hub declares of
 its own tools, the way a template does.
 
@@ -483,8 +478,7 @@ model price.
 
 | Need | Contract |
 |---|---|
-| A template's entry | An `agent_template` entity Graft's source writes, with its version, owner, tools, risks, `hosted`, `setup`, and the relations to its model and image (GRF-5009). A new template or version that changes reach is written `vet: true` (ORY-2005). |
-| Who sees a template | The hub's access on the entry. Graft lends a template to a person only while the hub shows them its entry. |
+| A template's entry | An `agent_template` entity Graft's source writes, with its version, owner, tools, risks, `hosted`, `setup`, and the relations to its model and image (GRF-5009). |
 | Who a grant lets in | `POST /v1/access/lets-in`: whether the program file's grants (`admins`, a template's `release`) let a person in, judged on their own record. |
 | A sandbox's record | A run of the sandbox's action, asked by Graft for the person and reported `running`, then `succeeded` or `failed`, with its peaks (GRF-1007). |
 | A job turn's entry | An `agent_run` entity, with its install, run, and cost, so the hub meters each install. |

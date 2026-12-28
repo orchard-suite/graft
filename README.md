@@ -33,8 +33,8 @@ gate for those repositories alone.
 - Each **agent template** is one file in that folder, parsed strictly.
   Graft ships none.
 
-Who may use a template is the hub's access on its catalog entry, never a
-list here. `docs/runbook.md` lists every setting and every environment
+Who may use a template, and which version runs, the Vantage hub says,
+never a list here. `docs/runbook.md` lists every setting and every environment
 variable.
 
 ## Read more

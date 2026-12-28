@@ -63,6 +63,7 @@ func (f *Fake) Switch(_ context.Context, template, person string) (Switch, error
 		return Switch{}, ErrNoSwitch
 	}
 	sw := got.sw
+	sw.Serves = f.runs(sw.Serves, template)
 	sw.Covers = true
 	for _, out := range got.outside {
 		sw.Covers = sw.Covers && !strings.EqualFold(out, person)
