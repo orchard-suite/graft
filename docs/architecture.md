@@ -507,7 +507,8 @@ every other conversation it thought was open here as gone.
   and image (ORC-0075), else the estate's own. Graft first reads the
   conversation back (`GET /api/v1/sprout/shared/{id}`): it opens one
   only for the person the hub names, while the hub still runs it here,
-  with budget left. The sandbox gets a secret of its own, held at the
+  with budget left. On a template, the hub names the copy that runs, or
+  why its person may not use it (`hostedCopy`, ORC-2008). The sandbox gets a secret of its own, held at the
   gate to what may still be spent; a sandbox that cannot open is the
   refusal `failed`.
 - **One engine, whatever the image.** A template's image is built on the
@@ -614,8 +615,9 @@ nothing of what was said.
   workspace, of mode `live`, on, and naming the person. A personal
   template's is the organization's switch (`vantage.Client.Switch`,
   `GET /api/v1/switches/{template}?person=`, ORC-0067): on, at the
-  version Graft serves, and covering the person. Either way the catalog
-  must offer them the template. A template that fails is skipped with
+  version Graft serves, and covering the person. Either way the hub's
+  answer names the copy it lets run (`serves`), which must be the one
+  Graft runs now (`liveServes`, `desk/announce.go`). A template that fails is skipped with
   why, and the rest stands. The answer is the secret, the tools as
   `<template>.<tool>`, what was skipped, and whether Graft holds the
   person's grant.

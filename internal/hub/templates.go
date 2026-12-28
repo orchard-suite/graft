@@ -200,7 +200,7 @@ func (h *Hub) PutTemplate(ctx context.Context, t *program.Template, e Entry, vet
 		state += h.missingLinks(ctx, t)
 	}
 	fields := map[string]any{"version": t.Version, "owner": t.Owner, "runs": t.Runs, "repositories": strings.Join(t.Repositories, ", "),
-		"reach": reachLine(t), "tools": toolsLine(t), "tested": state,
+		"reach": ReachLine(t), "tools": ToolsLine(t), "tested": state,
 		"fits": strings.Join(t.Fits, "; "), "settings": t.SettingsLine(), "work": t.Work, "fence": t.Fence, "after": t.After, "covers": t.Covers, "setup": e.Setup, "hosted": t.Hosted(), IdentityField: t.Identity}
 	if e.Sandbox != "" && !t.Live() {
 		fields[SandboxField], fields[SandboxImageField] = e.Sandbox, t.Image
@@ -350,15 +350,15 @@ func (h *Hub) PutRun(ctx context.Context, r Run) error {
 		Relations: map[string]any{"template": program.TemplateEntity(r.Template)}}, opts...)
 }
 
-// reachLine is a template's reach as its catalog entry says it.
-func reachLine(t *program.Template) string {
+// ReachLine is a template's reach as its catalog entry says it.
+func ReachLine(t *program.Template) string {
 	reach := append([]string(nil), t.Reach...)
 	sort.Strings(reach)
 	return strings.Join(reach, ", ")
 }
 
-// toolsLine is a template's tools as its catalog entry says them.
-func toolsLine(t *program.Template) string {
+// ToolsLine is a template's tools as its catalog entry says them.
+func ToolsLine(t *program.Template) string {
 	var tools []string
 	for _, tool := range t.Tools {
 		line := tool.ID + " at " + tool.Level + ": " + tool.Authority
@@ -372,7 +372,7 @@ func toolsLine(t *program.Template) string {
 
 // Mark names what a template reaches, as its catalog entry says it: two
 // copies of one version with one mark are the copy a person vetted.
-func Mark(t *program.Template) string { return markOf(reachLine(t), toolsLine(t)) }
+func Mark(t *program.Template) string { return markOf(ReachLine(t), ToolsLine(t)) }
 
 func markOf(reach, tools string) string {
 	sum := sha256.Sum256([]byte(reach + "\x00" + tools))

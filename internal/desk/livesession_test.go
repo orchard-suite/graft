@@ -17,6 +17,7 @@ import (
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
 	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -212,6 +213,23 @@ func TestALiveSessionHoldsOnlyWhatAnInstallGivesItsPerson(t *testing.T) {
 	if out := fx.opened(hubLive("live-vet", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "does not offer desk") {
 		t.Errorf("a template held for vetting: %+v", out)
 	}
+	// Where the hub names the copy, the hub decides (ORC-2008): the one Graft
+	// runs is lent, whatever the catalog shows, and one that waits is not.
+	desk := fx.d.prog.Template("desk")
+	in, _ := fx.vantage.Install(ctx, "ins_live", "user@example.com")
+	people := map[string]bool{"user@example.com": true, "off@example.com": false}
+	in.Serves = &vantage.Served{Name: "desk", Version: 2, Mark: hub.Mark(desk)}
+	fx.vantage.PutInstall(in, people)
+	if out := fx.opened(hubLive("live-named", "user@example.com")); len(out.Tools) != 3 {
+		t.Errorf("the copy the hub names: %+v", out)
+	}
+	in.Serves = &vantage.Served{Name: "desk", Version: 1, Mark: "before"}
+	fx.vantage.PutInstall(in, people)
+	if out := fx.opened(hubLive("live-waits", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "waits until an admin") {
+		t.Errorf("a version that waits at the hub: %+v", out)
+	}
+	in.Serves = nil
+	fx.vantage.PutInstall(in, people)
 	fx.hub.hidden = nil
 	// A session with a template it cannot hold still holds the rest.
 	l := hubLive("live-mixed", "user@example.com")
@@ -479,6 +497,22 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	}
 	if len(fx.hub.templates) == 0 || !strings.Contains(fx.hub.templates[0], "desk") {
 		t.Fatalf("the catalog's entries: %v", fx.hub.templates)
+	}
+	// The conversations' hub is told of it too, by the mark Graft keeps its
+	// copy under, or the hub could name no version to run.
+	told := fx.vantage.Announced()
+	if len(told) == 0 || !fx.d.announced.Load() {
+		t.Fatal("the hub was not told which templates exist")
+	}
+	a := told[0].Templates[0]
+	if got, err := fx.d.keptCopy(ctx, a.Name, a.Version, a.Mark); err != nil || got == nil || got.Name != "desk" || a.Runs != "live" || a.Reaches == "" || a.Tools == "" {
+		t.Fatalf("the hub was told %+v, and Graft keeps %v of it: %v", a, got, err)
+	}
+	// A hub that did not take the list is told again.
+	fx.vantage.NoList = true
+	fx.d.announce(ctx)
+	if fx.d.announced.Load() {
+		t.Fatal("a list the hub did not take counts as told")
 	}
 }
 

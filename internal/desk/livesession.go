@@ -281,7 +281,7 @@ func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant
 	case !in.Person.On:
 		return t.Name + " is off for the person", nil
 	}
-	return d.jobServes(ctx, t, person)
+	return d.liveServes(ctx, t, in.Serves, person)
 }
 
 // liveSwitch says why the organization's switch does not give a personal
@@ -305,7 +305,7 @@ func (d *Desk) liveSwitch(ctx context.Context, person string, t *program.Templat
 	case !sw.Covers:
 		return "the person is not one of the organization that switched " + t.Name + " on", nil
 	}
-	return d.jobServes(ctx, t, person)
+	return d.liveServes(ctx, t, sw.Serves, person)
 }
 
 // liveTemplates are the templates a live session holds, as one label.

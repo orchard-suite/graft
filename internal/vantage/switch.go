@@ -23,6 +23,8 @@ type Switch struct {
 	// On says the switch is on; By is the admin who set it.
 	On bool   `json:"on"`
 	By string `json:"by"`
+	// Serves is the copy of that version the admin switched on.
+	Serves *Served `json:"serves"`
 	// Covers says the person asked about is one of the organization's.
 	Covers bool `json:"covers"`
 }

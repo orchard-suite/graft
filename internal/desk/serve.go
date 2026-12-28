@@ -45,6 +45,9 @@ func (d *Desk) Serve(ctx context.Context) {
 		case <-wait.C:
 			d.KeepRecords(ctx)
 			d.keepSpares(ctx)
+			if !d.announced.Load() {
+				d.announce(ctx)
+			}
 		case <-tools.C:
 			d.EndStrays(ctx)
 			d.keepTemplatesAside(ctx)

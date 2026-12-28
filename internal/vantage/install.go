@@ -30,6 +30,8 @@ type Install struct {
 	Template  string `json:"template"`
 	Workspace string `json:"workspace"`
 	Mode      string `json:"mode"`
+	// Serves is which copy of the template the install runs, or why none does.
+	Serves *Served `json:"serves"`
 	// Model is the install's model setting; empty runs the template's.
 	Model string `json:"model"`
 	// On says a workspace job is switched on; By is who switched it, its

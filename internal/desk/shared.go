@@ -169,6 +169,9 @@ func (d *Desk) HostShared(ctx context.Context) {
 	back := time.Second
 	for ctx.Err() == nil {
 		opened := d.now()
+		// A hub that comes back may be a newer one, which wants the list of
+		// templates at once.
+		d.announce(ctx)
 		err := d.line.Commands(ctx, func(f string) { d.shared(ctx, f, up) })
 		if ctx.Err() != nil {
 			return
@@ -445,6 +448,34 @@ func (d *Desk) awaitTests(ctx context.Context, id string, t *program.Template) {
 	}
 }
 
+// hostedCopy is the copy of a conversation's template that runs: the one
+// the hub names (ORC-2008), once its tests let it serve the person
+// (GRF-5009). A hub that names none leaves it to the catalog.
+func (d *Desk) hostedCopy(ctx context.Context, id string, t *program.Template, got vantage.Shared) (*program.Template, error) {
+	run, why := t, ""
+	var err error
+	if got.Template != nil {
+		run, why, err = d.named(ctx, t, got.Template)
+	}
+	if err == nil && why == "" {
+		if jobOf(got) != nil {
+			d.awaitTests(ctx, id, run)
+		}
+		if got.Template != nil {
+			why, err = d.serves(ctx, run, got.Person)
+		} else {
+			run, why, err = d.offered(ctx, t, got.Person)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read whether %s serves its person: %w", t.Name, err)
+	}
+	if why != "" {
+		return nil, errors.New(why)
+	}
+	return run, nil
+}
+
 // openHosted reads the conversation back, and opens its sandbox, held to
 // its person's budget at the gate.
 func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner string) (string, error) {
@@ -465,20 +496,10 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	case got.BudgetUSD <= 0:
 		return "", errors.New("its person has no budget left")
 	}
-	if t != nil && jobOf(got) != nil {
-		d.awaitTests(ctx, h.id, t)
-	}
 	if t != nil {
-		// A template's version runs for its first group alone until its
-		// tests pass, and for nobody the catalog does not offer it to yet
-		// (GRF-5009, ORY-2005); while a new version waits, the version
-		// released before it runs (point 5).
-		run, why, err := d.offered(ctx, t, got.Person)
+		run, err := d.hostedCopy(ctx, h.id, t, got)
 		if err != nil {
-			return "", fmt.Errorf("read whether %s serves its person: %w", t.Name, err)
-		}
-		if why != "" {
-			return "", errors.New(why)
+			return "", err
 		}
 		t = run
 	}
