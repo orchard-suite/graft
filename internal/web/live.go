@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -171,4 +172,55 @@ func (s *Server) liveCall(w http.ResponseWriter, r *http.Request, ls *store.Live
 	}
 	countLiveCall(r.Context(), res.State)
 	writeJSON(w, http.StatusOK, res)
+}
+
+// The headers a file's stream names its call with. They are headers and
+// not the address, so no log or trace of an address holds a file's name.
+const (
+	filePath  = "Graft-Path"
+	fileQuery = "Graft-Query"
+	// fileSaid says who answered: the product, or the gate, whose answer is
+	// a call's result as JSON.
+	fileSaid = "Graft-Answer"
+)
+
+// liveFile streams one file of the person's through a session's tool: a
+// GET takes it, whole or by Range, and a PUT saves it, over the version
+// If-Match names or as a new file. The product's status and headers come
+// back as they are.
+func (s *Server) liveFile(w http.ResponseWriter, r *http.Request, ls *store.LiveSession) {
+	id := r.PathValue("id")
+	out, err := s.desk.StreamLive(r.Context(), ls, id, desk.FileAsk{Method: r.Method, Path: r.Header.Get(filePath), Query: r.Header.Get(fileQuery),
+		Range: r.Header.Get("Range"), Stamp: r.Header.Get("If-Match"), Type: r.Header.Get("Content-Type"), Body: r.Body})
+	if errors.Is(err, desk.ErrNoTool) {
+		s.log.WarnContext(r.Context(), "tool file refused", "session", ls.ID, "tool", id, "reason", err.Error())
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		s.log.ErrorContext(r.Context(), "tool file failed", "session", ls.ID, "tool", id, "error", err)
+		writeError(w, http.StatusBadGateway, "the tool could not be called")
+		return
+	}
+	if out.Said != nil {
+		countLiveCall(r.Context(), out.Said.State)
+		w.Header().Set(fileSaid, "gate")
+		writeJSON(w, http.StatusOK, out.Said)
+		return
+	}
+	defer out.Body.Close()
+	state := "succeeded"
+	if out.Status >= 300 {
+		state = "failed"
+	}
+	countLiveCall(r.Context(), state)
+	for name, values := range out.Header {
+		w.Header()[name] = values
+	}
+	w.Header().Set(fileSaid, "product")
+	w.WriteHeader(out.Status)
+	if _, err := io.Copy(w, out.Body); err != nil {
+		// The length named is not met, so the hub reads a cut stream as one.
+		s.log.WarnContext(r.Context(), "tool file cut short", "session", ls.ID, "tool", id, "error", err)
+	}
 }

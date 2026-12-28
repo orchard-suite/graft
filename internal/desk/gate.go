@@ -147,10 +147,7 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	if why != "" {
 		return &ToolResult{State: "refused", Text: why}, why, nil
 	}
-	target := strings.TrimRight(tool.Product, "/") + at
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
+	target := target(tool, at, query)
 	pass, err := d.personPass(ctx, person, t, tool)
 	if errors.Is(err, ErrNoSignIn) {
 		return &ToolResult{State: "refused", Text: err.Error()}, err.Error(), nil

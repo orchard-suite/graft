@@ -273,7 +273,7 @@ Each port trusts one thing and reads no other port's credential.
 |---|---|---|---|
 | Page | `:8080` | `/api/...` and the page | The front door's identity headers. Only the front door may reach it. A change must also carry the page's own `Origin`. `/api/consent` and its callback sit outside the front door |
 | Events | `:8083` | `GET /v1/people/{person}/pass`, `/v1/live...` | A sender's bearer token, matched against the events token directory. Only the sender `GRAFT_LIVE_SENDER` names, the hub, opens a live session, and each is read back (below) |
-| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/model/`, `/serve/`, `/mcp/{tool}`, `/forge/`, `/sign` | The secret of a session open now: a conversation, a template test, or a live session, which has its tools alone. With a sandbox per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it |
+| Handle | `127.0.0.1:8082` | `/tools`, `/tools/{id}/call`, `/tools/{id}/file`, `/model/`, `/serve/`, `/mcp/{tool}`, `/forge/`, `/sign` | The secret of a session open now: a conversation, a template test, or a live session, which has its tools alone. With a sandbox per session it listens on the pod's address, and only sandbox pods, and the hub's pods where the estate runs live sessions, may reach it |
 
 The page is the admins' console (GRF-2011): the people the program
 file's `admins` name read the whole program, the floor and its map, and
@@ -612,6 +612,12 @@ nothing of what was said.
   no grant, the call is refused and says so, and the hub sends the
   person through the pass. A template whose version moved since the open
   is refused until the hub opens the session again.
+- **A file as a stream.** `StreamLive` (`desk/filestream.go`) carries a
+  file's own bytes each way, up to `MaxFile`, for a tool that acts as the
+  person. `toolCall`, the pass, the stamp, and the label rule hold it as
+  they hold a call. A save waits on the pod's disk, under the temporary
+  folder, at most four at once (1 GB), and `desk/parts.go` reads the
+  current file by range.
 - **An act that waits.** `CallLive` keeps it in `live_acts` by person,
   template, tool, and the hash of its inputs, never the inputs, and
   answers `waiting` with the act's id. The hub shows the card and posts

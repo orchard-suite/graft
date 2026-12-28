@@ -77,25 +77,26 @@ func (f personFile) labelChange(ctx context.Context, target string, send func(*h
 	if f.sent == nil || f.stamp == "" {
 		return "", nil
 	}
-	next, office := officeLabels(f.sent.data)
+	return labelChange(ctx, bytes.NewReader(f.sent.data), int64(len(f.sent.data)), target, send)
+}
+
+// labelChange is the label rule for a file's bytes, wherever they are
+// kept: of the file as it is now, only the parts that name its label are
+// read, so a large file is never read whole to save over it.
+func labelChange(ctx context.Context, sent io.ReaderAt, size int64, target string, send func(*http.Request) (*http.Response, error)) (string, error) {
+	next, office := officeLabels(sent, size)
 	if !office {
 		return "", nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return "", err
+	now, nowSize, done, why := partsOf(ctx, target, send)
+	if why != "" {
+		return "the file could not be read to check its label: " + why, nil
 	}
-	req.Header.Set("Accept", "*/*")
-	resp, err := send(req)
-	if err != nil {
-		return "the file could not be read to check its label: " + firstLine(err.Error()), nil
+	defer done()
+	was, isOffice := officeLabels(now, nowSize)
+	if parts, ok := now.(*rangeReader); ok && parts.failed != "" {
+		return "the file could not be read to check its label: " + parts.failed, nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return fmt.Sprintf("the file could not be read to check its label: %d %s", resp.StatusCode, http.StatusText(resp.StatusCode)), nil
-	}
-	now, _ := io.ReadAll(io.LimitReader(resp.Body, MaxToolFile+1))
-	was, isOffice := officeLabels(now)
 	if !isOffice || slices.Equal(was, next) {
 		return "", nil
 	}
@@ -112,8 +113,8 @@ func labelWords(ids []string) string {
 // officeLabels are the labels an Office file names in its custom
 // properties, each by its id, sorted; office says the bytes are an Office
 // file at all.
-func officeLabels(data []byte) (ids []string, office bool) {
-	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+func officeLabels(data io.ReaderAt, size int64) (ids []string, office bool) {
+	z, err := zip.NewReader(data, size)
 	if err != nil {
 		return nil, false
 	}

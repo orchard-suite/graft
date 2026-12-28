@@ -69,6 +69,9 @@ type LiveOpened struct {
 	// person's Send. HubWaits are the hub's own tools that do (ORC-0068).
 	AllRisks bool     `json:"all_risks"`
 	HubWaits []string `json:"hub_waits"`
+	// MaxFile is the largest file, in bytes, the session's tools stream
+	// each way (`/tools/{id}/file`).
+	MaxFile int64 `json:"max_file"`
 }
 
 // LiveSkipped is one template a live session does not hold, and why.
@@ -116,7 +119,7 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 	if ls.Scheduled {
 		ls.Until = now.Add(liveTurnLives)
 	}
-	out := &LiveOpened{Session: session, Until: ls.Until, Tools: []ToolInfo{}, HubTools: []string{}, Skipped: []LiveSkipped{}, HubWaits: []string{}}
+	out := &LiveOpened{Session: session, Until: ls.Until, Tools: []ToolInfo{}, HubTools: []string{}, Skipped: []LiveSkipped{}, HubWaits: []string{}, MaxFile: MaxFile}
 	risks := program.Risks{Strangers: got.Hub.Risks.Strangers, Private: got.Hub.Risks.Private, Acts: got.Hub.Risks.Acts}
 	for _, g := range got.Grants {
 		if ls.Holds(g.Template) {

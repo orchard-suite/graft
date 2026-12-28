@@ -83,6 +83,7 @@ type Desk interface {
 	LiveBySecret(ctx context.Context, secret string) (*store.LiveSession, error)
 	LiveTools(ls *store.LiveSession) desk.ToolList
 	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)
+	StreamLive(ctx context.Context, ls *store.LiveSession, id string, ask desk.FileAsk) (*desk.FileAnswer, error)
 	AskTest(ctx context.Context, name, by string) error
 }
 

@@ -21,6 +21,9 @@ func (s *Server) Handle() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /tools", s.liveGated(s.liveTools))
 	mux.HandleFunc("POST /tools/{id}/call", s.liveGated(s.liveCall))
+	// A file of the person's, as its own bytes (VAN-5028).
+	mux.HandleFunc("GET /tools/{id}/file", s.liveGated(s.liveFile))
+	mux.HandleFunc("PUT /tools/{id}/file", s.liveGated(s.liveFile))
 	// The model's door: an agent session's engine calls the model here,
 	// and the gate adds the credential (GRF-2009).
 	mux.Handle("/model/", s.modelDoor())
