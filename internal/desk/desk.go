@@ -35,12 +35,11 @@ type Hub interface {
 	Admits(ctx context.Context, address string, grants []program.Grant) (bool, error)
 	Report(ctx context.Context, id string, report orrery.ActionReport) error
 	CallTool(ctx context.Context, action string, inputs map[string]any, l hub.Lend) (*orrery.ToolAnswer, error)
-	PutTemplate(ctx context.Context, t *program.Template, e hub.Entry, vet bool) error
+	PutTemplate(ctx context.Context, t *program.Template, e hub.Entry) error
 	SetAside(ctx context.Context, b program.Broken) error
 	PutRun(ctx context.Context, r hub.Run) error
 	// ModelPrice is a model's price from its catalog entry (GRF-6007).
 	ModelPrice(ctx context.Context, model string) (hub.ModelPrice, error)
-	Sees(ctx context.Context, address, entity string) (hub.Seen, error)
 	RunURL(run string) string
 	// AskSandbox asks the run that is a sandbox's record (GRF-1007), which
 	// Graft then reports into.

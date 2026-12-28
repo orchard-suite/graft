@@ -2,7 +2,6 @@ package vantage
 
 import (
 	"context"
-	"errors"
 	"net/http"
 )
 
@@ -51,22 +50,14 @@ type Templates struct {
 	Aside     []Aside    `json:"aside"`
 }
 
-// ErrNoList is a hub from before the hub kept the list of templates.
-var ErrNoList = errors.New("vantage: the hub keeps no list of templates")
-
 // Announce tells the hub which templates exist: `PUT /runtime/templates`.
 func (c *Client) Announce(ctx context.Context, t Templates) error {
-	err := c.do(ctx, http.MethodPut, "/runtime/templates", t, "", nil)
-	var e *Error
-	if errors.As(err, &e) && e.Status == http.StatusNotFound {
-		return ErrNoList
-	}
-	return err
+	return c.do(ctx, http.MethodPut, "/runtime/templates", t, "", nil)
 }
 
 // Served is which copy of a template the hub says runs: its version and
-// the mark Graft announced it with, or why none does. Nil from a hub that
-// keeps no list.
+// the mark Graft announced it with, or why none does. Nil while the
+// hub has taken no list yet.
 type Served struct {
 	Name    string `json:"name"`
 	Version int    `json:"version"`
@@ -79,9 +70,6 @@ func (f *Fake) Announce(_ context.Context, t Templates) error {
 	defer f.mu.Unlock()
 	if f.Down {
 		return errDown
-	}
-	if f.NoList {
-		return ErrNoList
 	}
 	f.announced = append(f.announced, t)
 	return nil

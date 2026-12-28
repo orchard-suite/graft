@@ -564,7 +564,7 @@ again (GRF-5016).
   `fence`, and no tool with `authority: hub`. It needs no agent token.
   The hub opens a session for each person (`GRAFT_LIVE_SENDER` and
   `GRAFT_EVENTS_TOKEN_DIR`, required once a template runs live). A new
-  version is vetted in the catalog like any other, and a session opened
+  version waits for its own yes at the hub, and a session opened
   on the version before is refused its calls until the hub opens it
   again. A machine tool on the shelf names the hub `action` it calls and
   its `inputs`. One that also names `serve` may be held by a workspace
@@ -1011,8 +1011,8 @@ To add a tool:
 
 A change to a shelf tool's reach (its product, a level's scopes, paths,
 or calls, or what it changes or sends) changes the reach of every
-template that names it, so each is vetted again (GRF-5016); a change to
-its words vets none. A tool taken off the shelf, or a level renamed,
+template that names it, so each waits for an admin's yes at the Vantage
+hub (GRF-5016); a change to its words waits for none. A tool taken off the shelf, or a level renamed,
 sets aside each template that names it, and its entry says which tool.
 
 Where `GRAFT_TOOLSHED_URL` is set, a person's conversation reads
@@ -1139,21 +1139,14 @@ Graft declares; the admin grants. None of this is in Graft's files.
   tools, repositories, whether it is `hosted`, whether its tests passed,
   and its `model` and `image`: relations to their entries where the
   program file names `models.blueprint` and `images.blueprint`, else
-  text; a job on the word `strongest` says the word as text). A new template, and each version whose reach changed (its
-  hosts, tools, waits, risks, identity, repositories, or fence), is
-  written marked to vet again; a version that changes only its words is
-  not (GRF-5016). Hold the blueprint so a new entry waits for a person
-  (ORY-2005, Orrery 3.13 or later):
-
-  ```yaml
-  holds:
-    - blueprint: agent_template
-      audience: platform        # who vets a new template and releases it
-  ```
-
-  Until a person releases an entry, the hub shows it to the vetting
-  audience alone, and the Vantage hub offers the template to nobody
-  else. The entry's access is who may start a conversation on it.
+  text; a job on the word `strongest` says the word as text). The entry is
+  the inventory's: show it to whoever should read the inventory, and to
+  nobody else if you like. Who may use a template, and which version of it
+  runs, an admin of the Vantage hub says there, at Admin, Sprout, Agents
+  (ORC-2008). A new template, and each version whose reach changed (its
+  hosts, tools, waits, risks, identity, repositories, or fence), waits
+  there for a yes; a version that changes only its words does not
+  (GRF-5016). A `holds` on this blueprint gates nothing any more.
 - **Each template's action**, `graft_<program>_agent_<template>`, which
   Graft declares on the `agent_template` blueprint. Its access says whose
   machine tool calls a live session on the template may be lent, and its
@@ -1688,8 +1681,8 @@ reads the floor again every 20 seconds while it is open.
   file's `admins` do not let them in, as the hub judges those grants on
   their own catalog record.
 - **A conversation does not start on a template.** The hub's line says
-  why Graft refused it: a template Graft does not run, a live one, a
-  version whose tests have not passed for that person, a sandbox that
+  why Graft refused it: a template Graft does not run, a live one, one the
+  hub does not let the person use, a version whose tests have not passed for that person, a sandbox that
   could not open, or no budget left. The template's catalog entry says
   how its tests stand and what its `setup` lacks.
 - **A template is set aside.** The log line `agent template set aside`

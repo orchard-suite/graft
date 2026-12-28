@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"net/url"
 	"path/filepath"
@@ -28,7 +27,7 @@ import (
 func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (string, error) {
 	if t.Live() {
 		// A live template has no agent of its own, so no tests to pass:
-		// the catalog's vetting is what holds a new version (ORC-0063).
+		// an admin's yes at the hub is what holds a new version (ORC-2008).
 		return "", nil
 	}
 	res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
@@ -49,55 +48,14 @@ func (d *Desk) serves(ctx context.Context, t *program.Template, person string) (
 	return fmt.Sprintf("version %d of %s serves only its first group until its test tasks pass; its tests: %s", t.Version, t.Name, testState(res)), nil
 }
 
-// catalogMark names the mark that keeps which version of a template Graft
-// last wrote to the catalog, and reachMark the mark of that version's reach.
-func catalogMark(template string) string { return "catalog:" + template }
-func reachMark(template string) string   { return "catalog-reach:" + template }
-
-// reachSum is a template's reach as a mark's number.
-func reachSum(t *program.Template) int64 { return sumOf(t.Reaches()) }
-
-// handedReachSum is the reach a template had when its reach also named who
-// handed it work and what offered it, for one that named neither and names
-// no repositories: the same reach, written in the longer form, so such a
-// template is not vetted again for the form alone.
-func handedReachSum(t *program.Template) int64 {
-	if len(t.Repositories) > 0 {
-		return -1
-	}
-	return sumOf(strings.Replace(t.Reaches(), `,"Risks":`, `,"HandedBy":null,"Offered":{"Kinds":null},"Risks":`, 1))
-}
-
-func sumOf(text string) int64 {
-	h := fnv.New64a()
-	h.Write([]byte(text))
-	return int64(h.Sum64() >> 1)
-}
-
-// DeclareTemplates writes each template as its catalog entry. A new
-// template, or a version whose reach differs from the one Graft last wrote,
-// is marked to vet again, so a hub that holds the blueprint keeps it to its
-// vetting audience until a person releases it (ORY-2005, GRF-5016). Any
-// other version is written unmarked, with whether its tests passed: they
-// gate it from everyone until they pass.
+// DeclareTemplates writes each template as its catalog entry, for the
+// inventory: who may use one is the hub's to say (ORC-2008).
 func (d *Desk) DeclareTemplates(ctx context.Context) error {
 	for _, t := range d.prog.Agents {
-		was, err := d.store.Mark(ctx, catalogMark(t.Name))
-		if err != nil {
-			return err
-		}
 		res, err := d.store.TemplateTest(ctx, t.Name, t.Version)
 		if err != nil {
 			return err
 		}
-		reach, err := d.store.Mark(ctx, reachMark(t.Name))
-		if err != nil {
-			return err
-		}
-		sum := reachSum(t)
-		// A version written before Graft kept its reach is vetted again
-		// only when its version moved.
-		vet := was == 0 || (reach != 0 && reach != sum && reach != handedReachSum(t) && reach != sumOf(t.ReachesAsVersioned())) || (reach == 0 && was != int64(t.Version))
 		started, err := d.store.Mark(ctx, startMark(t.Name))
 		if err != nil {
 			return err
@@ -112,22 +70,8 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 		} else if d.cfg.Sandbox == config.SandboxAgent {
 			e.Sandbox = t.SandboxTemplate(d.cfg.SandboxTemplate)
 		}
-		if err := d.hub.PutTemplate(ctx, t, e, vet); err != nil {
+		if err := d.hub.PutTemplate(ctx, t, e); err != nil {
 			return err
-		}
-		if err := d.keepVersion(ctx, t); err != nil {
-			return err
-		}
-		if was != int64(t.Version) || reach != sum {
-			if err := d.store.SetMark(ctx, catalogMark(t.Name), int64(t.Version)); err != nil {
-				return err
-			}
-			if err := d.store.SetMark(ctx, reachMark(t.Name), sum); err != nil {
-				return err
-			}
-		}
-		if vet {
-			d.log.Info("template written to the catalog to be vetted", "template", t.Key())
 		}
 	}
 	// A template set aside says why on its entry, unless one of its name

@@ -281,7 +281,7 @@ func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant
 	case !in.Person.On:
 		return t.Name + " is off for the person", nil
 	}
-	return d.liveServes(ctx, t, in.Serves, person)
+	return liveServes(t, in.Serves), nil
 }
 
 // liveSwitch says why the organization's switch does not give a personal
@@ -305,7 +305,7 @@ func (d *Desk) liveSwitch(ctx context.Context, person string, t *program.Templat
 	case !sw.Covers:
 		return "the person is not one of the organization that switched " + t.Name + " on", nil
 	}
-	return d.liveServes(ctx, t, sw.Serves, person)
+	return liveServes(t, sw.Serves), nil
 }
 
 // liveTemplates are the templates a live session holds, as one label.
@@ -405,49 +405,3 @@ func (d *Desk) EndLive(ctx context.Context, session string) (bool, error) {
 
 // runIDPattern is a run id as the hub gives one.
 var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
-
-// jobServes says why the template's version does not run for who, or
-// nothing when it does: the catalog shows them its entry, so a version
-// held for vetting runs only for its vetting audience (ORY-2005), and its
-// version serves them (GRF-5009). The install stands in for handed_by.
-func (d *Desk) jobServes(ctx context.Context, t *program.Template, who string) (string, error) {
-	run, why, err := d.offered(ctx, t, who)
-	if err != nil || why != "" {
-		return why, err
-	}
-	if run != t {
-		// A live template's version is the one its organization switched
-		// on; its version before is never lent here.
-		return fmt.Sprintf("version %d of %s waits until a person who vets it releases it", t.Version, t.Name), nil
-	}
-	return "", nil
-}
-
-// offered is the version of a template that serves a person, and why
-// none does when none does. A new version that waits to be vetted is kept
-// from the person, and the version released to them before it serves in
-// its place, from the copy Graft kept when it declared it (ORY-2005
-// point 5).
-func (d *Desk) offered(ctx context.Context, t *program.Template, who string) (*program.Template, string, error) {
-	seen, err := d.hub.Sees(ctx, who, program.TemplateEntity(t.Name))
-	if err != nil {
-		return nil, "", err
-	}
-	if seen.LetsIn {
-		why, err := d.serves(ctx, t, who)
-		return t, why, err
-	}
-	if seen.Released == nil {
-		return nil, fmt.Sprintf("the catalog does not offer %s to %s yet: a new template, or a new version of one, waits until a person who vets it releases it", t.Name, who), nil
-	}
-	old, err := d.keptVersion(ctx, t, seen.Released)
-	if err != nil {
-		return nil, "", err
-	}
-	if old == nil {
-		return nil, fmt.Sprintf("version %d of %s waits until a person who vets it releases it, and this Graft keeps no copy of the version released to %s before it", t.Version, t.Name, who), nil
-	}
-	d.log.Info("a template serves the version released before the one that waits", "template", t.Key(), "serves", old.Key(), "person", who)
-	why, err := d.serves(ctx, old, who)
-	return old, why, err
-}

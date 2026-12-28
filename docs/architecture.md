@@ -523,8 +523,8 @@ every other conversation it thought was open here as gone.
 - **On a template.** A start or a resume names the agent template its
   person picked (ORC-0077 point 10), which the hub held to one they may
   use. Graft refuses one it does not run, a live one, and a version that
-  does not serve the person yet (`jobServes`: the catalog does not offer
-  it to them, or its tests have not passed and they are not in its first
+  does not serve the person yet (`hostedCopy`: the hub names no copy for
+  them, or its tests have not passed and they are not in its first
   group), as `failed`, with why.
   Claude Code runs on the template's model with its instructions added
   to its own, and the gate lends the conversation the tools the template
@@ -764,13 +764,9 @@ checks access (`POST /v1/access/lets-in`, for `admins`).
 Each agent template is an `agent_template` entry, and each turn of a
 job's conversation, and each template test, an `agent_run` entry that
 points at it (ORC-0060, `hub/templates.go`). The copy that leads writes
-the templates at start and after a version's tests run; a template whose
-version differs from the one Graft last wrote (its mark
-`catalog:<template>`) is written with `vet: true`, so a hub that holds
-the blueprint keeps it to its vetting audience until a person releases
-it (ORY-2005). The entry says whether the template is `hosted`, and its
-access is who may start a conversation on it: Graft keeps no list of its
-own.
+the templates at start and after a version's tests run. The entries are
+the inventory: who sees one says nothing of who may use the template,
+which the Vantage hub says (ORC-2008).
 
 A template's model and image are links, not copies (GRF-5009,
 `hub/links.go`). Where the program file names `models.blueprint`, the

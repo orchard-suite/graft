@@ -377,24 +377,7 @@ func (t *Template) SettingsLine() string {
 // fields, so a base names only which it is, never its version. What a
 // template may leave out is left out of the text, so a template that says
 // nothing new keeps the reach it had.
-func (t *Template) Reaches() string { return t.reaches(baseNames(t.Stack)) }
-
-// ReachesAsVersioned is the reach as Graft wrote it while a base's version
-// was part of it, so a template whose reach is unchanged is not vetted
-// again for the form alone.
-func (t *Template) ReachesAsVersioned() string { return t.reaches(t.Stack) }
-
-// baseNames are the bases of stack, each name@version, by name alone.
-func baseNames(stack []string) []string {
-	out := make([]string, 0, len(stack))
-	for _, b := range stack {
-		name, _, _ := strings.Cut(b, "@")
-		out = append(out, name)
-	}
-	return out
-}
-
-func (t *Template) reaches(stack []string) string {
+func (t *Template) Reaches() string {
 	type tool struct {
 		ID, Authority, Product, Action   string
 		Scopes, Paths                    []string
@@ -412,14 +395,24 @@ func (t *Template) reaches(stack []string) string {
 		Systems               string   `json:",omitempty"`
 		Risks                 Risks
 		// Stack is each base it stands on, so moving to another base
-		// vets it again (ORC-0075).
+		// waits for an admin's yes (ORC-0075).
 		Stack []string `json:",omitempty"`
-	}{Stack: stack, Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Systems: t.Systems, Risks: t.Risks}
+	}{Stack: baseNames(t.Stack), Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Systems: t.Systems, Risks: t.Risks}
 	for _, x := range t.Tools {
 		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
+}
+
+// baseNames are the bases of stack, each name@version, by name alone.
+func baseNames(stack []string) []string {
+	out := make([]string, 0, len(stack))
+	for _, b := range stack {
+		name, _, _ := strings.Cut(b, "@")
+		out = append(out, name)
+	}
+	return out
 }
 
 // Risks are the three a template declares: it reads text from strangers,

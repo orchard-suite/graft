@@ -37,30 +37,24 @@ const shelf = `
 
 func parse(template string) (*program.Template, error) { return programtest.Parse(template, shelf) }
 
-func TestATemplateIsWrittenToBeVettedWithItsActionAndARunPointsAtIt(t *testing.T) {
+func TestATemplateIsWrittenWithItsActionAndARunPointsAtIt(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	tm, err := parse(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := h.PutTemplate(ctx, tm, Entry{Tested: "not yet run"}, true); err != nil {
+	if err := h.PutTemplate(ctx, tm, Entry{Tested: "not yet run"}); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
 	fields, _ := put["fields"].(map[string]any)
-	if put["vet"] != true || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
+	if put["vet"] != nil || fields["version"] != float64(4) || fields["owner"] != "lead@example.com" || fields["reach"] != "registry.npmjs.org" ||
 		fields["tools"] != "send-mail at send: person" || fields["tested"] != "not yet run" || fields["runs"] != "" || fields["hosted"] != true {
 		t.Fatalf("the entry: %v", put)
 	}
 	if _, ok := fk.bodies["PUT /v1/actions/graft_acme_agent_brief_writer"]; !ok {
 		t.Fatalf("no action declared: %v", fk.calls)
-	}
-	if err := h.PutTemplate(ctx, tm, Entry{Tested: "passed"}, false); err != nil {
-		t.Fatal(err)
-	}
-	if put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]; put["vet"] != nil {
-		t.Fatal("a version already vetted was marked to vet again")
 	}
 	if err := h.PutRun(ctx, Run{ID: "r1", Template: "brief-writer", Version: 4, State: "working", Person: "lead@example.com", RequestedAt: time.Now()}); err != nil {
 		t.Fatal(err)
@@ -84,7 +78,7 @@ tools: { lookup: use }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "none"}, true); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "none"}); err != nil {
 		t.Fatal(err)
 	}
 	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/mail"]["fields"].(map[string]any)
@@ -93,40 +87,11 @@ tools: { lookup: use }
 	}
 	// A template with an agent of its own says nothing here.
 	other, _ := parse(tmpl)
-	if err := h.PutTemplate(context.Background(), other, Entry{Tested: "passed"}, false); err != nil {
+	if err := h.PutTemplate(context.Background(), other, Entry{Tested: "passed"}); err != nil {
 		t.Fatal(err)
 	}
 	if fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any); fields["covers"] != "" {
 		t.Fatalf("an item template's entry covers %v", fields["covers"])
-	}
-}
-
-func TestSeesAsksWhetherThePersonSeesTheEntity(t *testing.T) {
-	h, fk, _ := setup(t, nil)
-	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false}`}
-	sees, err := h.Sees(context.Background(), "lead@example.com", "agent_template:brief-writer")
-	if err != nil || sees.LetsIn || sees.Released != nil {
-		t.Fatalf("%v %v", sees, err)
-	}
-	body := fk.bodies["POST /v1/access/lets-in"]
-	if body["entity"] != "agent_template:brief-writer" || body["address"] != "lead@example.com" || body["grants"] != nil {
-		t.Fatalf("asked %v", body)
-	}
-}
-
-// A version that waits again keeps the one a person released before it
-// serving (ORY-2005 point 5): Graft names that copy by its version and the
-// mark of what it reached, as the catalog entry said them.
-func TestSeesNamesTheVersionReleasedBefore(t *testing.T) {
-	h, fk, _ := setup(t, nil)
-	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false,"released":{"values":{"version":3,"reach":"mail","tools":"mail at draft: as-person"}}}`}
-	sees, err := h.Sees(context.Background(), "lead@example.com", "agent_template:brief-writer")
-	if err != nil || sees.LetsIn || sees.Released == nil || !sees.Released.Known || sees.Released.Version != 3 || sees.Released.Mark != markOf("mail", "mail at draft: as-person") {
-		t.Fatalf("%+v %v", sees.Released, err)
-	}
-	fk.answers = map[string]string{"POST /v1/access/lets-in": `{"letsIn":false,"released":{"values":null}}`}
-	if sees, err = h.Sees(context.Background(), "lead@example.com", "agent_template:brief-writer"); err != nil || sees.Released == nil || sees.Released.Known {
-		t.Fatalf("%+v %v", sees.Released, err)
 	}
 }
 
@@ -241,7 +206,7 @@ func TestATemplatesModelAndImageAreRelationsOfferedToTheProgramsBlueprintsAndWri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, true); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}); err != nil {
 		t.Fatal(err)
 	}
 	var offered map[string]any
@@ -280,7 +245,7 @@ func TestATemplateWhoseModelOrImageHasNoEntryStillRunsAndItsTestSaysSo(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}); err != nil {
 		t.Fatalf("a template whose links have no entry was not written: %v", err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
@@ -301,7 +266,7 @@ func TestAProgramThatNamesNoBlueprintsSaysTheModelAndImageAsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]
@@ -413,7 +378,7 @@ func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
@@ -422,7 +387,7 @@ func TestAJobsEntrySaysWhereItFitsItsSettingsAndItsFence(t *testing.T) {
 	}
 }
 
-func TestATemplateSetAsideSaysWhyOnItsEntryAndANewOneIsVetted(t *testing.T) {
+func TestATemplateSetAsideSaysWhyOnItsEntryAndANewOneGetsOne(t *testing.T) {
 	h, fk, _ := setup(t, nil)
 	ctx := context.Background()
 	b := program.Broken{Name: "brief-writer", File: "agents/brief-writer.yaml", Why: "its agent's token: no such file"}
@@ -436,13 +401,13 @@ func TestATemplateSetAsideSaysWhyOnItsEntryAndANewOneIsVetted(t *testing.T) {
 	if _, put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]; put {
 		t.Fatal("an entry that existed was written over")
 	}
-	// A template with no entry yet gets one that says only why, to be vetted.
+	// A template with no entry yet gets one that says only why.
 	fk.codes["PATCH /v1/ingest/entities/agent_template/fresh"] = http.StatusNotFound
 	if err := h.SetAside(ctx, program.Broken{Name: "fresh", Why: "tool snake_case: an id is lowercase letters, digits, and -"}); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/fresh"]
-	if fields, _ := put["fields"].(map[string]any); put["vet"] != true || put["title"] != "fresh" || !strings.Contains(fields["problem"].(string), "snake_case") {
+	if fields, _ := put["fields"].(map[string]any); put["title"] != "fresh" || !strings.Contains(fields["problem"].(string), "snake_case") {
 		t.Fatalf("the new entry: %v", put)
 	}
 }
@@ -456,7 +421,7 @@ func TestATemplatesEntryNamesItsSandboxInLockedFieldsAndItsSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "not yet run", Setup: "- **missing**: the action", Sandbox: "graft-change"}, true); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "not yet run", Setup: "- **missing**: the action", Sandbox: "graft-change"}); err != nil {
 		t.Fatal(err)
 	}
 	fields, _ := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
@@ -472,7 +437,7 @@ func TestATemplatesEntryNamesItsSandboxInLockedFieldsAndItsSetup(t *testing.T) {
 		}
 	}
 	// Without the starter, the entry names no sandbox.
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}); err != nil {
 		t.Fatal(err)
 	}
 	fields, _ = fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]["fields"].(map[string]any)
@@ -488,7 +453,7 @@ func TestATemplateOnTheStrongestModelSaysTheWordAndReadsNoPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm.Model = program.Strongest
-	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}, false); err != nil {
+	if err := h.PutTemplate(context.Background(), tm, Entry{Tested: "passed"}); err != nil {
 		t.Fatal(err)
 	}
 	put := fk.bodies["PUT /v1/ingest/entities/agent_template/brief-writer"]

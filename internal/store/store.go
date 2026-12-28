@@ -342,8 +342,8 @@ ALTER TABLE person_grants DROP CONSTRAINT person_grants_pkey;
 ALTER TABLE person_grants ADD PRIMARY KEY (person, provider);
 ALTER TABLE consents ADD COLUMN provider TEXT NOT NULL DEFAULT '';`,
 	// Each version of a template as Graft declared it, by its version and
-	// the mark of what it reaches, so a version the catalog still serves
-	// runs while a new one waits to be vetted (ORY-2005 point 5).
+	// the mark of what it reaches, so an approved version runs while a
+	// new one waits for a yes at the hub (ORC-2008).
 	`CREATE TABLE template_versions (
   name TEXT NOT NULL,
   version INTEGER NOT NULL,
