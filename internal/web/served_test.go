@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,6 +192,15 @@ func TestGitClonesAndPushesThroughTheGateAndARefusedPushSaysWhy(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	// The same repository where a tool serves it: under the tool's own
+	// address, at a path with a space in it.
+	served := filepath.Join(root, "v1", "Shop Front", "_git", "api")
+	if out, err := exec.Command(git, "clone", "-q", "--bare", bare, served).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := exec.Command(git, "-C", served, "config", "http.receivepack", "true").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
 	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	gate, got := servedSite(t, backend.ServeHTTP)
 	clone := filepath.Join(t.TempDir(), "api")
@@ -219,7 +229,32 @@ func TestGitClonesAndPushesThroughTheGateAndARefusedPushSaysWhy(t *testing.T) {
 			t.Fatalf("the forge got %s %s with %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
 		}
 	}
-	out, err := exec.Command(git, "-C", clone, "-c", "http.extraHeader=Authorization: Bearer seat-secret", "push", "-q", "origin", "main").CombinedOutput()
+	at := gate.URL + "/serve/files/"
+	tool := []string{"-c", "url." + at + "v1/.insteadOf=https://repos.example.com/v1/", "-c", "http." + at + ".extraHeader=Authorization: Bearer live-secret"}
+	theirs := filepath.Join(t.TempDir(), "theirs")
+	*got = nil
+	for _, args := range [][]string{
+		{"clone", "-q", "https://repos.example.com/v1/Shop%20Front/_git/api", theirs},
+		{"-C", theirs, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "served"},
+		{"-C", theirs, "push", "-q", "origin", "main"},
+	} {
+		if out, err := exec.Command(git, append(slices.Clone(tool), args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v at a tool's address: %v\n%s", args, err, out)
+		}
+	}
+	if out, err := exec.Command(git, "-C", served, "log", "-1", "--format=%s", "main").Output(); err != nil || strings.TrimSpace(string(out)) != "served" {
+		t.Fatalf("the tool's forge holds %q after the push, %v", out, err)
+	}
+	for _, r := range *got {
+		if r.Header.Get("Authorization") != "Bearer the-persons-pass" {
+			t.Fatalf("the tool's forge got %s %s with %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
+		}
+	}
+	out, err := exec.Command(git, append(slices.Clone(tool), "clone", "-q", at+"other/api", t.TempDir())...).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "files reaches only /v1/") {
+		t.Fatalf("a fetch the gate refuses at a tool's address: %v\n%s", err, out)
+	}
+	out, err = exec.Command(git, "-C", clone, "-c", "http.extraHeader=Authorization: Bearer seat-secret", "push", "-q", "origin", "main").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "this template grants no forge") {
 		t.Fatalf("a push the gate refuses: %v\n%s", err, out)
 	}

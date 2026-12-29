@@ -39,8 +39,8 @@ const servedMCPPath = "/mcp/"
 // servedOn tells an agent on template t where each tool it serves is: a
 // plain client by its variables, which hand a tool that wants one the
 // session's secret, a Kubernetes client by a context in its kubeconfig,
-// the Azure command line by a cloud in its configuration,
-// and Claude Code by an MCP server of the tool's name, under that secret.
+// the Azure command line by a cloud in its configuration, git by its
+// settings (servedgit.go), and Claude Code by an MCP server of the tool's name, under that secret.
 // A cluster's or a cloud's tool is no MCP server: kubectl or az is its
 // client. No tool is
 // told to the agent as text to call by hand.
@@ -186,7 +186,15 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 		}
 		at = rest
 	}
-	_, clean, _, _, why := toolCall(tool, map[string]any{"method": method, "path": at})
+	held := method
+	switch _, service := servedGitCall(tool, method, at, query); {
+	case service == uploadPack:
+		// git fetches with a POST, which reads.
+		held = http.MethodGet
+	case service == receivePack && !tool.Changes:
+		return nil, servedReadsOnly(tool)
+	}
+	_, clean, _, _, why := toolCall(tool, map[string]any{"method": held, "path": at})
 	if why != "" {
 		return nil, &Refusal{http.StatusForbidden, why}
 	}

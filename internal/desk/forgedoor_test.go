@@ -22,7 +22,7 @@ import (
 
 func TestARunsGitIsToldToFetchTheForgeThroughTheGate(t *testing.T) {
 	fx := newFixture(t)
-	env := fx.d.forgeEnv("s3cret", map[string]string{"FILES_URL": "x"})
+	env := fx.d.gitEnv(nil, "s3cret", map[string]string{"FILES_URL": "x"})
 	door := "http://127.0.0.1:1/forge/"
 	if env["FILES_URL"] != "x" || env["GIT_CONFIG_COUNT"] != "2" || env["GIT_CONFIG_KEY_0"] != "url."+door+".insteadOf" || env["GIT_CONFIG_VALUE_0"] != fx.d.forgeBase() ||
 		env["GIT_CONFIG_KEY_1"] != "http."+door+".extraHeader" || env["GIT_CONFIG_VALUE_1"] != "Authorization: Bearer s3cret" {

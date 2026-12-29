@@ -54,6 +54,9 @@ func (s *Server) served() http.Handler {
 			s.servedMachine(w, r.WithContext(ctx), session, id, at)
 			return
 		}
+		if s.gitRefused(w, r, err) {
+			return
+		}
 		if !s.lent(w, r, err) {
 			return
 		}
@@ -290,13 +293,7 @@ func (s *Server) forgeDoor() http.Handler {
 			return
 		}
 		lent, err := s.desk.Forge(r.Context(), session, repo, r.Method, "/"+at, r.URL.RawQuery)
-		var refused *desk.Refusal
-		if errors.As(err, &refused) && r.Method == http.MethodGet && "/"+at == "/info/refs" {
-			s.log.WarnContext(r.Context(), "forge call refused", "repository", repo, "reason", refused.Why)
-			gitRefusal(w, r.URL.Query().Get("service"), refused.Why)
-			return
-		}
-		if !s.lent(w, r, err) {
+		if s.gitRefused(w, r, err) || !s.lent(w, r, err) {
 			return
 		}
 		s.pass(w, r, lent, "forge", nil)
@@ -338,16 +335,20 @@ func forgeCall(p string) (repo, at string, ok bool) {
 	return "", "", false
 }
 
-// gitRefusal answers a git client's first call as its service would, with
-// the reason as git's ERR line, which git prints as the remote's error.
-func gitRefusal(w http.ResponseWriter, service, why string) {
-	if service != "git-upload-pack" && service != "git-receive-pack" {
-		writeError(w, http.StatusForbidden, why)
-		return
+// gitRefused answers a git client's first call that the gate refuses as
+// its service would, with the reason as git's ERR line, which git prints
+// as the remote's error. It says whether it answered.
+func (s *Server) gitRefused(w http.ResponseWriter, r *http.Request, err error) bool {
+	var refused *desk.Refusal
+	service := r.URL.Query().Get("service")
+	if !errors.As(err, &refused) || r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, gitCalls[0]) || (service != "git-upload-pack" && service != "git-receive-pack") {
+		return false
 	}
+	s.log.WarnContext(r.Context(), "git call refused", "route", r.URL.Path, "reason", refused.Why)
 	w.Header().Set("Content-Type", "application/x-"+service+"-advertisement")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = io.WriteString(w, pktLine("# service="+service+"\n")+"0000"+pktLine("ERR "+why))
+	_, _ = io.WriteString(w, pktLine("# service="+service+"\n")+"0000"+pktLine("ERR "+refused.Why))
+	return true
 }
 
 // pktLine is one line of git's packet format: its length, then itself.

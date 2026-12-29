@@ -477,9 +477,44 @@ again (GRF-5016).
       description: Changes it too, as the person's Azure roles allow.
       changes: true
   ```
+- **A second forge** (GRF-2016). The program file names one forge, and an
+  estate may keep repositories on another. Where that forge takes a
+  token of the estate's own sign-in provider, as Azure DevOps takes
+  Entra's, a tool that acts as the person on it names `serve: { git:
+  [<address>, ...] }`: each address its repositories are cloned from, on
+  the product's own host, ending in `/`, inside the tool's `paths`. Git
+  in the conversation reads each as the tool's address on the gate, so a
+  repository is cloned by its usual address, and the gate lends each
+  fetch and push the person's pass for `scopes`. They sign in nowhere
+  new. A level that names no `changes` is lent the fetch alone, and a
+  push is refused with why; a template with `systems: read` holds the
+  tool at such a level. The forge's API is the same tool, as an MCP
+  server the gate runs, so an agent opens a pull request with it. Name
+  every form an address is copied in, such as the one with the
+  organization's name before the host, since git matches it as text.
+  `paths` holds the tool to the estate's own organization.
+
+  ```yaml
+  # shelf/azure-devops.yaml
+  id: azure-devops
+  description: The organization's Azure DevOps repositories, as the person.
+  authority: person
+  product: https://dev.azure.com
+  serve: { git: [https://dev.azure.com/acme/, https://acme@dev.azure.com/acme/] }
+  levels:
+    - name: read
+      description: Reads every repository the person may open.
+      scopes: [499b84ac-1321-427f-aa17-267ca6975798/vso.code]
+      paths: [/acme/]
+    - name: use
+      description: Pushes to them too, and opens pull requests.
+      scopes: [499b84ac-1321-427f-aa17-267ca6975798/vso.code_write]
+      changes: true
+  ```
 - **What an estate gates before it names a host.** A command line in a
   sandbox reaches a host only as a shelf tool names it: a cluster by
-  `kubeconfig`, a cloud by `azure`, the forge by `authority: forge`.
+  `kubeconfig`, a cloud by `azure`, the program's forge by `authority:
+  forge`, a second one by `git`.
   Every other host it calls gets no credential, and a sandbox with no
   route out reaches none. Before an estate names one, it makes sure:
   1. The product judges each person itself: the cluster's role

@@ -104,7 +104,10 @@ never restate it.
   by the Azure command line the same way: a served tool's `azure`
   cloud points its Resource Manager at the gate over TLS, and its
   managed identity at the gate's stand-in, which carries only the
-  session's secret. The handle port answers TLS beside plain HTTP with
+  session's secret. A second forge that takes the sign-in provider's
+  token is reached by git the same way: a served tool's `git` addresses
+  point at the gate, and a push needs a level that changes (GRF-2016).
+  The handle port answers TLS beside plain HTTP with
   the gate's own certificate, kept sealed. The public web is
   read only by the gate's `fetch`, by GET with no credential, from a
   public address the conversation holds from outside its agent; the

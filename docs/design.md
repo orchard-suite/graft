@@ -129,6 +129,14 @@ Azure command line sends a token only over TLS, so the handle port
 answers TLS too, with a certificate of the gate's own that the sandbox
 trusts and that signs nothing else.
 
+**A second forge is the person's, through the gate** (GRF-2016). The
+program names one forge. Where an estate keeps repositories on another
+that takes a token of its own sign-in provider, a shelf tool serves that
+forge to git: a repository is cloned by its usual address, and the gate
+lends each call the person's own pass there, so that forge's own rules
+decide what they may do. A level that changes nothing fetches and never
+pushes.
+
 **The public web is read by the gate** (GRF-2015). The sandbox has no
 route out. A conversation reads a public page through its `fetch`
 tool: the gate fetches it, by GET with no credential, from a public
