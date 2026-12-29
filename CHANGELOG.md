@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.28.0](https://github.com/orchard-suite/graft/compare/v22.27.0...v22.28.0) (2026-12-29)
+
+### Features
+
+* **graft:** serve a second forge to git ([7a304b6](https://github.com/orchard-suite/graft/commit/7a304b6dfd4dc049bfd76afd8203a83cc6c99143))
+
 ## [22.27.0](https://github.com/orchard-suite/graft/compare/v22.26.1...v22.27.0) (2026-12-28)
 
 ### Features
