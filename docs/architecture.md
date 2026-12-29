@@ -454,7 +454,7 @@ every other conversation it thought was open here as gone.
   `desk/handed.go`). The line never carries a file's bytes, only its
   path at the hub. A send's files are fetched under Graft's token into
   the work folder, under `attachments/<message>`, and its words say
-  where; one the hub names outside the conversation is said missing.
+  where; a second file of one name is numbered (`image-2.png`), and one the hub names outside the conversation is said missing.
   A send's `limits.usd` holds the gate's budget for the turn from the
   send on, and a turn the gate stops at it ends `stopped`, at the limit
   `cost`, `resumable`; the runner ends a turn past `limits.steps` the

@@ -32,6 +32,7 @@ func TestAChatOnTheSharedHostTakesWhatTheHubHandsIt(t *testing.T) {
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2, Sprout: true, Web: &vantage.Web{On: true, Block: []string{"blocked.example.com"}}})
 	fx.vantage.PutShared(vantage.Shared{ID: "conv-c", Person: "ana@example.com", Open: true, BudgetUSD: 2})
 	fx.vantage.PutFile("/sprout/shared/conv-a/attachments/f1.txt", []byte("the till counts"))
+	fx.vantage.PutFile("/sprout/shared/conv-a/attachments/f3.txt", []byte("last week's counts"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
 		cancel()
@@ -61,7 +62,7 @@ func TestAChatOnTheSharedHostTakesWhatTheHubHandsIt(t *testing.T) {
 	}
 
 	sent := fx.d.handIn(ctx, h, `{"id":"c2","do":"send","conversation":"conv-a","turn":"t1","message":"m1","words":"Read them.",`+
-		`"files":[{"name":"till.txt","type":"text/plain","size":15,"path":"/sprout/shared/conv-a/attachments/f1.txt"},{"name":"../other.txt","type":"text/plain","size":3,"path":"/sprout/shared/conv-b/attachments/f2.txt"}],`+
+		`"files":[{"name":"till.txt","type":"text/plain","size":15,"path":"/sprout/shared/conv-a/attachments/f1.txt"},{"name":"till.txt","type":"text/plain","size":18,"path":"/sprout/shared/conv-a/attachments/f3.txt"},{"name":"../other.txt","type":"text/plain","size":3,"path":"/sprout/shared/conv-b/attachments/f2.txt"}],`+
 		`"limits":{"usd":0.4,"steps":30}}`)
 	var got map[string]any
 	if err := json.Unmarshal([]byte(sent), &got); err != nil {
@@ -74,6 +75,10 @@ func TestAChatOnTheSharedHostTakesWhatTheHubHandsIt(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(boxes.work, "attachments", "m1", "till.txt")); err != nil || string(b) != "the till counts" {
 		t.Fatalf("the file is not in the work folder: %q %v", b, err)
+	}
+	// Two files of one name, as two pasted pictures are, both reach the folder.
+	if b, err := os.ReadFile(filepath.Join(boxes.work, "attachments", "m1", "till-2.txt")); err != nil || string(b) != "last week's counts" || !strings.Contains(words, "- attachments/m1/till-2.txt (text/plain, 18 bytes)") {
+		t.Fatalf("a second file of the same name was lost: %v %q in %s", err, b, words)
 	}
 	if b, err := fx.st.Budget(ctx, "conversation:conv-a"); err != nil || b == nil || b.USD != 0.4 {
 		t.Fatalf("the turn's cost limit is not held at the gate: %+v %v", b, err)
