@@ -1104,7 +1104,7 @@ now or kept, opens the session with its templates' tools alone. The tools
 are read once, as the session opens. `live session opened` logs
 `packTools`, and Annals `live.opened` carries `pack_tools`.
 
-A person's own conversation also takes four things the hub hands it as
+A person's own conversation also takes five things the hub hands it as
 it reads the conversation back (ORC-0080). Its model: the hub orders an
 admin's lock, the conversation's pick, and the person's default, and
 names the winner; with none named it runs on its template's model. How
@@ -1117,7 +1117,12 @@ instructions; its session also runs with `VANTAGE_CHAT_DRAWN=1`, so the
 Vantage plugin's Stop hook never sends a reply back for titles the chat
 draws itself. And the person's stack of instructions (estate, domains,
 program, person), which follows both, so a lower layer never undoes the
-template. Each start logs `session equipped` and sends
+template. And the skills the person's team spaces wrote in the hub, at
+the versions the conversation began with: the runner writes each space's
+as a plugin outside the kept folder, `space-<slug>`, again at each start,
+and loads it beside the packs' plugins. One with a name no folder may
+take is left out, and the engine logs `a conversation starts without a
+space's skill`. Each start logs `session equipped` and sends
 Annals `conversation.equipped`, with the packs, the shed's digest, the
 stack's version, and each layer's name and version.
 

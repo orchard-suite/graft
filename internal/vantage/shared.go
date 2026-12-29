@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -62,6 +64,17 @@ type Shared struct {
 	// Stack is its person's stack of instructions as its session opens
 	// (ORC-0080 point 7), nil for a job.
 	Stack *SharedStack `json:"stack,omitempty"`
+	// Skills are those its person's spaces wrote in the hub, at the
+	// versions the conversation began with; none for a job.
+	Skills []SpaceSkill `json:"skills,omitempty"`
+}
+
+// SpaceSkill is a skill a space wrote: the plugin it loads in, its own
+// name, and its SKILL.md.
+type SpaceSkill struct {
+	Plugin string `json:"plugin"`
+	Name   string `json:"name"`
+	Text   string `json:"text"`
 }
 
 // Web is the estate's web for Sprout: on or off, and the sites allowed,
@@ -113,16 +126,31 @@ type SharedJob struct {
 // Graft.
 var ErrNoShared = errors.New("vantage: no such conversation on the shared host")
 
+// sharedMax is the most a conversation read back holds, with every skill
+// its person's spaces wrote.
+const sharedMax = 64 << 20
+
 // Shared reads a conversation on the shared host back from the hub:
 // `GET /sprout/shared/{id}`.
 func (c *Client) Shared(ctx context.Context, id string) (Shared, error) {
-	var out Shared
-	err := c.do(ctx, http.MethodGet, "/sprout/shared/"+url.PathEscape(id), nil, "", &out)
+	path := "/sprout/shared/" + url.PathEscape(id)
+	req, err := c.request(ctx, http.MethodGet, path, nil, "")
+	if err != nil {
+		return Shared{}, err
+	}
+	raw, err := c.send(req, path, sharedMax)
 	var e *Error
 	if errors.As(err, &e) && e.Status == http.StatusNotFound {
 		return Shared{}, ErrNoShared
 	}
-	return out, err
+	if err != nil {
+		return Shared{}, err
+	}
+	var out Shared
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Shared{}, fmt.Errorf("vantage: %s %s: %w", http.MethodGet, path, err)
+	}
+	return out, nil
 }
 
 // ErrNoKept is a conversation whose files the hub does not keep.
