@@ -124,18 +124,3 @@ func (d *Desk) named(ctx context.Context, t *program.Template, s *vantage.Served
 func current(t *program.Template, s *vantage.Served) bool {
 	return s.Version == t.Version && s.Mark == hub.Mark(t)
 }
-
-// liveServes says why a live template's version is not lent, or nothing
-// when it is: the hub names the copy Graft runs. An older version of a
-// live template is never lent.
-func liveServes(t *program.Template, s *vantage.Served) string {
-	switch {
-	case s == nil:
-		return unnamed(t.Name)
-	case s.Why != "":
-		return s.Why
-	case !current(t, s):
-		return fmt.Sprintf("version %d of %s waits until an admin of the hub approves it", t.Version, t.Name)
-	}
-	return ""
-}

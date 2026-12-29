@@ -105,12 +105,7 @@ func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 // ReadAt is the tool at its highest level, at or below level, that changes
 // nothing and sends nothing out. False when it has none.
 func (s *ShelfTool) ReadAt(level string) (TemplateTool, bool) {
-	for i := s.rank(level); i >= 0; i-- {
-		if tool, _ := s.At(s.Levels[i].Name); !tool.Changes && !tool.SendsOut {
-			return tool, true
-		}
-	}
-	return TemplateTool{}, false
+	return s.AtMost(level, MayRead)
 }
 
 // rank is the place of level among the tool's levels, lowest first, or -1.

@@ -26,27 +26,32 @@ import (
 // liveTool finds the template and tool a live session's tool id names, or
 // nothing when the session does not hold it. A tool its person's packs
 // name is found under the template whose identity it acts through
-// (GRF-2017), with the grant its pack stands for.
-func (d *Desk) liveTool(ls *store.LiveSession, id string) (*store.LiveGrant, *program.Template, *program.TemplateTool) {
+// (GRF-2017), with the grant its pack stands for. changed says Graft no
+// longer holds the copy the session opened on, and the template is the one
+// it runs now.
+func (d *Desk) liveTool(ctx context.Context, ls *store.LiveSession, id string) (g *store.LiveGrant, t *program.Template, tool *program.TemplateTool, changed bool) {
 	name, toolID, ok := strings.Cut(id, ".")
 	if !ok {
-		return nil, nil, nil
+		return nil, nil, nil, false
 	}
 	for i := range ls.Grants {
-		g := &ls.Grants[i]
+		g = &ls.Grants[i]
 		if g.Template != name {
 			continue
 		}
+		if t := d.liveHeld(ctx, ls, g); t != nil {
+			return g, t, t.Tool(toolID), false
+		}
 		t := d.prog.Template(name)
 		if t == nil || !t.Live() {
-			return nil, nil, nil
+			return nil, nil, nil, false
 		}
-		return g, t, t.Tool(toolID)
+		return g, t, t.Tool(toolID), true
 	}
 	if pt := d.livePacks(ls); pt != nil && pt.Name == name {
-		return &store.LiveGrant{Template: pt.Name, Version: pt.Version}, pt, pt.Tool(toolID)
+		return &store.LiveGrant{Template: pt.Name, Version: pt.Version}, pt, pt.Tool(toolID), false
 	}
-	return nil, nil, nil
+	return nil, nil, nil, false
 }
 
 // CallLive calls one tool of a live session, named `<template>.<tool>`. A
@@ -56,7 +61,7 @@ func (d *Desk) liveTool(ls *store.LiveSession, id string) (*store.LiveGrant, *pr
 // An act that waits answers that it waits, with the act's id for the hub's
 // card.
 func (d *Desk) CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*ToolResult, error) {
-	g, t, tool := d.liveTool(ls, id)
+	g, t, tool, changed := d.liveTool(ctx, ls, id)
 	if tool == nil {
 		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
 	}
@@ -67,9 +72,9 @@ func (d *Desk) CallLive(ctx context.Context, ls *store.LiveSession, id string, i
 		d.annals.PostLive(ctx, ls.ID, ls.Person, d.liveStep(), step)
 		return res, nil
 	}
-	if t.Version != g.Version {
+	if changed {
 		// A new version waits for its own yes before it is lent, so a
-		// session opened on the one before does not carry over.
+		// session whose copy Graft no longer holds does not carry over.
 		why := fmt.Sprintf("%s changed since this session opened. The hub opens the session again to take its new version.", t.Name)
 		return done(&ToolResult{State: "refused", Text: why}, annals.Refused, "the template's version changed since the session opened")
 	}

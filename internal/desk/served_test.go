@@ -217,6 +217,12 @@ func TestAConversationsActThatWaitsGoesOnlyOnItsPersonsSendAndOnlyAsHeld(t *test
 	var back map[string]any
 	_ = json.Unmarshal(raw, &back)
 
+	fx.vantage.PutShared(vantage.Shared{ID: "c1", Person: "lead@example.com", Open: true, Apps: map[string]string{"files": "read"}})
+	if _, err := fx.d.SendHeld(ctx, "c1", held[0].Act, "lead@example.com", back); !isRefused(err) || calls() != before {
+		t.Fatalf("an act of a tool an admin holds back since: %v", err)
+	}
+	fx.vantage.PutShared(vantage.Shared{ID: "c1", Person: "lead@example.com", Open: true})
+
 	other := plain(back)
 	other["path"] = "/v1.0/me/drive/root/children/x"
 	if _, err := fx.d.SendHeld(ctx, "c1", held[0].Act, "lead@example.com", other); !isRefused(err) || calls() != before {

@@ -84,7 +84,7 @@ type Desk interface {
 	SendHeld(ctx context.Context, conversation, act, person string, inputs map[string]any) (*desk.ToolResult, error)
 	CancelHeld(ctx context.Context, conversation, act, person string) error
 	LiveBySecret(ctx context.Context, secret string) (*store.LiveSession, error)
-	LiveTools(ls *store.LiveSession) desk.ToolList
+	LiveTools(ctx context.Context, ls *store.LiveSession) desk.ToolList
 	CallLive(ctx context.Context, ls *store.LiveSession, id string, inputs map[string]any) (*desk.ToolResult, error)
 	StreamLive(ctx context.Context, ls *store.LiveSession, id string, ask desk.FileAsk) (*desk.FileAnswer, error)
 	AskTest(ctx context.Context, name, by string) error

@@ -29,13 +29,22 @@ type Packs interface {
 // skills they hold, nil where no packs are read. A Toolshed with no
 // answer, now or kept, leaves the session its template alone and none
 // of the image's plugins or skills: a session never holds more than the
-// shed gives. Each start logs and sends to Annals which packs and which
+// shed gives. Every tool, the template's own and the packs', is held
+// within apps, the limits the hub's admins set for the person. Each start logs and sends to Annals which packs and which
 // version of each layer of the person's stack it ran (ORC-0080), so a
 // session can be measured by its parts.
-func (d *Desk) equip(ctx context.Context, session, person string, t *program.Template, stack *vantage.SharedStack) (*program.Template, *claude.Holds) {
+func (d *Desk) equip(ctx context.Context, session, person string, t *program.Template, stack *vantage.SharedStack, apps program.AppLimits) (*program.Template, *claude.Holds) {
 	key := ""
+	left := func(off []string) {
+		for _, why := range off {
+			d.log.Warn("a tool is left off a session", "session", session, "template", key, "why", why)
+		}
+	}
 	if t != nil {
 		key = t.Key()
+		var off []string
+		t, off = d.prog.HeldBack(t, apps)
+		left(off)
 	}
 	labels := map[string]string{"template": key}
 	var items []kit.Item
@@ -56,11 +65,10 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 			for _, s := range shelf {
 				held = append(held, program.Held{Tool: s.Tool, Level: s.Level})
 			}
-			var off []string
+			held, off := d.prog.HoldBack(held, apps)
+			left(off)
 			out, off = d.prog.Equipped(t, held)
-			for _, why := range off {
-				d.log.Warn("a pack's shelf tool is left off a session", "session", session, "template", key, "why", why)
-			}
+			left(off)
 			holds = &claude.Holds{Plugins: plugins, Skills: skills}
 			packs = p.Names()
 			labels["packs"], labels["shed"], labels["stale"] = strings.Join(packs, ","), p.ShedDigest, boolText(stale)

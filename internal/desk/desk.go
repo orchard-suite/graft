@@ -140,6 +140,10 @@ type Desk struct {
 	log    *slog.Logger
 	now    func() time.Time
 
+	// liveKept are the kept copies of live templates that open sessions
+	// call by name, version, and mark: a copy never changes under those.
+	liveKept sync.Map
+
 	mu sync.Mutex
 	// loose are the sandboxes no conversation holds, by their id at the
 	// sandbox service: a template's tests.

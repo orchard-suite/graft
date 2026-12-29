@@ -63,7 +63,7 @@ var answerHeaders = []string{"Content-Type", "Content-Length", "Content-Range", 
 // StreamLive sends or takes a file through one tool of a live session that
 // acts as its person.
 func (d *Desk) StreamLive(ctx context.Context, ls *store.LiveSession, id string, ask FileAsk) (*FileAnswer, error) {
-	g, t, tool := d.liveTool(ls, id)
+	g, t, tool, changed := d.liveTool(ctx, ls, id)
 	if tool == nil {
 		return nil, fmt.Errorf("%w: %s", ErrNoTool, id)
 	}
@@ -78,7 +78,7 @@ func (d *Desk) StreamLive(ctx context.Context, ls *store.LiveSession, id string,
 		return &FileAnswer{Said: &ToolResult{State: "refused", Text: why}}, nil
 	}
 	switch {
-	case t.Version != g.Version:
+	case changed:
 		return refuse(fmt.Sprintf("%s changed since this session opened. The hub opens the session again to take its new version.", t.Name))
 	case tool.Authority != program.AsPerson:
 		return refuse(tool.ID + " does not act as the person, so it carries no file")

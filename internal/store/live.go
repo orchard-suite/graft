@@ -19,6 +19,9 @@ import (
 type LiveGrant struct {
 	Template string `json:"template"`
 	Version  int    `json:"version"`
+	// Mark is what that version reaches, so the copy the session opened on
+	// serves it while Graft runs a newer one (ORC-2008).
+	Mark string `json:"mark,omitempty"`
 	// Install is the install that covers the person, and Workspace its
 	// workspace; both are empty for a template the organization switched
 	// on for everyone.
@@ -45,6 +48,9 @@ type LiveSession struct {
 	// Packs are the shelf tools the person's packs name that the session
 	// holds, read as it opens (GRF-2017).
 	Packs []LivePack `json:"packs,omitempty"`
+	// Apps are the apps the hub's admins hold the person back in, read as
+	// it opens: every tool of the session is held within them.
+	Apps map[string]string `json:"apps,omitempty"`
 	// AllRisks says the whole set, the hub's own tools included, reads text
 	// from strangers, reaches private data, and can act: every tool that
 	// sends out waits (ORC-0068).

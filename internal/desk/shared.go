@@ -509,7 +509,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 		for _, s := range got.Skills {
 			skills = append(skills, claude.SpaceSkill(s))
 		}
-		t, holds = d.equip(ctx, owner, got.Person, t, got.Stack)
+		t, holds = d.equip(ctx, owner, got.Person, t, got.Stack, got.Apps)
 		if got.Stack != nil {
 			stack = got.Stack.Text
 		}

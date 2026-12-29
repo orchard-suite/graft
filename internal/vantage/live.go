@@ -31,6 +31,9 @@ type Live struct {
 	// Hub is what the hub declares of its own tools, which the session
 	// holds beside the templates' (ORC-0068).
 	Hub LiveHub `json:"hub"`
+	// Apps are the apps an admin of the hub holds the person's agent back
+	// in, as a shared conversation's are (Shared.Apps).
+	Apps map[string]string `json:"apps,omitempty"`
 }
 
 // LiveGrant is one live template the hub gives the person, and by what.
