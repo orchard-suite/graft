@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.30.0](https://github.com/orchard-suite/graft/compare/v22.29.0...v22.30.0) (2026-12-29)
+
+### Features
+
+* **graft:** load a space's skills in its chats ([cc41374](https://github.com/orchard-suite/graft/commit/cc41374ade95e3e46ebd4d7a5d1009f2678e4ca3))
+
 ## [22.29.0](https://github.com/orchard-suite/graft/compare/v22.28.0...v22.29.0) (2026-12-29)
 
 ### Features
