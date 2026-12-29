@@ -104,6 +104,8 @@ type hosted struct {
 	chat string
 	// stack is its person's stack of instructions as the hub gave it.
 	stack string
+	// skills are those its person's spaces wrote, none for a job.
+	skills []claude.SpaceSkill
 	// job is the install's run it is, nil for a person's own conversation:
 	// the gate lends a job's tools its install's authority, and each turn
 	// that ends is the run's entry in the catalog.
@@ -304,6 +306,7 @@ func (d *Desk) runHosted(ctx context.Context, h *hosted, open command, up chan<-
 	if h.sprout {
 		start.MCP = withSprout(start.MCP, d.cfg.HandleURL, secret)
 	}
+	start.Skills = h.skills
 	d.hostRunner(ctx, h, start, HashSecret(secret), &session{id: h.id}, up)
 }
 
@@ -501,7 +504,11 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	}
 	var holds *claude.Holds
 	stack := ""
+	var skills []claude.SpaceSkill
 	if jobOf(got) == nil {
+		for _, s := range got.Skills {
+			skills = append(skills, claude.SpaceSkill(s))
+		}
 		t, holds = d.equip(ctx, owner, got.Person, t, got.Stack)
 		if got.Stack != nil {
 			stack = got.Stack.Text
@@ -525,7 +532,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	}
 	d.mu.Lock()
 	h.box, h.person, h.name, h.template, h.model, h.effort, h.job, h.holds, h.chat, h.stack = box, got.Person, got.PersonName, t, model, got.Effort, jobOf(got), holds, got.Chat, stack
-	h.sprout, h.web = got.Sprout && jobOf(got) == nil, webOf(got)
+	h.sprout, h.web, h.skills = got.Sprout && jobOf(got) == nil, webOf(got), skills
 	d.mu.Unlock()
 	// The session takes the conversation before it holds its person's
 	// spend, so the end of a session it replaces forgets nothing of its own.

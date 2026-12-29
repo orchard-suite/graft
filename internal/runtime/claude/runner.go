@@ -76,6 +76,9 @@ type RunnerStart struct {
 	// Plugins are the repositories it fetches a plugin from as it starts,
 	// beside those Holds names; one its person may not read is left out.
 	Plugins []PluginRepository `json:"plugins,omitempty"`
+	// Skills are those the person's spaces wrote in the hub, which load
+	// beside what Holds names.
+	Skills []SpaceSkill `json:"skills,omitempty"`
 	// Signer is where the agent's landing proof is signed, for a
 	// conversation that lands its own change; nil for any other.
 	Signer *Signer `json:"signer,omitempty"`
@@ -180,7 +183,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 	if settings, err = denied(settings, s.Deny); err != nil {
 		return ErrLaunch("the conversation's settings could not be made: " + err.Error())
 	}
-	plugins := fetchPlugins(s.Token, s.Plugins, vars)
+	plugins := append(fetchPlugins(s.Token, s.Plugins, vars), writeSpaceSkills(s.Token, s.Skills)...)
 	if s.Handed {
 		vars = append(vars, "VANTAGE_STACK_HANDED=1")
 	}

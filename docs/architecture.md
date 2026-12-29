@@ -604,7 +604,10 @@ every other conversation it thought was open here as gone.
   start links what the image installed in its own config folder
   (instructions, settings, skills, commands, plugins) into the kept one,
   in place of what is there, so the agent loads the image's toolkit and a
-  conversation carried to a newer image reads the newer one.
+  conversation carried to a newer image reads the newer one. The skills a
+  person's spaces wrote come with the conversation the hub reads back, and
+  the runner writes them as plugins for `--plugin-dir`
+  (`runtime/claude/spaceskills.go`).
 
 ## Live sessions
 
