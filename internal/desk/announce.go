@@ -21,7 +21,7 @@ func (d *Desk) announce(ctx context.Context) {
 	if d.vantage == nil {
 		return
 	}
-	list := vantage.Templates{Templates: []vantage.Template{}, Aside: []vantage.Aside{}}
+	list := vantage.Templates{Templates: []vantage.Template{}, Aside: []vantage.Aside{}, Shelf: shelfTold(d.prog.Shelf)}
 	for _, t := range d.prog.Agents {
 		if err := d.keepVersion(ctx, t); err != nil {
 			d.log.Warn("templates not told to the hub", "error", err)
@@ -49,7 +49,7 @@ func (d *Desk) announce(ctx context.Context) {
 	case err != nil:
 		d.log.Warn("templates not told to the hub", "error", err)
 	default:
-		d.log.Info("templates told to the hub", "templates", len(list.Templates), "aside", len(list.Aside))
+		d.log.Info("templates told to the hub", "templates", len(list.Templates), "aside", len(list.Aside), "shelf", len(list.Shelf))
 	}
 }
 
@@ -59,7 +59,35 @@ func announced(t *program.Template, tested string) vantage.Template {
 	return vantage.Template{Name: t.Name, Version: t.Version, Mark: hub.Mark(t), Reaches: hex.EncodeToString(sum[:]),
 		Owner: t.Owner, Model: t.Model, Tested: tested, Identity: t.Identity, Runs: t.Runs, Covers: t.Covers, Hosted: t.Hosted(),
 		Fits: strings.Join(t.Fits, "; "), Settings: t.SettingsLine(), Work: t.Work, Fence: t.Fence, After: t.After,
-		Repositories: strings.Join(t.Repositories, ", "), Reach: hub.ReachLine(t), Tools: hub.ToolsLine(t)}
+		Repositories: strings.Join(t.Repositories, ", "), Reach: hub.ReachLine(t), Tools: hub.ToolsLine(t), Holds: holdsTold(t)}
+}
+
+// holdsTold is each shelf tool a template holds, by name and level.
+func holdsTold(t *program.Template) []vantage.HeldTool {
+	out := make([]vantage.HeldTool, 0, len(t.Tools))
+	for i := range t.Tools {
+		tool := &t.Tools[i]
+		out = append(out, vantage.HeldTool{Tool: tool.ID, Level: tool.Level, Waits: t.ActWaits(tool)})
+	}
+	return out
+}
+
+// shelfTold is the shelf as the hub is told of it: each tool, its product,
+// and its levels in words, and nothing the gate calls it by (ORC-1023
+// point 10).
+func shelfTold(shelf []program.ShelfTool) []vantage.ShelfTool {
+	out := make([]vantage.ShelfTool, 0, len(shelf))
+	for i := range shelf {
+		s := &shelf[i]
+		told := vantage.ShelfTool{ID: s.ID, Description: strings.TrimSpace(s.Description), Authority: s.Authority, ProductDecides: s.MCP}
+		for _, l := range s.Levels {
+			tool, _ := s.At(l.Name)
+			told.Product = productHost(&tool)
+			told.Levels = append(told.Levels, vantage.ShelfLevel{Name: l.Name, Description: strings.TrimSpace(l.Description), Changes: tool.Changes, SendsOut: tool.SendsOut})
+		}
+		out = append(out, told)
+	}
+	return out
 }
 
 // unnamed says the hub did not say which copy of a template runs: it has

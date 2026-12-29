@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -484,6 +485,9 @@ func TestOnlyTheSenderTheEstateNamesSpeaksForLiveSessions(t *testing.T) {
 func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	fx, _ := liveFixture(t)
 	ctx := context.Background()
+	fx.d.prog.Shelf = programtest.Shelf(t, strings.ReplaceAll(deskShelf, "PRODUCT", "https://files.example.com")+`
+- { id: catalog, authority: person, product: "https://catalog.example.com", description: The catalog., mcp: true, serve: { url: CATALOG_URL }, levels: [{ name: read, scopes: ["api://catalog/.default"], paths: [/mcp], calls: [POST /mcp] }, { name: use, changes: true }, { name: run }] }
+`)
 	fx.d.KeepTemplates(ctx)
 	if got, err := fx.st.TemplateTest(ctx, "desk", 2); err != nil || got != nil {
 		t.Fatalf("a live template was tested: %+v %v", got, err)
@@ -500,6 +504,42 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	a := told[0].Templates[0]
 	if got, err := fx.d.keptCopy(ctx, a.Name, a.Version, a.Mark); err != nil || got == nil || got.Name != "desk" || a.Runs != "live" || a.Reaches == "" || a.Tools == "" {
 		t.Fatalf("the hub was told %+v, and Graft keeps %v of it: %v", a, got, err)
+	}
+	// It is told the shelf in words, and each tool the template holds.
+	if want := []vantage.HeldTool{{Tool: "files", Level: "read"}, {Tool: "send", Level: "send", Waits: slices.Contains(fx.d.prog.Agents[0].WaitsFor, "send")}, {Tool: "lookup", Level: "use"}}; !slices.Equal(a.Holds, want) {
+		t.Fatalf("the hub was told the template holds %+v", a.Holds)
+	}
+	raw, err := json.Marshal(told[0].Shelf)
+	if err != nil || len(told[0].Shelf) != 4 {
+		t.Fatalf("the hub was told the shelf as %s: %v", raw, err)
+	}
+	for _, s := range told[0].Shelf {
+		switch top := s.Levels[len(s.Levels)-1]; s.ID {
+		case "files":
+			if s.Product == "" || s.ProductDecides || top.Changes || top.SendsOut || s.Description != "Reads your files." {
+				t.Fatalf("files was told as %+v", s)
+			}
+		case "send":
+			if !top.Changes || !top.SendsOut {
+				t.Fatalf("send was told as %+v", s)
+			}
+		case "lookup":
+			if s.Product != "" || s.Authority != program.AsMachine {
+				t.Fatalf("lookup was told as %+v", s)
+			}
+		case "catalog":
+			// A level holds what the ones below it do, and an MCP server
+			// decides which of its calls change something.
+			if !s.ProductDecides || len(s.Levels) != 3 || s.Levels[0].Changes || !s.Levels[1].Changes || !s.Levels[2].Changes {
+				t.Fatalf("catalog was told as %+v", s)
+			}
+		}
+	}
+	// Never an address, a scope, a path, or a call (ORC-1023 point 10).
+	for _, secret := range []string{"://", "Files.Read.All", "Mail.Send", "/v1.0/", "/mcp", "acme_lookup", "api:", "_URL"} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("the hub was told %q: %s", secret, raw)
+		}
 	}
 	// A hub that did not take the list is told again.
 	fx.vantage.Down = true
