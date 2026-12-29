@@ -386,6 +386,15 @@ type (
 		Error    bool
 		Pictures []File
 	}
+	// Pushed is a push the agent's shell made: the repository as
+	// host/owner/name, the branch it went to, and the commits it put there,
+	// oldest first, so the hub knows whose work each is before a forge
+	// says so.
+	Pushed struct {
+		Repository string
+		Branch     string
+		Commits    []PushedCommit
+	}
 	Todos struct {
 		Turn  string
 		Todos []Todo
@@ -476,6 +485,7 @@ func (Text) kind() string         { return "text" }
 func (Thinking) kind() string     { return "thinking" }
 func (ToolStarted) kind() string  { return "tool.started" }
 func (ToolEnded) kind() string    { return "tool.ended" }
+func (Pushed) kind() string       { return "pushed" }
 func (Todos) kind() string        { return "todos" }
 func (Asked) kind() string        { return "asked" }
 func (TurnGrew) kind() string     { return "turn.grew" }
@@ -493,6 +503,14 @@ const (
 	LimitCost  = "cost"
 	LimitSteps = "steps"
 )
+
+// A PushedCommit is one commit of a push: its whole hash, its message, and
+// the files it changed.
+type PushedCommit struct {
+	Sha     string   `json:"sha"`
+	Message string   `json:"message"`
+	Files   []string `json:"files"`
+}
 
 // wire is an event as the contract writes it.
 func wire(e Event) map[string]any {
@@ -518,6 +536,8 @@ func wire(e Event) map[string]any {
 		if len(e.Pictures) > 0 {
 			m["pictures"] = e.Pictures
 		}
+	case Pushed:
+		m["repository"], m["branch"], m["commits"] = e.Repository, e.Branch, e.Commits
 	case Todos:
 		m["turn"], m["todos"] = e.Turn, append([]Todo{}, e.Todos...)
 	case Asked:
