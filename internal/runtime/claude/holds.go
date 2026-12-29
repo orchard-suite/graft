@@ -7,12 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // The image installs every plugin and skill a pack may hand out. A
 // conversation whose person's packs were read loads only what they hold
-// (ORC-0080): its skills folder holds only theirs, and Claude Code's
-// settings enable only their plugins.
+// (ORC-0080): its skills and commands folders hold only theirs, and
+// Claude Code's settings enable only their plugins.
 
 // Holds is what a conversation's person holds: each plugin as
 // name@marketplace, and each skill by name.
@@ -25,8 +26,12 @@ type Holds struct {
 // own, to what h holds, and answers the settings that enable only h's
 // plugins among those the image installed.
 func holdTo(own, conv string, h Holds) (string, error) {
-	if err := holdSkills(filepath.Join(own, "skills"), filepath.Join(conv, "skills"), h.Skills); err != nil {
-		return "", err
+	// Claude Code loads a command as a skill by its file's name, so one no
+	// pack names is held back as a skill is.
+	for _, folder := range []string{"skills", "commands"} {
+		if err := holdSkills(filepath.Join(own, folder), filepath.Join(conv, folder), h.Skills); err != nil {
+			return "", err
+		}
 	}
 	installed, err := installedPlugins(filepath.Join(own, "plugins", "installed_plugins.json"))
 	if err != nil {
@@ -41,7 +46,7 @@ func holdTo(own, conv string, h Holds) (string, error) {
 }
 
 // holdSkills makes conv a folder that links only the skills of own that
-// names holds.
+// names holds, each a folder or a command's file.
 func holdSkills(own, conv string, names []string) error {
 	if err := os.RemoveAll(conv); err != nil {
 		return err
@@ -57,7 +62,7 @@ func holdSkills(own, conv string, names []string) error {
 		return err
 	}
 	for _, e := range entries {
-		if slices.Contains(names, e.Name()) {
+		if slices.Contains(names, strings.TrimSuffix(e.Name(), ".md")) {
 			if err := os.Symlink(filepath.Join(own, e.Name()), filepath.Join(conv, e.Name())); err != nil {
 				return err
 			}
