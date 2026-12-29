@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.32.0](https://github.com/orchard-suite/graft/compare/v22.31.0...v22.32.0) (2026-12-29)
+
+### Features
+
+* **graft:** keep live versions and app limits ([ccc7433](https://github.com/orchard-suite/graft/commit/ccc7433bc5752da269e34d468f31c0961a2a075d))
+
 ## [22.31.0](https://github.com/orchard-suite/graft/compare/v22.30.2...v22.31.0) (2026-12-29)
 
 ### Features
