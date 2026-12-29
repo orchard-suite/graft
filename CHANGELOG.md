@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.30.1](https://github.com/orchard-suite/graft/compare/v22.30.0...v22.30.1) (2026-12-29)
+
+### Bug Fixes
+
+* **graft:** hold the image's commands to the packs ([3299bc6](https://github.com/orchard-suite/graft/commit/3299bc6e9608c7514d4e3f604665c7e3da050dc5))
+
 ## [22.30.0](https://github.com/orchard-suite/graft/compare/v22.29.0...v22.30.0) (2026-12-29)
 
 ### Features
