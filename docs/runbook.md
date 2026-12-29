@@ -600,9 +600,10 @@ again (GRF-5016).
   `fence`, and no tool with `authority: hub`. It needs no agent token.
   The hub opens a session for each person (`GRAFT_LIVE_SENDER` and
   `GRAFT_EVENTS_TOKEN_DIR`, required once a template runs live). A new
-  version waits for its own yes at the hub, and a session opened
-  on the version before is refused its calls until the hub opens it
-  again. A machine tool on the shelf names the hub `action` it calls and
+  version waits for its own yes at the hub, and the version approved
+  before it serves meanwhile, from the copy Graft keeps. A session keeps
+  the version it opened on; one whose copy Graft does not hold is refused
+  its calls until the hub opens it again. A machine tool on the shelf names the hub `action` it calls and
   its `inputs`. One that also names `serve` may be held by a workspace
   job too (below); a live template holds it unserved.
 
@@ -612,8 +613,9 @@ again (GRF-5016).
   personal` is one person's own things: an admin switches it on in
   Vantage for the whole organization, at one version, and it serves
   everyone with no install; it names no `fits`. After a new version of a
-  personal template loads, nobody holds it until the admin switches that
-  version on.
+  personal template loads, the version switched on goes on serving until
+  the admin switches the new one on, for everyone or for the people they
+  try it with first: the hub names the version for each person.
 
   A tool that acts as the person reads under its level's `paths`. Past a
   read, it makes any call under them when its level says `changes:
@@ -1097,7 +1099,9 @@ holds no pack tools; it must be a template in the folder that runs no
 listed as `<packs_as>.<tool>`, such as `brief-writer.notes`, and called,
 gated, and held for the person's Send like a live template's tool. A
 pack only adds: a tool a live template of the session holds stays that
-template's. A live session has no sandbox, so it holds only a pack tool
+template's. The hub's `apps` hold a live session's tools back as they do
+a conversation's, and there a live template's name limits every tool it
+holds. A live session has no sandbox, so it holds only a pack tool
 that acts as the person on a product; a cluster, cloud, forge, public web, or
 machine tool, and one that would act beyond the `packs_as` template's
 risks, is left off with a warning in the log. A Toolshed with no answer,
@@ -1105,7 +1109,7 @@ now or kept, opens the session with its templates' tools alone. The tools
 are read once, as the session opens. `live session opened` logs
 `packTools`, and Annals `live.opened` carries `pack_tools`.
 
-A person's own conversation also takes five things the hub hands it as
+A person's own conversation also takes six things the hub hands it as
 it reads the conversation back (ORC-0080). Its model: the hub orders an
 admin's lock, the conversation's pick, and the person's default, and
 names the winner; with none named it runs on its template's model. How
@@ -1123,7 +1127,14 @@ the versions the conversation began with: the runner writes each space's
 as a plugin outside the kept folder, `space-<slug>`, again at each start,
 and loads it beside the packs' plugins. One with a name no folder may
 take is left out, and the engine logs `a conversation starts without a
-space's skill`. Each start logs `session equipped` and sends
+space's skill`. And `apps`, the apps an admin of the hub holds the
+person's agent back in, each a shelf tool's id with the most it may do
+there: `none`, `read`, or `change`, which is anything that reaches nobody
+else. Its session holds each tool, the template's own and the packs', at
+its highest level within that, and leaves off one that has none, with a
+warning in the log. A limit only narrows: Toolshed still says who holds
+what. It is read as the session opens, and again when its person sends an
+act that waited. Each start logs `session equipped` and sends
 Annals `conversation.equipped`, with the packs, the shed's digest, the
 stack's version, and each layer's name and version.
 

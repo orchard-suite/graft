@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -90,7 +91,7 @@ func (d *Desk) LiveSender(sender string) bool {
 // OpenLive opens the live session the hub says it started for person. The
 // hub's word is a hint: the session is read back from the hub, and each
 // template it names is held only while the install behind it names the
-// person, is on, and serves the copy Graft runs. A template
+// person, is on, and serves a copy Graft runs or keeps. A template
 // Graft cannot hold is skipped, with why. The three risks are checked on
 // the whole set, the hub's own tools included (ORC-0068).
 func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpened, error) {
@@ -115,7 +116,7 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 		return nil, ErrLiveRefused("the hub's live session " + session + " acts for someone else")
 	}
 	now := d.now().UTC()
-	ls := store.LiveSession{ID: session, Person: person, Scheduled: got.Scheduled, Opened: now, Until: now.Add(liveLives)}
+	ls := store.LiveSession{ID: session, Person: person, Scheduled: got.Scheduled, Apps: got.Apps, Opened: now, Until: now.Add(liveLives)}
 	if ls.Scheduled {
 		ls.Until = now.Add(liveTurnLives)
 	}
@@ -125,7 +126,7 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 		if ls.Holds(g.Template) {
 			continue
 		}
-		why, err := d.liveGrant(ctx, person, g)
+		t, why, err := d.liveGrant(ctx, person, g)
 		if err != nil {
 			return nil, err
 		}
@@ -133,8 +134,7 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 			out.Skipped = append(out.Skipped, LiveSkipped{Template: g.Template, Why: why})
 			continue
 		}
-		t := d.prog.Template(g.Template)
-		kept := store.LiveGrant{Template: t.Name, Version: t.Version, Install: g.Install, Workspace: g.Workspace}
+		kept := store.LiveGrant{Template: t.Name, Version: t.Version, Mark: hub.Mark(t), Install: g.Install, Workspace: g.Workspace}
 		if t.LivePersonal() {
 			// The switch gives it, whatever install the hub named.
 			kept.Install, kept.Workspace = "", ""
@@ -150,8 +150,8 @@ func (d *Desk) OpenLive(ctx context.Context, session, person string) (*LiveOpene
 	}
 	ls.AllRisks = risks.All()
 	out.AllRisks = ls.AllRisks
-	out.Tools = d.LiveTools(&ls).Tools
-	out.HubTools = d.liveHubTools(&ls)
+	out.Tools = d.LiveTools(ctx, &ls).Tools
+	out.HubTools = d.liveHubTools(ctx, &ls)
 	if ls.AllRisks {
 		for _, tool := range got.Hub.Tools {
 			if tool.SendsOut {
@@ -195,13 +195,15 @@ func (d *Desk) openPacks(ctx context.Context, ls *store.LiveSession) *program.Te
 	shelf, _, _ := p.Loads()
 	held := make([]program.Held, 0, len(shelf))
 	for _, s := range shelf {
-		if g := d.liveHolder(ls, s.Tool); g != "" {
+		if g := d.liveHolder(ctx, ls, s.Tool); g != "" {
 			d.log.Info("a pack's shelf tool is its live template's already", "session", ls.ID, "tool", s.Tool, "template", g)
 			continue
 		}
 		held = append(held, program.Held{Tool: s.Tool, Level: s.Level})
 	}
-	pt, off := d.prog.LivePacks(held)
+	held, off := d.prog.HoldBack(held, ls.Apps)
+	pt, more := d.prog.LivePacks(held)
+	off = append(off, more...)
 	for _, why := range off {
 		d.log.Warn("a pack's shelf tool is left off a live session", "session", ls.ID, "why", why)
 	}
@@ -217,9 +219,9 @@ func (d *Desk) openPacks(ctx context.Context, ls *store.LiveSession) *program.Te
 
 // liveHolder is the live template of the session that holds the tool,
 // or nothing.
-func (d *Desk) liveHolder(ls *store.LiveSession, tool string) string {
-	for _, g := range ls.Grants {
-		if t := d.prog.Template(g.Template); t != nil && t.Tool(tool) != nil {
+func (d *Desk) liveHolder(ctx context.Context, ls *store.LiveSession, tool string) string {
+	for i := range ls.Grants {
+		if t := d.liveCopy(ctx, &ls.Grants[i]); t != nil && t.Tool(tool) != nil {
 			return t.Name
 		}
 	}
@@ -240,72 +242,131 @@ func (d *Desk) livePacks(ls *store.LiveSession) *program.Template {
 	return pt
 }
 
-// liveGrant says why a live session does not hold a template the hub
-// named for its person, or nothing when it does: the template runs live
-// at the version the hub names, the consent behind it is read back from
-// the hub, and the copy it says runs is the one Graft runs (ORC-2008). A
-// workspace template's consent is the install that names the person; a
-// personal template's is the organization's switch (ORC-0067).
-func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant) (string, error) {
+// liveCopy is the copy of a template a live session opened on: the one
+// Graft runs, or the one it kept of the version the hub named, which
+// serves while a newer one waits there (ORC-2008). Nil when Graft holds no
+// such copy.
+func (d *Desk) liveCopy(ctx context.Context, g *store.LiveGrant) *program.Template {
 	t := d.prog.Template(g.Template)
 	switch {
 	case t == nil:
-		return fmt.Sprintf("%s is not a template of %s", g.Template, d.prog.Name), nil
+		return nil
+	case t.Version == g.Version && (g.Mark == "" || g.Mark == hub.Mark(t)):
+		if !t.Live() {
+			return nil
+		}
+		return t
+	case g.Mark == "":
+		return nil
+	}
+	key := fmt.Sprintf("%s@%d#%s", g.Template, g.Version, g.Mark)
+	if old, ok := d.liveKept.Load(key); ok {
+		return old.(*program.Template)
+	}
+	old, err := d.keptCopy(ctx, g.Template, g.Version, g.Mark)
+	if err != nil {
+		d.log.Warn("the kept copy of a live template was not read", "template", g.Template, "version", g.Version, "error", err)
+		return nil
+	}
+	if old == nil || !old.Live() {
+		return nil
+	}
+	d.liveKept.Store(key, old)
+	return old
+}
+
+// liveHeld is the copy of a template a live session opened on, with its
+// tools held within what the hub's admins let its person's agent do.
+func (d *Desk) liveHeld(ctx context.Context, ls *store.LiveSession, g *store.LiveGrant) *program.Template {
+	t := d.liveCopy(ctx, g)
+	if t == nil {
+		return nil
+	}
+	t, _ = d.prog.HeldBack(t, ls.Apps)
+	return t
+}
+
+// liveGrant is the copy of a template the hub named for a live session's
+// person, or why the session does not hold it: the template runs live, the
+// consent behind it is read back from the hub, and the copy the hub says
+// runs is one Graft runs or keeps (ORC-2008). A workspace template's
+// consent is the install that names the person; a personal template's is
+// the organization's switch (ORC-0067).
+func (d *Desk) liveGrant(ctx context.Context, person string, g vantage.LiveGrant) (*program.Template, string, error) {
+	t := d.prog.Template(g.Template)
+	switch {
+	case t == nil:
+		return nil, fmt.Sprintf("%s is not a template of %s", g.Template, d.prog.Name), nil
 	case !t.Live():
-		return t.Name + " does not run live", nil
-	case g.Version != 0 && g.Version != t.Version:
-		return fmt.Sprintf("the hub names version %d of %s, and Graft serves version %d", g.Version, t.Name, t.Version), nil
+		return nil, t.Name + " does not run live", nil
 	case t.LivePersonal():
 		return d.liveSwitch(ctx, person, t)
 	case g.Install == "":
-		return "no install gives " + t.Name + " to the person", nil
+		return nil, "no install gives " + t.Name + " to the person", nil
 	}
 	in, err := d.vantage.Install(ctx, g.Install, person)
 	if errors.Is(err, vantage.ErrNoInstall) {
-		return "the hub holds no install " + g.Install, nil
+		return nil, "the hub holds no install " + g.Install, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("read the install back: %w", err)
+		return nil, "", fmt.Errorf("read the install back: %w", err)
 	}
+	why := ""
 	switch {
 	case in.Template != t.Name:
-		return fmt.Sprintf("install %s is of %s, not %s", in.ID, in.Template, t.Name), nil
+		why = fmt.Sprintf("install %s is of %s, not %s", in.ID, in.Template, t.Name)
 	case in.Workspace != g.Workspace:
-		return fmt.Sprintf("install %s is in %s, not %s", in.ID, in.Workspace, g.Workspace), nil
+		why = fmt.Sprintf("install %s is in %s, not %s", in.ID, in.Workspace, g.Workspace)
 	case in.Mode != vantage.ModeLive:
-		return fmt.Sprintf("install %s is a %s job, not a live template", in.ID, in.Mode), nil
+		why = fmt.Sprintf("install %s is a %s job, not a live template", in.ID, in.Mode)
 	case !in.On:
-		return t.Name + " is off in " + in.Workspace, nil
+		why = t.Name + " is off in " + in.Workspace
 	case in.Person == nil:
-		return fmt.Sprintf("install %s does not name the person", in.ID), nil
+		why = fmt.Sprintf("install %s does not name the person", in.ID)
 	case !in.Person.On:
-		return t.Name + " is off for the person", nil
+		why = t.Name + " is off for the person"
 	}
-	return liveServes(t, in.Serves), nil
+	if why != "" {
+		return nil, why, nil
+	}
+	return d.liveServes(ctx, t, in.Serves, g.Version)
 }
 
-// liveSwitch says why the organization's switch does not give a personal
-// template to a person, or nothing when it does: the switch is on, for the
-// version Graft serves, and the person is one of the organization's. The
-// switch is every person's consent, so no person is asked one by one, and
-// a new version waits for the admin to switch it on.
-func (d *Desk) liveSwitch(ctx context.Context, person string, t *program.Template) (string, error) {
+// liveSwitch is the copy of a personal template the organization's switch
+// gives a person, or why it gives none: the switch is on, and the person
+// is one it covers. The switch is every person's consent, so no person is
+// asked one by one. A new version waits for the admin to switch it on, and
+// the one switched on serves meanwhile.
+func (d *Desk) liveSwitch(ctx context.Context, person string, t *program.Template) (*program.Template, string, error) {
 	sw, err := d.vantage.Switch(ctx, t.Name, person)
 	if errors.Is(err, vantage.ErrNoSwitch) {
-		return "the organization has not switched " + t.Name + " on", nil
+		return nil, "the organization has not switched " + t.Name + " on", nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("read the organization's switch back: %w", err)
+		return nil, "", fmt.Errorf("read the organization's switch back: %w", err)
 	}
 	switch {
 	case !sw.On:
-		return t.Name + " is switched off for the organization", nil
-	case sw.Version != t.Version:
-		return fmt.Sprintf("the organization switched on version %d of %s, and Graft serves version %d", sw.Version, t.Name, t.Version), nil
+		return nil, t.Name + " is switched off for the organization", nil
 	case !sw.Covers:
-		return "the person is not one of the organization that switched " + t.Name + " on", nil
+		return nil, "the person is not one of the organization that switched " + t.Name + " on", nil
 	}
-	return liveServes(t, sw.Serves), nil
+	return d.liveServes(ctx, t, sw.Serves, sw.Version)
+}
+
+// liveServes is the copy of a live template the hub says runs, at the
+// version its consent names; 0 takes the one the hub says runs.
+func (d *Desk) liveServes(ctx context.Context, t *program.Template, s *vantage.Served, version int) (*program.Template, string, error) {
+	run, why, err := d.named(ctx, t, s)
+	switch {
+	case err != nil || why != "":
+		return nil, why, err
+	case !run.Live():
+		return nil, fmt.Sprintf("version %d of %s did not run live", run.Version, t.Name), nil
+	case version != 0 && version != run.Version:
+		return nil, fmt.Sprintf("the hub names version %d of %s, and says version %d runs", version, t.Name, run.Version), nil
+	}
+	return run, "", nil
 }
 
 // liveTemplates are the templates a live session holds, as one label.
@@ -346,11 +407,11 @@ func liveWaits(ls *store.LiveSession, t *program.Template, tool *program.Templat
 // alone, which the hub calls by name and no agent is offered; and each
 // tool its person's packs name, named by the template whose identity it
 // acts through (GRF-2017).
-func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
+func (d *Desk) LiveTools(ctx context.Context, ls *store.LiveSession) ToolList {
 	list := ToolList{Default: program.NonProduction, Tools: []ToolInfo{}}
-	for _, g := range ls.Grants {
-		t := d.prog.Template(g.Template)
-		if t == nil || !t.Live() || t.Version != g.Version {
+	for i := range ls.Grants {
+		t := d.liveHeld(ctx, ls, &ls.Grants[i])
+		if t == nil {
 			continue
 		}
 		for _, info := range templateTools(t).Tools {
@@ -371,11 +432,11 @@ func (d *Desk) LiveTools(ls *store.LiveSession) ToolList {
 
 // liveHubTools names a live session's tools whose answer is the hub's
 // alone, `<template>.<tool>`, which LiveTools leaves out.
-func (d *Desk) liveHubTools(ls *store.LiveSession) []string {
+func (d *Desk) liveHubTools(ctx context.Context, ls *store.LiveSession) []string {
 	ids := []string{}
-	for _, g := range ls.Grants {
-		t := d.prog.Template(g.Template)
-		if t == nil || !t.Live() || t.Version != g.Version {
+	for i := range ls.Grants {
+		t := d.liveHeld(ctx, ls, &ls.Grants[i])
+		if t == nil {
 			continue
 		}
 		for _, tool := range t.Tools {

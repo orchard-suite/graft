@@ -43,7 +43,7 @@ func (f *fakeDesk) OpenLive(_ context.Context, session, person string) (*desk.Li
 	ls := &store.LiveSession{ID: session, Person: person}
 	f.live.open["live-secret"] = ls
 	return &desk.LiveOpened{Session: session, Secret: "live-secret", Until: time.Now().Add(time.Hour), Grant: true,
-		Tools: f.LiveTools(ls).Tools, Skipped: []desk.LiveSkipped{}, AllRisks: true, HubWaits: []string{"vantage_publish"}}, nil
+		Tools: f.LiveTools(context.Background(), ls).Tools, Skipped: []desk.LiveSkipped{}, AllRisks: true, HubWaits: []string{"vantage_publish"}}, nil
 }
 
 func (f *fakeDesk) EndLive(_ context.Context, session string) (bool, error) {
@@ -86,7 +86,7 @@ func (f *fakeDesk) LiveBySecret(_ context.Context, secret string) (*store.LiveSe
 	return nil, desk.ErrNoLive
 }
 
-func (f *fakeDesk) LiveTools(*store.LiveSession) desk.ToolList {
+func (f *fakeDesk) LiveTools(context.Context, *store.LiveSession) desk.ToolList {
 	return desk.ToolList{Default: program.NonProduction, Tools: []desk.ToolInfo{{ID: "desk.files", Tier: "person"}, {ID: "desk.send", Tier: "person", Waits: true}}}
 }
 

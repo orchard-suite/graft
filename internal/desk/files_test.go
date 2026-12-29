@@ -265,7 +265,7 @@ func TestAToolWhoseAnswerIsTheHubsAloneIsOfferedToNoAgentAndTheHubCallsIt(t *tes
 		t.Fatalf("the hub is told the session holds its preview: %v", out.HubTools)
 	}
 	ls, _ := fx.d.LiveBySecret(context.Background(), out.Secret)
-	if list := fx.d.LiveTools(ls); strings.Contains(fmt.Sprint(list.Tools), "preview") {
+	if list := fx.d.LiveTools(context.Background(), ls); strings.Contains(fmt.Sprint(list.Tools), "preview") {
 		t.Fatalf("listed: %+v", list.Tools)
 	}
 	res := fx.calls(out.Secret, "files.preview", map[string]any{"method": "POST", "path": "/v1.0/me/drive/items/F1/preview"})

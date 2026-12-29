@@ -332,12 +332,19 @@ token (`GET /api/v1/live/{id}`):
   "hub": {
     "risks": { "strangers": true, "private": true, "acts": true },
     "tools": [{ "id": "vantage_publish", "sends_out": true }]
-  }
+  },
+  "apps": { "mail": "read" }
 }
 ```
 
+`apps` are the apps an admin of the hub holds the person's agent back in,
+and the most it may do there: `none`, `read`, or `change`, which reaches
+nobody else. Graft holds each tool of the session at its highest level
+within that. A limit only narrows what a template or a pack gives. A
+conversation on the shared host reads back the same.
+
 `grants` are the live templates the hub gives the person. `version` 0
-takes the version Graft serves. A workspace template is named with the
+takes the version the hub says runs. A workspace template is named with the
 install that covers the person, which Graft reads back: it must be of
 that template and workspace, of mode `live`, on, and name the person. A
 personal template is named alone, as `{ "template": "mail" }`, and Graft
@@ -348,8 +355,10 @@ reads the organization's switch back
 { "template": "mail", "version": 3, "on": true, "by": "admin@example.com", "covers": true }
 ```
 
-The switch must be on, for the version Graft serves, and `covers` must say
-the person is one of the organization's. A template that fails any of this is skipped, with
+The switch must be on, and `covers` must say the person is one of the
+organization's. It names the version for this person, so an admin can go
+back, or try a newer one with a few people first. The version it names
+serves from Graft's own templates or from the copy Graft keeps of it. A template that fails any of this is skipped, with
 why, and the session holds the rest. `hub` is what the hub declares of
 its own tools, the way a template does.
 

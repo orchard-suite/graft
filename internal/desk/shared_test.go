@@ -386,6 +386,16 @@ func TestASharedConversationRunsOnTheTemplateItsStartNames(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	// A tool an admin of the hub holds the person's agent back from is not
+	// lent, though the template holds it.
+	fx.vantage.PutSharedOn(vantage.Shared{ID: "conv-a", Person: "ana@example.com", Open: true, BudgetUSD: 2, Model: "opus", Apps: map[string]string{"lookup": "none"}}, tmpl.Name)
+	line.down <- `{"id":"a1","do":"start","conversation":"conv-a","person":"ana@example.com","name":"","template":"brief-writer"}`
+	if r := line.heard(t, re("a1")); r["ok"] != true {
+		t.Fatalf("a conversation with an app held back did not start: %v", r)
+	}
+	if _, err := fx.d.Lend(ctx, hostedSession+"conv-a", "lookup", "GET", "/", ""); !errors.Is(err, ErrNotServed) {
+		t.Fatalf("a tool an admin turned off was lent: %v", err)
+	}
 	// The hub names the copy that runs: the one approved before a version
 	// that waits, from the copy Graft kept, or none, with why (ORC-2008).
 	if err := fx.d.keepVersion(ctx, tmpl); err != nil {

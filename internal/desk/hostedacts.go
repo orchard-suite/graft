@@ -130,8 +130,17 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	if shape, _ := shapeOf(t.Name+"."+a.Tool, inputs); shape != a.Shape {
 		return nil, ErrLiveRefused("these are not the inputs of the act that waits")
 	}
+	// What the hub's admins let the person's agent do may have changed
+	// since the act was held.
+	got, err := d.vantage.Shared(ctx, conversation)
+	if errors.Is(err, vantage.ErrNoShared) {
+		return nil, ErrLiveRefused("the hub holds no such conversation on the shared host")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the conversation back: %w", err)
+	}
 	session := hostedSession + conversation
-	out, _ := d.equip(ctx, session, a.Person, t, nil)
+	out, _ := d.equip(ctx, session, a.Person, t, nil, got.Apps)
 	tool := out.Tool(a.Tool)
 	if tool == nil || !tool.ServedAt() || !out.ActWaits(tool) {
 		return nil, ErrLiveRefused(fmt.Sprintf("%s is no longer among this person's tools", a.Tool))

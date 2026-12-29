@@ -18,6 +18,7 @@ import (
 	"github.com/orchard-suite/platformkit/v3/orrery"
 
 	"github.com/orchard-suite/graft/internal/annals"
+	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -188,7 +189,7 @@ func TestALiveSessionHoldsOnlyWhatAnInstallGivesItsPerson(t *testing.T) {
 		why    string
 	}{
 		"a template Graft does not hold":       {"user@example.com", vantage.LiveGrant{Template: "mail", Install: "ins_live", Workspace: "sales"}, "mail is not a template"},
-		"another version":                      {"user@example.com", vantage.LiveGrant{Template: "desk", Version: 1, Install: "ins_live", Workspace: "sales"}, "Graft serves version 2"},
+		"another version":                      {"user@example.com", vantage.LiveGrant{Template: "desk", Version: 1, Install: "ins_live", Workspace: "sales"}, "says version 2 runs"},
 		"no install":                           {"user@example.com", vantage.LiveGrant{Template: "desk"}, "no install gives desk"},
 		"an install the hub does not hold":     {"user@example.com", vantage.LiveGrant{Template: "desk", Install: "ins_9", Workspace: "sales"}, "holds no install ins_9"},
 		"an install in another workspace":      {"user@example.com", vantage.LiveGrant{Template: "desk", Install: "ins_live", Workspace: "ops"}, "is in sales, not ops"},
@@ -208,13 +209,13 @@ func TestALiveSessionHoldsOnlyWhatAnInstallGivesItsPerson(t *testing.T) {
 			t.Errorf("%s: skipped %+v, tools %d, want %q", name, out.Skipped, len(out.Tools), c.why)
 		}
 	}
-	// The hub decides which copy runs (ORC-2008): one that waits there is not
-	// lent, and nothing is while the hub has not said.
+	// The hub decides which copy runs (ORC-2008): nothing is lent when it
+	// names one Graft never kept, or while it has not said.
 	in, _ := fx.vantage.Install(ctx, "ins_live", "user@example.com")
 	people := map[string]bool{"user@example.com": true, "off@example.com": false}
 	in.Serves = &vantage.Served{Name: "desk", Version: 1, Mark: "before"}
 	fx.vantage.PutInstall(in, people)
-	if out := fx.opened(hubLive("live-waits", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "waits until an admin") {
+	if out := fx.opened(hubLive("live-waits", "user@example.com")); len(out.Tools) != 0 || !strings.Contains(out.Skipped[0].Why, "keeps no copy") {
 		t.Errorf("a version that waits at the hub: %+v", out)
 	}
 	in.Serves = nil
@@ -633,7 +634,7 @@ func TestAnAdminSwitchesAPersonalTemplateOnForTheWholeOrganizationAndOffAgain(t 
 	skipped("live-none", "user@example.com", "has not switched mail on")
 	// The switch names a version: one the admin did not switch on waits for them.
 	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 2, On: true, By: "admin@example.com"})
-	skipped("live-old", "user@example.com", "switched on version 2 of mail, and Graft serves version 3")
+	skipped("live-old", "user@example.com", "names version 2 of mail, and says version 3 runs")
 	// On, it is every person's consent: nobody is asked one by one, and no
 	// install names anybody.
 	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, On: true, By: "admin@example.com"}, "guest@example.net")
@@ -644,6 +645,33 @@ func TestAnAdminSwitchesAPersonalTemplateOnForTheWholeOrganizationAndOffAgain(t 
 		}
 	}
 	skipped("live-guest", "guest@example.net", "not one of the organization")
+	// A newer version waits at the hub, and the one switched on serves
+	// meanwhile from the copy Graft kept, in a session open already too.
+	open := fx.opened(hubSet("live-before", "user@example.com"))
+	mail := fx.d.prog.Template("mail")
+	if err := fx.d.keepVersion(context.Background(), mail); err != nil {
+		t.Fatal(err)
+	}
+	was, all := vantage.Served{Name: "mail", Version: 3, Mark: hub.Mark(mail)}, mail.Tools
+	mail.Version, mail.Tools = 4, mail.Tools[:1]
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, On: true, Serves: &was})
+	if out := fx.opened(hubSet("live-kept", "user@example.com")); !strings.Contains(toolIDs(out), mailTools) {
+		t.Fatalf("the version switched on: tools %s, skipped %+v", toolIDs(out), out.Skipped)
+	}
+	if ls, err := fx.d.LiveBySecret(context.Background(), open.Secret); err != nil || len(fx.d.LiveTools(context.Background(), ls).Tools) != len(open.Tools) {
+		t.Fatalf("the open session lost its version: %v", err)
+	}
+	was.Mark = "gone"
+	skipped("live-unkept", "user@example.com", "keeps no copy")
+	mail.Version, mail.Tools = 3, all
+	// An admin who holds the person's agent back in it leaves the session
+	// what the limit lets through.
+	fx.vantage.PutSwitch(vantage.Switch{Template: "mail", Version: 3, On: true})
+	back := hubSet("live-back", "user@example.com")
+	back.Apps = map[string]string{"mail": "read"}
+	if got := toolIDs(fx.opened(back)); !strings.HasSuffix(got, "mail.read mail.calendar mail.free-time") {
+		t.Fatalf("mail held at read: %s", got)
+	}
 	// The switch gives it, whatever install the hub named beside it.
 	named := hubSet("live-named", "user@example.com")
 	named.Grants[1] = vantage.LiveGrant{Template: "mail", Install: "ins_9", Workspace: "sales"}

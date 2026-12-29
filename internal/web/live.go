@@ -148,8 +148,8 @@ func (s *Server) liveGated(live func(http.ResponseWriter, *http.Request, *store.
 	}
 }
 
-func (s *Server) liveTools(w http.ResponseWriter, _ *http.Request, ls *store.LiveSession) {
-	writeJSON(w, http.StatusOK, s.desk.LiveTools(ls))
+func (s *Server) liveTools(w http.ResponseWriter, r *http.Request, ls *store.LiveSession) {
+	writeJSON(w, http.StatusOK, s.desk.LiveTools(r.Context(), ls))
 }
 
 func (s *Server) liveCall(w http.ResponseWriter, r *http.Request, ls *store.LiveSession) {

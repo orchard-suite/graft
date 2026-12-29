@@ -57,6 +57,10 @@ type Shared struct {
 	// fetches a page only while it is on, and only on a site its lists let
 	// through. Nil for a job, whose template says.
 	Web *Web `json:"web,omitempty"`
+	// Apps are the apps an admin of the hub holds its person's agent back
+	// in, each by its name with the most it may do there: none, read, or
+	// change (VAN-5021). Its session holds each tool within them.
+	Apps map[string]string `json:"apps,omitempty"`
 	// Chat is what the hub's chat that draws the conversation's words is,
 	// and its role there, for its agent to hear after its template's words
 	// (ORC-0080 point 7); empty for a job, which no chat draws.
