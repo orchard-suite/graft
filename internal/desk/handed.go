@@ -122,11 +122,14 @@ func ownFiles(id string) string { return "/sprout/shared/" + url.PathEscape(id) 
 
 // putFiles puts a message's files in the sandbox's work folder, under
 // attachments/<message>, and answers the words that say where each is.
+// Every file has a name of its own there: a pasted picture is always
+// called image.png, so a message often carries several of one name.
 func (d *Desk) putFiles(ctx context.Context, h *hosted, message string, files []vantage.File) string {
 	dir := path.Join("attachments", safeName(message))
 	var lines []string
+	taken := map[string]bool{}
 	for _, f := range files {
-		name := safeName(f.Name)
+		name := freeName(safeName(f.Name), taken)
 		at := path.Join(dir, name)
 		err := errors.New("the hub named it outside this conversation")
 		if strings.HasPrefix(f.Path, ownFiles(h.id)) {
@@ -163,6 +166,18 @@ func safeName(name string) string {
 		return "file"
 	}
 	return name
+}
+
+// freeName is the name, numbered before its extension when an earlier file
+// took it, and takes it.
+func freeName(name string, taken map[string]bool) string {
+	ext := path.Ext(name)
+	free := name
+	for n := 2; taken[free]; n++ {
+		free = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), n, ext)
+	}
+	taken[free] = true
+	return free
 }
 
 // pictureMost is the largest picture the hub keeps for the chat to show.
