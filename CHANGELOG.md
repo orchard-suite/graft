@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.30.2](https://github.com/orchard-suite/graft/compare/v22.30.1...v22.30.2) (2026-12-29)
+
+### Bug Fixes
+
+* **graft:** keep every sent file of the same name ([24f9eae](https://github.com/orchard-suite/graft/commit/24f9eaeed747b481222d21610004ef1c0ecd7b11))
+
 ## [22.30.1](https://github.com/orchard-suite/graft/compare/v22.30.0...v22.30.1) (2026-12-29)
 
 ### Bug Fixes
