@@ -1,5 +1,15 @@
 # Changelog
 
+## [22.29.0](https://github.com/orchard-suite/graft/compare/v22.28.0...v22.29.0) (2026-12-29)
+
+### Features
+
+* **graft:** tell the hub the shelf ([499f40b](https://github.com/orchard-suite/graft/commit/499f40bd37fb655a4402bd93d1db4e613f5a5b28))
+
+### Bug Fixes
+
+* **graft:** keep a picked-up session's tools ([32fe41f](https://github.com/orchard-suite/graft/commit/32fe41f319030bdf0e4cfc1e980543ef373ee832))
+
 ## [22.28.0](https://github.com/orchard-suite/graft/compare/v22.27.0...v22.28.0) (2026-12-29)
 
 ### Features
