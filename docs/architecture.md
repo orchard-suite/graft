@@ -701,6 +701,18 @@ the suite every host passes.
   release replaces the runner's program on disk, it ends the same way once
   no turn is under way (`update.go`), and the listener that started it
   starts the new release; the hub resumes each session.
+- **What it pushed.** A sandbox runs no hooks that tell the hub of a
+  commit, so the runner tells it (`pushes.go`). When a command or a task
+  ends, or a turn does, it reads the log git keeps of each remote branch
+  in the clones under the work folder and the temporary folder. A line
+  there that says `update by push` is a push that landed, whoever ran it:
+  the agent by hand, a script, or a tool that lands work. Each is told
+  once, as `pushed`, before its turn ends: the repository by its own
+  address, never the gate's; the branch; and each commit that was new at
+  the forge, with its message and files. What a branch there already held
+  when the push landed is left out, so a colleague's work the agent
+  fetched is never told as its own. Only the runner in a sandbox looks: a
+  person's own machine reports its commits itself.
 - **What it keeps.** Each conversation's session id, on disk under
   `--state` (`kept.go`), so a resume works in a new process of the runner
   and one of a session it never held is refused. It keeps a

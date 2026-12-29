@@ -141,6 +141,9 @@ type Host struct {
 	Program string
 	// Look is how often the runner looks at its program; 30s when 0.
 	Look time.Duration
+	// Pushes finds what the agent's shell pushed, told after each command
+	// that ends. Nil tells none: a person's machine reports its own.
+	Pushes *Pushes
 
 	out  sync.Mutex
 	w    io.Writer
@@ -195,6 +198,8 @@ type conversation struct {
 	// tasks are the work the agent set going that has not ended: what is
 	// left of them when a turn ends still runs.
 	tasks map[string]bool
+	// shells are the shell calls under way: one that ends may have pushed.
+	shells map[string]bool
 }
 
 // Serve speaks the contract on in and out until in ends, or its program is
@@ -431,8 +436,39 @@ func (c *conversation) put(e Event) {
 	c.h.write(f)
 }
 
+// pushes looks for what the shell pushed, once a command of it ended: a
+// call, work it left running, or the turn. It reads the disk, so it runs
+// before mu is taken.
+func (c *conversation) pushes(said Event) []Pushed {
+	if c.h.Pushes == nil {
+		return nil
+	}
+	c.mu.Lock()
+	look := false
+	switch e := said.(type) {
+	case ToolStarted:
+		if e.Name == "Bash" {
+			if c.shells == nil {
+				c.shells = map[string]bool{}
+			}
+			c.shells[e.Call] = true
+		}
+	case ToolEnded:
+		look = c.shells[e.Call]
+		delete(c.shells, e.Call)
+	case TaskEnded, TurnEnded:
+		look = true
+	}
+	c.mu.Unlock()
+	if !look {
+		return nil
+	}
+	return c.h.Pushes.Look()
+}
+
 // emit takes what the agent's session does.
 func (c *conversation) emit(said Event) {
+	pushed := c.pushes(said)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.over {
@@ -487,7 +523,17 @@ func (c *conversation) emit(said Event) {
 		}
 		defer c.rest()
 	}
-	c.put(said)
+	// A push is told while its turn still runs: the hub gives the work to
+	// the conversation that is at it.
+	if _, ends := said.(TurnEnded); !ends {
+		c.put(said)
+	}
+	for _, p := range pushed {
+		c.put(p)
+	}
+	if _, ends := said.(TurnEnded); ends {
+		c.put(said)
+	}
 }
 
 // stepsToEnd are the steps a turn at its limit has to end in its own

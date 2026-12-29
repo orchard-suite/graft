@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -129,6 +130,9 @@ func mcpConfig(servers map[string]MCPServer) string {
 	return string(b)
 }
 
+// pushedBefore is how far back a runner that starts looks for pushes.
+const pushedBefore = 10 * time.Minute
+
 // Runner runs a conversation's runner on this engine, with the contract's
 // commands from in and its frames to out: until in ends, or, for a keyed
 // runner, until the runner ends, its caller going first leaving it kept.
@@ -203,6 +207,9 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		Kept:   &host.Kept{Dir: kept},
 		Idle:   time.Duration(s.IdleSeconds) * time.Second,
 		Work:   time.Duration(s.WorkSeconds) * time.Second,
+		// A runner that starts again looks a little back, for a push that
+		// landed as the last one ended; the hub keeps a commit once.
+		Pushes: &host.Pushes{Roots: []string{s.Dir, os.TempDir()}, Since: time.Now().Add(-pushedBefore)},
 		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Plugins: plugins, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures")},
 	}
 	return h.Serve(in, out)
