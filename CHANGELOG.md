@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.31.0](https://github.com/orchard-suite/graft/compare/v22.30.2...v22.31.0) (2026-12-29)
+
+### Features
+
+* **graft:** tell the hub what a shell pushed ([5eb5e01](https://github.com/orchard-suite/graft/commit/5eb5e01b1bed2b2b67cc97bacd8d17144ee474e1))
+
 ## [22.30.2](https://github.com/orchard-suite/graft/compare/v22.30.1...v22.30.2) (2026-12-29)
 
 ### Bug Fixes
