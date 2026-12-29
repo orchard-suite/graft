@@ -1051,6 +1051,12 @@ template that names it, so each waits for an admin's yes at the Vantage
 hub (GRF-5016); a change to its words waits for none. A tool taken off the shelf, or a level renamed,
 sets aside each template that names it, and its entry says which tool.
 
+The Vantage hub's admin page lists the shelf from what Graft tells it
+as it starts (`PUT /runtime/templates`, `shelf`). Admins read each
+tool's `description` and each level's there, first sentence first, so
+write them for a person: what it is, then what each level adds. The log
+line `templates told to the hub` counts the tools it told, as `shelf`.
+
 Where `GRAFT_TOOLSHED_URL` is set, a person's conversation reads
 `/v1/people/<person>/packs?target=session` as it starts (ORC-0080). Each
 shelf tool a pack holds is added to the template's own at its level,

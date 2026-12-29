@@ -735,10 +735,14 @@ func (d *Desk) rejoin(ctx context.Context, k store.KeptConversation) (pickedUp, 
 			return pickedUp{}, err
 		}
 	}
-	if k.Job == nil {
-		t, _ = d.equip(ctx, "conversation:"+k.ID, k.Person, t, nil)
+	// Its tools are the ones its session opened with, whatever its person's
+	// packs or its template hold by now (ORC-1023 point 6).
+	view, err := d.gateViewOf(ctx, k.ID)
+	if err != nil {
+		box.Close(context.WithoutCancel(ctx))
+		return pickedUp{}, fmt.Errorf("read what the gate lends it: %w", err)
 	}
-	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: t, model: k.Model, job: k.Job, sprout: k.Sprout, web: k.Web}
+	h := &hosted{id: k.ID, in: make(chan string, 256), box: box, person: k.Person, template: view.template, model: k.Model, job: k.Job, sprout: k.Sprout, web: k.Web}
 	if err := d.keepGateView(ctx, h, k.Session); err != nil {
 		box.Close(context.WithoutCancel(ctx))
 		return pickedUp{}, fmt.Errorf("keep what the gate lends it: %w", err)

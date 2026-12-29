@@ -18,8 +18,10 @@ import (
 	"github.com/orchard-suite/graft/internal/host"
 	"github.com/orchard-suite/graft/internal/hub"
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/store"
+	"github.com/orchard-suite/graft/internal/toolshed"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -562,7 +564,11 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	boxes.work = filepath.Join(t.TempDir(), "work")
 	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
 	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
-	fx.vantage.PutShared(vantage.Shared{ID: "conv-r", Person: "ana@example.com", Open: true, BudgetUSD: 2, Sprout: true})
+	fx.vantage.PutSharedOn(vantage.Shared{ID: "conv-r", Person: "ana@example.com", Open: true, BudgetUSD: 2, Sprout: true}, "brief-writer")
+	// Its person's packs hold notes as it opens.
+	fx.d.prog.Shelf = programtest.Shelf(t, strings.ReplaceAll(packShelf, "PRODUCT", "https://graph.example.com"))
+	held := &shed{packs: map[string]toolshed.Packs{"ana@example.com": {Packs: []toolshed.Pack{{Pack: "mine", Shelf: []toolshed.Shelf{{Tool: "notes", Level: "read"}}}}}}}
+	fx.d.packs = held
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
@@ -570,7 +576,7 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 		close(stopped)
 	}()
 	line.heard(t, func(m map[string]any) bool { _, ok := m["hello"]; return ok })
-	line.down <- `{"id":"c1","do":"start","conversation":"conv-r","person":"ana@example.com","name":""}`
+	line.down <- `{"id":"c1","do":"start","conversation":"conv-r","person":"ana@example.com","name":"","template":"brief-writer"}`
 	if r := line.heard(t, re("c1")); r["ok"] != true {
 		t.Fatalf("the start was not taken: %v", r)
 	}
@@ -580,12 +586,15 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 
 	// A second copy, which does not lead, answers the conversation's gate.
 	bg := context.Background()
-	again := New(fx.d.cfg, Deps{Store: fx.st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: boxes, Hub: fx.hub,
+	again := New(fx.d.cfg, Deps{Store: fx.st, Forge: fx.forge, Vantage: fx.vantage, Sandboxes: boxes, Hub: fx.hub, Packs: held,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	answers := func(when string) {
 		t.Helper()
 		if v, err := again.gateViewOf(bg, "conv-r"); err != nil || v.person != "ana@example.com" {
 			t.Fatalf("%s, the other copy's gate does not know the conversation: %+v %v", when, v, err)
+		}
+		if v, _ := again.gateViewOf(bg, "conv-r"); v.template == nil || v.template.Tool("notes") == nil {
+			t.Fatalf("%s, the conversation lost a tool its session opened with", when)
 		}
 		if !again.holdsAddress(bg, "conv-r", "https://docs.example.com/count") {
 			t.Fatalf("%s, the other copy's gate does not know the address a search found", when)
@@ -617,6 +626,10 @@ func TestATurnGoesOnWhileGraftRestarts(t *testing.T) {
 	if held, err := fx.st.Budget(bg, "conversation:conv-r"); err != nil || held == nil {
 		t.Fatalf("a stopping Graft let go of the budget of a turn under way: %v", err)
 	}
+
+	// The packs hold other tools by now. The next session takes them; this
+	// one keeps what it opened with.
+	held.packs = nil
 
 	// The other copy takes the lead and picks it up.
 	line2 := &sharedLine{down: make(chan string), up: make(chan string, 1000)}

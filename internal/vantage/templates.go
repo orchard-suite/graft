@@ -35,6 +35,44 @@ type Template struct {
 	Repositories string `json:"repositories"`
 	Reach        string `json:"reach"`
 	Tools        string `json:"tools"`
+	// Holds is each shelf tool it holds, and at which level.
+	Holds []HeldTool `json:"holds"`
+}
+
+// HeldTool is one shelf tool a template holds, by name and level.
+type HeldTool struct {
+	Tool  string `json:"tool"`
+	Level string `json:"level"`
+	// Waits says each of its acts waits for the person's Send.
+	Waits bool `json:"waits"`
+}
+
+// ShelfTool is a tool on the shelf as the hub is told of it: what a person
+// reads, and never its address, scope, path, or credential (ORC-1023
+// point 10).
+type ShelfTool struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	// Authority is how its calls get their authority, as a template
+	// tool's.
+	Authority string `json:"authority"`
+	// Product is the host of the product a tool that acts as the person
+	// calls; empty for any other.
+	Product string `json:"product"`
+	// ProductDecides says the gate cannot tell a read from a change among
+	// its calls, so what a level says it leaves alone is held by the
+	// product and the person's own access, not by the gate.
+	ProductDecides bool         `json:"product_decides"`
+	Levels         []ShelfLevel `json:"levels"`
+}
+
+// ShelfLevel is one level of a shelf tool, lowest first. Changes and
+// SendsOut are of the level with every one below it.
+type ShelfLevel struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Changes     bool   `json:"changes"`
+	SendsOut    bool   `json:"sends_out"`
 }
 
 // Aside is a template Graft runs none of, and why.
@@ -48,6 +86,8 @@ type Aside struct {
 type Templates struct {
 	Templates []Template `json:"templates"`
 	Aside     []Aside    `json:"aside"`
+	// Shelf is every tool on the shelf, whether or not a template holds it.
+	Shelf []ShelfTool `json:"shelf"`
 }
 
 // Announce tells the hub which templates exist: `PUT /runtime/templates`.

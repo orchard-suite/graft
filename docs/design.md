@@ -84,6 +84,19 @@ live templates' tools, each acting through the agent identity of the
 template a person's conversation runs on (GRF-2017). A tool's reach lives in one place: a change to it vets again
 every template that names it, and a tool taken off the shelf sets aside
 each template that names it, saying which.
+A session holds the tools it opened with until it ends: a Graft that
+takes the lead picks a conversation up with that same set, whatever its
+person's packs hold by then, and the next session takes the change.
+
+**The hub reads the shelf from Graft** (ORC-1023 point 10). With the
+templates, Graft tells the conversations' hub every tool on the shelf:
+its description, its product's host, how it gets its authority, and each
+level in words, with whether it changes something or sends something
+out. It says too when the gate cannot tell a read from a change among a
+tool's calls, as with an MCP server, so the hub never says a level
+"cannot" where only the product decides. Each template names the tools
+and levels it holds, and which of their acts wait for a Send. The hub is
+never told an address, a scope, a path, a call, or a credential.
 
 **The grant is the boundary** (GRF-2010). A template's tools, with their
 authority and scopes, are everything its agent may do, and inside them it
