@@ -35,21 +35,28 @@ import (
 // forgePath is where on the handle port the forge door is.
 const forgePath = "/forge/"
 
-// forgeEnv tells git in a sandbox to reach the forge through the gate:
-// an address under the forge is rewritten to the door, and the session's
-// secret rides as the gate's key, where it has one. more are further git
+// gitEnv tells git in a sandbox to reach each forge through the gate: an
+// address under the program's forge is rewritten to the forge door, and
+// one t's tool serves to the tool's own address, with the session's
+// secret as the gate's key, where it has one. more are further git
 // settings the session gets.
-func (d *Desk) forgeEnv(secret string, env map[string]string, more ...[2]string) map[string]string {
-	if d.forge == nil || d.cfg.HandleURL == "" || !d.prog.HasReach() {
+func (d *Desk) gitEnv(t *program.Template, secret string, env map[string]string, more ...[2]string) map[string]string {
+	if d.cfg.HandleURL == "" {
+		return env
+	}
+	var pairs [][2]string
+	forge := d.forge != nil && d.prog.HasReach()
+	if forge {
+		door := strings.TrimRight(d.cfg.HandleURL, "/") + forgePath
+		pairs = append(pairs, [2]string{"url." + door + ".insteadOf", d.forgeBase()})
+		pairs = append(pairs, gateKey(door, secret)...)
+	}
+	pairs = append(pairs, d.servedGit(t, secret)...)
+	if len(pairs) == 0 {
 		return env
 	}
 	if env == nil {
 		env = map[string]string{}
-	}
-	door := strings.TrimRight(d.cfg.HandleURL, "/") + forgePath
-	pairs := [][2]string{{"url." + door + ".insteadOf", d.forgeBase()}}
-	if secret != "" {
-		pairs = append(pairs, [2]string{"http." + door + ".extraHeader", "Authorization: Bearer " + secret})
 	}
 	pairs = append(pairs, more...)
 	env["GIT_CONFIG_COUNT"] = fmt.Sprint(len(pairs))
@@ -57,7 +64,9 @@ func (d *Desk) forgeEnv(secret string, env map[string]string, more ...[2]string)
 		env[fmt.Sprintf("GIT_CONFIG_KEY_%d", i)] = p[0]
 		env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)] = p[1]
 	}
-	d.forgeCLI(secret, env)
+	if forge {
+		d.forgeCLI(secret, env)
+	}
 	return env
 }
 
@@ -113,7 +122,7 @@ func (d *Desk) forgeHosted(ctx context.Context, conversation, repo, method, at, 
 	default:
 		err = &Refusal{http.StatusForbidden, fmt.Sprintf("this conversation's agent template, %s, changes %s alone; the gate lends it no other repository", t.Key(), strings.Join(t.Repositories, ", "))}
 	}
-	if at != "/info/refs" {
+	if at != infoRefs {
 		// A fetch or a push is two calls; Annals gets the one that carries its pack.
 		d.annals.PostLive(ctx, session, person, d.liveStep(), forgeJudged(step, err))
 	}
@@ -165,13 +174,15 @@ func lendsNone(t *program.Template) *Refusal {
 const (
 	uploadPack  = "git-upload-pack"
 	receivePack = "git-receive-pack"
+	// infoRefs is the first call of either, which names its service.
+	infoRefs = "/info/refs"
 )
 
 // gitService is the smart HTTP service a git call is part of, or "" for
 // any other call.
 func gitService(method, at, query string) string {
 	for _, service := range []string{uploadPack, receivePack} {
-		if (method == http.MethodGet && at == "/info/refs" && query == "service="+service) || (method == http.MethodPost && at == "/"+service) {
+		if (method == http.MethodGet && at == infoRefs && query == "service="+service) || (method == http.MethodPost && at == "/"+service) {
 			return service
 		}
 	}

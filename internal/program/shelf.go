@@ -381,8 +381,8 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 // identity and risks and none of its own tools, equipped as a
 // conversation on it would be, so a pack tool is left off or waits in a
 // live session as it would there. A live session has no sandbox, so it
-// holds only a tool that acts as the person on a product, unserved; a
-// tool that reaches a cluster, a cloud, the forge, or the public web, a machine
+// holds only a tool that acts as the person on a product, unserved, so
+// one that serves git is held for its API alone; a tool that reaches a cluster, a cloud, the forge, or the public web, a machine
 // tool, and one whose answer is the hub's alone are left off. Nil, with
 // why, where live.packs_as names no template Graft runs.
 func (p *Program) LivePacks(held []Held) (*Template, []string) {

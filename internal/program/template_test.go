@@ -665,6 +665,30 @@ func TestACloudToolNamesItsCloudAndActsAsThePerson(t *testing.T) {
 	}
 }
 
+// A forge that takes the person's pass is served to git by the addresses
+// its repositories are cloned from, on its own host and inside its paths.
+func TestAGitToolNamesItsAddressesAndActsAsThePerson(t *testing.T) {
+	repos := shelf + "- id: repos\n  authority: person\n  product: https://repos.example.com\n  serve: { git: [https://repos.example.com/acme/, https://acme@repos.example.com/acme/] }\n  levels:\n  - { name: read, scopes: [api://repos/read], paths: [/acme/] }\n  - { name: use, changes: true }\n"
+	tm, err := parseOn(strings.Replace(writer, "tools: {", "tools: { repos: read,", 1), repos)
+	if err != nil || !tm.Tool("repos").ServesGit() || !tm.Tool("repos").System() {
+		t.Fatalf("a git tool: %v", err)
+	}
+	for name, change := range map[string][2]string{
+		"an address on another host":     {"https://acme@repos.example.com/", "https://other.example.com/"},
+		"an address outside its paths":   {"https://acme@repos.example.com/acme/", "https://repos.example.com/other/"},
+		"an address with a password":     {"https://acme@repos", "https://acme:pw@repos"},
+		"an address that ends in a name": {"https://acme@repos.example.com/acme/", "https://acme@repos.example.com/acme"},
+		"an address twice":               {"https://acme@repos.example.com/acme/", "https://repos.example.com/acme/"},
+		"a product with no TLS":          {"product: https://repos", "product: http://repos"},
+		"git and a cluster":              {"serve: { git", "serve: { kubeconfig: prod, git"},
+		"git that is MCP":                {"  serve: { git", "  mcp: true\n  serve: { git"},
+	} {
+		if _, err := shelfOf(strings.Replace(repos, change[0], change[1], 1)); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
 // testCA is a certificate authority's certificate, for a tool's ca.
 const testCA = `-----BEGIN CERTIFICATE-----
 MIIBXzCCAQSgAwIBAgIUQVq7Vgx+PrpSLsTUwAiO/Miw2IIwCgYIKoZIzj0EAwIw

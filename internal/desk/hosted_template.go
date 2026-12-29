@@ -75,7 +75,7 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 		idle = min(idle, jobRest)
 	}
 	s := claude.RunnerStart{Person: person, Dir: d.cfg.WorkDir, IdleSeconds: int(idle / time.Second), WorkSeconds: int(workRest / time.Second), Token: secret, State: d.conversationState(), Instructions: d.toldKilled(conversation), Model: model, Effort: effort, Holds: holds}
-	var signing [][2]string
+	var settings [][2]string
 	if t != nil {
 		s.Instructions += templateInstructions(t)
 		served := d.servedOn(t, secret)
@@ -86,11 +86,14 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 		s.Plugins = d.pluginRepositories(t)
 		if t.ChangesRepositories() {
 			s.Instructions += d.landsItsOwn(t)
-			signing, s.Signer = d.lentSigning()
-			by := d.commitsAs(person, name, job)
-			signing = append(signing, [2]string{"user.name", by.Name}, [2]string{"user.email", by.Email})
+			settings, s.Signer = d.lentSigning()
 		} else if t.ReachesForge() {
 			s.Instructions += d.readsCode(t)
+		}
+		s.Instructions += servedGitWords(t)
+		if t.ChangesRepositories() || t.ServesGitPushes() {
+			by := d.commitsAs(person, name, job)
+			settings = append(settings, [2]string{"user.name", by.Name}, [2]string{"user.email", by.Email})
 		}
 	}
 	if chat = strings.TrimSpace(chat); chat != "" && !job {
@@ -104,7 +107,7 @@ func (d *Desk) runnerStart(conversation, person, name, secret string, t *program
 	// Every conversation's git reaches the forge through the gate, which
 	// lends it to one whose template reaches repositories and tells any
 	// other why not.
-	s.Env = d.forgeEnv(secret, s.Env, signing...)
+	s.Env = d.gitEnv(t, secret, s.Env, settings...)
 	return s
 }
 
@@ -213,6 +216,13 @@ func (d *Desk) lendHosted(ctx context.Context, conversation, id, method, at, que
 			return lent, err
 		}
 		step.Labels["mcp_tool"] = rpc.Name
+	}
+	if repo, service := servedGitCall(tool, method, at, query); service != "" {
+		if err == nil && strings.HasSuffix(at, infoRefs) {
+			// A fetch or a push is two calls; Annals gets the one that carries its pack.
+			return lent, nil
+		}
+		step.Labels["repository"], step.Labels["git"] = repo, strings.TrimPrefix(service, "git-")
 	}
 	d.annals.PostLive(ctx, session, person, d.liveStep(), judged(step, err))
 	return lent, err

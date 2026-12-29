@@ -136,6 +136,7 @@ func TestAChatThatOnlyReadsSystemsHoldsNoLevelThatChangesOne(t *testing.T) {
 	for _, src := range []string{
 		"id: git\ndescription: Git as you.\nauthority: forge\nserve: {}\nlevels:\n  - { name: read }\n  - { name: use, changes: true }\n",
 		"id: cluster\ndescription: Kubernetes as you.\nauthority: person\nproduct: https://k8s.example.com\nserve: { kubeconfig: acme }\nlevels:\n  - { name: use, scopes: [api://k8s/.default], paths: [/], changes: true }\n",
+		"id: repos\ndescription: Repositories as you.\nauthority: person\nproduct: https://repos.example.com\nserve: { git: [https://repos.example.com/acme/] }\nlevels:\n  - { name: read, scopes: [api://repos/read], paths: [/acme/] }\n  - { name: use, scopes: [api://repos/write], changes: true }\n",
 	} {
 		s, err := ParseShelfTool([]byte(src))
 		if err != nil {
@@ -143,11 +144,14 @@ func TestAChatThatOnlyReadsSystemsHoldsNoLevelThatChangesOne(t *testing.T) {
 		}
 		p.Shelf = append(p.Shelf, *s)
 	}
-	held := []Held{{"git", "use"}, {"cluster", "use"}, {"catalog", "write"}}
+	held := []Held{{"git", "use"}, {"repos", "use"}, {"cluster", "use"}, {"catalog", "write"}}
 	chat := &Template{Name: "chat", Identity: "agent-1", Systems: ReadOnly, Risks: Risks{Acts: true}}
 	got, off := p.Equipped(chat, held)
 	if g := got.Tool("git"); g == nil || g.Level != "read" || !got.ReachesForge() || got.ChangesRepositories() {
 		t.Fatalf("the forge: %+v", g)
+	}
+	if r := got.Tool("repos"); r == nil || r.Level != "read" || got.ServesGitPushes() {
+		t.Fatalf("a forge git reaches as the person's pass: %+v", r)
 	}
 	if got.Tool("cluster") != nil || len(off) != 1 || !strings.Contains(off[0], "changes nothing") {
 		t.Fatalf("a cluster with no level that only reads: %v %v", got.Tools, off)
@@ -156,7 +160,7 @@ func TestAChatThatOnlyReadsSystemsHoldsNoLevelThatChangesOne(t *testing.T) {
 		t.Fatalf("what is no system lost its level: %+v", c)
 	}
 	chat.Systems = ""
-	if got, off := p.Equipped(chat, held); !got.ChangesRepositories() || got.Tool("cluster") == nil || len(off) != 0 {
+	if got, off := p.Equipped(chat, held); !got.ChangesRepositories() || !got.ServesGitPushes() || got.Tool("cluster") == nil || len(off) != 0 {
 		t.Fatalf("a builder: %v %v", got.Tools, off)
 	}
 }

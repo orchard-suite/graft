@@ -346,7 +346,11 @@ at the handle port's `/model`.
   certificate `Desk.HandleTLS` makes once for the handle's host and
   keeps sealed in `gate_keys`. A tool's `ca` gives its calls a
   transport that trusts that authority alone (`desk/trust.go`), in
-  `Lend`, `callLent`, and `callProduct`. A call with an `Upgrade`
+  `Lend`, `callLent`, and `callProduct`. A tool that names `serve.git`
+  is an MCP server as any other, and git's too (`desk/servedgit.go`):
+  `gitEnv` rewrites each of its addresses to `/serve/<tool>/`, and
+  `lend` reads git's own calls there, a fetch's POST as a read and a
+  push as a change. A call with an `Upgrade`
   header is lent as a POST. A public tool (GRF-2015,
   `desk/webfetch.go`) is lent nothing: its MCP server's one tool,
   `fetch`, has the gate fetch the page with `Desk.web`, whose dial

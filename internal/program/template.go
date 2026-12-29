@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -291,22 +292,29 @@ func (tool *TemplateTool) ServedAt() bool {
 // names the cloud the Azure command line finds the tool by: the sandbox's
 // Azure configuration points that cloud's Resource Manager at the tool's
 // address on the gate, and its managed identity at the gate's stand-in.
+// Git names the addresses git finds the tool's repositories under, on a
+// forge whose own sign-in is the person's at the sign-in provider: git in
+// the sandbox reads each as the same path at the tool's address on the
+// gate, so a repository is cloned by its usual address.
 type Serve struct {
-	URL        string `yaml:"url"`
-	Token      string `yaml:"token"`
-	Kubeconfig string `yaml:"kubeconfig"`
-	Azure      string `yaml:"azure"`
+	URL        string   `yaml:"url"`
+	Token      string   `yaml:"token"`
+	Kubeconfig string   `yaml:"kubeconfig"`
+	Azure      string   `yaml:"azure"`
+	Git        []string `yaml:"git"`
 }
 
 // Named is the name a client finds the tool by in its own configuration,
-// as kind:name, such as kubeconfig:prod or azure:acme; empty where the
-// tool is found by a variable.
+// as kind:name, such as kubeconfig:prod, azure:acme, or the first of its
+// git addresses; empty where the tool is found by a variable.
 func (s *Serve) Named() string {
 	switch {
 	case s.Kubeconfig != "":
 		return "kubeconfig:" + s.Kubeconfig
 	case s.Azure != "":
 		return "azure:" + s.Azure
+	case len(s.Git) > 0:
+		return "git:" + s.Git[0]
 	}
 	return ""
 }
@@ -463,7 +471,17 @@ const ReadOnly = "read"
 // System says the tool reaches a system an estate's changes land in: its
 // forge, a cluster, or a cloud.
 func (tool *TemplateTool) System() bool {
-	return tool.Authority == AsForge || (tool.Serve != nil && (tool.Serve.Kubeconfig != "" || tool.Serve.Azure != ""))
+	return tool.Authority == AsForge || tool.ServesGit() || (tool.Serve != nil && (tool.Serve.Kubeconfig != "" || tool.Serve.Azure != ""))
+}
+
+// ServesGit says git in the sandbox reaches the tool's repositories as
+// the person, by the tool's own address on the gate.
+func (tool *TemplateTool) ServesGit() bool { return tool.Serve != nil && len(tool.Serve.Git) > 0 }
+
+// ServesGitPushes says a tool of the template serves git at a level that
+// changes, so its conversations commit and push there.
+func (t *Template) ServesGitPushes() bool {
+	return slices.ContainsFunc(t.Tools, func(tool TemplateTool) bool { return tool.ServesGit() && tool.Changes })
 }
 
 // ForgesAsPerson says a tool of the template lends git the person's own
@@ -843,8 +861,8 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
 		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)
 	}
-	if tool.Serve.Kubeconfig != "" && tool.Serve.Azure != "" {
-		return fmt.Errorf("tool %s: serve names kubeconfig or azure, never both", tool.ID)
+	if clients := []bool{tool.Serve.Kubeconfig != "", tool.Serve.Azure != "", tool.ServesGit()}; len(slices.DeleteFunc(clients, func(named bool) bool { return !named })) > 1 {
+		return fmt.Errorf("tool %s: serve names one of kubeconfig, azure, and git", tool.ID)
 	}
 	if k := tool.Serve.Kubeconfig; k != "" {
 		switch {
@@ -864,6 +882,10 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 			return fmt.Errorf("tool %s: azure %q: a cloud name, lowercase letters, digits, and -, once across the template", tool.ID, a)
 		}
 		envs["azure:"+a] = true
+	} else if tool.ServesGit() {
+		if err := tool.checkGit(envs); err != nil {
+			return err
+		}
 	} else if tool.Authority == AsPublic {
 		if len(tool.Serve.Vars()) > 0 {
 			return fmt.Errorf("tool %s: a tool that reads the public web is the agent's alone, as an MCP server the gate runs, so serve names no variable", tool.ID)
@@ -873,13 +895,43 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 			return fmt.Errorf("tool %s: git finds the forge door by its own settings, so serve names no variable", tool.ID)
 		}
 	} else if tool.Serve.URL == "" {
-		return fmt.Errorf("tool %s: serve names url, the variable that tells its client where, kubeconfig, the context a Kubernetes client finds it by, or azure, the cloud the Azure command line finds it by", tool.ID)
+		return fmt.Errorf("tool %s: serve names url, the variable that tells its client where, kubeconfig, the context a Kubernetes client finds it by, azure, the cloud the Azure command line finds it by, or git, the addresses git finds its repositories under", tool.ID)
 	}
 	for _, name := range tool.Serve.Vars() {
 		if !serveEnv.MatchString(name) || reserved(name) || envs[name] {
 			return fmt.Errorf("tool %s: serve variable %q: an upper-case name, once across the template, and none the engine runs by (ANTHROPIC_, AZURE_, CLAUDE_, GIT_, GRAFT_, IDENTITY_, HOME, KUBECONFIG, PATH, REQUESTS_CA_BUNDLE, SHELL, USER)", tool.ID, name)
 		}
 		envs[name] = true
+	}
+	return nil
+}
+
+// checkGit checks a tool git reaches by its own address on the gate: a
+// forge that takes the person's pass over https, and under it each
+// address a repository is cloned from, on the product's own host and
+// inside the tool's paths.
+func (tool *TemplateTool) checkGit(envs map[string]bool) error {
+	if tool.Authority != AsPerson || tool.MCP {
+		return fmt.Errorf("tool %s: git serves a forge that takes the person's pass, so it acts as the person and is no MCP server", tool.ID)
+	}
+	product, err := url.Parse(tool.Product)
+	if err != nil || product.Scheme != "https" || strings.Trim(product.Path, "/") != "" {
+		return fmt.Errorf("tool %s: git serves a forge, so its product is that forge's https address with no path, such as https://dev.azure.com", tool.ID)
+	}
+	for _, address := range tool.Serve.Git {
+		u, err := url.Parse(address)
+		switch {
+		case err != nil || u.Scheme != "https" || u.Host != product.Host || !strings.HasSuffix(u.Path, "/") || u.RawQuery != "" || u.Fragment != "":
+			return fmt.Errorf("tool %s: git %q: an address on %s that repositories are cloned from, ending in /", tool.ID, address, product.Host)
+		case !slices.ContainsFunc(tool.Paths, func(p string) bool { return strings.HasPrefix(u.Path, p) }):
+			return fmt.Errorf("tool %s: git %q: the tool reaches only %s", tool.ID, address, strings.Join(tool.Paths, ", "))
+		case envs["git:"+address]:
+			return fmt.Errorf("tool %s: git %q: once across the template", tool.ID, address)
+		}
+		if _, secret := u.User.Password(); secret {
+			return fmt.Errorf("tool %s: git %q: an address holds no password", tool.ID, address)
+		}
+		envs["git:"+address] = true
 	}
 	return nil
 }
