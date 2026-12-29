@@ -15,6 +15,12 @@ func TestAConversationLoadsOnlyThePluginsAndSkillsItsPersonHolds(t *testing.T) {
 		}
 	}
 	_ = os.MkdirAll(filepath.Join(own, "plugins"), 0o700)
+	_ = os.MkdirAll(filepath.Join(own, "commands"), 0o700)
+	for _, c := range []string{"mine.md", "theirs.md"} {
+		if err := os.WriteFile(filepath.Join(own, "commands", c), []byte("Do it."), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rec := `{"version":2,"plugins":{"kept@market":[],"other@market":[]}}`
 	if err := os.WriteFile(filepath.Join(own, "plugins", "installed_plugins.json"), []byte(rec), 0o600); err != nil {
 		t.Fatal(err)
@@ -29,12 +35,15 @@ func TestAConversationLoadsOnlyThePluginsAndSkillsItsPersonHolds(t *testing.T) {
 	if settings != `{"enabledPlugins":{"kept@market":true,"other@market":false}}` {
 		t.Fatalf("settings %s", settings)
 	}
-	entries, _ := os.ReadDir(filepath.Join(conv, "skills"))
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	if strings.Join(names, ",") != "mine" {
-		t.Fatalf("skills %v", names)
+	// Claude Code loads a command as a skill, so both folders are held.
+	for folder, want := range map[string]string{"skills": "mine", "commands": "mine.md"} {
+		entries, _ := os.ReadDir(filepath.Join(conv, folder))
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if strings.Join(names, ",") != want {
+			t.Errorf("%s %v, want %s", folder, names, want)
+		}
 	}
 }

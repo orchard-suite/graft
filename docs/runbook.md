@@ -1065,7 +1065,8 @@ template's, and one that would act beyond the template's risks, act as
 the person on a template with no identity, or reuse a variable the
 template sets or a context it names is left off, with a warning in the log. Its Claude Code
 loads only the plugins and skills the packs hold, among those the image
-installs, so the image installs every one a session pack hands out. A
+installs (a command in the image's `commands` folder counts as a skill of
+its file's name), so the image installs every one a session pack hands out. A
 Toolshed with no answer gives the person's last one; with none, the
 session holds its template alone and none of the image's plugins or
 skills. A job's run loads no packs.
