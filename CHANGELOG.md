@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.35.0](https://github.com/orchard-suite/graft/compare/v22.34.2...v22.35.0) (2026-12-30)
+
+### Features
+
+* **graft:** draw graft's logo as a bee ([95c9f1f](https://github.com/orchard-suite/graft/commit/95c9f1fa134f8dae6dea8b1a8f80d3ee7302eb5d))
+
 ## [22.34.2](https://github.com/orchard-suite/graft/compare/v22.34.1...v22.34.2) (2026-12-30)
 
 ### Bug Fixes
