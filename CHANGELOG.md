@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.1.1](https://github.com/orchard-suite/graft/compare/v23.1.0...v23.1.1) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** keep a slow tool server at a run's start ([eb36483](https://github.com/orchard-suite/graft/commit/eb36483f8fefe76e301f6d43f0e219c174a17889))
+
 ## [23.1.0](https://github.com/orchard-suite/graft/compare/v23.0.0...v23.1.0) (2026-12-30)
 
 ### Features
