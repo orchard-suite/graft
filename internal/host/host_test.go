@@ -3,6 +3,7 @@ package host
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -131,19 +132,22 @@ func scripted(t *testing.T) (*Host, string) {
 
 func TestParseCommand(t *testing.T) {
 	for line, want := range map[string]bool{
-		`{"do":"start","id":"a","conversation":"c","person":"ada@example.com","name":""}`:   true,
-		`{"do":"start","id":"a","conversation":"c","person":"","name":"x"}`:                 false,
-		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"x"}`: false,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":""}`:     true,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":null}`:   false,
-		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m"}`:                false,
-		`{"do":"stream","id":"a","conversation":"c","after":0}`:                             true,
-		`{"do":"stream","id":"a","conversation":"c","after":-1}`:                            false,
-		`{"do":"stream","id":"a","conversation":"c","after":"2"}`:                           false,
-		`{"do":"stream","id":"a","conversation":"c"}`:                                       false,
-		`{"do":"stop","id":"a","conversation":"c"}`:                                         true,
-		`{"do":"stop","id":"","conversation":"c"}`:                                          false,
-		`{"do":"dance","id":"a","conversation":"c"}`:                                        false,
+		`{"do":"start","id":"a","conversation":"c","person":"ada@example.com","name":""}`:            true,
+		`{"do":"start","id":"a","conversation":"c","person":"","name":"x"}`:                          false,
+		`{"do":"resume","id":"a","conversation":"c","person":"ada@example.com","name":"x"}`:          false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":""}`:              true,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m","words":null}`:            false,
+		`{"do":"send","id":"a","conversation":"c","turn":"t","message":"m"}`:                         false,
+		`{"do":"stream","id":"a","conversation":"c","after":0}`:                                      true,
+		`{"do":"stream","id":"a","conversation":"c","after":-1}`:                                     false,
+		`{"do":"stream","id":"a","conversation":"c","after":"2"}`:                                    false,
+		`{"do":"stream","id":"a","conversation":"c"}`:                                                false,
+		`{"do":"stop","id":"a","conversation":"c"}`:                                                  true,
+		`{"do":"stop","id":"","conversation":"c"}`:                                                   false,
+		`{"do":"start","id":"a","conversation":"c","person":"ada@example.com","name":"x","mark":""}`: false,
+		`{"do":"rename","id":"a","conversation":"c","name":"x","mark":"🌱"}`:                          true,
+		`{"do":"rename","id":"a","conversation":"c","name":"","mark":"🌱"}`:                           false,
+		`{"do":"dance","id":"a","conversation":"c"}`:                                                 false,
 		`["stop"]`:    false,
 		`not a frame`: false,
 		`{"do":"interrupt","id":"a","conversation":"c","more":{"that":"a later contract may add"}}`: true,
@@ -223,6 +227,128 @@ func TestAConversationIsHeldUntilTheHubSettlesIt(t *testing.T) {
 	}
 	if !h.Kept.Rests(session) {
 		t.Error("a settled conversation is still held")
+	}
+}
+
+// listing is an agent whose person sees each session in a list by its
+// title, as T3 Code's does. closed says its app is not open.
+type listing struct {
+	*Scripted
+	mu     sync.Mutex
+	titles map[string]string
+	closed bool
+	told   chan func(map[string]Titled)
+}
+
+func (a *listing) Open(st Start) (Session, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !st.Resume {
+		a.titles[st.ID] = marked(st.Mark, st.Name)
+	}
+	return a.Scripted.Open(st)
+}
+
+func (a *listing) Entitle(session, title string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return errors.New("not open")
+	}
+	a.titles[session] = title
+	return nil
+}
+
+func (a *listing) Tidy(_ func(string) bool, titled func(map[string]Titled)) { a.told <- titled }
+func (a *listing) Settled(string)                                           {}
+
+// shows waits for a session's title to be the one named.
+func (a *listing) shows(t *testing.T, session, title string) {
+	t.Helper()
+	got := ""
+	for range 500 {
+		a.mu.Lock()
+		got = a.titles[session]
+		a.mu.Unlock()
+		if got == title {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the person's list shows %q, want %q", got, title)
+}
+
+// A conversation has one title on the hub and in its person's list. A
+// rename on either side reaches the other, once, and nothing the runner did
+// itself is told to the hub as its person's.
+func TestAConversationHasOneTitleOnTheHubAndInItsPersonsList(t *testing.T) {
+	h, _ := scripted(t)
+	a := &listing{Scripted: h.Agent.(*Scripted), titles: map[string]string{}, told: make(chan func(map[string]Titled), 1)}
+	h.Agent = a
+	b := serve(t, h)
+	titled := <-a.told
+	start := func(conversation, name, mark string) string {
+		cmd := map[string]any{"do": "start", "conversation": conversation, "person": ada, "name": name}
+		if mark != "" {
+			cmd["mark"] = mark
+		}
+		return b.ask(cmd)["session"].(string)
+	}
+	till, old := start("cnv_till", "The till", "🌱"), start("cnv_old", "The door", "")
+	a.shows(t, till, "🌱 The till")
+	a.shows(t, old, "🤖 The door")
+	b.ask(map[string]any{"do": "stop", "conversation": "cnv_till"})
+
+	// The person's title goes to the hub, and its mark comes back. A hub
+	// that named no mark is told nothing.
+	read := func(session, title string, at time.Time) {
+		a.mu.Lock()
+		a.titles[session] = title
+		a.mu.Unlock()
+		titled(map[string]Titled{session: {Title: title, At: at}})
+	}
+	read(old, "Mine", time.Now())
+	read(till, "The counter", time.Now())
+	b.wait("the person's name for it", func(f map[string]any) bool {
+		n, _ := f["named"].(map[string]any)
+		return n["conversation"] == "cnv_till" && n["name"] == "The counter"
+	})
+	a.shows(t, till, "🌱 The counter")
+
+	// The hub's reaches the list, though the app was closed when it came.
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+	before := time.Now()
+	if r := b.ask(map[string]any{"do": "rename", "conversation": "cnv_till", "name": "The drawer", "mark": "🌱"}); r["ok"] != true {
+		t.Fatalf("a rename of a closed conversation was refused: %v", r)
+	}
+	a.mu.Lock()
+	a.closed = false
+	a.mu.Unlock()
+	titled(map[string]Titled{till: {Title: "🌱 The counter", At: time.Now()}})
+	a.shows(t, till, "🌱 The drawer")
+	// What the list said before that is old, and what it says after is the
+	// runner's own.
+	for range 500 {
+		if v, _ := h.Kept.read("cnv_till"); v.Shown == "🌱 The drawer" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	titled(map[string]Titled{till: {Title: "🌱 The counter", At: before}})
+	titled(map[string]Titled{till: {Title: "🌱 The drawer", At: time.Now()}})
+	b.ask(map[string]any{"do": "settle", "conversation": "cnv_till"})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	told := 0
+	for _, f := range b.frames {
+		if f["named"] != nil {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Errorf("the hub was told %d names, want the person's one", told)
 	}
 }
 

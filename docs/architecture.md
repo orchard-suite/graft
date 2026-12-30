@@ -752,9 +752,15 @@ the suite every host passes.
   A steer is written with `priority: next`, as Claude Code takes a
   message typed while it works. `T3Code` (`t3code.go`) runs each session
   as a thread of T3 Code, the agent app its person uses on the machine
-  (ORC-0077 point 5), named as the hub named the conversation behind a
-  mark, so its person finds it among their own and tells it from those
-  they started, and may type into it there. The runner reads T3 Code's whole
+  (ORC-0077 point 5), so its person finds it among their own and may type
+  into it there. The thread and the conversation share one title
+  (`names.go`): the hub sends its title and the emoji of the
+  conversation's kind (`mark`), and a `rename` when either changes; a
+  title its person types in T3 Code goes to the hub as a `named` frame,
+  and comes back behind the mark. The runner keeps the title it last saw
+  on each thread, so it tells its person's change from its own, and one
+  made while the runner or T3 Code was closed is found at the next read of
+  the list. A hub that sends no mark gets 🤖 before the name, once. The runner reads T3 Code's whole
   list as it changes, for as long as it runs (`t3tidy.go`), and settles
   each thread it started once that thread is through: its last run ended
   done, nothing it left running is under way, and nothing waits on its

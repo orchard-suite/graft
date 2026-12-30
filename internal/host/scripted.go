@@ -52,6 +52,9 @@ func (a *Scripted) Name() string { return "scripted" }
 
 func (a *Scripted) Can() []string { return a.Names }
 
+// Entitle takes a session's title, which no list of its own shows.
+func (a *Scripted) Entitle(string, string) error { return nil }
+
 // Questions says its sessions put a question to their person.
 func (a *Scripted) Questions() {}
 

@@ -19,6 +19,7 @@ import (
 // t3Listed is what T3 Code's list says of one thread.
 type t3Listed struct {
 	ID                 string          `json:"id"`
+	Title              string          `json:"title"`
 	Status             string          `json:"status"`
 	LatestRunID        string          `json:"latestRunId"`
 	LatestRunCompleted string          `json:"latestRunCompletedAt"`
@@ -74,11 +75,16 @@ type t3Watched struct {
 }
 
 // saw keeps what the list says of a thread, and tells the session that
-// follows it what it left running.
-func (w *t3Watched) saw(t t3Listed) {
+// follows it what it left running. It answers whether the thread's title is
+// another than it was; a change that names none leaves it as it was.
+func (w *t3Watched) saw(t t3Listed) bool {
 	w.mu.Lock()
 	if w.threads == nil {
 		w.threads = map[string]t3Listed{}
+	}
+	was := w.threads[t.ID].Title
+	if t.Title == "" {
+		t.Title = was
 	}
 	w.threads[t.ID] = t
 	if w.next != nil {
@@ -90,6 +96,13 @@ func (w *t3Watched) saw(t t3Listed) {
 	if s != nil {
 		s.left(t)
 	}
+	return t.Title != was
+}
+
+// titled is a thread's title, as the list says it.
+func (t t3Listed) titled() Titled {
+	at, _ := time.Parse(time.RFC3339Nano, t.Updated)
+	return Titled{Title: t.Title, At: at}
 }
 
 // at is what the list says of a thread, once it has the end of the run
@@ -142,14 +155,15 @@ func (a *T3Code) Settled(thread string) {
 
 // Tidy keeps the runner's hand-outs closed once they are through, for as
 // long as the runner runs. Ours says whether a thread is one the runner
-// started and the hub does not hold.
-func (a *T3Code) Tidy(ours func(thread string) bool) {
+// started and the hub does not hold, and titled is told the title of each
+// thread when the list is first read, and then of each that is renamed.
+func (a *T3Code) Tidy(ours func(thread string) bool, titled func(map[string]Titled)) {
 	for {
 		a.mu.Lock()
 		l, err := a.dial()
 		a.mu.Unlock()
 		if err == nil {
-			a.tidy(l, ours)
+			a.tidy(l, ours, titled)
 		}
 		time.Sleep(tidyAgain)
 	}
@@ -163,7 +177,7 @@ func (a *T3Code) Tidy(ours func(thread string) bool) {
 // list names is no guard: T3 Code compacts an idle thread in a run of its
 // own, which the list leaves out. A refused thread is tried again when it
 // changes.
-func (a *T3Code) tidy(l *t3Line, ours func(string) bool) {
+func (a *T3Code) tidy(l *t3Line, ours func(string) bool, titled func(map[string]Titled)) {
 	var one sync.Mutex
 	sent := map[string]string{}
 	look := func(t t3Listed) {
@@ -226,13 +240,22 @@ func (a *T3Code) tidy(l *t3Line, ours func(string) bool) {
 			if json.Unmarshal(raw, &item) != nil {
 				continue
 			}
-			for _, t := range item.Snapshot.Threads {
-				a.list.saw(t)
-				look(t)
+			if len(item.Snapshot.Threads) > 0 {
+				titles := make(map[string]Titled, len(item.Snapshot.Threads))
+				for _, t := range item.Snapshot.Threads {
+					a.list.saw(t)
+					titles[t.ID] = t.titled()
+				}
+				titled(titles)
+				for _, t := range item.Snapshot.Threads {
+					look(t)
+				}
 			}
-			if item.Thread != nil {
-				a.list.saw(*item.Thread)
-				look(*item.Thread)
+			if t := item.Thread; t != nil {
+				if a.list.saw(*t) {
+					titled(map[string]Titled{t.ID: t.titled()})
+				}
+				look(*t)
 			}
 		}
 	}

@@ -32,8 +32,10 @@ type Start struct {
 	// Fork is the session a new one goes on from, a copy of it from At:
 	// another conversation's, which stays as it was.
 	Fork string
-	// Name is what the session is called where its person sees it.
+	// Name is what the session is called where its person sees it, and Mark
+	// the emoji that leads it there; empty where the hub named none.
 	Name string
+	Mark string
 	// Repository is the repository the session builds in, as
 	// host/owner/name, when the hub named one: an agent that can gives a
 	// new session a worktree of it, made for that session alone.
@@ -111,9 +113,13 @@ type Leaver interface {
 }
 
 // A Tidier is an agent that keeps the runner's conversations in its
-// person's list, and puts one away once it is through. Settled says the
-// hub no longer holds the session, so it looks at it again.
+// person's list, and puts one away once it is through. Tidy reads that
+// list for as long as the runner runs: ours says whether a session is one
+// the runner started and the hub does not hold, and titled is told what the
+// list calls sessions. Settled says the hub no longer holds the session, so
+// it looks at it again.
 type Tidier interface {
+	Tidy(ours func(session string) bool, titled func(map[string]Titled))
 	Settled(session string)
 }
 
@@ -150,6 +156,10 @@ type Host struct {
 	w    io.Writer
 	mu   sync.Mutex
 	open map[string]*conversation
+	// naming has one title at a time put on a session, and put says when
+	// each session last took one.
+	naming sync.Mutex
+	put    sync.Map
 }
 
 // conversation is one conversation open in this process.
@@ -227,6 +237,9 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	// The runner itself holds a conversation for the hub, whatever its agent.
 	can = append(append([]string{}, can...), "hold")
 	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Can: can, Cannot: cannot})
+	if t, tidies := h.Agent.(Tidier); tidies {
+		go t.Tidy(h.Kept.Rests, h.titled)
+	}
 	lines, failed := make(chan string), make(chan error, 1)
 	go func() {
 		defer close(lines)
@@ -297,6 +310,10 @@ func (h *Host) handle(line []byte) {
 	}
 	if c.Do == "settle" {
 		h.settle(c)
+		return
+	}
+	if c.Do == "rename" {
+		h.rename(c)
 		return
 	}
 	h.mu.Lock()
@@ -400,11 +417,19 @@ func (h *Host) opens(c Command) {
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
 	from.ID, from.Resume, from.Name, from.Emit, from.Exited, from.Refuse = session, ran, c.Name, at.emit, at.exited, at.refuse
-	from.Repository, from.Model, from.Effort = c.Repository, c.Model, c.Effort
+	from.Mark, from.Repository, from.Model, from.Effort = c.Mark, c.Repository, c.Model, c.Effort
+	if c.Mark != "" && c.Name != "" {
+		_ = h.Kept.Named(c.Conversation, c.Name, c.Mark)
+	}
 	s, err := h.Agent.Open(from)
 	if err != nil {
 		h.refuse(c.ID, NoSession, "The agent did not start: "+err.Error())
 		return
+	}
+	if c.Mark != "" && c.Do == "start" {
+		_ = h.Kept.Shows(c.Conversation, marked(c.Mark, c.Name))
+	} else if c.Mark != "" {
+		go h.entitle(c.Conversation)
 	}
 	at.s = s
 	at.rest()

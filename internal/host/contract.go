@@ -49,6 +49,9 @@ type Command struct {
 	Conversation string
 	Person       string
 	Name         string
+	// Mark is the emoji that leads the conversation's name where its person
+	// sees it: what kind of conversation it is; to a runner that named names.
+	Mark string
 	// Repository is the repository a start or a resume says its
 	// conversation builds in, as host/owner/name; to a runner that named
 	// worktree.
@@ -186,17 +189,23 @@ func parseCommand(line []byte) (Command, string, bool) {
 		}
 		return s
 	}
+	mark := func() string {
+		if len(o["mark"]) == 0 {
+			return ""
+		}
+		return filled("mark")
+	}
 	id, _ := str("id")
 	c := Command{ID: filled("id"), Conversation: filled("conversation")}
 	c.Do, _ = str("do")
 	switch c.Do {
 	case "start":
-		c.Person, c.Name = filled("person"), text("name")
+		c.Person, c.Name, c.Mark = filled("person"), text("name"), mark()
 		c.Repository, _ = str("repository")
 		c.Model, _ = str("model")
 		c.Effort, _ = str("effort")
 	case "resume":
-		c.Person, c.Name, c.Session = filled("person"), text("name"), filled("session")
+		c.Person, c.Name, c.Mark, c.Session = filled("person"), text("name"), mark(), filled("session")
 		c.Repository, _ = str("repository")
 		c.Model, _ = str("model")
 		c.Effort, _ = str("effort")
@@ -254,6 +263,8 @@ func parseCommand(line []byte) (Command, string, bool) {
 		}
 	case "wind-down":
 		c.Turn = filled("turn")
+	case "rename":
+		c.Name, c.Mark = filled("name"), filled("mark")
 	case "interrupt", "settle", "stop":
 	default:
 		ok = false
@@ -288,6 +299,15 @@ type frame struct {
 	Conversation string `json:"conversation"`
 	N            int    `json:"n"`
 	Event        Event  `json:"event"`
+}
+
+// named says its person named a conversation themself, on this machine. It
+// is no event: the conversation need not be open.
+type named struct {
+	Named struct {
+		Conversation string `json:"conversation"`
+		Name         string `json:"name"`
+	} `json:"named"`
 }
 
 // Tokens are a turn's tokens.
