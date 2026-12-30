@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.2.0](https://github.com/orchard-suite/graft/compare/v23.1.1...v23.2.0) (2026-12-30)
+
+### Features
+
+* **graft:** tell the room live while someone looks ([1919727](https://github.com/orchard-suite/graft/commit/1919727efc9892dd1c1ca438c0df9613e3362365))
+
 ## [23.1.1](https://github.com/orchard-suite/graft/compare/v23.1.0...v23.1.1) (2026-12-30)
 
 ### Bug Fixes
