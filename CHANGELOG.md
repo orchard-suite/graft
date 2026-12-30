@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.2.4](https://github.com/orchard-suite/graft/compare/v23.2.3...v23.2.4) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** open mcp servers with no handshake ([4652f33](https://github.com/orchard-suite/graft/commit/4652f33291f6354f55c94adada1628a62681f6b9))
+
 ## [23.2.3](https://github.com/orchard-suite/graft/compare/v23.2.2...v23.2.3) (2026-12-30)
 
 ### Bug Fixes
