@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -155,20 +156,71 @@ func boxUses(b *desk.RoomBox, p pod, containers []stat) {
 	b.UsedCPU, b.UsedMemory, b.AgentMemory = some(sum.cpu), some(sum.memory), agent
 }
 
-// RoomMoves calls moved each time the cluster says a node or a pod of the
-// program's changed, until ctx ends. A watch the estate does not allow is
-// left out.
+// roomThing is what the room is read from in a node, a sandbox, or its pod.
+// A heartbeat, and what other programs note on it, are no part of it.
+type roomThing struct {
+	Metadata struct {
+		Name    string            `json:"name"`
+		Labels  map[string]string `json:"labels"`
+		Notes   map[string]string `json:"annotations"`
+		Deleted string            `json:"deletionTimestamp"`
+	} `json:"metadata"`
+	Spec struct {
+		NodeName      string  `json:"nodeName"`
+		Unschedulable bool    `json:"unschedulable"`
+		Taints        []taint `json:"taints"`
+	} `json:"spec"`
+	Status struct {
+		Phase       string  `json:"phase"`
+		Allocatable amounts `json:"allocatable"`
+		Conditions  []struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"conditions"`
+	} `json:"status"`
+}
+
+// told keeps how each thing of one kind stood when the cluster last said it.
+type told map[string]string
+
+// moves takes in one word of the cluster's and says whether it changes the
+// room. A watch that opens again says everything once more, which moves
+// nothing that stands as it did.
+func (t told) moves(kind string, s roomThing) bool {
+	if kind == "DELETED" {
+		delete(t, s.Metadata.Name)
+		return true
+	}
+	maps.DeleteFunc(s.Metadata.Notes, func(k, _ string) bool { return !strings.HasPrefix(k, "graft/") })
+	raw, err := json.Marshal(s)
+	if err != nil || t[s.Metadata.Name] == string(raw) {
+		return err != nil
+	}
+	t[s.Metadata.Name] = string(raw)
+	return true
+}
+
+// RoomMoves calls moved each time the cluster says a node, a sandbox of the
+// program's, or its pod came, went, or stands otherwise, until ctx ends. A
+// watch the estate does not allow is left out.
 func (a *AgentSandbox) RoomMoves(ctx context.Context, moved func()) {
 	var watches sync.WaitGroup
+	mine := func() url.Values { return url.Values{"labelSelector": {programLabel + "=" + labelValue(a.Prog.Name)}} }
 	for path, q := range map[string]url.Values{
 		"/api/v1/nodes": {},
-		"/api/v1/namespaces/" + a.Namespace + "/pods": {"labelSelector": {programLabel + "=" + labelValue(a.Prog.Name)}},
+		"/api/v1/namespaces/" + a.Namespace + "/pods": mine(),
+		a.sandboxes(): mine(),
 	} {
 		watches.Add(1)
 		go func() {
 			defer watches.Done()
+			seen := told{}
 			for ctx.Err() == nil {
-				code, err := a.watch(ctx, path, q, moved)
+				code, err := a.watch(ctx, path, q, func(kind string, s roomThing) {
+					if seen.moves(kind, s) {
+						moved()
+					}
+				})
 				if refused(code) {
 					a.Log.Debug("the cluster does not say when these change; the room is told on the clock", "path", path, "error", err)
 					return
@@ -184,7 +236,7 @@ func (a *AgentSandbox) RoomMoves(ctx context.Context, moved func()) {
 }
 
 // watch holds one watch open until it ends, and calls each on every change.
-func (k Cluster) watch(ctx context.Context, path string, q url.Values, each func()) (int, error) {
+func (k Cluster) watch(ctx context.Context, path string, q url.Values, each func(kind string, s roomThing)) (int, error) {
 	q.Set("watch", "true")
 	q.Set("timeoutSeconds", strconv.Itoa(int(watchLasts/time.Second)))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.API+path+"?"+q.Encode(), nil)
@@ -208,7 +260,8 @@ func (k Cluster) watch(ctx context.Context, path string, q url.Values, each func
 	}
 	for in := json.NewDecoder(res.Body); ; {
 		var change struct {
-			Type string `json:"type"`
+			Type   string    `json:"type"`
+			Object roomThing `json:"object"`
 		}
 		if err := in.Decode(&change); err != nil {
 			return res.StatusCode, err
@@ -216,6 +269,6 @@ func (k Cluster) watch(ctx context.Context, path string, q url.Values, each func
 		if change.Type == "ERROR" {
 			return res.StatusCode, nil
 		}
-		each()
+		each(change.Type, change.Object)
 	}
 }

@@ -174,13 +174,30 @@ func TestTheRoomSaysWhatEachBoxKeepsAndWhichNodesASandboxMayStandOn(t *testing.T
 	}
 }
 
-// A watch the estate does not allow must end, or it asks the cluster again
-// each second for as long as the page is open.
+// A node's heartbeat must not read every node again each second, a box a
+// conversation took must tell though its pod stands as it did, and a watch
+// the estate does not allow must end, or it asks the cluster again each
+// second for as long as the page is open.
 func TestTheRoomMovesAsTheClusterSaysAndARefusedWatchIsLeftOut(t *testing.T) {
+	node := func(ready, beat string) roomThing {
+		var s roomThing
+		if err := json.Unmarshal([]byte(`{"metadata":{"name":"pool-a","annotations":{"other/beat":"`+beat+`"}},"status":{"conditions":[{"type":"Ready","status":"`+ready+`","lastHeartbeatTime":"`+beat+`"}]}}`), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	seen := told{}
+	var moved []bool
+	for _, s := range []roomThing{node("True", "1"), node("True", "2"), node("False", "3")} {
+		moved = append(moved, seen.moves("MODIFIED", s))
+	}
+	if moved = append(moved, seen.moves("DELETED", node("False", "3")), seen.moves("ADDED", node("False", "4"))); !slices.Equal(moved, []bool{true, false, true, true, true}) {
+		t.Fatalf("what moves the room: %v", moved)
+	}
 	a, e := newEstate(t)
 	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
-	e.serves = map[string]string{"/api/v1/nodes": `{"type":"ADDED","object":{}}{"type":"MODIFIED","object":{}}`}
+	e.serves = map[string]string{a.sandboxes(): `{"type":"ADDED","object":{"metadata":{"name":"box"}}}{"type":"MODIFIED","object":{"metadata":{"name":"box","annotations":{"graft/request":"conversation:c1"}}}}`}
 	changes := make(chan struct{}, 8)
 	watch, end := context.WithCancel(ctx)
 	done := make(chan struct{})
