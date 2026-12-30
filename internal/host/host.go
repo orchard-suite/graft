@@ -46,8 +46,9 @@ type Start struct {
 	// Emit takes each thing the session does, in order. Every turn the
 	// agent begins ends with a TurnEnded.
 	Emit func(Event)
-	// Exited says the session's process ended by itself, and why.
-	Exited func(why string)
+	// Exited says the session's process ended by itself, why, and whether
+	// it was killed for want of memory.
+	Exited func(why string, ceiling bool)
 	// Refuse says why the agent may call no tool now, empty where it may; a
 	// Refuser asks it once the call was told with its ToolStarted.
 	Refuse func() string
@@ -854,8 +855,8 @@ func (c *conversation) stop(cmd Command) {
 }
 
 // exited is the agent saying its process ended by itself.
-func (c *conversation) exited(why string) {
-	c.end(ending{why: WhyExited, err: why, outcome: Failed, gone: true})
+func (c *conversation) exited(why string, ceiling bool) {
+	c.end(ending{why: WhyExited, err: why, outcome: Failed, gone: true, ceiling: ceiling})
 }
 
 // ending is how a conversation closes.
@@ -866,6 +867,8 @@ type ending struct {
 	outcome string
 	// gone says the agent's process ended already.
 	gone bool
+	// ceiling says it was killed for want of memory.
+	ceiling bool
 	// resting closes the conversation only while no turn runs.
 	resting bool
 }
@@ -915,7 +918,7 @@ func (c *conversation) end(e ending) bool {
 		// resume: the hub starts a new one.
 		_ = c.h.Kept.Drop(c.id)
 	}
-	c.put(SessionEnded{Why: e.why, Error: e.err})
+	c.put(SessionEnded{Why: e.why, Error: e.err, Ceiling: e.ceiling})
 	return true
 }
 

@@ -680,5 +680,5 @@ func (s *t3Session) exit(why string) {
 	if l != nil {
 		l.drop(sub)
 	}
-	s.st.Exited(why)
+	s.st.Exited(why, false)
 }

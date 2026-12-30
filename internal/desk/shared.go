@@ -389,6 +389,8 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 			if why := d.spentTurn(ctx, h); why != "" {
 				return limited(line, why)
 			}
+		case "session.ended":
+			d.toldCeiling(ctx, h, line)
 		}
 		return line
 	}
@@ -411,7 +413,8 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 	if !ended.over {
 		why := "its sandbox stopped"
 		if c := d.prog.Ceiling(h.template); d.killedAtCeiling(done, h, c) {
-			why = ceilingWhy(c.Memory)
+			most, _ := program.Quantity(c.Memory)
+			why = host.CeilingWhy(most)
 		} else if err != nil {
 			why += ": " + err.Error()
 		}

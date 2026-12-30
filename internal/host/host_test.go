@@ -295,7 +295,7 @@ type fallen struct{ st Start }
 func (s *fallen) Send(turn, message, _ string) error {
 	go func() {
 		s.st.Emit(TurnStarted{Turn: turn, Message: message})
-		s.st.Exited("it fell over")
+		s.st.Exited("it fell over", false)
 	}()
 	return nil
 }

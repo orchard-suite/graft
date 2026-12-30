@@ -473,10 +473,13 @@ type (
 		Message string
 		Taken   bool
 	}
-	// SessionEnded says the session's process is gone.
+	// SessionEnded says the session's process is gone. Ceiling says it was
+	// killed because its sandbox passed its memory ceiling, for the shared
+	// host to hear; the hub reads Error.
 	SessionEnded struct {
-		Why   string
-		Error string
+		Why     string
+		Error   string
+		Ceiling bool
 	}
 )
 
@@ -592,6 +595,9 @@ func wire(e Event) map[string]any {
 		m["why"] = e.Why
 		if e.Error != "" {
 			m["error"] = e.Error
+		}
+		if e.Ceiling {
+			m["ceiling"] = true
 		}
 	}
 	return m

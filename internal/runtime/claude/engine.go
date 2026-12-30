@@ -202,6 +202,12 @@ func (e *Engine) Run(ctx context.Context, r Request, out io.Writer) Report {
 		defer lim.end()
 	}
 	environ, keyless := env(r)
+	spare, err := e.spareAgent()
+	if err != nil {
+		rep.Error = err.Error()
+		return finish()
+	}
+	environ = append(environ, spare...)
 	cmd := exec.Command(e.Binary, e.args(r, id, resume, keyless)...)
 	cmd.Dir, cmd.Env = r.Dir, environ
 	// Its own process group, so a stop ends every command it started.
