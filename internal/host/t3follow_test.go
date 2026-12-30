@@ -163,6 +163,12 @@ func (f *t3Stand) event(kind string, payload map[string]any) {
 // run puts run number n in a state; the first is made for the last message
 // sent, any other for a notice of T3 Code's own.
 func (f *t3Stand) run(n int, status string) {
+	// The runner answers the hub's send before its message is here.
+	f.until("message", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.sent) > 0
+	})
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.runs) < n {
