@@ -142,6 +142,8 @@ type Lent struct {
 	// Answer reads and may change the product's answer before the sandbox
 	// does; nil passes it on as it came.
 	Answer func(*http.Response) error
+	// Server says the product is an MCP server (Bridge).
+	Server bool
 }
 
 // Lend lends a served call its authority: the tool of the session's
@@ -246,7 +248,7 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 	target.RawQuery = query
 	out := &Lent{Tool: tool.ID, Target: target, Header: h, Transport: transportFor(tool)}
 	if tool.MCP {
-		out.Answer = onlyHeld(tool, rpc)
+		out.Answer, out.Server = onlyHeld(tool, rpc), true
 	}
 	return out, nil
 }

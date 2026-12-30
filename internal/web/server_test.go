@@ -173,6 +173,10 @@ func (f *fakeDesk) Found(_ context.Context, session string, urls []string) {
 	}
 }
 
+func (f *fakeDesk) Bridge(context.Context, *desk.Lent, string, desk.RPC, []byte) (desk.Bridged, error) {
+	return desk.Bridged{}, nil
+}
+
 func (f *fakeDesk) Lend(_ context.Context, session, tool, method, at, query string) (*desk.Lent, error) {
 	f.lent = append(f.lent, method)
 	if session != "r1" {

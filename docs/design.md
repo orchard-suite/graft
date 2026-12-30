@@ -498,6 +498,12 @@ tool call leaves through it.
   the gate asks each server once with `initialize`, offering
   `2026-07-28`, keeps what it answers, and asks again after the server
   refuses a call.
+  A session's own client opens each server with `initialize`, which a
+  server of `2026-07-28` alone refuses. The gate asks each server once
+  with `server/discover`. For one that answers it, the gate answers the
+  client's handshake, its notices, and its `ping` in the server's place,
+  and gives each other request the version, client, and headers the
+  server wants. Any other server gets the client's messages as they are.
 - **A tool that acts as a narrow machine identity.** For a shared system,
   through the hub's tool door: lent to the person, on a live template,
   or to the template's own agent, on a workspace job (GRF-2018).

@@ -274,7 +274,8 @@ is doing after a few quiet steps, and when an agent speaks is said by
 the layers its session loads (ORC-0082). `MCP_PROTOCOL_NEGOTIATION=legacy`
 has it open each MCP server with `initialize` alone: the probe it sends
 first otherwise gives a server five seconds, and drops one slow on its
-first call for the whole run. Nothing a template, an image, or the
+first call for the whole run. The gate answers it for a server that
+takes no handshake. Nothing a template, an image, or the
 engine's own environment sets turns any of them back. `Stop` and the
 time limit end the whole group.
 

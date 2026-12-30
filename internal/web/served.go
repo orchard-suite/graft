@@ -84,11 +84,48 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, session, id, at s
 	if !s.lent(w, r, err) {
 		return
 	}
+	r = r.WithContext(ctx)
+	if lent.Server && !s.bridged(w, r, lent) {
+		return
+	}
 	var feed *desk.Feed
 	if rpc, ok := desk.RPCOf(ctx); ok && rpc.Method == "tools/call" {
 		feed = s.desk.CardFeed(ctx, session, id, rpc.Call, rpc.Arguments)
 	}
 	s.pass(w, r, lent, id, feed)
+}
+
+// bridged readies a lent call for an MCP server that takes no handshake,
+// and says whether the call goes on: a message the gate answers in the
+// server's place is answered here.
+func (s *Server) bridged(w http.ResponseWriter, r *http.Request, lent *desk.Lent) bool {
+	var raw []byte
+	if r.Method == http.MethodPost {
+		// serverCall read this body whole and put it back.
+		var err error
+		if raw, err = io.ReadAll(r.Body); err != nil {
+			s.fail(w, r, err)
+			return false
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+	}
+	rpc, _ := desk.RPCOf(r.Context())
+	did, err := s.desk.Bridge(r.Context(), lent, r.Method, rpc, raw)
+	switch {
+	case err != nil:
+		s.log.WarnContext(r.Context(), "mcp server not asked which way it opens", "tool", lent.Tool, "error", err)
+		writeError(w, http.StatusBadGateway, "the product did not answer")
+		return false
+	case did.Answer != nil:
+		writeJSON(w, did.Status, did.Answer)
+		return false
+	case did.Status != 0:
+		w.WriteHeader(did.Status)
+		return false
+	case did.Body != nil:
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(did.Body)), int64(len(did.Body))
+	}
+	return true
 }
 
 // isServer says the session's tool is an MCP server. Where the session
