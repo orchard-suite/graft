@@ -1491,7 +1491,7 @@ delays a sandbox's record, and never its start.
   kind: Role
   metadata: { name: graft-sandboxes, namespace: graft-sandboxes }
   rules:
-  - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, patch, delete] }   # patch takes a spare (GRF-1008)
+  - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, patch, delete, watch] }   # patch takes a spare (GRF-1008); watch: says at once when a box is taken
   - { apiGroups: [extensions.agents.x-k8s.io], resources: [sandboxtemplates], verbs: [get] }
   - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list] }   # a sandbox's peaks; leave out and a record carries none
   - { apiGroups: [""], resources: [pods], verbs: [list, watch] }   # whether a conversation's agent passed its memory ceiling; watch: says at once when a box comes or goes
@@ -1507,9 +1507,10 @@ delays a sandbox's record, and never its start.
   node one may stand on, what each box keeps and uses there, what the
   rest of the cluster keeps on those nodes, and what the cluster's
   autoscaler does. The hub shows it to admins. While an admin has the
-  page open, Graft says it every 10 seconds and at once when a node or a
-  sandbox's pod changes, and asks each node itself what is used there,
-  since the cluster's meter is up to a minute old. Every right here only
+  page open, Graft says it every 10 seconds and at once when a node, a
+  sandbox, or its pod changes (`watch` on each; a heartbeat is no change),
+  and asks each node itself what is used there, since the cluster's meter
+  is up to a minute old. Every right here only
   reads, and each may be left out: the page then says what it was not
   told, and conversations run the same.
 

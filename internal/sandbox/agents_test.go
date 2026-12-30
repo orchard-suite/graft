@@ -94,6 +94,10 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 			e.sandboxes[sb["metadata"].(map[string]any)["name"].(string)] = sb
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write(raw)
+		case r.URL.Query().Get("watch") == "true" && e.serves[r.URL.Path] != "":
+			_, _ = w.Write([]byte(e.serves[r.URL.Path]))
+		case r.URL.Query().Get("watch") == "true":
+			http.Error(w, `{"message":"no such right"}`, http.StatusForbidden)
 		case r.Method == http.MethodGet && r.URL.Path == group:
 			// Spares are listed apart from the sandboxes sessions hold, or
 			// with them.
