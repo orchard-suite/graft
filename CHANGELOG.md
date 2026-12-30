@@ -1,5 +1,16 @@
 # Changelog
 
+## [23.0.0](https://github.com/orchard-suite/graft/compare/v22.35.0...v23.0.0) (2026-12-30)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** hold mcp servers by tool name ([a76add1](https://github.com/orchard-suite/graft/commit/a76add16bde544c72fbb4bc09960c685d474454b))
+  * a shelf tool with mcp: true names the server's tools each level may call in the level's tools, and no calls. Take calls off, and list each tool by its whole name on the lowest level that needs it, as tools: [search, get]. A file that names none is set aside. Graft 22 does not know tools, so move the file and the release in one change.
+
+### Features
+
+* **graft:** hold mcp servers by tool name ([a76add1](https://github.com/orchard-suite/graft/commit/a76add16bde544c72fbb4bc09960c685d474454b))
+
 ## [22.35.0](https://github.com/orchard-suite/graft/compare/v22.34.2...v22.35.0) (2026-12-30)
 
 ### Features
