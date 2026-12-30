@@ -55,7 +55,10 @@ func TestAConversationsAzureConfigurationIsItsOwnAndTrustsTheGate(t *testing.T) 
 		t.Fatal(err)
 	}
 	systemRoots = roots
-	cli := AzureCLI{Clouds: []AzureCloud{{Name: "acme", ResourceManager: "https://gate:8082/serve/cloud"}, {Name: "lab", ResourceManager: "https://gate:8082/serve/lab/"}}, Identity: "http://gate:8082/identity", CA: "GATE CERT\n"}
+	cli := AzureCLI{Identity: "http://gate:8082/identity", Gate: "http://gate:8082", CA: "GATE CERT\n"}
+	cli.Serve("acme", "resource_manager", "management.example.com")
+	cli.Serve("acme", "microsoft_graph_resource_id", "graph.example.com")
+	cli.Serve("lab", "resource_manager", "management.example.org")
 	vars, err := writeAzure("secret-a", cli)
 	if err != nil {
 		t.Fatal(err)
@@ -76,8 +79,11 @@ func TestAConversationsAzureConfigurationIsItsOwnAndTrustsTheGate(t *testing.T) 
 		return string(b)
 	}
 	clouds, config := read("clouds.config"), read("config")
-	if !strings.Contains(clouds, "[acme]\nendpoint_resource_manager = https://gate:8082/serve/cloud/\n") || !strings.Contains(clouds, "endpoint_resource_manager = https://gate:8082/serve/lab/\n") || !strings.Contains(config, "name = acme\n") {
+	if !strings.Contains(clouds, "[acme]\nendpoint_microsoft_graph_resource_id = https://graph.example.com/\nendpoint_resource_manager = https://management.example.com/\n") || !strings.Contains(clouds, "[lab]\nendpoint_resource_manager = https://management.example.org/\n") || !strings.Contains(config, "name = acme\n") {
 		t.Fatalf("clouds %s, config %s", clouds, config)
+	}
+	if got := read(gateHosts); got != "https://management.example.com_proxy=http://gate:8082\nhttps://graph.example.com_proxy=http://gate:8082\nhttps://management.example.org_proxy=http://gate:8082\n" {
+		t.Fatalf("the hosts carried to the gate are %q", got)
 	}
 	if bundle, _ := os.ReadFile(env["REQUESTS_CA_BUNDLE"]); string(bundle) != "SYSTEM ROOTS\nGATE CERT\n" {
 		t.Fatalf("the roots are %q", bundle)

@@ -344,15 +344,19 @@ at the handle port's `/model`.
   A tool that names `serve.kubeconfig` is no MCP server: it is a context
   in the kubeconfig the runner writes (`desk/kubeconfig.go`,
   `runtime/claude/served.go`). A tool that names `serve.azure` is no MCP
-  server either: it is a cloud in the Azure configuration the runner
-  writes (`desk/azure.go`, `runtime/claude/served.go`), whose Resource
-  Manager is the tool's address on the gate over TLS. Its managed
+  server either: it is an endpoint of a cloud in the Azure configuration
+  the runner writes (`desk/azure.go`, `runtime/claude/served.go`), at the
+  product's own address. The image's `az` (`scripts/az`) sends its calls
+  to each served host to the handle port by `CONNECT`, from the folder's
+  `gate-hosts`; the gate ends their TLS with the host's certificate
+  (`Desk.HostTLS`) and serves each as the session's tool for that host
+  (`web/carried.go`). Its managed
   identity is `GET /identity` on the handle port (`web/served.go`),
   which answers the session a stand-in (`StandIn`) carrying its secret;
   `servedSession` reads the secret back out of it. The handle port
   answers TLS and plain HTTP on one port (`web/tlsboth.go`), with the
-  certificate `Desk.HandleTLS` makes once for the handle's host and
-  keeps sealed in `gate_keys`. A tool's `ca` gives its calls a
+  certificate `Desk.HandleTLS` makes once for the handle's host, and one
+  for each served host beside it, and keeps sealed in `gate_keys`. A tool's `ca` gives its calls a
   transport that trusts that authority alone (`desk/trust.go`), in
   `Lend`, `callLent`, and `callProduct`. A tool that names `serve.git`
   is an MCP server as any other, and git's too (`desk/servedgit.go`):

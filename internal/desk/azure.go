@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,9 +16,12 @@ import (
 
 // A cloud a tool serves (program.Serve.Azure) is reached by the Azure
 // command line as on a laptop (GRF-2009 point 3): the sandbox's Azure
-// configuration names a cloud whose Resource Manager is the tool's address
-// on the gate, over TLS, and signs in as a managed identity whose endpoint
-// is the gate's. That endpoint answers a stand-in: a token shaped as Entra's
+// configuration names a cloud whose endpoints are the tools' products, at
+// their own addresses, and signs in as a managed identity whose endpoint
+// is the gate's. A call to a served host is carried to the gate, which
+// ends its TLS under the host's certificate (handletls.go), so an address
+// the cloud answers with, such as a long operation's, is followed through
+// the gate too. That endpoint answers a stand-in: a token shaped as Entra's
 // that carries the session's secret where Entra's signature would be,
 // encoded as a signature is, so it
 // is worth nothing past the gate. The gate knows the session by it, and
@@ -101,17 +106,45 @@ func (d *Desk) Identity(ctx context.Context, secret, resource string) (IdentityT
 	if err != nil {
 		return IdentityToken{}, err
 	}
-	serves := false
+	var hosts []string
 	if v.template != nil {
 		for _, tool := range v.template.Served() {
-			serves = serves || (tool.Serve != nil && tool.Serve.Azure != "")
+			if host := tool.CloudHost(); host != "" {
+				hosts = append(hosts, host)
+			}
 		}
 	}
-	if !serves {
+	if len(hosts) == 0 {
 		return IdentityToken{}, &Refusal{Status: http.StatusNotFound, Why: "this session's template serves no cloud, so the gate has no identity for it"}
+	}
+	// A stand-in carries the session's secret, so none is made for a
+	// product no tool serves: its calls would leave past the gate.
+	if u, err := url.Parse(resource); err != nil || (strings.TrimRight(resource, "/") != strings.TrimRight(claude.ManagementAudience, "/") && !slices.Contains(hosts, strings.ToLower(u.Hostname()))) {
+		return IdentityToken{}, &Refusal{Status: http.StatusBadRequest, Why: fmt.Sprintf("no tool of this conversation reaches %s: its az acts as its person at %s alone", resource, strings.Join(hosts, ", "))}
 	}
 	expires := d.now().Add(standInLife)
 	return IdentityToken{AccessToken: StandIn(secret, d.cfg.SignInTenant, resource, expires), ExpiresOn: fmt.Sprint(expires.Unix()), Resource: resource, TokenType: "Bearer", ClientID: standInKind}, nil
+}
+
+// CloudTool is the tool of the session's template that serves the Azure
+// command line host.
+func (d *Desk) CloudTool(ctx context.Context, session, host string) (string, error) {
+	conversation, ok := strings.CutPrefix(session, hostedSession)
+	if !ok {
+		return "", ErrNoHandle
+	}
+	v, err := d.gateViewOf(ctx, conversation)
+	if err != nil {
+		return "", err
+	}
+	if v.template != nil {
+		for _, tool := range v.template.Served() {
+			if tool.CloudHost() == strings.ToLower(host) {
+				return tool.ID, nil
+			}
+		}
+	}
+	return "", CloudRefusal{&Refusal{Status: http.StatusForbidden, Why: "no tool of this conversation reaches " + host}}
 }
 
 // azureNames are the clouds' names, in order.
@@ -128,7 +161,7 @@ func azureNames(cli claude.AzureCLI) []string {
 func azureInstructions(cli claude.AzureCLI) string {
 	return `## The Azure command line
 
-Your az acts as your person in ` + strings.Join(azureNames(cli), ", ") + `, through Graft's gate: you hold no Azure credential, and need none. Sign in once with ` + "`az login --identity`" + ` before your first az command; it lists the subscriptions your person may reach. Never run ` + "`az login`" + ` any other way. A call the gate refuses says why: that is final.
+Your az acts as your person in ` + strings.Join(azureNames(cli), ", ") + `, through Graft's gate: you hold no Azure credential, and need none. Sign in once with ` + "`az login --identity`" + ` before your first az command; it lists the subscriptions your person may reach. Never run ` + "`az login`" + ` any other way. It reaches ` + strings.Join(cli.Hosts, " and ") + ` alone, at their own addresses, so ` + "`az rest --url`" + ` takes a full one. A call the gate refuses says why: that is final.
 
 `
 }

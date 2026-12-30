@@ -251,6 +251,18 @@ func (p *Program) ServesCloud() bool {
 	return false
 }
 
+// CloudHosts are the hosts the shelf serves the Azure command line, each
+// once.
+func (p *Program) CloudHosts() []string {
+	var out []string
+	for _, s := range p.Shelf {
+		if host := cloudHost(s.Product, s.Serve); host != "" && !slices.Contains(out, host) {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
 // ShelfTool is the shelf's tool named id, or nil.
 func (p *Program) ShelfTool(id string) *ShelfTool { return onShelf(p.Shelf, id) }
 
@@ -280,31 +292,22 @@ type Held struct {
 // off a job's. A held tool that reads the public web makes the template
 // read strangers, with the same waits (GRF-2015). On a template that only
 // reads systems, a held forge, cluster, or cloud is held at its highest
-// level that changes nothing (ORC-0080). t itself is not changed.
+// level that changes nothing (ORC-0080). A tool that serves an endpoint of
+// a cloud whose Resource Manager no tool serves is left off. t itself is
+// not changed.
 func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 	out := *t
 	out.Tools = slices.Clone(t.Tools)
 	out.WaitsFor = slices.Clone(t.WaitsFor)
 	envs := map[string]bool{}
-	taken := func(s *Serve) bool {
-		for _, v := range s.Vars() {
-			if envs[v] {
-				return true
-			}
-		}
-		return s.Named() != "" && envs[s.Named()]
-	}
-	take := func(s *Serve) {
-		for _, v := range s.Vars() {
+	take := func(product string, s *Serve) {
+		for _, v := range s.claims(product) {
 			envs[v] = true
-		}
-		if s.Named() != "" {
-			envs[s.Named()] = true
 		}
 	}
 	for _, tool := range t.Tools {
 		if tool.Serve != nil {
-			take(tool.Serve)
+			take(tool.Product, tool.Serve)
 		}
 	}
 	var off []string
@@ -322,7 +325,7 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		case s.Authority == AsPerson && t.Identity == "":
 			off = append(off, h.Tool+": it acts as the person, and template "+t.Name+" names no identity")
 			continue
-		case taken(s.Serve):
+		case slices.ContainsFunc(s.Serve.claims(s.Product), func(v string) bool { return envs[v] }):
 			off = append(off, h.Tool+": template "+t.Name+" sets its variable or names its context already")
 			continue
 		}
@@ -364,10 +367,12 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		}
 		out.WaitsFor = append(out.WaitsFor, sends...)
 		out.Risks.Strangers = strangers
-		take(s.Serve)
+		take(s.Product, s.Serve)
 		out.Tools = append(out.Tools, tool)
 	}
-	return &out, off
+	kept, alone := cloudless(out.Tools)
+	out.Tools = kept
+	return &out, append(off, alone...)
 }
 
 // LivePacks is what a live session holds of the shelf tools held, and

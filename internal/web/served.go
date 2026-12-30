@@ -27,45 +27,54 @@ func (s *Server) served() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, "/serve/")
 		id, at, _ := strings.Cut(rest, "/")
-		at = "/" + at
 		session, ok := s.servedSession(r)
 		if !ok {
 			s.log.WarnContext(r.Context(), "served call refused: no session", "tool", id)
 			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
 			return
 		}
-		ctx := r.Context()
-		if rpc, ok := rpcCall(r); ok {
-			ctx = desk.WithRPC(ctx, rpc)
-		}
-		method := r.Method
-		if r.Header.Get("Upgrade") != "" {
-			// A call that turns into a stream both ways, such as kubectl's
-			// exec, attach, or port-forward, acts on what it reaches,
-			// whatever its method says: it is lent as a change.
-			method = http.MethodPost
-		}
-		if s.desk.ActWaits(ctx, session, id, method) {
-			s.hold(w, r.WithContext(ctx), session, id, at)
-			return
-		}
-		lent, err := s.desk.Lend(ctx, session, id, method, at, r.URL.RawQuery)
-		if errors.Is(err, desk.ErrMachineTool) {
-			s.servedMachine(w, r.WithContext(ctx), session, id, at)
-			return
-		}
-		if s.gitRefused(w, r, err) {
-			return
-		}
-		if !s.lent(w, r, err) {
-			return
-		}
-		var feed *desk.Feed
-		if rpc, ok := desk.RPCOf(ctx); ok && rpc.Method == "tools/call" {
-			feed = s.desk.CardFeed(ctx, session, id, rpc.Call, rpc.Arguments)
-		}
-		s.pass(w, r, lent, id, feed)
+		s.serve(w, r, session, id, "/"+at)
 	})
+}
+
+// servedPath writes a call's path so what the client escaped in it stays
+// part of the path: a guest's name in a directory holds a #.
+var servedPath = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
+
+// serve makes a session's call of a served tool at a path under it.
+func (s *Server) serve(w http.ResponseWriter, r *http.Request, session, id, at string) {
+	at = servedPath.Replace(at)
+	ctx := r.Context()
+	if rpc, ok := rpcCall(r); ok {
+		ctx = desk.WithRPC(ctx, rpc)
+	}
+	method := r.Method
+	if r.Header.Get("Upgrade") != "" {
+		// A call that turns into a stream both ways, such as kubectl's
+		// exec, attach, or port-forward, acts on what it reaches,
+		// whatever its method says: it is lent as a change.
+		method = http.MethodPost
+	}
+	if s.desk.ActWaits(ctx, session, id, method) {
+		s.hold(w, r.WithContext(ctx), session, id, at)
+		return
+	}
+	lent, err := s.desk.Lend(ctx, session, id, method, at, r.URL.RawQuery)
+	if errors.Is(err, desk.ErrMachineTool) {
+		s.servedMachine(w, r.WithContext(ctx), session, id, at)
+		return
+	}
+	if s.gitRefused(w, r, err) {
+		return
+	}
+	if !s.lent(w, r, err) {
+		return
+	}
+	var feed *desk.Feed
+	if rpc, ok := desk.RPCOf(ctx); ok && rpc.Method == "tools/call" {
+		feed = s.desk.CardFeed(ctx, session, id, rpc.Call, rpc.Arguments)
+	}
+	s.pass(w, r, lent, id, feed)
 }
 
 // hold holds a served act for its person's Send (GRF-2014) and answers the

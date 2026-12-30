@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,8 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 	fx, p := servedFixture(t)
 	ctx := context.Background()
 	tmpl := fx.d.prog.Agents[0]
-	tmpl.Tool("files").Serve = &program.Serve{Azure: "acme"}
+	tmpl.Tool("files").Serve, tmpl.Tool("files").Product = &program.Serve{Azure: "acme"}, "https://management.example.com"
+	fx.d.prog.Shelf = append(fx.d.prog.Shelf, program.ShelfTool{ID: "cloud", Product: "https://management.example.com", Serve: &program.Serve{Azure: "acme"}})
 	if got := fx.d.servedOn(tmpl, "s3cret"); got.Azure != nil {
 		t.Fatalf("a cloud was told before the handle answers TLS: %+v", got.Azure)
 	}
@@ -32,14 +34,42 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 	served := fx.d.servedOn(tmpl, "s3cret")
 	az := served.Azure
 	if az == nil || len(az.Clouds) != 1 || az.Clouds[0].Name != "acme" || az.Clouds[0].ResourceManager != ServedURL(HandleTLSURL(fx.d.cfg.HandleURL), "files") ||
-		!strings.HasPrefix(az.Clouds[0].ResourceManager, "https://") || az.Identity != strings.TrimRight(fx.d.cfg.HandleURL, "/")+"/identity" || az.CA != h.PEM {
+		az.Clouds[0].Endpoints["resource_manager"] != "https://management.example.com/" || az.Gate != strings.TrimRight(fx.d.cfg.HandleURL, "/") || !slices.Equal(az.Hosts, []string{"management.example.com"}) ||
+		!strings.HasPrefix(az.Clouds[0].ResourceManager, "https://") || az.Identity != strings.TrimRight(fx.d.cfg.HandleURL, "/")+"/identity" || !strings.HasPrefix(az.CA, h.PEM) || len(az.CA) <= len(h.PEM) {
 		t.Fatalf("the Azure command line was told %+v", az)
 	}
 	if _, ok := served.MCP["files"]; ok {
 		t.Fatal("a cloud was told to Claude Code as an MCP server")
 	}
 
+	// The host's calls end their TLS under its own certificate, which the
+	// sandbox trusts for that host alone; no other host has one.
+	host := fx.d.HostTLS("Management.example.com")
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM([]byte(az.CA))
+	if host == nil || fx.d.HostTLS("graph.example.com") != nil {
+		t.Fatal("the gate answers as the hosts the shelf does not serve, or not as the one it does")
+	}
+	if _, err := host.Leaf.Verify(x509.VerifyOptions{DNSName: "management.example.com", Roots: pool}); err != nil {
+		t.Fatalf("a sandbox that trusts the host: %v", err)
+	}
+	if _, err := host.Leaf.Verify(x509.VerifyOptions{DNSName: "graph.example.com", Roots: pool}); err == nil {
+		t.Fatal("the host's certificate stands for another")
+	}
+
 	session := hostOn(fx, "c1", nil)
+	if id, err := fx.d.CloudTool(ctx, session, "management.example.com"); err != nil || id != "files" {
+		t.Fatalf("the host's tool is %q %v", id, err)
+	}
+	var none CloudRefusal
+	if _, err := fx.d.CloudTool(ctx, session, "graph.example.com"); !errors.As(err, &none) || none.Status != http.StatusForbidden {
+		t.Fatalf("a host no tool serves: %v", err)
+	}
+	// A product no tool serves gets no stand-in, which would carry the
+	// session's secret past the gate.
+	if _, err := fx.d.Identity(ctx, "secret-of-c1", "https://vault.example.com"); !errors.As(err, new(*Refusal)) {
+		t.Fatalf("a stand-in for a product no tool serves: %v", err)
+	}
 	token, err := fx.d.Identity(ctx, "secret-of-c1", "https://management.core.windows.net/")
 	if err != nil || token.TokenType != "Bearer" || token.Resource != "https://management.core.windows.net/" {
 		t.Fatalf("the identity answered %+v %v", token, err)
@@ -53,6 +83,8 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 	if _, err := fx.d.Identity(ctx, "not-a-session", "https://management.core.windows.net/"); !errors.Is(err, ErrNoHandle) {
 		t.Fatalf("a secret no session holds: %v", err)
 	}
+	tmpl.Tool("files").Product = p.url
+	hostOn(fx, "c1", nil)
 	lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", "api-version=2022-12-01")
 	if err != nil || lent.Target.String() != p.url+"/v1.0/me/drive/root?api-version=2022-12-01" || lent.Header.Get("Authorization") == "" ||
 		lent.Header.Get("Authorization") == "Bearer "+token.AccessToken {

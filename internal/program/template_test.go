@@ -658,10 +658,48 @@ func TestACloudToolNamesItsCloudAndActsAsThePerson(t *testing.T) {
 		"a product with no TLS":   {"product: https://management.example.com", "product: http://management.example.com"},
 		"a cloud and a cluster":   {"serve: { azure: acme }", "serve: { azure: acme, kubeconfig: prod }"},
 		"a cloud with no person":  {"id: cloud\n  authority: person", "id: cloud\n  authority: public"},
+		"a product with a path":   {"product: https://management.example.com", "product: https://management.example.com/v1"},
+		"an unknown endpoint":     {"azure: acme }", "azure: acme, endpoint: grpah }"},
+		"an endpoint of no cloud": {"serve: { azure: acme }", "serve: { url: CLOUD_URL, endpoint: graph }"},
 	} {
 		if _, err := shelfOf(strings.Replace(cloud, change[0], change[1], 1)); err == nil {
 			t.Errorf("%s: loaded", name)
 		}
+	}
+
+	// Microsoft Graph is a tool of its own on the same cloud, with its own
+	// scopes; without the cloud's Resource Manager nothing signs in.
+	graph := cloud + "- id: graph\n  authority: person\n  product: https://graph.example.com\n  serve: { azure: acme, endpoint: graph }\n  levels:\n  - { name: read, scopes: [https://graph.example.com/Group.Read.All, https://graph.example.com/Directory.Read.All], paths: [/v1.0/, /beta/] }\n"
+	both := strings.Replace(template, "tools: {", "tools: { graph: read,", 1)
+	tm, err = parseOn(both, graph)
+	if err != nil || tm.Tool("graph").Serve.Named() != "azure:acme/graph" || tm.Tool("graph").CloudHost() != "graph.example.com" || len(tm.Tool("graph").Scopes) != 2 {
+		t.Fatalf("a cloud's Graph: %v", err)
+	}
+	if _, err := parseOn(strings.Replace(writer, "tools: {", "tools: { graph: read,", 1), graph); err == nil || !strings.Contains(err.Error(), "Resource Manager") {
+		t.Errorf("a Graph with no Resource Manager: %v", err)
+	}
+	if _, err := parseOn(both, strings.Replace(graph, "https://graph.example.com\n", "https://management.example.com\n", 1)); err == nil {
+		t.Error("two tools on one host: loaded")
+	}
+
+	// A person's pack is held to the same.
+	shelfTools, err := shelfOf(graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := parseOn(writer, shelf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Program{Shelf: shelfTools}
+	if got, off := p.Equipped(plain, []Held{{Tool: "graph", Level: "read"}}); got.Tool("graph") != nil || len(off) != 1 || !strings.Contains(off[0], "Resource Manager") {
+		t.Errorf("a pack's Graph alone: %v", off)
+	}
+	if got, off := p.Equipped(plain, []Held{{Tool: "graph", Level: "read"}, {Tool: "cloud", Level: "read"}}); got.Tool("graph") == nil || got.Tool("cloud") == nil || len(off) != 0 {
+		t.Errorf("a pack's Graph and its cloud: %v", off)
+	}
+	if got := p.CloudHosts(); len(got) != 2 || got[0] != "management.example.com" || got[1] != "graph.example.com" {
+		t.Errorf("the hosts served: %v", got)
 	}
 }
 

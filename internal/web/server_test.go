@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,6 +60,8 @@ type fakeDesk struct {
 	lent []string
 	// product is where a served tool's calls go.
 	product string
+	// hostTLS is the certificate of the one cloud host files serves.
+	hostTLS *tls.Certificate
 }
 
 func (f *fakeDesk) Admin(_ context.Context, person string) (bool, error) {
@@ -87,6 +90,22 @@ func (f *fakeDesk) Identity(_ context.Context, secret, resource string) (desk.Id
 		return desk.IdentityToken{}, desk.ErrNoHandle
 	}
 	return desk.IdentityToken{AccessToken: desk.StandIn(secret, "tenant", resource, time.Unix(2000000000, 0)), Resource: resource, TokenType: "Bearer"}, nil
+}
+
+// HostTLS and CloudTool: files serves one host, where the desk holds its
+// certificate.
+func (f *fakeDesk) HostTLS(host string) *tls.Certificate {
+	if host != "management.example.com" {
+		return nil
+	}
+	return f.hostTLS
+}
+
+func (f *fakeDesk) CloudTool(_ context.Context, session, host string) (string, error) {
+	if session != "r1" || host != "management.example.com" {
+		return "", desk.CloudRefusal{Refusal: &desk.Refusal{Status: http.StatusForbidden, Why: "no tool of this conversation reaches " + host}}
+	}
+	return "files", nil
 }
 
 // Lend serves one tool, files, to session r1, which reaches /v1/ alone.

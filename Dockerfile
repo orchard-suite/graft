@@ -156,9 +156,9 @@ RUN curl -fsSL "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/ku
  && kubectl version --client
 
 # The Azure command line, for a conversation whose template serves a
-# cloud: its configuration points the cloud's Resource Manager at the gate,
-# and its managed identity at the gate's stand-in, so the sandbox holds no
-# Azure credential.
+# cloud: its calls to the cloud's own hosts are carried to the gate, and its
+# managed identity is the gate's stand-in, so the sandbox holds no Azure
+# credential.
 RUN curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microsoft.asc \
  && echo "${MICROSOFT_KEY_SHA256}  /tmp/microsoft.asc" | sha256sum -c - \
  && apt-get update && apt-get install -y --no-install-recommends gnupg \
@@ -168,6 +168,9 @@ RUN curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microso
  && apt-get update && apt-get install -y --no-install-recommends "azure-cli=${AZURE_CLI_VERSION}-1~noble" \
  && rm -rf /var/lib/apt/lists/* \
  && az version --output none
+# az as a conversation runs it: its calls to each host the gate serves are
+# carried to the gate.
+COPY --chmod=0755 scripts/az /usr/local/bin/az
 
 # A repository's own Playwright installs the browser it wants into the
 # cache, at run time.

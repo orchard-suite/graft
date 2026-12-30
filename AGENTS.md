@@ -101,12 +101,14 @@ never restate it.
 - A cluster is reached by kubectl through the gate as the person: a
   served tool's `kubeconfig` context points at the gate, and its `ca`
   is trusted for its calls alone (GRF-2009 point 3). A cloud is reached
-  by the Azure command line the same way: a served tool's `azure`
-  cloud points its Resource Manager at the gate over TLS, and its
-  managed identity at the gate's stand-in, which carries only the
-  session's secret. A second forge that takes the sign-in provider's
-  token is reached by git the same way: a served tool's `git` addresses
-  point at the gate, and a push needs a level that changes (GRF-2016).
+  by the Azure command line the same way: each endpoint of a served
+  tool's `azure` cloud, its Resource Manager or its Microsoft Graph, is
+  called at its own host, whose calls are carried to the gate and read
+  there under the host's own certificate, and its managed identity is
+  the gate's stand-in, which carries only the session's secret. The gate
+  carries no host a tool does not serve, and makes no stand-in for one.
+  A second forge that takes the sign-in provider's token is reached by
+  git the same way: a served tool's `git` addresses point at the gate, and a push needs a level that changes (GRF-2016).
   The handle port answers TLS beside plain HTTP with
   the gate's own certificate, kept sealed. The public web is
   read only by the gate's `fetch`, by GET with no credential, from a

@@ -50,7 +50,7 @@ func (s *Server) Handle() http.Handler {
 	mux.HandleFunc("POST /sign", s.signDoor)
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
-	return s.logged(mux)
+	return s.logged(s.carried(mux))
 }
 
 // consent sends a person through the sign-in provider for their one pass
