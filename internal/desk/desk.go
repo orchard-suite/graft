@@ -177,6 +177,9 @@ type Desk struct {
 	// mcpVersions is the protocol version each MCP server a person tool
 	// calls said it speaks, by its URL.
 	mcpVersions map[string]string
+	// mcpNewer says, for each MCP server asked, whether it takes requests
+	// with no handshake (Bridge).
+	mcpNewer map[string]bool
 	// workers are the goroutines Serve started that may hold a sandbox:
 	// a conversation's worker, and an admin's asked tests.
 	workers sync.WaitGroup
@@ -201,7 +204,7 @@ func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
 		products: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
-		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
+		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{}, mcpNewer: map[string]bool{},
 		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second, roomEvery: roomEvery, lookers: lookers{came: make(chan struct{}, 1)}}
 }
 

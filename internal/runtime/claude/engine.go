@@ -147,8 +147,8 @@ const unprompted = "CLAUDE_CODE_SILENT_TURN_REMINDER=0"
 // Left on, it first asks a server which newer protocol it speaks and gives
 // it five seconds to say: a server slow on its first call, as one behind a
 // person's fresh sign-in is, was given up on, and the run went on without
-// its tools. Every server behind the gate answers initialize, which waits
-// Claude Code's whole startup limit.
+// its tools. An initialize waits Claude Code's whole startup limit, and the
+// gate answers it for a server that takes none.
 const oneHandshake = "MCP_PROTOCOL_NEGOTIATION=legacy"
 
 // env is the run's environment: the engine's own, kept quiet and
