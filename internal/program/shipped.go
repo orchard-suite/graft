@@ -155,7 +155,7 @@ func wireTool(w ShelfTool, ships Ships) (*ShelfTool, error) {
 		switch {
 		case at < 0:
 			return nil, fmt.Errorf("level %s: the tool has no such level", l.Name)
-		case l.Description != "" || len(l.Paths) > 0 || len(l.Calls) > 0 || l.Changes || l.SendsOut:
+		case l.Description != "" || len(l.Paths) > 0 || len(l.Calls) > 0 || len(l.Tools) > 0 || l.Changes || l.SendsOut:
 			return nil, fmt.Errorf("level %s: a wiring names only its scopes; what it reaches is the tool's own", l.Name)
 		}
 		whole.Levels[at].Scopes = l.Scopes

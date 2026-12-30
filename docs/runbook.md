@@ -355,10 +355,10 @@ again (GRF-5016).
   `ANTHROPIC_`, `AZURE_`, `CLAUDE_`, `GIT_`, `GRAFT_`, `IDENTITY_`,
   `HOME`, `KUBECONFIG`, `PATH`, `REQUESTS_CA_BUNDLE`, `SHELL`, or `USER`. The session's Claude Code reaches every served tool as an
   MCP server named for the tool, under the session's secret: a tool
-  whose product is one MCP server names `mcp: true` and its endpoint
-  alone in its levels' `paths`, with the POST to it in `calls`, since
-  every MCP request is a POST, and Claude Code reaches that server
-  through the gate; any other tool is an MCP server the gate runs, at
+  whose product is one MCP server names `mcp: true`, its endpoint alone
+  in its levels' `paths`, and the server's tools each level may call in
+  its `tools` ("An MCP server on the shelf", below), and Claude Code
+  reaches that server through the gate; any other tool is an MCP server the gate runs, at
   `/mcp/<tool>` on the handle port, whose one tool, `call`, makes one
   call under the tool's paths. A `hub_only` tool belongs to live
   templates alone, and a live template holds every tool unserved, since
@@ -919,8 +919,17 @@ again (GRF-5016).
   - name: read
     scopes: [api://00000000-0000-0000-0000-000000000003/access_as_user]
     paths: [/mcp]
-    calls: [POST /mcp]
-  - { name: use, description: It changes the catalog too as your own access allows., changes: true }
+    tools: [who_am_i, modelling_guide, describe_model, estate_summary,
+      search_entities, run_query, get_entity, traverse, get_status,
+      get_changes, get_scorecard, list_findings, list_actions,
+      get_action_run, list_tools, get_load, get_budgets, get_ground,
+      get_map, get_model_definition, get_report, check_report_layout,
+      list_datasets, open_link]
+  - name: use
+    description: It changes the catalog too as your own access allows.
+    tools: [run_action, propose_changes, withdraw_run, call_tool, set_budgets, edit_model,
+      delete_from_model, rename_blueprint, fold_blueprint, merge_entities]
+    changes: true
   ---
   # agents/orrery.yaml
   name: orrery
@@ -1053,7 +1062,8 @@ its authority (`authority`: `person`, `machine`, `hub`, `public`, or
 (`serve`, `mcp`, `ca`). Its `levels`, lowest first, say what it may do.
 A level is a name in plain words, a `description` of what it adds, and
 what it adds to the level below it: `scopes` at the product, `paths` it
-reads under, `calls` past a read, and `changes` and `sends_out`. A level
+reads under, `calls` past a read, an MCP server's `tools`, and
+`changes` and `sends_out`. A level
 holds everything below it, so a draft level that names its calls holds
 the read below it and never the send above it.
 
@@ -1069,9 +1079,10 @@ levels:
   - name: read
     scopes: [api://catalog/.default]
     paths: [/mcp]
-    calls: [POST /mcp]
+    tools: [search, get]
   - name: use
     description: It changes the catalog too.
+    tools: [edit]
     changes: true
 ```
 
@@ -1094,8 +1105,39 @@ To add a tool:
 3. Raise the template's `version`. Its catalog entry lists its tools by
    name and level, as `catalog at read: person`.
 
+#### An MCP server on the shelf
+
+An MCP server takes every call as a POST to one path, so a path cannot
+tell a read from a send there. A tool whose product is one is held to the
+server's own tools, by name (ORC-1023 point 4):
+
+1. Write the tool as `catalog` above: `authority: person`, `mcp: true`,
+   and the server's one endpoint in the lowest level's `paths`. It names
+   no `calls`.
+2. Ask the server what it offers: its `tools/list`, as you, from any MCP
+   client. Read what each tool does. Its name and the server's own hints
+   are not proof that it only reads.
+3. Name each tool on the lowest level that needs it, in that level's
+   `tools`, by its whole name. A pattern is refused. Set `changes` or
+   `sends_out` on a level that names one that does either.
+4. Run `graft check`, then name the tool from a template or a pack.
+
+The gate reads the tool each call names and refuses one the level does
+not list, saying which it lists. It takes every other tool out of the
+server's list, so the agent is shown only its own. A tool the server adds
+later is neither shown nor called until you name it on a level; one the
+server drops or renames fails there, and its old name on the level holds
+nothing. The gate takes the server's tools alone: a call for its
+resources or prompts is refused, and so is a batch of messages or one
+over 8 MB. A conversation holds the names it opened with until it ends.
+
+A shelf file from before Graft 23 named the POST in `calls` and no tools.
+It is set aside, saying so: take `calls` off, and name `tools` on each
+level. Graft 22 does not know `tools`, so move the file and the release in
+one change.
+
 A change to a shelf tool's reach (its product, a level's scopes, paths,
-or calls, or what it changes or sends) changes the reach of every
+calls, or tools, or what it changes or sends) changes the reach of every
 template that names it, so each waits for an admin's yes at the Vantage
 hub (GRF-5016); a change to its words waits for none. A tool taken off the shelf, or a level renamed,
 sets aside each template that names it, and its entry says which tool.

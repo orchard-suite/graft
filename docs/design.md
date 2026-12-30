@@ -92,11 +92,21 @@ person's packs hold by then, and the next session takes the change.
 templates, Graft tells the conversations' hub every tool on the shelf:
 its description, its product's host, how it gets its authority, and each
 level in words, with whether it changes something or sends something
-out. It says too when the gate cannot tell a read from a change among a
-tool's calls, as with an MCP server, so the hub never says a level
-"cannot" where only the product decides. Each template names the tools
+out. Each template names the tools
 and levels it holds, and which of their acts wait for a Send. The hub is
-never told an address, a scope, a path, a call, or a credential.
+never told an address, a scope, a path, a call, a server's tool, or a
+credential.
+
+**An MCP server is held by its tools' names** (ORC-1023 point 4). It
+takes every call on one path, so each level lists the server's tools it
+may call. The gate reads each message whole and sends on what it read,
+never the client's own bytes, so the server cannot find another tool in it
+than the gate judged. It refuses a tool the level does not list before
+anything else happens, so such a call never waits on a card. It takes the
+other tools out of the server's list, on every answer and stream that may
+carry one. The server's resources and prompts are refused, since no level
+names them. So a tool the server adds is held by nobody until a level
+names it.
 
 **The grant is the boundary** (GRF-2010). A template's tools, with their
 authority and scopes, are everything its agent may do, and inside them it

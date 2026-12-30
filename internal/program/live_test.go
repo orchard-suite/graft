@@ -316,7 +316,7 @@ func TestTheRunbooksChatTemplateLoads(t *testing.T) {
 func TestTheRunbooksOrreryTemplateLoads(t *testing.T) {
 	tmpl := runbookTemplate(t, "orrery")
 	o := tmpl.Tool("orrery")
-	if !tmpl.LivePersonal() || o == nil || o.Changes || o.Serve != nil || !o.NamesCall("POST", "/mcp") || o.Level != "read" {
+	if !tmpl.LivePersonal() || o == nil || o.Changes || o.Serve != nil || !o.HoldsServerTool("search_entities") || o.HoldsServerTool("run_action") || o.Level != "read" {
 		t.Fatalf("parsed: %+v", o)
 	}
 }

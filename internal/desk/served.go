@@ -199,6 +199,12 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 	if why != "" {
 		return nil, &Refusal{http.StatusForbidden, why}
 	}
+	rpc, _ := RPCOf(ctx)
+	if tool.MCP {
+		if why := serverRefusal(tool, method, rpc); why != "" {
+			return nil, &Refusal{http.StatusForbidden, why}
+		}
+	}
 	h := http.Header{}
 	switch tool.Authority {
 	case program.AsPerson:
@@ -238,7 +244,11 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 		return nil, err
 	}
 	target.RawQuery = query
-	return &Lent{Tool: tool.ID, Target: target, Header: h, Transport: transportFor(tool)}, nil
+	out := &Lent{Tool: tool.ID, Target: target, Header: h, Transport: transportFor(tool)}
+	if tool.MCP {
+		out.Answer = onlyHeld(tool, rpc)
+	}
+	return out, nil
 }
 
 // atHub says whether a tool's address is on the Vantage hub Graft holds

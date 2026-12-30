@@ -79,7 +79,7 @@ func shelfTold(shelf []program.ShelfTool) []vantage.ShelfTool {
 	out := make([]vantage.ShelfTool, 0, len(shelf))
 	for i := range shelf {
 		s := &shelf[i]
-		told := vantage.ShelfTool{ID: s.ID, Description: strings.TrimSpace(s.Description), Authority: s.Authority, ProductDecides: s.MCP}
+		told := vantage.ShelfTool{ID: s.ID, Description: strings.TrimSpace(s.Description), Authority: s.Authority}
 		for _, l := range s.Levels {
 			tool, _ := s.At(l.Name)
 			told.Product = productHost(&tool)

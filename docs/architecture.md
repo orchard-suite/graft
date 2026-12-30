@@ -341,6 +341,12 @@ at the handle port's `/model`.
   tool with `mcp` at `/serve/<tool><path>`, its product's own server;
   any other at `/mcp/<tool>` (`desk/servedmcp.go`, `web/servedmcp.go`),
   a server the gate runs whose one tool, `call`, goes through `Lend`.
+  A call to a tool with `mcp` is held to the server's tools its level
+  names (`desk/servertools.go`): `web/served.go` reads the message with
+  `desk.ReadRPC` and sends on what it read, `Lend` refuses a tool the
+  level does not list, and `Lent.Answer` cuts the server's list to the
+  ones it does. A live session's call (`callProduct`) goes through the
+  same three.
   A tool that names `serve.kubeconfig` is no MCP server: it is a context
   in the kubeconfig the runner writes (`desk/kubeconfig.go`,
   `runtime/claude/served.go`). A tool that names `serve.azure` is no MCP

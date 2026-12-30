@@ -50,7 +50,8 @@ func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
 	}
 	if tool.MCP {
 		rpc, _ := RPCOf(ctx)
-		return rpc.Method == "tools/call"
+		// One the level does not name is refused, never held for a Send.
+		return rpc.Method == "tools/call" && tool.HoldsServerTool(rpc.Name)
 	}
 	return method != http.MethodGet && method != http.MethodHead
 }
@@ -156,6 +157,15 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	method, _ := inputs["method"].(string)
 	at, _ := inputs["path"].(string)
 	query, _ := inputs["query"].(string)
+	var body []byte
+	if b, ok := inputs["body"]; ok && b != nil {
+		body, _ = json.Marshal(b)
+	}
+	if tool.MCP {
+		if rpc, sent, err := ReadRPC(body); err == nil {
+			ctx, body = WithRPC(ctx, rpc), sent
+		}
+	}
 	r := &store.Run{ID: session, Person: a.Person, State: store.StateWorking, Template: &store.TemplateRef{Name: t.Name, Version: t.Version}}
 	// A lend that fails leaves the act to be sent again; one the gate
 	// refuses ends it, as its card does. Once lent, the act is forgotten
@@ -170,10 +180,6 @@ func (d *Desk) SendHeld(ctx context.Context, conversation, act, person string, i
 	}
 	if refused != nil {
 		return done(&ToolResult{State: "refused", Text: refused.Why}, annals.Refused, refused.Why)
-	}
-	var body []byte
-	if b, ok := inputs["body"]; ok && b != nil {
-		body, _ = json.Marshal(b)
 	}
 	answer, err := d.callLent(ctx, lent, method, body, nil)
 	if err != nil {

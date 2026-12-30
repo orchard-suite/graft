@@ -95,6 +95,15 @@ type ServedAnswer struct {
 // CallServed makes the call a served tool's MCP server was asked for, as
 // the gate lends it. A call the gate refuses answers why.
 func (d *Desk) CallServed(ctx context.Context, session, id string, args map[string]any) (ServedAnswer, error) {
+	tool, err := d.ServedTool(ctx, session, id)
+	if err != nil {
+		return ServedAnswer{}, err
+	}
+	if tool.MCP {
+		// ctx carries the message to the gate's own server here, never the
+		// one the call would hand the product's.
+		return ServedAnswer{Text: id + " is an MCP server of its own: reach it at " + ServedURL(d.cfg.HandleURL, id) + tool.Paths[0], Error: true}, nil
+	}
 	method := strings.ToUpper(fmt.Sprint(valueOr(args["method"], http.MethodGet)))
 	at, _ := args["path"].(string)
 	if !strings.HasPrefix(at, "/") {

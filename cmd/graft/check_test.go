@@ -29,6 +29,7 @@ levels:
   - name: read
     scopes: [api://catalog/.default]
     paths: [/mcp]
+    tools: [search]
 `
 
 // checkEstate writes an estate's files where it keeps them, not where
@@ -68,7 +69,7 @@ func TestCheckPassesAnEstateWhoseFilesAllLoad(t *testing.T) {
 // A release that no longer reads a file names the file and how to move
 // it, so a deploy can hold the release and say what to change.
 func TestCheckNamesEachFileThisReleaseWouldSetAside(t *testing.T) {
-	old := strings.Replace(checkTool, "levels:\n  - name: read\n    scopes: [api://catalog/.default]\n    paths: [/mcp]\n", "scopes: [api://catalog/.default]\npaths: [/mcp]\nlevels:\n  - name: read\n", 1)
+	old := strings.Replace(checkTool, "levels:\n  - name: read\n    scopes: [api://catalog/.default]\n    paths: [/mcp]\n    tools: [search]\n", "scopes: [api://catalog/.default]\npaths: [/mcp]\nlevels:\n  - name: read\n", 1)
 	program, shelf, agents := checkEstate(t, map[string]string{"catalog.yaml": old}, nil)
 	var out bytes.Buffer
 	err := checkCommand([]string{"-json", "-templates", agents, "-shelf", shelf, program}, &out)

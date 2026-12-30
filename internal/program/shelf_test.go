@@ -18,8 +18,9 @@ levels:
   - name: read
     scopes: [api://catalog/.default]
     paths: [/mcp]
+    tools: [search, get]
   - name: write
-    calls: [POST /mcp]
+    tools: [edit]
     changes: true
 `
 
@@ -49,8 +50,31 @@ func TestAHeldLevelNeverCarriesTheCallsOfALevelAboveIt(t *testing.T) {
 	p := shelfProgram(t)
 	read, _ := p.ShelfTool("catalog").At("read")
 	write, _ := p.ShelfTool("catalog").At("write")
-	if len(read.Calls) != 0 || !slices.Equal(write.Calls, []string{"POST /mcp"}) {
-		t.Fatalf("read %v, write %v", read.Calls, write.Calls)
+	if !slices.Equal(read.Tools, []string{"search", "get"}) || !slices.Equal(write.Tools, []string{"search", "get", "edit"}) || read.HoldsServerTool("edit") {
+		t.Fatalf("read %v, write %v", read.Tools, write.Tools)
+	}
+	// Naming one more of the server's tools changes what a template reaches (GRF-5016).
+	reach := func(tool TemplateTool) string { return (&Template{Tools: []TemplateTool{tool}}).Reaches() }
+	more := read
+	more.Tools = append(slices.Clone(read.Tools), "list")
+	if reach(more) == reach(read) {
+		t.Fatal("a level that names another server tool reaches the same")
+	}
+}
+
+// An MCP server held by its one path is held to nothing, so a shelf file
+// that names none of its tools does not load, and says what to write.
+func TestAnMCPServerOnTheShelfNamesItsToolsAtEachLevel(t *testing.T) {
+	for name, c := range map[string]struct{ old, new, why string }{
+		"no tools at the lowest level": {"    tools: [search, get]\n", "", "level read: tool catalog: name the MCP server's tools"},
+		"held by its path":             {"tools: [search, get]", "calls: [POST /mcp]", "drop calls, and name the server's tools"},
+		"a pattern":                    {"[search, get]", "[\"*\"]", "one tool's whole name"},
+		"no MCP server":                {"mcp: true\n", "", "say mcp: true"},
+	} {
+		src := strings.Replace(shelfOrrery, c.old, c.new, 1)
+		if _, err := ParseShelfTool([]byte(src)); src == shelfOrrery || err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

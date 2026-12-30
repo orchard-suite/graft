@@ -487,7 +487,7 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	fx, _ := liveFixture(t)
 	ctx := context.Background()
 	fx.d.prog.Shelf = programtest.Shelf(t, strings.ReplaceAll(deskShelf, "PRODUCT", "https://files.example.com")+`
-- { id: catalog, authority: person, product: "https://catalog.example.com", description: The catalog., mcp: true, serve: { url: CATALOG_URL }, levels: [{ name: read, scopes: ["api://catalog/.default"], paths: [/mcp], calls: [POST /mcp] }, { name: use, changes: true }, { name: run }] }
+- { id: catalog, authority: person, product: "https://catalog.example.com", description: The catalog., mcp: true, serve: { url: CATALOG_URL }, levels: [{ name: read, scopes: ["api://catalog/.default"], paths: [/mcp], tools: [search] }, { name: use, tools: [edit], changes: true }, { name: run }] }
 `)
 	fx.d.KeepTemplates(ctx)
 	if got, err := fx.st.TemplateTest(ctx, "desk", 2); err != nil || got != nil {
@@ -517,7 +517,7 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 	for _, s := range told[0].Shelf {
 		switch top := s.Levels[len(s.Levels)-1]; s.ID {
 		case "files":
-			if s.Product == "" || s.ProductDecides || top.Changes || top.SendsOut || s.Description != "Reads your files." {
+			if s.Product == "" || top.Changes || top.SendsOut || s.Description != "Reads your files." {
 				t.Fatalf("files was told as %+v", s)
 			}
 		case "send":
@@ -529,15 +529,14 @@ func TestALiveTemplateIsACatalogEntryWithNoTestsToRun(t *testing.T) {
 				t.Fatalf("lookup was told as %+v", s)
 			}
 		case "catalog":
-			// A level holds what the ones below it do, and an MCP server
-			// decides which of its calls change something.
-			if !s.ProductDecides || len(s.Levels) != 3 || s.Levels[0].Changes || !s.Levels[1].Changes || !s.Levels[2].Changes {
+			// A level holds what the ones below it do.
+			if len(s.Levels) != 3 || s.Levels[0].Changes || !s.Levels[1].Changes || !s.Levels[2].Changes {
 				t.Fatalf("catalog was told as %+v", s)
 			}
 		}
 	}
 	// Never an address, a scope, a path, or a call (ORC-1023 point 10).
-	for _, secret := range []string{"://", "Files.Read.All", "Mail.Send", "/v1.0/", "/mcp", "acme_lookup", "api:", "_URL"} {
+	for _, secret := range []string{"://", "Files.Read.All", "Mail.Send", "/v1.0/", "/mcp", "search", "acme_lookup", "api:", "_URL"} {
 		if strings.Contains(string(raw), secret) {
 			t.Errorf("the hub was told %q: %s", secret, raw)
 		}

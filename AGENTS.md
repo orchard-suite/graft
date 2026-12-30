@@ -184,6 +184,12 @@ never restate it.
   path, such as a draft and its send, the tool names its calls: scopes
   alone do not hold it, because one pass may carry every scope the
   person's set was given.
+- A tool whose product is an MCP server (`mcp: true`) names the server's
+  tools each level may call, in the level's `tools`, by whole name, and no
+  `calls` (ORC-1023 point 4). The gate refuses a tool the level does not
+  list, on every path a call takes, and shows the agent no other. It
+  sends on the message it read, never the client's bytes. The server's
+  resources and prompts are refused.
 - A call to a person's product carries a file each way: `file` sends one
   as the body, and `save` takes the answer as one, whose bytes the
   agent never reads. A save over a file names the `stamp` it read, sent
