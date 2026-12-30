@@ -1375,8 +1375,8 @@ release publishes it as the signed artifact
 `ghcr.io/orchard-suite/graft-runner:cli-<version>` and among the release's
 files. Where T3 Code is on the machine (the `t3` command on the path or
 in `~/.t3/bin`, or `GRAFT_T3` naming one), each conversation is a thread
-of T3 Code, named for what it is behind a 🤖, and T3 Code must be open
-when one starts. A thread the runner started is settled once it is
+of T3 Code, under the title and the emoji it has on the hub, and T3 Code
+must be open when one starts. A rename on either side reaches the other. A thread the runner started is settled once it is
 through (its last run ended done, and nothing it left running is under
 way), and comes back with the next message; one that builds an item is
 settled only when the hub lets it go: the item closed, waits, or asks its

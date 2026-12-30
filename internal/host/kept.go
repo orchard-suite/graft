@@ -28,6 +28,15 @@ type kept struct {
 	// Held says the hub knows what the conversation waits for, so it stays
 	// in its person's list while it rests, until the hub settles it.
 	Held bool `json:"held,omitempty"`
+	// Name is what the hub calls the conversation, and Mark the emoji that
+	// leads it; empty for one whose hub names no mark. Shown is the title
+	// the session has in its person's list, as the runner last knew it.
+	// The conversation's id is kept with its name, since the file's own
+	// name is a sum of it.
+	Conversation string `json:"conversation,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Mark         string `json:"mark,omitempty"`
+	Shown        string `json:"shown,omitempty"`
 }
 
 func (k *Kept) file(conversation string) string {
@@ -46,6 +55,21 @@ func (k *Kept) read(conversation string) (kept, error) {
 		return v, err
 	}
 	return v, json.Unmarshal(b, &v)
+}
+
+// each reads all that is kept.
+func (k *Kept) each(do func(kept)) {
+	files, err := filepath.Glob(filepath.Join(k.Dir, "sessions", "*.json"))
+	if err != nil {
+		return
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		var v kept
+		if err == nil && json.Unmarshal(b, &v) == nil {
+			do(v)
+		}
+	}
 }
 
 func (k *Kept) write(conversation string, v kept) error {
@@ -68,12 +92,42 @@ func (k *Kept) Get(conversation string) (string, bool, error) {
 }
 
 // Put keeps a conversation's session, in place of any it had. One that is
-// held stays held.
+// held stays held, and keeps its name.
 func (k *Kept) Put(conversation, session string, begun bool) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	v, _ := k.read(conversation)
-	return k.write(conversation, kept{Session: session, Begun: begun, Held: v.Held})
+	if v.Session != session {
+		v.Shown = ""
+	}
+	v.Session, v.Begun = session, begun
+	return k.write(conversation, v)
+}
+
+// change changes what is kept of a conversation. One with no session keeps
+// nothing.
+func (k *Kept) change(conversation string, to func(*kept)) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	v, err := k.read(conversation)
+	if err != nil || v.Session == "" {
+		return err
+	}
+	was := v
+	if to(&v); v == was {
+		return nil
+	}
+	return k.write(conversation, v)
+}
+
+// Named keeps what a conversation is called.
+func (k *Kept) Named(conversation, name, mark string) error {
+	return k.change(conversation, func(v *kept) { v.Conversation, v.Name, v.Mark = conversation, name, mark })
+}
+
+// Shows keeps the title a conversation's session has in its person's list.
+func (k *Kept) Shows(conversation, title string) error {
+	return k.change(conversation, func(v *kept) { v.Shown = title })
 }
 
 // Hold keeps whether a conversation is held, and answers its session. One
@@ -92,18 +146,24 @@ func (k *Kept) Hold(conversation string, held bool) (string, error) {
 // Rests says whether a session is one the runner keeps for a conversation
 // that is not held.
 func (k *Kept) Rests(session string) bool {
-	files, err := filepath.Glob(filepath.Join(k.Dir, "sessions", "*.json"))
-	if err != nil {
-		return false
-	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		var v kept
-		if err == nil && json.Unmarshal(b, &v) == nil && v.Session == session {
-			return !v.Held
+	rests := false
+	k.each(func(v kept) {
+		if v.Session == session {
+			rests = !v.Held
 		}
-	}
-	return false
+	})
+	return rests
+}
+
+// named is every conversation that has a name, by its id.
+func (k *Kept) named() map[string]kept {
+	all := map[string]kept{}
+	k.each(func(v kept) {
+		if v.Name != "" && v.Conversation != "" {
+			all[v.Conversation] = v
+		}
+	})
+	return all
 }
 
 // Drop forgets a conversation's session.

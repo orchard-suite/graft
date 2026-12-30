@@ -1,10 +1,43 @@
+// packages/host/src/room.ts
+var ROOM_PARTS = ["nodes", "others", "use", "scale"];
+var NODES_MAX = 500;
+var BOXES_MAX = 5000;
+var NAME_MAX = 300;
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var name = (v) => typeof v === "string" && v !== "" && v.length <= NAME_MAX;
+var amount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+var whole = (v) => amount(v) && Number.isInteger(v);
+var time = (v) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+var maybe = (is, ...all) => all.every((v) => v === undefined || is(v));
+var list = (v, max, is) => Array.isArray(v) && v.length <= max && v.every((x) => isObject(x) && is(x));
+var isNode = (n) => name(n["name"]) && typeof n["ready"] === "boolean" && amount(n["cpu"]) && amount(n["memory"]) && maybe(amount, n["usedCpu"], n["usedMemory"], n["otherCpu"], n["otherMemory"]) && maybe((v) => v === true, n["shared"]);
+var isBox = (b) => name(b["id"]) && maybe(name, b["node"], b["conversation"], b["shape"]) && ["conversation", "spare", "other"].includes(String(b["kind"])) && time(b["since"]) && amount(b["keepCpu"]) && amount(b["keepMemory"]) && maybe(amount, b["usedCpu"], b["usedMemory"], b["agentMemory"], b["agentLimit"], b["cpuLimit"]);
+var isShape = (s) => name(s["mark"]) && Array.isArray(s["agents"]) && s["agents"].every((a) => typeof a === "string" && a.length <= NAME_MAX) && amount(s["cpu"]) && amount(s["memory"]) && whole(s["held"]) && whole(s["want"]);
+var isScale = (s) => isObject(s) && whole(s["min"]) && whole(s["max"]) && whole(s["target"]) && ["steady", "adding", "removing", "refused"].includes(String(s["state"])) && maybe(time, s["since"]);
+var isKill = (k) => name(k["conversation"]) && time(k["at"]) && maybe(amount, k["memory"]);
+var isSpares = (s) => isObject(s) && whole(s["floor"]) && whole(s["share"]);
+function roomOf(v) {
+  if (!isObject(v) || !time(v["at"]))
+    return;
+  if (!list(v["nodes"], NODES_MAX, isNode) || !list(v["boxes"], BOXES_MAX, isBox) || !list(v["shapes"], NODES_MAX, isShape))
+    return;
+  if (!maybe(isSpares, v["spares"]) || !maybe(isScale, v["scale"]) || v["kills"] !== undefined && !list(v["kills"], BOXES_MAX, isKill))
+    return;
+  if (v["unread"] !== undefined && !(Array.isArray(v["unread"]) && v["unread"].every((x) => typeof x === "string")))
+    return;
+  const unread = ROOM_PARTS.filter((p) => v["unread"]?.includes(p));
+  const { unread: _unread, ...rest } = v;
+  return { ...rest, ...unread.length ? { unread } : {} };
+}
+
 // packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
-var ABILITIES = ["files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "worktree", "hold"];
+var ABILITIES = ["files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "worktree", "hold", "names"];
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
+var PUSH_COMMITS = 20;
 var OPTIONAL = ["interrupt", "steer", "answer", "stream"];
-var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (o, k) => typeof o[k] === "string";
 var filled = (o, k) => typeof o[k] === "string" && o[k] !== "";
 var num = (o, k) => typeof o[k] === "number" && Number.isFinite(o[k]);
@@ -13,17 +46,18 @@ var optStr = (o, k) => o[k] === undefined || str(o, k);
 function json(line) {
   try {
     const v = JSON.parse(line);
-    return isObject(v) ? v : undefined;
+    return isObject2(v) ? v : undefined;
   } catch {
     return;
   }
 }
-var isFile = (v) => isObject(v) && filled(v, "name") && str(v, "type") && count(v, "size") && filled(v, "path") && String(v["path"]).startsWith("/") && !("data" in v);
-var isBudget = (v) => isObject(v) && num(v, "usd") && v["usd"] >= 0 && count(v, "steps");
-var isQuestion = (v) => isObject(v) && filled(v, "question") && str(v, "header") && typeof v["multiSelect"] === "boolean" && Array.isArray(v["options"]) && v["options"].every((x) => isObject(x) && str(x, "label") && str(x, "description"));
-var isAsk = (v) => isObject(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan") || v["kind"] === "secret" && filled(v, "name") && filled(v, "label") && str(v, "reason"));
-var isTokens = (v) => isObject(v) && num(v, "input") && num(v, "output") && num(v, "cacheRead") && num(v, "cacheWrite");
-var isTodo = (v) => isObject(v) && str(v, "content") && str(v, "activeForm") && ["pending", "in_progress", "completed"].includes(String(v["status"]));
+var isFile = (v) => isObject2(v) && filled(v, "name") && str(v, "type") && count(v, "size") && filled(v, "path") && String(v["path"]).startsWith("/") && !("data" in v);
+var isBudget = (v) => isObject2(v) && num(v, "usd") && v["usd"] >= 0 && count(v, "steps");
+var isQuestion = (v) => isObject2(v) && filled(v, "question") && str(v, "header") && typeof v["multiSelect"] === "boolean" && Array.isArray(v["options"]) && v["options"].every((x) => isObject2(x) && str(x, "label") && str(x, "description"));
+var isAsk = (v) => isObject2(v) && (v["kind"] === "question" && Array.isArray(v["questions"]) && v["questions"].length > 0 && v["questions"].every(isQuestion) || v["kind"] === "plan" && str(v, "plan") || v["kind"] === "secret" && filled(v, "name") && filled(v, "label") && str(v, "reason"));
+var isTokens = (v) => isObject2(v) && num(v, "input") && num(v, "output") && num(v, "cacheRead") && num(v, "cacheWrite");
+var isTodo = (v) => isObject2(v) && str(v, "content") && str(v, "activeForm") && ["pending", "in_progress", "completed"].includes(String(v["status"]));
+var isCommit = (v) => isObject2(v) && typeof v["sha"] === "string" && /^[0-9a-f]{40,64}$/.test(v["sha"]) && str(v, "message") && Array.isArray(v["files"]) && v["files"].every((x) => typeof x === "string");
 function eventFits(o) {
   switch (o["kind"]) {
     case "turn.started":
@@ -53,6 +87,8 @@ function eventFits(o) {
       return (o["trigger"] === "manual" || o["trigger"] === "auto") && count(o, "before") && (o["after"] === undefined || count(o, "after"));
     case "limits":
       return ["allowed", "allowed_warning", "rejected"].includes(String(o["status"])) && optStr(o, "window") && (o["used"] === undefined || num(o, "used")) && optStr(o, "resetsAt");
+    case "pushed":
+      return filled(o, "repository") && filled(o, "branch") && Array.isArray(o["commits"]) && o["commits"].length > 0 && o["commits"].length <= PUSH_COMMITS && o["commits"].every(isCommit);
     case "steered":
       return filled(o, "message") && typeof o["taken"] === "boolean";
     case "session.ended":
@@ -61,7 +97,7 @@ function eventFits(o) {
       return false;
   }
 }
-var KNOWN = new Set(["turn.started", "text", "thinking", "tool.started", "tool.ended", "todos", "asked", "turn.ended", "steered", "session.ended", "suggestion", "task.started", "task.ended", "compacted", "limits"]);
+var KNOWN = new Set(["turn.started", "text", "thinking", "tool.started", "tool.ended", "todos", "asked", "turn.ended", "steered", "session.ended", "suggestion", "task.started", "task.ended", "compacted", "limits", "pushed"]);
 function replyFits(o) {
   if (!str(o, "re"))
     return false;
@@ -86,7 +122,13 @@ function parseFromHost(line) {
     return helloOf(o);
   if ("re" in o)
     return replyFits(o) ? o : undefined;
-  if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject(o["event"]))
+  if ("room" in o) {
+    const room2 = roomOf(o["room"]);
+    return room2 && { room: room2 };
+  }
+  if ("named" in o)
+    return isObject2(o["named"]) && filled(o["named"], "conversation") && filled(o["named"], "name") ? o : undefined;
+  if (!filled(o, "conversation") || !count(o, "n") || o["n"] === 0 || !isObject2(o["event"]))
     return;
   if (o["from"] !== undefined && !(count(o, "from") && o["from"] >= 1 && o["from"] <= o["n"]))
     return;
@@ -592,6 +634,19 @@ ${ASKS.reply("HEADED")}`);
       await t.bench.ask({ do: "stop", conversation: c });
       const settled = await t.bench.ask({ do: "settle", conversation: c });
       expect(settled.ok, `a settle of a closed conversation was refused: ${settled.ok ? "" : `${settled.why}: ${settled.says}`}`);
+    }
+  ],
+  [
+    "a host that named names takes a marked start, and a rename of a conversation that is closed",
+    async (t) => {
+      if (!t.can("names"))
+        return;
+      const c = t.fresh();
+      const started = await t.bench.ask({ do: "start", conversation: c, person: t.o.person, name: "The till", mark: "\uD83C\uDF31" });
+      expect(started.ok, `a start with a mark was refused: ${started.ok ? "" : `${started.why}: ${started.says}`}`);
+      await t.bench.ask({ do: "stop", conversation: c });
+      const renamed = await t.bench.ask({ do: "rename", conversation: c, name: "The counter", mark: "\uD83C\uDF31" });
+      expect(renamed.ok, `a rename of a closed conversation was refused: ${renamed.ok ? "" : `${renamed.why}: ${renamed.says}`}`);
     }
   ],
   [

@@ -88,9 +88,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		t3 := &T3Code{Binary: binary, Home: t3home, Model: *model}
-		go t3.Tidy(h.Kept.Rests)
-		h.Agent = t3
+		h.Agent = &T3Code{Binary: binary, Home: t3home, Model: *model}
 	case "claude-code":
 		binary, err := findClaude()
 		if err != nil {

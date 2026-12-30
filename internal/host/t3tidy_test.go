@@ -70,7 +70,7 @@ func TestT3CodeClosesAThreadItCompactedAndTriesARefusedOneAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.cancel()
-	go (&T3Code{}).tidy(l, func(string) bool { return true })
+	go (&T3Code{}).tidy(l, func(string) bool { return true }, func(map[string]Titled) {})
 	select {
 	case <-settled:
 	case <-time.After(10 * time.Second):

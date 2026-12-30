@@ -15,9 +15,10 @@ import (
 )
 
 // T3Code runs each session as a thread of T3 Code, the agent app its
-// person uses on this machine (ORC-0077 point 5). The thread is named as
-// the hub named the conversation, so its person finds it among their own,
-// reads it there, and may type into it there. The runner keeps no process
+// person uses on this machine (ORC-0077 point 5). The thread has the
+// conversation's title on the hub, behind the mark of its kind, so its
+// person finds it among their own, reads it there, and may type into it and
+// rename it there. The runner keeps no process
 // of its own for a session: T3 Code runs the agent, and the runner holds
 // one line to T3 Code's server, signed in with a session it asks the t3
 // command for. A session's id is its thread's id.
@@ -69,9 +70,21 @@ const t3SessionLife = "12h"
 func (a *T3Code) Name() string { return "t3-code" }
 
 // Can names what a thread of T3 Code can do beyond the contract's verbs:
-// a session starts on the model and the effort the hub names, and one that
-// builds in a repository starts in a worktree of its own.
-func (a *T3Code) Can() []string { return []string{"model", "effort", "worktree"} }
+// a session starts on the model and the effort the hub names, one that
+// builds in a repository starts in a worktree of its own, and a thread and
+// its conversation share one title.
+func (a *T3Code) Can() []string { return []string{"model", "effort", "worktree", "names"} }
+
+// Entitle puts a title on a thread, whether or not a session follows it.
+func (a *T3Code) Entitle(thread, title string) error {
+	a.mu.Lock()
+	l, err := a.dial()
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return l.call("orchestration.dispatchCommand", t3Command("thread.metadata.update", thread, map[string]any{"title": title}), nil)
+}
 
 // findT3 is the t3 command on this machine, and T3 Code's folder.
 func findT3() (binary, home string, err error) {
@@ -370,7 +383,7 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 	if err != nil {
 		return err
 	}
-	title := t3Title(st.Name)
+	title := marked(st.Mark, st.Name)
 	id, err := newID()
 	if err != nil {
 		return err
@@ -385,20 +398,6 @@ func (a *T3Code) launch(l *t3Line, st Start) error {
 		"commandId": id, "threadId": st.ID, "projectId": project, "title": title, "modelSelection": model, "creationSource": "server",
 		"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": strategy,
 	}, nil)
-}
-
-// t3Mark leads the title of every thread the runner starts, so its person
-// tells a conversation the hub started from one they started themselves.
-const t3Mark = "🤖 "
-
-// t3Title is the title a new thread takes: the hub's name for the
-// conversation, marked once as the runner's.
-func t3Title(name string) string {
-	title := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), strings.TrimSpace(t3Mark)))
-	if title == "" {
-		title = "A conversation"
-	}
-	return t3Mark + title
 }
 
 func (a *T3Code) forget(s *t3Session) {
