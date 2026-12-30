@@ -91,14 +91,11 @@ func (d *Desk) DeclareTemplates(ctx context.Context) error {
 // none kept yet, and keeps how each went: a version serves everyone only
 // once they pass. It writes every template's catalog entry first, so a
 // new template's sandbox can be asked on it and an entry says what the
-// catalog's links say now, and again after any test it tried, so the
-// entry says how that went.
+// catalog's links say now, and again after each test it tried: a version
+// that passed serves then, and never waits for the other templates' tests.
 func (d *Desk) KeepTemplates(ctx context.Context) {
 	d.tellTemplates(ctx)
-	if !d.testTemplates(ctx) || ctx.Err() != nil {
-		return
-	}
-	d.tellTemplates(ctx)
+	d.testTemplates(ctx)
 }
 
 // tellTemplates tells both hubs what Graft's templates are now: the
@@ -111,12 +108,12 @@ func (d *Desk) tellTemplates(ctx context.Context) {
 	}
 }
 
-// testTemplates tests each version not yet tested, and says whether it
-// tried any.
-func (d *Desk) testTemplates(ctx context.Context) (tried bool) {
+// testTemplates tests each version not yet tested, and tells both hubs
+// how each went as it ends.
+func (d *Desk) testTemplates(ctx context.Context) {
 	if !d.testing.TryLock() {
 		// An admin's ask runs now; this pass tests what is left next time.
-		return false
+		return
 	}
 	defer d.testing.Unlock()
 	for _, t := range d.prog.Agents {
@@ -131,7 +128,6 @@ func (d *Desk) testTemplates(ctx context.Context) (tried bool) {
 		if res.Ran() {
 			continue
 		}
-		tried = true
 		got, err := d.testTemplate(ctx, t)
 		if ctx.Err() != nil {
 			return
@@ -142,12 +138,14 @@ func (d *Desk) testTemplates(ctx context.Context) (tried bool) {
 			// again, and every copy says why meanwhile.
 			d.log.Warn("template not tested; trying again on the next pass", "template", t.Key(), "error", err)
 			d.keepUnstarted(ctx, t, err)
+			d.tellTemplates(ctx)
 			continue
 		}
 		if err := d.store.PutTemplateTest(ctx, got); err != nil {
 			d.log.Error("template tests not kept", "template", t.Key(), "error", err)
 			continue
 		}
+		d.tellTemplates(ctx)
 		if got.Passed {
 			d.log.Info("template tested", "template", t.Key(), "passed", true, "tasks", len(got.Tasks))
 		} else {
@@ -155,7 +153,6 @@ func (d *Desk) testTemplates(ctx context.Context) (tried bool) {
 			d.log.Warn("template tests failed", "template", t.Key(), "tasks", len(got.Tasks), "lacked", testLacked(&got))
 		}
 	}
-	return tried
 }
 
 // AskTest keeps an admin's ask to run a template version's tests again
