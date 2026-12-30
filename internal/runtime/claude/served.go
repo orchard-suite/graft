@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,11 +80,22 @@ func (cli *AzureCLI) Serve(cloud, endpoint, host string) {
 // call Resource Manager, as every cloud's configuration here says.
 const ManagementAudience = "https://management.core.windows.net/"
 
-// gateHosts is the file in the Azure folder that carries the calls to each
-// served host to the gate: a line for each host, the variable that names
-// its proxy to Python's requests. No shell sets a variable of that name,
-// so the image's az (scripts/az) sets them from the file, for az alone.
-const gateHosts = "gate-hosts"
+// carriedAz is az as a conversation runs it: the sandbox's own, with the
+// calls to each served host carried to the gate by the variable that names
+// the host's proxy to Python's requests. No shell sets a variable of that
+// name, and set here they reach az alone. The runner writes it, so a
+// template that still runs on an older image has it too. It runs on the
+// PATH the image has, so an az there that looks for the next one behind it
+// never finds this one.
+func carriedAz(az, path string, cli AzureCLI) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "#!/bin/sh\nexec env 'PATH=%s'", path)
+	for _, host := range cli.Hosts {
+		fmt.Fprintf(&b, " 'https://%s_proxy=%s'", host, cli.Gate)
+	}
+	fmt.Fprintf(&b, " '%s' \"$@\"\n", az)
+	return b.String()
+}
 
 // systemRoots is the system's bundle of trusted roots, which a sandbox's
 // bundle starts from.
@@ -91,9 +103,9 @@ var systemRoots = "/etc/ssl/certs/ca-certificates.crt"
 
 // writeAzure writes a conversation's Azure configuration folder and the
 // bundle of roots it trusts, outside its kept folder, and answers the
-// variables the Azure command line reads them by. The managed identity's
-// header is the session's secret, which the gate knows it by: the sandbox
-// holds nothing more.
+// variables the Azure command line runs and reads them by. The managed
+// identity's header is the session's secret, which the gate knows it by:
+// the sandbox holds nothing more.
 func writeAzure(secret string, cli AzureCLI) ([]string, error) {
 	if len(cli.Clouds) == 0 {
 		return nil, nil
@@ -110,28 +122,35 @@ func writeAzure(secret string, cli AzureCLI) ([]string, error) {
 		}
 		fmt.Fprintf(&clouds, "endpoint_active_directory = https://login.microsoftonline.com\nendpoint_active_directory_resource_id = %[1]s\nendpoint_management = %[1]s\nprofile = latest\n\n", ManagementAudience)
 	}
-	var carried strings.Builder
-	for _, host := range cli.Hosts {
-		fmt.Fprintf(&carried, "https://%s_proxy=%s\n", host, cli.Gate)
-	}
 	config := "[cloud]\nname = " + cli.Clouds[0].Name + "\n\n[core]\ncollect_telemetry = false\n"
 	roots, err := os.ReadFile(systemRoots)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	bundle := strings.TrimRight(string(roots), "\n") + "\n" + cli.CA
-	for name, text := range map[string]string{"clouds.config": clouds.String(), "config": config, "roots.pem": bundle, gateHosts: carried.String()} {
+	for name, text := range map[string]string{"clouds.config": clouds.String(), "config": config, "roots.pem": bundle} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			return nil, err
 		}
 	}
-	at := filepath.Join(dir, "roots.pem")
-	return []string{
+	vars := []string{
 		"AZURE_CONFIG_DIR=" + dir,
 		"IDENTITY_ENDPOINT=" + cli.Identity,
 		"IDENTITY_HEADER=" + secret,
-		"REQUESTS_CA_BUNDLE=" + at,
-	}, nil
+		"REQUESTS_CA_BUNDLE=" + filepath.Join(dir, "roots.pem"),
+	}
+	az, err := exec.LookPath("az")
+	if err != nil {
+		return vars, nil // an image with no az has nothing to carry
+	}
+	bin, path := filepath.Join(dir, "bin"), os.Getenv("PATH")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(bin, "az"), []byte(carriedAz(az, path, cli)), 0o700); err != nil {
+		return nil, err
+	}
+	return append(vars, "PATH="+bin+string(os.PathListSeparator)+path), nil
 }
 
 // denied is settings with Claude Code's own tools in deny refused, beside

@@ -346,9 +346,10 @@ at the handle port's `/model`.
   `runtime/claude/served.go`). A tool that names `serve.azure` is no MCP
   server either: it is an endpoint of a cloud in the Azure configuration
   the runner writes (`desk/azure.go`, `runtime/claude/served.go`), at the
-  product's own address. The image's `az` (`scripts/az`) sends its calls
-  to each served host to the handle port by `CONNECT`, from the folder's
-  `gate-hosts`; the gate ends their TLS with the host's certificate
+  product's own address. The runner puts an `az` of its own before the
+  image's (`carriedAz`), which sends its calls to each served host to the
+  handle port by `CONNECT`, so it holds on an older image too; the gate
+  ends their TLS with the host's certificate
   (`Desk.HostTLS`) and serves each as the session's tool for that host
   (`web/carried.go`). Its managed
   identity is `GET /identity` on the handle port (`web/served.go`),

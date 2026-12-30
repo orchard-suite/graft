@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,6 +56,11 @@ func TestAConversationsAzureConfigurationIsItsOwnAndTrustsTheGate(t *testing.T) 
 		t.Fatal(err)
 	}
 	systemRoots = roots
+	image := t.TempDir()
+	if err := os.WriteFile(filepath.Join(image, "az"), []byte("#!/usr/bin/env bash\nenv\necho \"asked $*\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", image+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cli := AzureCLI{Identity: "http://gate:8082/identity", Gate: "http://gate:8082", CA: "GATE CERT\n"}
 	cli.Serve("acme", "resource_manager", "management.example.com")
 	cli.Serve("acme", "microsoft_graph_resource_id", "graph.example.com")
@@ -82,8 +88,18 @@ func TestAConversationsAzureConfigurationIsItsOwnAndTrustsTheGate(t *testing.T) 
 	if !strings.Contains(clouds, "[acme]\nendpoint_microsoft_graph_resource_id = https://graph.example.com/\nendpoint_resource_manager = https://management.example.com/\n") || !strings.Contains(clouds, "[lab]\nendpoint_resource_manager = https://management.example.org/\n") || !strings.Contains(config, "name = acme\n") {
 		t.Fatalf("clouds %s, config %s", clouds, config)
 	}
-	if got := read(gateHosts); got != "https://management.example.com_proxy=http://gate:8082\nhttps://graph.example.com_proxy=http://gate:8082\nhttps://management.example.org_proxy=http://gate:8082\n" {
-		t.Fatalf("the hosts carried to the gate are %q", got)
+	// The az a conversation finds is the image's, whichever release made
+	// the image, with the calls to the served hosts carried to the gate.
+	cmd := exec.Command("sh", "-c", `az group list --query "[0].name"`)
+	cmd.Env = vars
+	said, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("az: %v %s", err, said)
+	}
+	for _, want := range []string{"https://management.example.com_proxy=http://gate:8082\n", "https://graph.example.com_proxy=http://gate:8082\n", "https://management.example.org_proxy=http://gate:8082\n", "PATH=" + os.Getenv("PATH") + "\n", "asked group list --query [0].name\n"} {
+		if !strings.Contains(string(said), want) {
+			t.Fatalf("az ran without %q: %s", want, said)
+		}
 	}
 	if bundle, _ := os.ReadFile(env["REQUESTS_CA_BUNDLE"]); string(bundle) != "SYSTEM ROOTS\nGATE CERT\n" {
 		t.Fatalf("the roots are %q", bundle)

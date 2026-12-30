@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -101,12 +100,8 @@ func hostCert(t *testing.T, host string) (*tls.Certificate, string) {
 // and shows why a call was refused. The product sees the person's pass
 // alone, never the stand-in.
 func TestTheRealAzureCommandLineWorksThroughTheGateAtTheCloudsOwnAddresses(t *testing.T) {
-	real, err := exec.LookPath("az")
-	if err != nil {
+	if _, err := exec.LookPath("az"); err != nil {
 		t.Skip("no az on this machine")
-	}
-	if at := "/usr/bin/az"; real == "/usr/local/bin/az" {
-		real = at // the image's own wrapper
 	}
 	var mu sync.Mutex
 	var calls []string
@@ -170,19 +165,11 @@ func TestTheRealAzureCommandLineWorksThroughTheGateAtTheCloudsOwnAddresses(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapper, err := os.ReadFile("../../../scripts/az")
-	if err != nil {
-		t.Fatal(err)
-	}
-	az := filepath.Join(t.TempDir(), "az")
-	if err := os.WriteFile(az, []byte(strings.Replace(string(wrapper), "exec env \"${carried[@]}\" /usr/bin/az", "exec env \"${carried[@]}\" "+real, 1)), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	// Each call goes through sh, which drops a variable no shell can set.
 	run := func(args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "sh", append([]string{"-c", `exec "$0" "$@"`, az}, args...)...)
+		cmd := exec.CommandContext(ctx, "sh", append([]string{"-c", `exec "$0" "$@"`, "az"}, args...)...)
 		cmd.Env = append(append(os.Environ(), vars...), "AZURE_CORE_ONLY_SHOW_ERRORS=true")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
