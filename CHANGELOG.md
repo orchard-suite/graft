@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.33.0](https://github.com/orchard-suite/graft/compare/v22.32.2...v22.33.0) (2026-12-30)
+
+### Features
+
+* **graft:** tell the hub what conversations run on ([b44f163](https://github.com/orchard-suite/graft/commit/b44f1636e1355e13337f6fed33eb7860276b3691))
+
 ## [22.32.2](https://github.com/orchard-suite/graft/compare/v22.32.1...v22.32.2) (2026-12-30)
 
 ### Bug Fixes
