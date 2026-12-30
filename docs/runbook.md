@@ -1492,7 +1492,7 @@ delays a sandbox's record, and never its start.
   - { apiGroups: [agents.x-k8s.io], resources: [sandboxes], verbs: [create, get, list, patch, delete] }   # patch takes a spare (GRF-1008)
   - { apiGroups: [extensions.agents.x-k8s.io], resources: [sandboxtemplates], verbs: [get] }
   - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list] }   # a sandbox's peaks; leave out and a record carries none
-  - { apiGroups: [""], resources: [pods], verbs: [list] }   # whether a conversation's agent passed its memory ceiling
+  - { apiGroups: [""], resources: [pods], verbs: [list, watch] }   # whether a conversation's agent passed its memory ceiling; watch: says at once when a box comes or goes
   ```
 
   Graft can make a Sandbox only in that namespace, and cannot write a
@@ -1501,10 +1501,13 @@ delays a sandbox's record, and never its start.
   Sandboxes in that namespace: the images it admits, and the runtime
   class.
 - **What it may read to tell its room.** To a hub that takes it, the
-  leading Graft says every 30 seconds what its sandboxes run on: each
+  leading Graft says once a minute what its sandboxes run on: each
   node one may stand on, what each box keeps and uses there, what the
   rest of the cluster keeps on those nodes, and what the cluster's
-  autoscaler does. The hub shows it to admins. Every right here only
+  autoscaler does. The hub shows it to admins. While an admin has the
+  page open, Graft says it every 10 seconds and at once when a node or a
+  sandbox's pod changes, and asks each node itself what is used there,
+  since the cluster's meter is up to a minute old. Every right here only
   reads, and each may be left out: the page then says what it was not
   told, and conversations run the same.
 
@@ -1513,7 +1516,8 @@ delays a sandbox's record, and never its start.
   kind: ClusterRole
   metadata: { name: graft-room }
   rules:
-  - { apiGroups: [""], resources: [nodes], verbs: [list] }
+  - { apiGroups: [""], resources: [nodes], verbs: [list, watch] }   # watch: says at once when a node comes or goes
+  - { apiGroups: [""], resources: [nodes/stats], verbs: [get] }   # what is used on a node, from the node itself
   - { apiGroups: [metrics.k8s.io], resources: [nodes], verbs: [list] }
   - { apiGroups: [""], resources: [pods], verbs: [list] }   # what other pods keep on a sandbox's node; it lists every pod of the cluster
   ---
@@ -1523,6 +1527,12 @@ delays a sandbox's record, and never its start.
   rules:
   - { apiGroups: [""], resources: [configmaps], resourceNames: [cluster-autoscaler-status], verbs: [get] }
   ```
+
+  Never give `nodes/proxy` in place of `nodes/stats`: it lets its holder
+  run commands in any pod of the node. Graft calls each node at its own
+  address, on the port the node names (10250), and checks its certificate
+  against the cluster's, so a network policy on Graft's pod must let it
+  out to that port. Where a node does not answer, the meter's word stands.
 
   Bind the first with a ClusterRoleBinding and the second with a
   RoleBinding in `kube-system`, both to Graft's service account. Listing

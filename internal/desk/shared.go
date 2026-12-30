@@ -56,8 +56,9 @@ const sharedAgent = "claude-code"
 // a turn that nears its limits to the bigger budget its send allowed, asks
 // its person for a secret, runs on the model, the level of thought, and the persona its
 // person picked, which it reads back from the hub, and says at a turn's end
-// whether work the turn left still runs.
-var sharedCan = []string{"files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "hold"}
+// whether work the turn left still runs. The last is the host's own: it
+// takes the hub's word that someone looks at the room.
+var sharedCan = []string{"files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "hold", "watched"}
 
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names no person; it names what they can do, and the
@@ -77,6 +78,9 @@ func sharedHello(holds []string) string {
 // sharedBeat is how often the shared host says it is here when nothing
 // else goes up.
 const sharedBeat = 15 * time.Second
+
+// watchedMost is the longest one word that someone looks at the room holds.
+const watchedMost = 5 * time.Minute
 
 // hosted is one conversation on the shared host while its sandbox lives.
 type hosted struct {
@@ -129,6 +133,11 @@ type command struct {
 	// Words are a send's or a steer's words from its person, whose web
 	// addresses the conversation then holds.
 	Words string `json:"words"`
+	// Watched is no command: someone looks at the room, for so many seconds
+	// more unless the hub says it again.
+	Watched *struct {
+		Room int `json:"room"`
+	} `json:"watched"`
 	// From.Fork is the conversation a resume copies, whose files the copy
 	// starts from.
 	From *struct {
@@ -196,7 +205,12 @@ func (d *Desk) HostShared(ctx context.Context) {
 // where none runs, a start or a resume opens one.
 func (d *Desk) shared(ctx context.Context, frame string, up chan<- string) {
 	var c command
-	if err := json.Unmarshal([]byte(frame), &c); err != nil || c.ID == "" || c.Conversation == "" {
+	err := json.Unmarshal([]byte(frame), &c)
+	if err == nil && c.ID == "" && c.Watched != nil {
+		d.lookers.look(min(time.Duration(c.Watched.Room)*time.Second, watchedMost))
+		return
+	}
+	if err != nil || c.ID == "" || c.Conversation == "" {
 		send(ctx, up, refusal(c.ID, "bad-frame", "That frame is not a command of this contract."))
 		return
 	}
