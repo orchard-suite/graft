@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.34.0](https://github.com/orchard-suite/graft/compare/v22.33.1...v22.34.0) (2026-12-30)
+
+### Features
+
+* **graft:** carry az to microsoft graph ([0bea1ad](https://github.com/orchard-suite/graft/commit/0bea1ad365c0335db90bc86849ddfbaa807e18c8))
+
 ## [22.33.1](https://github.com/orchard-suite/graft/compare/v22.33.0...v22.33.1) (2026-12-30)
 
 ### Bug Fixes
