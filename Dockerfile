@@ -168,10 +168,6 @@ RUN curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microso
  && apt-get update && apt-get install -y --no-install-recommends "azure-cli=${AZURE_CLI_VERSION}-1~noble" \
  && rm -rf /var/lib/apt/lists/* \
  && az version --output none
-# az as a conversation runs it: its calls to each host the gate serves are
-# carried to the gate.
-COPY --chmod=0755 scripts/az /usr/local/bin/az
-
 # A repository's own Playwright installs the browser it wants into the
 # cache, at run time.
 ENV PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright \

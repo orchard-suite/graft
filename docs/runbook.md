@@ -462,8 +462,8 @@ again (GRF-5016).
   (`GRAFT_HANDLE_URL`) and one for each host a tool serves, made once
   and kept sealed, so it needs `GRAFT_SEAL`; the sandbox trusts them
   beside the system's roots (`REQUESTS_CA_BUNDLE`), and they sign nothing
-  else. An image that is not built on Graft's own needs `scripts/az` in
-  front of its `az`, which carries the calls to the gate. A Graft whose
+  else. The runner puts its own `az` before the image's, on `PATH`, so any
+  image that holds an `az` works. A Graft whose
   shelf serves a cloud and that cannot answer TLS refuses to start.
 
   ```yaml
