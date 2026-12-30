@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.32.1](https://github.com/orchard-suite/graft/compare/v22.32.0...v22.32.1) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** save the agent when memory runs out ([337fa42](https://github.com/orchard-suite/graft/commit/337fa42098a5e32c07f524c32aebb0e6027c876a))
+
 ## [22.32.0](https://github.com/orchard-suite/graft/compare/v22.31.0...v22.32.0) (2026-12-29)
 
 ### Features
