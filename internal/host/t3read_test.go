@@ -105,6 +105,18 @@ func TestT3CodeCallIsToldWithWhatItAsksFor(t *testing.T) {
 	}
 }
 
+func TestT3CodeAnswerIsToldOutOfItsWrapping(t *testing.T) {
+	for wrapped, want := range map[string]string{
+		`[{"type":"text","text":"plum"},{"type":"text","text":"fig"}]`: "plum\nfig",
+		// A tool's own list is its answer.
+		`[{"type":"fruit","text":"plum"}]`: `[{"type":"fruit","text":"plum"}]`,
+	} {
+		if got := unwrapped(wrapped); got != want {
+			t.Errorf("%s was told as %q, and %q was expected", wrapped, got, want)
+		}
+	}
+}
+
 func TestT3CodeRunTheHubDidNotSendIsTheAgentsOwnTurn(t *testing.T) {
 	r := &t3Reader{now: time.Now}
 	got := t3Events(t, r,

@@ -359,7 +359,32 @@ func (r *t3Reader) answer(it t3Item) string {
 	case it.OutputOmitted && r.output != nil:
 		text = r.output(it.ID)
 	}
-	return cutOutput(text)
+	return cutOutput(unwrapped(text))
+}
+
+// unwrapped is an answer out of the list of parts a tool server wraps it in:
+// the words of each part, as an agent's own answers are told. Any other
+// text stands as it is.
+func unwrapped(text string) string {
+	var parts []struct {
+		Type string  `json:"type"`
+		Text *string `json:"text"`
+	}
+	if !strings.HasPrefix(text, `[{"`) || json.Unmarshal([]byte(text), &parts) != nil {
+		return text
+	}
+	lines := make([]string, 0, len(parts))
+	for _, p := range parts {
+		switch {
+		case p.Type == "text" && p.Text != nil:
+			lines = append(lines, *p.Text)
+		case p.Type == "image" || p.Type == "resource" || p.Type == "resource_link":
+			lines = append(lines, "["+p.Type+"]")
+		default:
+			return text
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // t3Text is a call's answer as text: its words where it is words, and its
