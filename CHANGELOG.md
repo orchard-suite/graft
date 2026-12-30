@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.34.1](https://github.com/orchard-suite/graft/compare/v22.34.0...v22.34.1) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** give a thread its chat's own title ([da4db47](https://github.com/orchard-suite/graft/commit/da4db47a3fa736d047c25e5b5d5b9c8c9adc6cca))
+
 ## [22.34.0](https://github.com/orchard-suite/graft/compare/v22.33.1...v22.34.0) (2026-12-30)
 
 ### Features
