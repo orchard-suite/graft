@@ -58,12 +58,8 @@ type ShelfTool struct {
 	Authority string `json:"authority"`
 	// Product is the host of the product a tool that acts as the person
 	// calls; empty for any other.
-	Product string `json:"product"`
-	// ProductDecides says the gate cannot tell a read from a change among
-	// its calls, so what a level says it leaves alone is held by the
-	// product and the person's own access, not by the gate.
-	ProductDecides bool         `json:"product_decides"`
-	Levels         []ShelfLevel `json:"levels"`
+	Product string       `json:"product"`
+	Levels  []ShelfLevel `json:"levels"`
 }
 
 // ShelfLevel is one level of a shelf tool, lowest first. Changes and

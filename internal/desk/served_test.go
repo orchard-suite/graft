@@ -194,15 +194,16 @@ func TestEachServedCallIsItsOwnRecordInAnnals(t *testing.T) {
 func TestAnMCPToolIsRecordedOnlyWhenTheAgentCallsATool(t *testing.T) {
 	fx, _ := servedFixture(t)
 	tool := fx.d.prog.Agents[0].Tool("files")
-	tool.MCP, tool.Paths, tool.Changes = true, []string{"/mcp"}, true
+	tool.MCP, tool.Paths, tool.Tools = true, []string{"/mcp"}, []string{"search"}
 	log := &heard{}
 	srv := httptest.NewServer(log)
 	t.Cleanup(srv.Close)
 	fx.d.annals = annals.New(srv.URL, "annals-token", "ion", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	session := hostOn(fx, "c1", nil)
 	ctx := context.Background()
-	for _, c := range []context.Context{ctx, WithRPC(ctx, RPC{Method: "initialize"}), WithRPC(ctx, RPC{Method: "tools/list"}), WithRPC(ctx, RPC{Method: "tools/call", Name: "search"})} {
-		if _, err := fx.d.Lend(c, session, "files", "POST", "/mcp", ""); err != nil {
+	for _, rpc := range []RPC{{Method: "notifications/initialized"}, {Method: "initialize"}, {Method: "tools/list"}, {Method: "tools/call", Name: "search"}} {
+		rpc.Whole = true
+		if _, err := fx.d.Lend(WithRPC(ctx, rpc), session, "files", "POST", "/mcp", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

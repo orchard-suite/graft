@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +46,14 @@ var servedPath = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, session, id, at string) {
 	at = servedPath.Replace(at)
 	ctx := r.Context()
-	if rpc, ok := rpcCall(r); ok {
+	var server bool
+	if r.Method == http.MethodPost && s.isServer(ctx, session, id) {
+		rpc, ok := s.serverCall(w, r)
+		if !ok {
+			return
+		}
+		server, ctx = true, desk.WithRPC(ctx, rpc)
+	} else if rpc, ok := rpcCall(r); ok {
 		ctx = desk.WithRPC(ctx, rpc)
 	}
 	method := r.Method
@@ -67,6 +75,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, session, id, at s
 	if s.gitRefused(w, r, err) {
 		return
 	}
+	var refused *desk.Refusal
+	if rpc, _ := desk.RPCOf(ctx); server && rpc.ID != nil && errors.As(err, &refused) {
+		s.log.WarnContext(ctx, "gate call refused", "route", r.URL.Path, "reason", refused.Why)
+		writeJSON(w, http.StatusOK, rpc.Refused(refused.Why))
+		return
+	}
 	if !s.lent(w, r, err) {
 		return
 	}
@@ -75,6 +89,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, session, id, at s
 		feed = s.desk.CardFeed(ctx, session, id, rpc.Call, rpc.Arguments)
 	}
 	s.pass(w, r, lent, id, feed)
+}
+
+// isServer says the session's tool is an MCP server. Where the session
+// was not read it says no, and Lend refuses such a tool a message that was
+// not read whole.
+func (s *Server) isServer(ctx context.Context, session, id string) bool {
+	tool, err := s.desk.ServedTool(ctx, session, id)
+	return err == nil && tool.MCP
 }
 
 // hold holds a served act for its person's Send (GRF-2014) and answers the
@@ -132,6 +154,27 @@ func (s *Server) hold(w http.ResponseWriter, r *http.Request, session, id, at st
 	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": rpcID, "result": map[string]any{
 		"content": []map[string]string{{"type": "text", "text": text}}, "isError": failed,
 	}})
+}
+
+// serverCall reads the one JSON-RPC message a POST to a tool's MCP server
+// carries, and puts in the request's place what the gate read. A body that
+// is not one, or is too long to read, is answered here and never sent on.
+func (s *Server) serverCall(w http.ResponseWriter, r *http.Request) (desk.RPC, bool) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, mcpBody+1))
+	if err != nil || len(raw) > mcpBody {
+		writeError(w, http.StatusRequestEntityTooLarge, "the gate reads each message to an MCP server whole, so it is at most 8 MB")
+		return desk.RPC{}, false
+	}
+	rpc, sent, err := desk.ReadRPC(raw)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return desk.RPC{}, false
+	}
+	r.Body, r.ContentLength, r.TransferEncoding = io.NopCloser(bytes.NewReader(sent)), int64(len(sent)), nil
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Del("Content-Encoding")
+	rpc.SetHeaders(r.Header)
+	return rpc, true
 }
 
 // rpcPeek bounds how much of a body the gate reads to find its JSON-RPC
@@ -223,6 +266,11 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, w
 			pr.Out.Host = lent.Target.Host
 			for _, h := range []string{"Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization", "Private-Token", "Job-Token", "X-Http-Method-Override"} {
 				pr.Out.Header.Del(h)
+			}
+			if lent.Answer != nil {
+				// The gate reads this answer, so the transport asks for
+				// an encoding it undoes itself.
+				pr.Out.Header.Del("Accept-Encoding")
 			}
 			for k, v := range lent.Header {
 				pr.Out.Header[k] = v

@@ -54,14 +54,16 @@ type ShelfTool struct {
 
 // Level is one level of a shelf tool: its name, what it adds in plain
 // words, and what it adds to the level before it: scopes at the product,
-// paths it reads under, calls past a read, and whether it changes or
-// sends something out. What a level below holds, it holds too.
+// paths it reads under, calls past a read, an MCP server's tools by name,
+// and whether it changes or sends something out. What a level below holds,
+// it holds too.
 type Level struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Scopes      []string `yaml:"scopes"`
 	Paths       []string `yaml:"paths"`
 	Calls       []string `yaml:"calls"`
+	Tools       []string `yaml:"tools"`
 	Changes     bool     `yaml:"changes"`
 	SendsOut    bool     `yaml:"sends_out"`
 }
@@ -94,6 +96,7 @@ func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 	}
 	for _, l := range s.Levels[:at+1] {
 		tool.Scopes, tool.Paths, tool.Calls = add(tool.Scopes, l.Scopes), add(tool.Paths, l.Paths), add(tool.Calls, l.Calls)
+		tool.Tools = add(tool.Tools, l.Tools)
 		tool.Changes, tool.SendsOut = tool.Changes || l.Changes, tool.SendsOut || l.SendsOut
 		words = append(words, strings.TrimSpace(l.Description))
 	}

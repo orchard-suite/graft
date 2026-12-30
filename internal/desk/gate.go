@@ -147,6 +147,12 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	if why != "" {
 		return &ToolResult{State: "refused", Text: why}, why, nil
 	}
+	var rpc RPC
+	if tool.MCP {
+		if rpc, sent, why = serverInputs(tool, inputs); why != "" {
+			return &ToolResult{State: "refused", Text: why}, why, nil
+		}
+	}
 	target := target(tool, at, query)
 	pass, err := d.personPass(ctx, person, t, tool)
 	if errors.Is(err, ErrNoSignIn) {
@@ -203,6 +209,11 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	}
 	defer resp.Body.Close()
 	d.mcpAnswered(target, mcp, resp.StatusCode)
+	if tool.MCP {
+		if err := onlyHeld(tool, rpc)(resp); err != nil {
+			return &ToolResult{State: "failed", Text: err.Error()}, "", nil
+		}
+	}
 	limit := int64(maxAnswer)
 	if file.save {
 		limit = MaxToolFile
@@ -241,7 +252,11 @@ func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at str
 	switch method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		if !tool.Changes && len(tool.Calls) == 0 {
+		if tool.MCP {
+			if method != http.MethodPost && method != http.MethodDelete {
+				return "", "", nil, nil, fmt.Sprintf("%s is an MCP server, which takes no %s", tool.ID, method)
+			}
+		} else if !tool.Changes && len(tool.Calls) == 0 {
 			return "", "", nil, nil, fmt.Sprintf("%s reads only: %s changes something", tool.ID, method)
 		}
 	default:
@@ -263,6 +278,10 @@ func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at str
 	reached := false
 	for _, prefix := range tool.Paths {
 		reached = reached || strings.HasPrefix(clean, prefix) || clean+"/" == prefix
+	}
+	if tool.MCP {
+		// The server is its one path, and another may be under it.
+		reached = reached && strings.TrimSuffix(clean, "/") == strings.TrimSuffix(tool.Paths[0], "/")
 	}
 	if !reached {
 		return "", "", nil, nil, fmt.Sprintf("%s reaches only %s", tool.ID, strings.Join(tool.Paths, ", "))

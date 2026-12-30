@@ -54,6 +54,9 @@ func (d *azDesk) SessionAt(context.Context, string) (string, error) { return "",
 func (d *azDesk) ActWaits(context.Context, string, string, string) bool {
 	return false
 }
+func (d *azDesk) ServedTool(_ context.Context, _, id string) (*program.TemplateTool, error) {
+	return &program.TemplateTool{ID: id}, nil
+}
 func (d *azDesk) HostTLS(host string) *tls.Certificate { return d.certs[host] }
 func (d *azDesk) CloudTool(_ context.Context, _, host string) (string, error) {
 	return map[string]string{management: "azure", graph: "graph"}[host], nil

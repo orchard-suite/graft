@@ -78,6 +78,12 @@ func (d *Desk) CallLive(ctx context.Context, ls *store.LiveSession, id string, i
 		why := fmt.Sprintf("%s changed since this session opened. The hub opens the session again to take its new version.", t.Name)
 		return done(&ToolResult{State: "refused", Text: why}, annals.Refused, "the template's version changed since the session opened")
 	}
+	if tool.MCP {
+		// A call the level does not hold is refused, never held for a Send.
+		if _, _, why := serverInputs(tool, inputs); why != "" {
+			return done(&ToolResult{State: "refused", Text: why}, annals.Refused, why)
+		}
+	}
 	if liveWaits(ls, t, tool) {
 		shape, _ := shapeOf(id, inputs)
 		sent, err := d.store.TakeLiveAct(ctx, ls.Person, t.Name, tool.ID, shape)

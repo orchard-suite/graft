@@ -269,6 +269,10 @@ type TemplateTool struct {
 	// an MCP server the gate runs, whose one tool makes a call the tool's
 	// grant holds.
 	MCP bool
+	// Tools are the MCP server's own tools the level holds, by name
+	// (ORC-1023 point 4). The gate refuses a call of any other, and lists
+	// no other.
+	Tools []string
 	// CA is the certificate, as PEM, that signs an AsPerson tool's product
 	// where no public authority does, such as a cluster's own API server.
 	// The gate trusts it for that product alone.
@@ -461,9 +465,11 @@ func (t *Template) SettingsLine() string {
 // nothing new keeps the reach it had.
 func (t *Template) Reaches() string {
 	type tool struct {
-		ID, Authority, Product, Action   string
-		Scopes, Paths                    []string
-		Calls                            []string `json:",omitempty"`
+		ID, Authority, Product, Action string
+		Scopes, Paths                  []string
+		Calls                          []string `json:",omitempty"`
+		// Tools are an MCP server's own, by name.
+		Tools                            []string `json:",omitempty"`
 		Changes, Undo, SendsOut, HubOnly bool
 		// Served is a tool a plain client in the sandbox reaches too.
 		Served bool `json:",omitempty"`
@@ -482,7 +488,7 @@ func (t *Template) Reaches() string {
 		Stack []string `json:",omitempty"`
 	}{Stack: baseNames(t.Stack), Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Plugins: t.Plugins, Systems: t.Systems, Risks: t.Risks}
 	for _, x := range t.Tools {
-		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
+		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Tools: x.Tools, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
@@ -522,6 +528,9 @@ type TestTask struct {
 func (tool *TemplateTool) Brief() string {
 	if tool.Authority != AsPerson {
 		return tool.Description
+	}
+	if tool.MCP {
+		return strings.TrimSpace(tool.Description + " Send its MCP server one JSON-RPC request as `body` (with `method=POST`); Graft sets the MCP headers. Call `tools/list` first for the arguments each tool takes. You hold these of its tools: " + strings.Join(tool.Tools, ", ") + ".")
 	}
 	return strings.TrimSpace(tool.Description + " When its product is an MCP server, send only the JSON-RPC request as `body` (with `method=POST`): Graft sets the MCP headers (MCP-Protocol-Version, Mcp-Method, Mcp-Name) from it, and the protocol version the server speaks in `params._meta` when the body names none. Call `tools/list` first: it names every tool the server offers and the arguments each takes, which the description may not.")
 }
@@ -872,6 +881,9 @@ func (t *Template) checkTools() error {
 		if err := t.checkServe(tool, envs); err != nil {
 			return err
 		}
+		if err := tool.checkServer(); err != nil {
+			return err
+		}
 		if t.Systems == ReadOnly && tool.System() && (tool.Changes || tool.SendsOut) {
 			return fmt.Errorf("tool %s at %s: it changes a system, and the template says systems: %s; name a level that only reads", tool.ID, tool.Level, ReadOnly)
 		}
@@ -931,9 +943,6 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 		return fmt.Errorf("tool %s: a tool whose answer only the hub reads is served to no client", tool.ID)
 	case slices.Contains(t.WaitsFor, tool.ID) && t.Job():
 		return fmt.Errorf("tool %s: every act of it waits for a person, and a job has nobody to send it (GRF-2014); take it out of waits_for, or leave serve off", tool.ID)
-	}
-	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
-		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)
 	}
 	if tool.Serve.Endpoint != "" && tool.Serve.Azure == "" {
 		return fmt.Errorf("tool %s: endpoint says which of a cloud's endpoints the tool is, so it goes with azure, the cloud", tool.ID)
