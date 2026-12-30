@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.2.3](https://github.com/orchard-suite/graft/compare/v23.2.2...v23.2.3) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** tell the hub of each test as it ends ([d8a168d](https://github.com/orchard-suite/graft/commit/d8a168db600422dfd322c5118b7bea1408c3c669))
+
 ## [23.2.2](https://github.com/orchard-suite/graft/compare/v23.2.1...v23.2.2) (2026-12-30)
 
 ### Bug Fixes
