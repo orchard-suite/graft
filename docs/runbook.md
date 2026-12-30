@@ -1439,8 +1439,9 @@ T3 Code's works in a worktree of it, which T3 Code makes for that thread
 alone and keeps with its own), `--state` where it keeps each conversation's session
 (`~/.config/graft/runner`), `--model` the model to ask for when the hub names none, `--effort`
 how hard it then thinks, `--idle` how long a session may rest before it is ended (15m; 0 never),
-and `--work` how long a command a turn left running keeps its session from
-resting (2h; 0 never ends one). `--instructions` names a file whose words each
+and `--work` how long a command a turn left running keeps a Claude Code session from
+resting (2h; 0 never ends one). A thread of T3 Code has no such limit, and goes on when the
+runner ends: the next runner tells the rest of it. `--instructions` names a file whose words each
 Claude Code session adds to its own, and `--mcp-config` a file of MCP
 servers it adds, in Claude Code's `--mcp-config` form, as a sandbox's
 runner is handed its chat's: Vantage's Sprout evals run the runner so,

@@ -724,10 +724,29 @@ the suite every host passes.
   stops the turn and leaves the session open; a turn that does not stop
   within `Halt` is ended with its session. A session no turn ran in for
   `--idle` is ended, and the hub resumes it for the next message. When
-  the runner's input ends, every session ends with it. When a new
-  release replaces the runner's program on disk, it ends the same way once
-  no turn is under way (`update.go`), and the listener that started it
-  starts the new release; the hub resumes each session.
+  the runner's input ends, or the runner is told to end, every session
+  whose agent lives in it ends too. When a new release replaces the
+  runner's program on disk, it ends the same way once no turn is under way
+  that would end with it (`update.go`), and the listener that started it
+  starts the new release.
+- **A chat outlives its runner.** The runner's link to a conversation is
+  not the conversation (`stands.go`). A thread of T3 Code works on with no
+  runner beside it, so the runner lets go of one and never stops it: only
+  the hub's `stop`, or an interrupt the agent does not obey, does. Work it
+  left running has no limit here, since T3 Code says itself when that work
+  is over. Each such conversation is written down as it goes, under
+  `--state` in `open`: the place of its newest event, the newest of its
+  log, the turn under way, the work it left running, and how far its
+  thread was read. The next runner names them in its hello's `holds`,
+  reads each thread whole, and tells what is new in it from the next
+  place on (`t3follow.go`, `t3read.go`): the rest of the turn, a result
+  that came, a turn it began. The hub asks it for any event the last
+  runner's listener never delivered. A runner that was killed may have
+  told more than it wrote down, so the next counts on from a place past
+  that, and says of the places between that they are gone (`gap`). T3 Code
+  may go away too, to update itself or because its person closed it: the
+  runner tries until it is back, and a message sent meanwhile waits for
+  45 seconds before its turn is told as failed.
 - **What it pushed.** A sandbox runs no hooks that tell the hub of a
   commit, so the runner tells it (`pushes.go`). When a command or a task
   ends, or a turn does, it reads the log git keeps of each remote branch
@@ -744,7 +763,9 @@ the suite every host passes.
   `--state` (`kept.go`), so a resume works in a new process of the runner
   and one of a session it never held is refused. It keeps a
   conversation's newest events in memory to send again after a dropped
-  line. It keeps no words.
+  line. Of a conversation that outlives it, it keeps the newest of them on
+  disk too, in a file only its person reads, until the conversation is let
+  go of. It keeps no other words.
 - **The agent.** `Agent` is the seam (`host.go`). `ClaudeCode`
   (`claudecode.go`) runs each session as one Claude Code process with no
   screen, as the person who started the runner, with their own sign-ins
@@ -776,8 +797,8 @@ the suite every host passes.
   `settle` lets it go, since only the hub knows whether the item starts
   again. Work a turn leaves running (a test run, a build, a subagent) is
   the agent at work: the turn's end says `running`, so the hub starts no
-  second builder, and the session does not rest until that work ends or
-  passes the runner's work limit. So a hand-out leaves the person's list even when its last run
+  second builder, and the session does not rest until that work ends, or,
+  in a Claude Code session, passes the runner's work limit. So a hand-out leaves the person's list even when its last run
   began by itself or ended while no session followed it; T3 Code brings
   one back with the next message, and a run that stopped or failed stays
   in sight. The runner

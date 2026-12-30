@@ -51,6 +51,13 @@ type Start struct {
 	// Exited says the session's process ended by itself, why, and whether
 	// it was killed for want of memory.
 	Exited func(why string, ceiling bool)
+	// Stands is where the session stood when an older runner let go of it, as
+	// its Laster handed it: the session goes on from there, and tells what
+	// it did since.
+	Stands json.RawMessage
+	// Keep writes down where the session stands. A Laster calls it once it
+	// changed in a way it told no one, and never while it tells something.
+	Keep func()
 	// Refuse says why the agent may call no tool now, empty where it may; a
 	// Refuser asks it once the call was told with its ToolStarted.
 	Refuse func() string
@@ -133,7 +140,8 @@ type Host struct {
 	// Idle ends a session no turn has run in for this long; 0 never does.
 	Idle time.Duration
 	// Work is how long work a turn left running keeps its session from
-	// resting out; 0 has no limit.
+	// resting out; 0 has no limit. The session of an agent that works on
+	// without the runner (a Laster) has none.
 	Work time.Duration
 	// Halt is how long an interrupted turn may take to stop before its
 	// session is ended under it.
@@ -148,6 +156,8 @@ type Host struct {
 	Program string
 	// Look is how often the runner looks at its program; 30s when 0.
 	Look time.Duration
+	// Quit ends the runner as if its input had ended. Nil never does.
+	Quit <-chan struct{}
 	// Pushes finds what the agent's shell pushed, told after each command
 	// that ends. Nil tells none: a person's machine reports its own.
 	Pushes *Pushes
@@ -211,10 +221,16 @@ type conversation struct {
 	tasks map[string]bool
 	// shells are the shell calls under way: one that ends may have pushed.
 	shells map[string]bool
+	// saving is when the conversation is next written down, where its agent
+	// works on without the runner. lost is the place before which an older
+	// runner may have told events nobody wrote down; 0 is none.
+	saving *time.Timer
+	lost   int
 }
 
 // Serve speaks the contract on in and out until in ends, or its program is
-// replaced and no turn is under way, then ends every session it holds.
+// replaced and it may go, then lets go of every session it holds: one whose
+// agent works on without it goes on, and any other ends.
 func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	if h.Person == "" || h.Agent == nil || h.Kept == nil {
 		return errors.New("host: a runner needs its person, an agent, and a place to keep sessions")
@@ -236,7 +252,15 @@ func (h *Host) Serve(in io.Reader, out io.Writer) error {
 	}
 	// The runner itself holds a conversation for the hub, whatever its agent.
 	can = append(append([]string{}, can...), "hold")
-	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Can: can, Cannot: cannot})
+	stood := h.Kept.stood(h.Agent.Name())
+	holds := make([]string, 0, len(stood))
+	for _, s := range stood {
+		holds = append(holds, s.Conversation)
+	}
+	h.write(hello{Hello: Contract, Agent: h.Agent.Name(), Person: h.Person, Can: can, Cannot: cannot, Holds: holds})
+	for _, s := range stood {
+		h.goesOn(s)
+	}
 	if t, tidies := h.Agent.(Tidier); tidies {
 		go t.Tidy(h.Kept.Rests, h.titled)
 	}
@@ -264,6 +288,8 @@ serving:
 			if line := strings.TrimSpace(text); line != "" {
 				h.handle([]byte(line))
 			}
+		case <-h.Quit:
+			break serving
 		case <-look.C:
 			if replaced() && h.still() {
 				break serving
@@ -277,9 +303,7 @@ serving:
 	}
 	h.open = map[string]*conversation{}
 	h.mu.Unlock()
-	for _, c := range all {
-		c.shut()
-	}
+	h.leave(all)
 	return err
 }
 
@@ -416,7 +440,7 @@ func (h *Host) opens(c Command) {
 		session = id
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
-	from.ID, from.Resume, from.Name, from.Emit, from.Exited, from.Refuse = session, ran, c.Name, at.emit, at.exited, at.refuse
+	from.ID, from.Resume, from.Name, from.Emit, from.Exited, from.Refuse, from.Keep = session, ran, c.Name, at.emit, at.exited, at.refuse, at.keep
 	from.Mark, from.Repository, from.Model, from.Effort = c.Mark, c.Repository, c.Model, c.Effort
 	if c.Mark != "" && c.Name != "" {
 		_ = h.Kept.Named(c.Conversation, c.Name, c.Mark)
@@ -431,14 +455,19 @@ func (h *Host) opens(c Command) {
 	} else if c.Mark != "" {
 		go h.entitle(c.Conversation)
 	}
+	at.mu.Lock()
 	at.s = s
 	at.rest()
+	at.mu.Unlock()
 	h.open[c.Conversation] = at
 	zero := 0
 	h.write(reply{Re: c.ID, OK: true, Session: session, At: &zero})
-	if l, can := s.(Leaver); can {
-		go l.Left()
-	}
+	go func() {
+		if l, can := s.(Leaver); can {
+			l.Left()
+		}
+		at.keep()
+	}()
 }
 
 // forget takes a conversation out of the open ones, if it is still the one
@@ -460,6 +489,7 @@ func (c *conversation) put(e Event) {
 		c.log = append(c.log[:0:0], c.log[len(c.log)-c.h.Keep:]...)
 	}
 	c.h.write(f)
+	c.changed(e)
 }
 
 // pushes looks for what the shell pushed, once a command of it ended: a
@@ -737,6 +767,10 @@ func (c *conversation) resting(on bool) {
 	// Work a turn left running is the agent at work: it has the time work
 	// may take, not the time a session may rest.
 	last, why := c.h.Idle, ending{why: WhyIdle, outcome: Stopped, resting: true}
+	if _, lasts := c.lasts(); lasts && len(c.tasks) > 0 {
+		// Its agent goes on with no runner, and says itself when it is over.
+		return
+	}
 	if len(c.tasks) > 0 {
 		last, why.err = c.h.Work, "a command it left running did not end in "+c.h.Work.String()
 	}
@@ -863,7 +897,7 @@ func (c *conversation) stream(cmd Command) {
 	if len(c.log) > 0 {
 		first = c.log[0].N
 	}
-	c.h.write(reply{Re: cmd.ID, OK: true, At: &n, Gap: cmd.After+1 < first})
+	c.h.write(reply{Re: cmd.ID, OK: true, At: &n, Gap: cmd.After+1 < first || cmd.After < c.lost})
 	for _, f := range c.log {
 		if f.N > cmd.After {
 			c.h.write(f)
@@ -915,10 +949,13 @@ func (c *conversation) end(e ending) bool {
 	}
 	s, done := c.s, c.done
 	c.mu.Unlock()
+	c.h.Kept.fell(c.id)
 	c.h.forget(c)
 	// The process is gone before the session is said to be: a resume that
 	// follows finds no process holding it.
-	if !e.gone {
+	if l, lasts := s.(Laster); lasts && e.why == WhyIdle {
+		l.Leave()
+	} else if !e.gone {
 		s.Close()
 	}
 	c.mu.Lock()
@@ -947,9 +984,14 @@ func (c *conversation) end(e ending) bool {
 	return true
 }
 
-// shut ends the conversation's process with nothing said: the hub's line
-// is gone.
+// shut lets go of the conversation with nothing said: the hub's line is
+// gone. An agent that works on without the runner is left to it.
 func (c *conversation) shut() {
+	if l, lasts := c.laster(); lasts {
+		c.write(true)
+		l.Leave()
+		return
+	}
 	c.mu.Lock()
 	over := c.over
 	c.over = true

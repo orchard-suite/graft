@@ -57,6 +57,27 @@ type t3Frame struct {
 	} `json:"exit"`
 }
 
+// t3Refused is T3 Code's own no to a request, in its words. Any other error
+// of a request says only that no answer came.
+type t3Refused string
+
+func (r t3Refused) Error() string { return string(r) }
+
+func refused(err error) bool {
+	var no t3Refused
+	return errors.As(err, &no)
+}
+
+// closed says whether the line is gone.
+func (l *t3Line) closed() bool {
+	select {
+	case <-l.gone:
+		return true
+	default:
+		return false
+	}
+}
+
 // dialT3 opens the line: origin is the server's address, and token is a
 // session of its own.
 func dialT3(origin, token string) (*t3Line, error) {
@@ -165,7 +186,7 @@ func (l *t3Line) take(f t3Frame) {
 			a.done <- t3Answer{value: f.Exit.Value}
 			return
 		}
-		a.end(errors.New(t3Why(f.Exit.Cause)))
+		a.end(t3Refused(t3Why(f.Exit.Cause)))
 	}
 }
 

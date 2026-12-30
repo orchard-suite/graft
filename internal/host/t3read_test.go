@@ -141,7 +141,7 @@ func TestT3CodeRunTheHubDidNotSendIsTheAgentsOwnTurn(t *testing.T) {
 func TestT3CodeWorkAThreadLeftRunningIsToldUntilItEnds(t *testing.T) {
 	a := &T3Code{}
 	var told []Event
-	s := &t3Session{a: a, st: Start{ID: "t1", Emit: func(e Event) { told = append(told, e) }}}
+	s := &t3Session{a: a, current: true, reader: &t3Reader{}, st: Start{ID: "t1", Emit: func(e Event) { told = append(told, e) }}}
 	a.list.follow(s, true)
 	listed := func(more string) t3Listed {
 		var th t3Listed

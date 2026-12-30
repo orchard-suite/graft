@@ -285,12 +285,14 @@ type reply struct {
 
 // hello is the runner's first frame. Can names what its agent can do
 // beyond the contract's verbs, and Cannot the verbs it has no way to do.
+// Holds are the conversations it goes on with from the runner before it.
 type hello struct {
 	Hello  int      `json:"hello"`
 	Agent  string   `json:"agent"`
 	Person string   `json:"person"`
 	Can    []string `json:"can,omitempty"`
 	Cannot []string `json:"cannot,omitempty"`
+	Holds  []string `json:"holds,omitempty"`
 }
 
 // frame is one event on the wire: its conversation, and its place, which
@@ -462,12 +464,14 @@ type (
 		Text string
 	}
 	// TaskStarted and TaskEnded are work the agent set going on its own, in
-	// the background or in a subagent.
+	// the background or in a subagent. Link opens the agent's own
+	// conversation on its person's machine, where it has one there.
 	TaskStarted struct {
 		Task        string
 		Description string
 		Call        string
 		Background  bool
+		Link        string
 	}
 	TaskEnded struct {
 		Task    string
@@ -596,6 +600,9 @@ func wire(e Event) map[string]any {
 		m["task"], m["description"], m["background"] = e.Task, e.Description, e.Background
 		if e.Call != "" {
 			m["call"] = e.Call
+		}
+		if e.Link != "" {
+			m["link"] = e.Link
 		}
 	case TaskEnded:
 		m["task"], m["status"], m["summary"] = e.Task, e.Status, e.Summary
