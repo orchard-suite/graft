@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http/httptest"
@@ -58,7 +59,9 @@ func (c *conversationBoxes) Open(_ context.Context, f BoxFor) (*Box, error) {
 	var ws Workspace = noWorkspace{}
 	closeWS := func() {}
 	if c.work != "" {
-		if err := os.RemoveAll(c.work); err != nil {
+		// The last sandbox may still write, so its folder is moved aside
+		// whole, never emptied under it.
+		if err := os.Rename(c.work, c.work+"-before-"+id); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 		if err := os.MkdirAll(c.work, 0o755); err != nil {
