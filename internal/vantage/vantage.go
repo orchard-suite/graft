@@ -81,8 +81,8 @@ func (c *Client) Agent() string { return c.agent }
 // Workspace is the workspace the token is pinned to.
 func (c *Client) Workspace() string { return c.workspace }
 
-// once is a fresh Idempotency-Key: the hub lands a write sent twice once.
-func once() string {
+// Once is a fresh Idempotency-Key: the hub lands a write sent twice once.
+func Once() string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	return "graft:" + hex.EncodeToString(b)
