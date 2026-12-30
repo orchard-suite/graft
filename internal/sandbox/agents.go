@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/desk"
@@ -66,6 +67,8 @@ type AgentSandbox struct {
 	Log  *slog.Logger
 	// keeping lets one pass keep the spares at a time.
 	keeping sync.Mutex
+	// shapes are those the last pass over the spares found in use.
+	shapes atomic.Pointer[[]madeShape]
 	// every is how often a starting sandbox is read, address how a ready
 	// one's workspace is reached, and now the time; tests set them.
 	every   time.Duration
@@ -336,6 +339,7 @@ func (a *AgentSandbox) Open(ctx context.Context, f desk.BoxFor) (*desk.Box, erro
 	if err != nil {
 		return nil, err
 	}
+	sandbox["metadata"].(map[string]any)["annotations"].(map[string]any)[kindMark] = k.mark
 	if code, err := a.call(ctx, http.MethodPost, a.sandboxes(), sandbox, nil); err != nil {
 		return nil, lacks(code, fmt.Errorf("sandbox %s from %s: %w", id, k.template, err))
 	}

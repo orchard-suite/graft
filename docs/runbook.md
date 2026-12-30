@@ -1390,8 +1390,9 @@ delays a sandbox's record, and never its start.
   that holds a secret of any kind, as it does a pod manifest (GRF-2009,
   below).
 - **What Graft's service account may do.** One Role in the sandbox
-  namespace, bound to Graft's service account, and nothing else in the
-  cluster. Graft's pod mounts its service account's token.
+  namespace, bound to Graft's service account. It changes nothing
+  anywhere else in the cluster; what it may read there, to tell the hub
+  its room, is below. Graft's pod mounts its service account's token.
 
   ```yaml
   apiVersion: rbac.authorization.k8s.io/v1
@@ -1409,6 +1410,36 @@ delays a sandbox's record, and never its start.
   the cluster to check each Sandbox as well puts an admission policy on
   Sandboxes in that namespace: the images it admits, and the runtime
   class.
+- **What it may read to tell its room.** To a hub that takes it, the
+  leading Graft says every 30 seconds what its sandboxes run on: each
+  node one may stand on, what each box keeps and uses there, what the
+  rest of the cluster keeps on those nodes, and what the cluster's
+  autoscaler does. The hub shows it to admins. Every right here only
+  reads, and each may be left out: the page then says what it was not
+  told, and conversations run the same.
+
+  ```yaml
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRole
+  metadata: { name: graft-room }
+  rules:
+  - { apiGroups: [""], resources: [nodes], verbs: [list] }
+  - { apiGroups: [metrics.k8s.io], resources: [nodes], verbs: [list] }
+  - { apiGroups: [""], resources: [pods], verbs: [list] }   # what other pods keep on a sandbox's node; it lists every pod of the cluster
+  ---
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: Role
+  metadata: { name: graft-room, namespace: kube-system }
+  rules:
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [cluster-autoscaler-status], verbs: [get] }
+  ```
+
+  Bind the first with a ClusterRoleBinding and the second with a
+  RoleBinding in `kube-system`, both to Graft's service account. Listing
+  pods across the cluster shows each pod's spec, which can hold plain
+  values an app put in its environment; Graft reads only what a pod asks
+  for, its labels, and its owner. It asks for the pods of one node at a
+  time, only the nodes a sandbox may stand on.
 - **Each session.** Graft makes one Sandbox named `graft-<id>`, labelled
   `graft.sandbox.users.io/program` with its program's name and
   `graft.sandbox.users.io/sandbox` with its own, on the Sandbox and on

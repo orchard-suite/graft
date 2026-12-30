@@ -47,8 +47,11 @@ type estate struct {
 	// metrics is what the cluster's pod metrics answer; empty is a cluster
 	// that serves none.
 	metrics string
-	ws      *workspace.Server
-	work    string
+	// serves is what the cluster answers at other paths, by the path, or
+	// by the path and the node a list of pods names.
+	serves map[string]string
+	ws     *workspace.Server
+	work   string
 }
 
 func podTemplate(containers ...map[string]any) map[string]any {
@@ -110,7 +113,7 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 				if e.finished[n] {
 					status["conditions"] = []map[string]any{{"type": "Finished", "status": "True"}}
 				}
-				items = append(items, map[string]any{"metadata": map[string]any{"name": n, "creationTimestamp": "2026-01-02T03:04:05Z", "resourceVersion": "1", "labels": labels, "annotations": meta["annotations"]},
+				items = append(items, map[string]any{"metadata": map[string]any{"name": n, "creationTimestamp": "2026-01-02T03:04:05Z", "resourceVersion": "1", "labels": labels, "annotations": meta["annotations"]}, "spec": sb["spec"],
 					"status": status})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
@@ -148,6 +151,10 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 			delete(e.sandboxes, name)
 			e.deleted = append(e.deleted, name)
 			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodGet && e.serves[r.URL.Path+onNode(r)] != "":
+			_, _ = w.Write([]byte(e.serves[r.URL.Path+onNode(r)]))
+		case r.Method == http.MethodGet && e.serves != nil && e.serves[r.URL.Path] == "":
+			http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/apis/metrics.k8s.io/") && e.metrics != "":
 			_, _ = w.Write([]byte(e.metrics))
 		default:

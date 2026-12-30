@@ -213,3 +213,49 @@ func TestOneBusyConversationDoesNotHoldAnotherBack(t *testing.T) {
 		t.Fatalf("the busy conversation's waiting text did not go as one frame: %q", line.batches)
 	}
 }
+
+// roomy is a sandbox service that reads the room its sandboxes stand in.
+type roomy struct{ Sandboxes }
+
+func (roomy) Room(context.Context) (*Room, error) {
+	return &Room{Nodes: []RoomNode{{Name: "node-1", Ready: true}}, Boxes: []RoomBox{}, Shapes: []RoomShape{}}, nil
+}
+
+// The room goes up only to a hub that takes it, since an older one refuses
+// the batch it is in, and it holds no conversation's words back.
+func TestTheRoomGoesUpBesideTheConversationsToAHubThatTakesIt(t *testing.T) {
+	fx, _ := conversationFixture(t)
+	fx.d.boxes, fx.d.roomEvery = roomy{fx.d.boxes}, time.Millisecond
+	fx.d.tellKill("cnv_1", "7Gi")
+	u := newUpLine(func(string) bool { return false })
+	up := make(chan string, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go fx.d.tellRoom(ctx, up, u)
+	u.landed(&batch{}, []string{hubMerges}, nil)
+	select {
+	case l := <-up:
+		t.Fatalf("a hub that does not take the room was told %s", l)
+	case <-time.After(20 * time.Millisecond):
+	}
+	u.landed(&batch{}, []string{hubMerges, hubRoom}, nil)
+	line := <-up
+	var said struct {
+		Room Room `json:"room"`
+	}
+	if err := json.Unmarshal([]byte(line), &said); err != nil || len(said.Room.Nodes) != 1 || len(said.Room.Kills) != 1 || said.Room.Kills[0].Memory != 7<<30 || said.Room.At.IsZero() {
+		t.Fatalf("the room %s %v", line, err)
+	}
+	u.add(line)
+	first := u.take()
+	u.add(textLine("ana", 1, "a"))
+	u.add(line)
+	u.add(line)
+	if b := u.take(); b == nil || len(b.said()) != 1 || b.lanes[0].conversation != "ana" {
+		t.Fatal("a conversation's words waited on the room")
+	}
+	u.landed(first, []string{hubRoom}, errors.New("away"))
+	if b := u.take(); b == nil || len(b.said()) != 1 {
+		t.Fatal("an old room went up beside the newest")
+	}
+}

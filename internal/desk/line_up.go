@@ -18,7 +18,8 @@ import (
 // follow each other merge into one frame, where the hub said it takes
 // them: a busy hub gets fewer, larger frames, and an idle one each piece
 // as it comes. A person's lane goes ahead of a job's. What names no
-// conversation, the hello first, goes up alone, before anything after it.
+// conversation, the hello first, goes up alone, before anything after it;
+// the room the conversations run in has a lane of its own, after people's.
 
 const (
 	// sayAtOnce is how many batches go up the line at once.
@@ -28,6 +29,9 @@ const (
 	// hubMerges is what a hub names, in its answer to a batch, when it
 	// takes one conversation's text pieces merged into one frame.
 	hubMerges = "merged"
+	// roomLane is the lane of the room, which is no conversation's: it
+	// goes beside theirs, so a person's words never wait on it.
+	roomLane = " room"
 )
 
 // waitingLine is one line that waits in its lane: a text piece keeps what
@@ -73,7 +77,9 @@ type upLine struct {
 	order   []*lane
 	replies map[string]string
 	merges  atomic.Bool
-	isJob   func(conversation string) bool
+	// room says the hub takes the room (tellRoom).
+	room  atomic.Bool
+	isJob func(conversation string) bool
 }
 
 func newUpLine(isJob func(string) bool) *upLine {
@@ -105,6 +111,7 @@ func (u *upLine) add(line string) {
 			Block *int   `json:"block"`
 			Delta string `json:"delta"`
 		} `json:"event"`
+		Room json.RawMessage `json:"room"`
 	}
 	_ = json.Unmarshal([]byte(line), &f)
 	u.mu.Lock()
@@ -114,13 +121,21 @@ func (u *upLine) add(line string) {
 		conversation = u.replies[f.Re]
 		delete(u.replies, f.Re)
 	}
+	if f.Room != nil {
+		conversation = roomLane
+	}
 	l := u.lanes[conversation]
 	if l == nil {
-		l = &lane{conversation: conversation, job: conversation != "" && u.isJob(conversation)}
+		l = &lane{conversation: conversation, job: conversation == roomLane || conversation != "" && u.isJob(conversation)}
 		u.lanes[conversation] = l
 		u.order = append(u.order, l)
 	}
 	w := waitingLine{raw: line}
+	if conversation == roomLane {
+		// Only the newest room is worth telling.
+		l.lines = []waitingLine{w}
+		return
+	}
 	if f.Event.Kind == "text" && f.N > 0 && f.Event.Block != nil {
 		from := f.N
 		if f.From > 0 {
@@ -197,16 +212,17 @@ func (u *upLine) took(b *batch, l *lane, room int) *batch {
 
 // landed lets each of a batch's lanes go on; one the hub did not take
 // puts its lines back ahead of what came since. It keeps whether the hub
-// takes text merged.
+// takes text merged, and the room.
 func (u *upLine) landed(b *batch, takes []string, err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err == nil {
 		u.merges.Store(slices.Contains(takes, hubMerges))
+		u.room.Store(slices.Contains(takes, hubRoom))
 	}
 	for i, l := range b.lanes {
 		l.flying = false
-		if err != nil {
+		if err != nil && !(l.conversation == roomLane && len(l.lines) > 0) {
 			l.lines = append(b.lines[i], l.lines...)
 		}
 		if len(l.lines) == 0 {

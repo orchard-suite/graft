@@ -154,6 +154,8 @@ type Desk struct {
 	// killed are the conversations whose last sandbox passed its memory
 	// ceiling, with that ceiling, until their next sandbox's agent is told.
 	killed map[string]string
+	// kills are the late ones, as the room tells them.
+	kills []RoomKill
 	// landKey is the deployment's landing key, which the sign door
 	// signs with, read once.
 	keyOnce sync.Once
@@ -186,6 +188,8 @@ type Desk struct {
 	// testsWait is how often a job's open looks again for its version's
 	// tests, while it waits for them.
 	testsWait time.Duration
+	// roomEvery is how often the room is told; tests shorten it.
+	roomEvery time.Duration
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
@@ -193,7 +197,7 @@ func New(cfg config.Config, deps Deps) *Desk {
 		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
 		products: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
 		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
-		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second}
+		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second, roomEvery: roomEvery}
 }
 
 // Admin says the person is one of the program's admins: its admins'
