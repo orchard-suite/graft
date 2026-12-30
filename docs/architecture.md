@@ -269,8 +269,11 @@ prints a key that is no credential, so Claude Code needs no login;
 run alone; and `CLAUDE_CODE_SILENT_TURN_REMINDER=0`, so Claude Code adds
 no words of its own to a run: left on, it tells the agent to say what it
 is doing after a few quiet steps, and when an agent speaks is said by
-the layers its session loads (ORC-0082). Nothing a template, an image,
-or the engine's own environment sets turns either back. `Stop` and the
+the layers its session loads (ORC-0082). `MCP_PROTOCOL_NEGOTIATION=legacy`
+has it open each MCP server with `initialize` alone: the probe it sends
+first otherwise gives a server five seconds, and drops one slow on its
+first call for the whole run. Nothing a template, an image, or the
+engine's own environment sets turns any of them back. `Stop` and the
 time limit end the whole group.
 
 ## Three ports
