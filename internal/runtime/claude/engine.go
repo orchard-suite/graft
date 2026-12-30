@@ -143,12 +143,20 @@ const quiet = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
 // starts has that reminder off (ORC-0082).
 const unprompted = "CLAUDE_CODE_SILENT_TURN_REMINDER=0"
 
+// oneHandshake has Claude Code open each MCP server with initialize alone.
+// Left on, it first asks a server which newer protocol it speaks and gives
+// it five seconds to say: a server slow on its first call, as one behind a
+// person's fresh sign-in is, was given up on, and the run went on without
+// its tools. Every server behind the gate answers initialize, which waits
+// Claude Code's whole startup limit.
+const oneHandshake = "MCP_PROTOCOL_NEGOTIATION=legacy"
+
 // env is the run's environment: the engine's own, kept quiet and
-// unprompted, with the session's secret as its key to the gate where the
+// unprompted, its MCP servers opened with one handshake, with the session's secret as its key to the gate where the
 // request carries one, and the variables the request gives the agent.
 // It says whether Claude Code holds no key at all.
 func env(r Request) ([]string, bool) {
-	out := make([]string, 0, len(os.Environ())+2)
+	out := make([]string, 0, len(os.Environ())+3)
 	keyless := true
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
@@ -172,7 +180,7 @@ func env(r Request) ([]string, bool) {
 	for _, name := range names {
 		out = append(out, name+"="+r.Env[name])
 	}
-	return append(out, quiet, unprompted), keyless
+	return append(out, quiet, unprompted, oneHandshake), keyless
 }
 
 // ErrBusy is a prompt to a session that runs one already.

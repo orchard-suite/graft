@@ -41,7 +41,7 @@ func fakeClaude(file string) {
 		id = "00000000-0000-4000-8000-00000000000f"
 	}
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\nreminder: %s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), os.Getenv("CLAUDE_CODE_SILENT_TURN_REMINDER"))
+	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\nreminder: %s\nhandshake: %s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), os.Getenv("CLAUDE_CODE_SILENT_TURN_REMINDER"), os.Getenv("MCP_PROTOCOL_NEGOTIATION"))
 	if v := os.Getenv("DRIVE_URL"); v != "" {
 		fmt.Fprintf(f, "served: %s %s\n", v, os.Getenv("DRIVE_TOKEN"))
 	}
@@ -279,5 +279,18 @@ func TestNothingTurnsClaudeCodesReminderToSpeakBackOn(t *testing.T) {
 	}
 	if got := read(t, file); !strings.Contains(got, "reminder: 0\n") {
 		t.Fatalf("the engine's own environment or the run's variables turned the reminder back on: %s", got)
+	}
+}
+
+func TestNothingTurnsTheProtocolProbeBackOn(t *testing.T) {
+	t.Setenv("MCP_PROTOCOL_NEGOTIATION", "auto")
+	e, file := engine(t)
+	s := runtime.Session{Dir: t.TempDir(), Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "hi",
+		Env: map[string]string{"MCP_PROTOCOL_NEGOTIATION": "auto"}}
+	if _, err := (&Local{Engine: e}).Run(context.Background(), s, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, file); !strings.Contains(got, "handshake: legacy\n") {
+		t.Fatalf("the engine's own environment or the run's variables turned the probe back on: %s", got)
 	}
 }
