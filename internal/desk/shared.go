@@ -155,6 +155,7 @@ func (d *Desk) HostShared(ctx context.Context) {
 		d.sayUp(ctx, up, u)
 	}()
 	defer func() { <-said }()
+	go d.tellRoom(ctx, up, u)
 	picked := d.pickUp(ctx)
 	holds := make([]string, 0, len(picked))
 	for _, p := range picked {

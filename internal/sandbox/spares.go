@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/desk"
@@ -148,6 +149,11 @@ type listed struct {
 		Labels            map[string]string `json:"labels"`
 		Annotations       map[string]string `json:"annotations"`
 	} `json:"metadata"`
+	Spec struct {
+		PodTemplate struct {
+			Spec podSpec `json:"spec"`
+		} `json:"podTemplate"`
+	} `json:"spec"`
 	standing
 }
 
@@ -160,11 +166,12 @@ func (s listed) at(mark string) time.Time {
 }
 
 func (a *AgentSandbox) list(ctx context.Context, selector string) ([]listed, error) {
-	var list struct {
-		Items []listed `json:"items"`
+	q, err := url.ParseQuery(strings.TrimPrefix(selector, "?"))
+	if err != nil {
+		return nil, err
 	}
-	_, err := a.call(ctx, http.MethodGet, a.sandboxes()+selector, nil, &list)
-	return list.Items, err
+	out, _, err := pages[listed](ctx, a.Cluster, a.sandboxes(), q)
+	return out, err
 }
 
 // use is how much one agent template is used: the conversations' sandboxes
@@ -259,28 +266,17 @@ func (a *AgentSandbox) want(held int) int {
 // keep is the spares of one shape a pass keeps.
 type keep struct {
 	shape
+	// agents are the templates in use that make it, empty for none.
+	agents           []string
 	held, want, kept int
 }
 
-// KeepSpares keeps the spares each shape's use asks for: a shape that a
-// template a conversation holds a sandbox on makes, or one started on
-// within spareUse, keeps its want; any other keeps none. It ends a spare
-// of a shape no start makes now, or one too many, and makes those
-// missing. A spare is made and not waited for; the cluster starts its pod.
-func (a *AgentSandbox) KeepSpares(ctx context.Context) {
-	if !a.keepsSpares() || !a.keeping.TryLock() {
-		return
-	}
-	defer a.keeping.Unlock()
-	all, err := a.list(ctx, a.mine())
-	if err != nil {
-		a.Log.Warn("sandboxes not read; keeping spares on the next pass", "error", err)
-		return
-	}
+// inUse is each shape in use, by its mark: one a template a conversation
+// holds a sandbox on makes, or one started on within spareUse. True says
+// some use, or some use's shape, was not read.
+func (a *AgentSandbox) inUse(ctx context.Context, all []listed) (map[string]*keep, bool) {
 	now := a.clock()()
 	wanted := map[string]*keep{}
-	// unread says some use's shape, or the use itself, was not read: a
-	// spare of no shape this pass wants stands until a pass reads it.
 	agents, read := a.uses(ctx, all)
 	unread := !read
 	for agent, u := range agents {
@@ -304,6 +300,31 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 		}
 		w.held += u.held
 		w.lives = max(w.lives, s.lives)
+		w.agents = append(w.agents, agent)
+	}
+	return wanted, unread
+}
+
+// KeepSpares keeps the spares each shape's use asks for: a shape that a
+// template a conversation holds a sandbox on makes, or one started on
+// within spareUse, keeps its want; any other keeps none. It ends a spare
+// of a shape no start makes now, or one too many, and makes those
+// missing. A spare is made and not waited for; the cluster starts its pod.
+func (a *AgentSandbox) KeepSpares(ctx context.Context) {
+	if !a.keepsSpares() || !a.keeping.TryLock() {
+		return
+	}
+	defer a.keeping.Unlock()
+	all, err := a.list(ctx, a.mine())
+	if err != nil {
+		a.Log.Warn("sandboxes not read; keeping spares on the next pass", "error", err)
+		return
+	}
+	// unread says some use's shape, or the use itself, was not read: a
+	// spare of no shape this pass wants stands until a pass reads it.
+	wanted, unread := a.inUse(ctx, all)
+	if !unread || a.shapes.Load() == nil {
+		a.foundShapes(wanted)
 	}
 	for _, w := range wanted {
 		w.want = a.want(w.held)

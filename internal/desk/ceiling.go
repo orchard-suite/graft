@@ -80,6 +80,7 @@ func (d *Desk) passedCeiling(ctx context.Context, h *hosted, c program.Ceiling) 
 	d.log.Warn("a conversation's sandbox passed its memory ceiling", "conversation", h.id, "run", h.box.Run, "template", template, "memory", c.Memory)
 	d.mu.Lock()
 	d.killed[h.id] = c.Memory
+	d.tellKill(h.id, c.Memory)
 	d.mu.Unlock()
 }
 
