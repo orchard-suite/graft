@@ -790,3 +790,24 @@ func TestAMailToolDraftsAndCannotSendAndAnInviteWaitsForThePersonsSend(t *testin
 	}
 	call("mail.invite", "POST", "/v1.0/me/events", invite, "waiting", "")
 }
+
+// How a version's test went reaches the hub before the next template's test
+// starts: told only after the whole pass, a new version waits on every
+// other template's tests to serve.
+func TestHowATemplatesTestWentIsToldBeforeTheNextOnesTest(t *testing.T) {
+	fx := newFixture(t)
+	ctx := context.Background()
+	own := strings.Replace(briefWriter, "image: registry.example.com/agents/brief-writer:1.0.0\n", "", 1)
+	first := programtest.Template(t, own, writerShelf)
+	second := programtest.Template(t, strings.Replace(own, "name: brief-writer", "name: note-writer", 1), writerShelf)
+	fx.d.prog.Agents = []*program.Template{first, second}
+	fx.d.KeepTemplates(ctx)
+	var told []string
+	for _, l := range fx.vantage.Announced() {
+		told = append(told, l.Templates[0].Tested+" | "+l.Templates[1].Tested)
+	}
+	// The stand-in runtime answers nothing, so each test ends as failed.
+	if len(told) != 3 || !strings.HasPrefix(told[1], "failed") || !strings.HasSuffix(told[1], "| not yet run") || strings.HasSuffix(told[2], "| not yet run") {
+		t.Fatalf("the hub was told %q", told)
+	}
+}
