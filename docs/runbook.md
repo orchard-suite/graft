@@ -598,8 +598,10 @@ again (GRF-5016).
   ```
 - **The forge's command line.** At a GitLab, `glab` works in the same
   conversation, where its sandbox's image holds it: Graft sets
-  `GITLAB_HOST`, `API_PROTOCOL`, and `GITLAB_TOKEN` to the gate, and the
-  gate lends a call as the person. It lends a list: projects, their code,
+  `GITLAB_HOST`, `GITLAB_API_HOST`, `API_PROTOCOL`, and `GITLAB_TOKEN` to
+  the gate, and the gate lends a call as the person. A script that sets
+  `GITLAB_HOST` to the forge's own host, as a laptop needs, still calls
+  the gate. It lends a list: projects, their code,
   pipelines, jobs and logs, merge requests, issues, and releases to read,
   and, at a level that changes, opening or editing a merge request and
   retrying or cancelling a pipeline or a job. It never lends a CI

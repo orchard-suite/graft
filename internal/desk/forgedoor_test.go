@@ -28,6 +28,10 @@ func TestARunsGitIsToldToFetchTheForgeThroughTheGate(t *testing.T) {
 		env["GIT_CONFIG_KEY_1"] != "http."+door+".extraHeader" || env["GIT_CONFIG_VALUE_1"] != "Authorization: Bearer s3cret" {
 		t.Fatalf("env %v", env)
 	}
+	// A script that names the forge's own host still calls the gate.
+	if env["GITLAB_API_HOST"] != "127.0.0.1:1" || env["GITLAB_HOST"] != "127.0.0.1:1" {
+		t.Fatalf("glab calls %q at %q", env["GITLAB_API_HOST"], env["GITLAB_HOST"])
+	}
 }
 
 // twoRepositories is the test program with a second repository, which no
