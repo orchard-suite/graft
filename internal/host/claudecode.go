@@ -52,6 +52,8 @@ type ClaudeCode struct {
 	// Pictures is the folder each picture a tool hands the agent is put
 	// in, which a tool's end names it by; empty tells none.
 	Pictures string
+	// Memory is the sandbox's own memory; empty on a person's machine.
+	Memory Memory
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
@@ -154,6 +156,7 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 	}
 	errs := &lastLines{}
 	cmd.Stderr = errs
+	killed := a.Memory.kills()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -172,6 +175,10 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 		if closing {
 			return
 		}
+		if sig, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && sig.Signal() == syscall.SIGKILL && a.Memory.kills() > killed {
+			st.Exited(CeilingWhy(a.Memory.ceiling()), true)
+			return
+		}
 		why := errs.last()
 		if why == "" && err != nil {
 			why = err.Error()
@@ -179,7 +186,7 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 		if why == "" {
 			why = "Claude Code ended"
 		}
-		st.Exited(why)
+		st.Exited(why, false)
 	}()
 	return s, nil
 }

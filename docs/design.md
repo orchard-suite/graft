@@ -237,8 +237,9 @@ picks it up where it stands (GRF-1005).
 
 A sandbox is held to its template's `ceiling`, else the program's, else
 1Gi and one core (ORC-0077 point 15). Past the memory ceiling the kernel
-kills it; the person reads why, and the next sandbox's agent is told
-first.
+kills a command the agent runs before it kills the agent, which reads
+that and goes on. If the agent is killed too, the person reads why, and
+the next sandbox's agent is told first.
 
 ### Jobs an install fires
 

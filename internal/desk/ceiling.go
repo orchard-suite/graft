@@ -2,6 +2,7 @@ package desk
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -12,9 +13,10 @@ import (
 )
 
 // A conversation's sandbox has a ceiling, set by its template (ORC-0077
-// point 15). Past its memory the cluster kills every process in the
-// container the agent runs in, at once: the agent cannot be told then, so
-// the turn under way ends failed with why, the kill is counted, and the
+// point 15). Past its memory the kernel kills a command the agent runs
+// before the agent itself (claude.Engine), and the agent reads that in the
+// command's answer. When the agent is killed too, it cannot be told: the
+// turn under way ends failed with why, the kill is counted, and the
 // conversation's next sandbox tells its agent first.
 
 var ceilingKills, _ = otel.Meter("graft").Int64Counter("graft.sandbox.ceiling_kills",
@@ -49,6 +51,27 @@ func (d *Desk) killedAtCeiling(ctx context.Context, h *hosted, c program.Ceiling
 	if !killed {
 		return false
 	}
+	d.passedCeiling(ctx, h, c)
+	return true
+}
+
+// toldCeiling counts a kill the runner tells of in its session's last
+// event: under a virtual machine the kernel kills the agent alone, its
+// container goes on, and the cluster never says a kill happened.
+func (d *Desk) toldCeiling(ctx context.Context, h *hosted, line string) {
+	var f struct {
+		Event struct {
+			Ceiling bool `json:"ceiling"`
+		} `json:"event"`
+	}
+	if json.Unmarshal([]byte(line), &f) == nil && f.Event.Ceiling {
+		d.passedCeiling(ctx, h, d.prog.Ceiling(h.template))
+	}
+}
+
+// passedCeiling counts a conversation's kill at its ceiling, and keeps it
+// for the next sandbox's agent.
+func (d *Desk) passedCeiling(ctx context.Context, h *hosted, c program.Ceiling) {
 	template := sharedAgent
 	if h.template != nil {
 		template = h.template.Name
@@ -58,13 +81,6 @@ func (d *Desk) killedAtCeiling(ctx context.Context, h *hosted, c program.Ceiling
 	d.mu.Lock()
 	d.killed[h.id] = c.Memory
 	d.mu.Unlock()
-	return true
-}
-
-// ceilingWhy is what the person reads when their conversation's sandbox
-// passed its memory ceiling.
-func ceilingWhy(memory string) string {
-	return "its sandbox passed its memory ceiling of " + memory + ", and every process in it was killed. Its files are kept; the next message opens a fresh sandbox"
 }
 
 // toldKilled is what the agent of a conversation whose last sandbox was
@@ -78,5 +94,5 @@ func (d *Desk) toldKilled(conversation string) string {
 		return ""
 	}
 	delete(d.killed, conversation)
-	return "## Your last sandbox\n\nYour last sandbox passed its memory ceiling of " + memory + ", and every process in it was killed at once, you with them: what was running ended, and the turn under way failed. Your files and this conversation are kept. Do not run that work the same way again: run less at once, or ask your person to run it on their own machine, which has no ceiling.\n\n"
+	return "## Your last sandbox\n\nYour last sandbox passed its memory ceiling of " + memory + " and you were killed, so the turn under way failed. Your files and this conversation are kept. Files under your folders count against that memory too. Do not run the same work the same way again: run less at once, such as one build job at a time, clear what you no longer need, or ask your person to run it on their own machine, which has no ceiling.\n\n"
 }

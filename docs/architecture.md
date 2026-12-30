@@ -582,10 +582,18 @@ every other conversation it thought was open here as gone.
 - **A ceiling.** A conversation's sandbox is held to its template's
   `ceiling`, else the program's `limits.ceiling`, else 1Gi and one core
   (ORC-0077 point 15, `program/ceiling.go`); a template never raises
-  its base's. Past the memory ceiling the kernel kills the
-  sandbox. Graft reads the kill from the pod (`desk/ceiling.go`), counts
-  it in `graft.sandbox.ceiling_kills`, ends the turn with why the person
-  can read, and tells the next sandbox's agent in its instructions, once.
+  its base's. Past the memory ceiling the kernel kills one process or
+  all of them. A command the agent runs goes before the agent does
+  (`runtime/claude/memory.go`): the agent reads the kill in the command's
+  answer, and its turn goes on. The kernel weighs size too, so a
+  container that requests little leaves little between the two. When the
+  agent is killed too, the runner
+  says so from the container's own count (`host/memory.go`), since a
+  cluster is told nothing of a kill inside a virtual machine; a container
+  killed whole is read from its pod. Either way Graft
+  (`desk/ceiling.go`) counts it in `graft.sandbox.ceiling_kills`, ends
+  the turn with why the person can read, and tells the next sandbox's
+  agent in its instructions, once.
   A spare is made at its template's ceiling, and only a conversation on
   that ceiling takes one.
 - **Files kept.** A sandbox is throwaway (ORC-0077 point 9, GRF-1009).

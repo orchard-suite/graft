@@ -149,9 +149,13 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		return ErrLaunch("a runner names its person, its folder, and its secret")
 	}
 	vars, _ := env(Request{Token: s.Token, Env: s.Env})
+	spare, err := e.spareAgent()
+	if err != nil {
+		return ErrLaunch("the agent's commands could not be set to end before it: " + err.Error())
+	}
+	vars = append(vars, spare...)
 	kept := filepath.Join(e.Dir, "runner")
 	settings := ""
-	var err error
 	if s.State != "" {
 		kept = filepath.Join(s.State, "runner")
 		conv := filepath.Join(s.State, "claude")
@@ -210,7 +214,7 @@ func (e *Engine) runner(s RunnerStart, in io.Reader, out io.Writer) error {
 		// A runner that starts again looks a little back, for a push that
 		// landed as the last one ended; the hub keeps a commit once.
 		Pushes: &host.Pushes{Roots: []string{s.Dir, os.TempDir()}, Since: time.Now().Add(-pushedBefore)},
-		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Plugins: plugins, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures")},
+		Agent:  &host.ClaudeCode{Binary: e.Binary, Dir: s.Dir, Env: vars, Model: s.Model, Effort: s.Effort, System: s.Instructions, MCPConfig: mcpConfig(s.MCP), Settings: settings, Plugins: plugins, Handed: s.Handed, Pictures: filepath.Join(kept, "pictures"), Memory: sandboxMemory},
 	}
 	return h.Serve(in, out)
 }

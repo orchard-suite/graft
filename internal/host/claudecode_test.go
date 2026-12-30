@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -19,7 +20,7 @@ import (
 // and replayed user messages. A message that says SLOW writes until it is
 // interrupted, or until a message written into it with priority next cuts
 // in, which it takes up in the same turn, or lets go when it says DROP; TOOL calls a tool; TODO writes its list; WAKE is answered
-// again later, by itself; DIE ends the process. ASK asks whether Bash may
+// again later, by itself; DIE ends the process, and HUNGRY has it killed for want of memory. ASK asks whether Bash may
 // run, which must be let run as it was called, then asks its question
 // tool, and says the answer the session gave it.
 func TestMain(m *testing.M) {
@@ -100,6 +101,10 @@ func fakeClaude(file string) {
 				fmt.Fprintln(os.Stderr, "some noise first")
 				fmt.Fprintln(os.Stderr, "it broke")
 				os.Exit(3)
+			case strings.Contains(words, "HUNGRY"):
+				_ = os.WriteFile(filepath.Join(filepath.Dir(file), "memory.events"), []byte("oom 1\noom_kill 1\n"), 0o600)
+				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				select {}
 			case strings.Contains(words, "SLOW"):
 				says(0, "Working")
 				steered := false
@@ -433,8 +438,27 @@ func TestClaudeCodeFailsATurnAndSaysWhy(t *testing.T) {
 	if end := b.event("cnv_1", "turn.ended", turnOf("trn_2")); end["outcome"] != "failed" || end["error"] != "it broke" {
 		t.Fatalf("the turn of a process that ended was told as %v", end)
 	}
-	if e := b.event("cnv_1", "session.ended", nil); e["why"] != "exited" || e["error"] != "it broke" {
+	if e := b.event("cnv_1", "session.ended", nil); e["why"] != "exited" || e["error"] != "it broke" || e["ceiling"] != nil {
 		t.Fatalf("the session ended as %v", e)
+	}
+
+	// The kernel kills the agent alone, so only the runner can say it was for memory, not "signal: killed".
+	h, file := claudeHost(t)
+	memory := filepath.Dir(file)
+	h.Agent.(*ClaudeCode).Memory = Memory(memory)
+	for name, v := range map[string]string{"memory.events": "oom 0\noom_kill 0\n", "memory.max": "1073741824\n"} {
+		if err := os.WriteFile(filepath.Join(memory, name), []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b = serve(t, h)
+	b.start("cnv_1")
+	b.send("cnv_1", "trn_1", "HUNGRY")
+	if end := b.event("cnv_1", "turn.ended", nil); end["error"] != CeilingWhy(1<<30) || end["resumable"] != true {
+		t.Fatalf("the turn of an agent killed for memory was told as %v", end)
+	}
+	if e := b.event("cnv_1", "session.ended", nil); e["ceiling"] != true {
+		t.Fatalf("the shared host is not told of the kill: %v", e)
 	}
 }
 
