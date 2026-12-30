@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.32.2](https://github.com/orchard-suite/graft/compare/v22.32.1...v22.32.2) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** take an agent's hub call as it writes it ([bd59871](https://github.com/orchard-suite/graft/commit/bd598718fa38ae108b1effd7bc425f94e80a7c37))
+
 ## [22.32.1](https://github.com/orchard-suite/graft/compare/v22.32.0...v22.32.1) (2026-12-30)
 
 ### Bug Fixes
