@@ -1,5 +1,12 @@
 # Changelog
 
+## [22.33.1](https://github.com/orchard-suite/graft/compare/v22.33.0...v22.33.1) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** tell a call with what it asks for ([b4bb31e](https://github.com/orchard-suite/graft/commit/b4bb31e2d62b3a8704fb9cfe9ed9c41cb20b0615))
+* **graft:** tell a tool's answer out of its wrapping ([f87922c](https://github.com/orchard-suite/graft/commit/f87922cf67f4aeed0f93dbe9eedbcfd1a06ca918))
+
 ## [22.33.0](https://github.com/orchard-suite/graft/compare/v22.32.2...v22.33.0) (2026-12-30)
 
 ### Features
