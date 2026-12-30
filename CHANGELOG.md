@@ -1,5 +1,11 @@
 # Changelog
 
+## [22.34.2](https://github.com/orchard-suite/graft/compare/v22.34.1...v22.34.2) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** bring az's way to the gate along ([a5cdea5](https://github.com/orchard-suite/graft/commit/a5cdea57449f6e0ba5b370b6d07064e01ec5c1a5))
+
 ## [22.34.1](https://github.com/orchard-suite/graft/compare/v22.34.0...v22.34.1) (2026-12-30)
 
 ### Bug Fixes
