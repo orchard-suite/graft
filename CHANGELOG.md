@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.2.2](https://github.com/orchard-suite/graft/compare/v23.2.1...v23.2.2) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** tell the room only when it changed ([f59536c](https://github.com/orchard-suite/graft/commit/f59536c8b9002900ec29f243700df50ff0c46235))
+
 ## [23.2.1](https://github.com/orchard-suite/graft/compare/v23.2.0...v23.2.1) (2026-12-30)
 
 ### Bug Fixes
