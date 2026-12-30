@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.1.0](https://github.com/orchard-suite/graft/compare/v23.0.0...v23.1.0) (2026-12-30)
+
+### Features
+
+* **graft:** let a chat outlive its runner ([975552f](https://github.com/orchard-suite/graft/commit/975552fd44cee4b41fc2fa40a8cb53079cd2b01e))
+
 ## [23.0.0](https://github.com/orchard-suite/graft/compare/v22.35.0...v23.0.0) (2026-12-30)
 
 ### ⚠ BREAKING CHANGES
