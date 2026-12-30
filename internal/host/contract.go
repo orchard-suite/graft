@@ -380,8 +380,11 @@ type (
 	// ToolEnded is a call's end, with each picture it handed the agent, by
 	// a path the other side fetches: on the runner's own line, where the
 	// runner put it on its computer; on the hub's, where the hub keeps it.
+	// Input is the call's whole input, where its start was told before the
+	// agent had written all of it.
 	ToolEnded struct {
 		Call     string
+		Input    json.RawMessage
 		Output   string
 		Error    bool
 		Pictures []File
@@ -536,6 +539,9 @@ func wire(e Event) map[string]any {
 		}
 	case ToolEnded:
 		m["call"], m["output"], m["error"] = e.Call, e.Output, e.Error
+		if len(e.Input) > 0 {
+			m["input"] = e.Input
+		}
 		if len(e.Pictures) > 0 {
 			m["pictures"] = e.Pictures
 		}
