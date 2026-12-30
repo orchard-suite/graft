@@ -289,9 +289,11 @@ func (tool *TemplateTool) ServedAt() bool {
 // Kubeconfig names the context a Kubernetes client finds the tool by
 // instead: the sandbox's kubeconfig points that context at the tool's
 // address on the gate, with the session's secret as its token. Azure
-// names the cloud the Azure command line finds the tool by: the sandbox's
-// Azure configuration points that cloud's Resource Manager at the tool's
-// address on the gate, and its managed identity at the gate's stand-in.
+// names the cloud the Azure command line finds the tool by, and Endpoint
+// which of that cloud's endpoints the tool's product is (cloudEndpoints):
+// Resource Manager where it names none. The command line calls the product
+// at its own address, carried to the gate, and its managed identity is the
+// gate's stand-in.
 // Git names the addresses git finds the tool's repositories under, on a
 // forge whose own sign-in is the person's at the sign-in provider: git in
 // the sandbox reads each as the same path at the tool's address on the
@@ -301,22 +303,91 @@ type Serve struct {
 	Token      string   `yaml:"token"`
 	Kubeconfig string   `yaml:"kubeconfig"`
 	Azure      string   `yaml:"azure"`
+	Endpoint   string   `yaml:"endpoint"`
 	Git        []string `yaml:"git"`
 }
 
 // Named is the name a client finds the tool by in its own configuration,
-// as kind:name, such as kubeconfig:prod, azure:acme, or the first of its
-// git addresses; empty where the tool is found by a variable.
+// as kind:name, such as kubeconfig:prod, azure:acme, azure:acme/graph, or
+// the first of its git addresses; empty where the tool is found by a
+// variable.
 func (s *Serve) Named() string {
 	switch {
 	case s.Kubeconfig != "":
 		return "kubeconfig:" + s.Kubeconfig
 	case s.Azure != "":
+		if s.Endpoint != "" {
+			return "azure:" + s.Azure + "/" + s.Endpoint
+		}
 		return "azure:" + s.Azure
 	case len(s.Git) > 0:
 		return "git:" + s.Git[0]
 	}
 	return ""
+}
+
+// resourceManager is what the Azure command line's configuration calls a
+// cloud's Resource Manager, and cloudEndpoints what it calls each endpoint
+// a served tool may be, by the name the shelf gives it.
+const resourceManager = "resource_manager"
+
+var cloudEndpoints = map[string]string{"": resourceManager, "graph": "microsoft_graph_resource_id"}
+
+// AzureEndpoint is what the Azure command line's configuration calls the
+// endpoint the tool is, or empty where it is none Graft knows.
+func (s *Serve) AzureEndpoint() string { return cloudEndpoints[s.Endpoint] }
+
+// CloudHost is the host of a tool that serves the Azure command line, by
+// which the gate knows a call for it; empty where the tool serves none, or
+// its product is not an https address of a host alone.
+func (tool *TemplateTool) CloudHost() string { return cloudHost(tool.Product, tool.Serve) }
+
+func cloudHost(product string, s *Serve) string {
+	if s == nil || s.Azure == "" {
+		return ""
+	}
+	u, err := url.Parse(product)
+	if err != nil || u.Scheme != "https" || u.Port() != "" || strings.Trim(u.Path, "/") != "" {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+// claims are what a served tool on product takes for itself alone in a
+// sandbox: its variables, the name its client finds it by, and its host on
+// the Azure command line.
+func (s *Serve) claims(product string) []string {
+	if s == nil {
+		return nil
+	}
+	out := s.Vars()
+	if s.Named() != "" {
+		out = append(out, s.Named())
+	}
+	if host := cloudHost(product, s); host != "" {
+		out = append(out, "host:"+host)
+	}
+	return out
+}
+
+// cloudless is tools without each that serves an endpoint of a cloud whose
+// Resource Manager none of them serves, and why each is left out: the
+// Azure command line signs in at Resource Manager first.
+func cloudless(tools []TemplateTool) (kept []TemplateTool, off []string) {
+	managed := map[string]bool{}
+	for _, tool := range tools {
+		if tool.Serve != nil && tool.Serve.Azure != "" && tool.Serve.Endpoint == "" {
+			managed[tool.Serve.Azure] = true
+		}
+	}
+	for _, tool := range tools {
+		if tool.Serve != nil && tool.Serve.Azure != "" && !managed[tool.Serve.Azure] {
+			off = append(off, fmt.Sprintf("%s: it is the %s of cloud %s, whose Resource Manager no tool here serves, and the Azure command line signs in there first", tool.ID, tool.Serve.Endpoint, tool.Serve.Azure))
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept, off
 }
 
 // Vars are the variables the tool sets in the sandbox.
@@ -662,6 +733,9 @@ func (t *Template) check() error {
 	if err := t.checkTools(); err != nil {
 		return err
 	}
+	if _, alone := cloudless(t.Tools); len(alone) > 0 {
+		return fmt.Errorf("tool %s", alone[0])
+	}
 	if err := t.Ceiling.check(); err != nil {
 		return err
 	}
@@ -861,6 +935,9 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	if tool.MCP && (tool.Authority != AsPerson || len(tool.Paths) != 1) {
 		return fmt.Errorf("tool %s: mcp says its product is one MCP server that acts as the person, at its one path; name authority: person and that path alone in paths", tool.ID)
 	}
+	if tool.Serve.Endpoint != "" && tool.Serve.Azure == "" {
+		return fmt.Errorf("tool %s: endpoint says which of a cloud's endpoints the tool is, so it goes with azure, the cloud", tool.ID)
+	}
 	if clients := []bool{tool.Serve.Kubeconfig != "", tool.Serve.Azure != "", tool.ServesGit()}; len(slices.DeleteFunc(clients, func(named bool) bool { return !named })) > 1 {
 		return fmt.Errorf("tool %s: serve names one of kubeconfig, azure, and git", tool.ID)
 	}
@@ -875,13 +952,17 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 	} else if a := tool.Serve.Azure; a != "" {
 		switch {
 		case tool.Authority != AsPerson || tool.MCP:
-			return fmt.Errorf("tool %s: azure serves a cloud's Resource Manager, which acts as the person and is no MCP server", tool.ID)
-		case !strings.HasPrefix(tool.Product, "https://"):
-			return fmt.Errorf("tool %s: azure serves a cloud's Resource Manager, so its product is that cloud's https address, such as https://management.azure.com", tool.ID)
-		case !slug.MatchString(a) || envs["azure:"+a]:
-			return fmt.Errorf("tool %s: azure %q: a cloud name, lowercase letters, digits, and -, once across the template", tool.ID, a)
+			return fmt.Errorf("tool %s: azure serves a cloud's API, such as its Resource Manager, which acts as the person and is no MCP server", tool.ID)
+		case tool.CloudHost() == "":
+			return fmt.Errorf("tool %s: azure serves a cloud's API, so its product is that API's https address with no port or path, such as https://management.azure.com", tool.ID)
+		case tool.Serve.AzureEndpoint() == "":
+			return fmt.Errorf("tool %s: endpoint %q: want graph, the cloud's Microsoft Graph; leave it out for its Resource Manager", tool.ID, tool.Serve.Endpoint)
+		case !slug.MatchString(a) || envs[tool.Serve.Named()]:
+			return fmt.Errorf("tool %s: azure %q: a cloud name, lowercase letters, digits, and -, once across the template for each of its endpoints", tool.ID, a)
+		case envs["host:"+tool.CloudHost()]:
+			return fmt.Errorf("tool %s: another tool serves the Azure command line %s already", tool.ID, tool.CloudHost())
 		}
-		envs["azure:"+a] = true
+		envs[tool.Serve.Named()], envs["host:"+tool.CloudHost()] = true, true
 	} else if tool.ServesGit() {
 		if err := tool.checkGit(envs); err != nil {
 			return err

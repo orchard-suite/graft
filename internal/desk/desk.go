@@ -164,7 +164,10 @@ type Desk struct {
 	// handleTLS is the handle port's own certificate, read once
 	// (HandleTLS): nil until it is, or where this Graft seals nothing.
 	handleTLS *HandleTLS
-	line      SharedLine
+	// hostTLS are the certificates of the hosts the shelf serves the Azure
+	// command line, by host, read with it.
+	hostTLS map[string]*HandleTLS
+	line    SharedLine
 	// up is what waits to go up the shared line, while it is held.
 	up *upLine
 	// askWent is how the newest ask of each sandbox action went, and

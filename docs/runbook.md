@@ -441,8 +441,11 @@ again (GRF-5016).
   `url`, and its product is the cloud's Resource Manager over https.
   The runner writes the conversation's Azure configuration
   (`AZURE_CONFIG_DIR`, outside its kept folder): a cloud of that name,
-  the first one current, whose Resource Manager is the tool's address
-  on the gate. Its managed identity is the gate's (`IDENTITY_ENDPOINT`
+  the first one current, whose Resource Manager is the tool's product, at
+  its own address: https, with no port or path. Its calls there are
+  carried to the gate, so a full address works in `az rest --url`, and
+  the address of a next page or a long operation is followed as on a
+  laptop. Its managed identity is the gate's (`IDENTITY_ENDPOINT`
   at `/identity` on the handle port, `IDENTITY_HEADER` the session's
   secret), so the agent signs in once with `az login --identity`, as
   its instructions say, and then `az` works as on a laptop. The
@@ -456,9 +459,11 @@ again (GRF-5016).
   why, not a bare "Forbidden". The Azure command line sends a token only over
   TLS, so the handle port answers TLS beside plain HTTP on the same
   port, with a certificate of the gate's own for the handle's host
-  (`GRAFT_HANDLE_URL`), made once and kept sealed, so it needs
-  `GRAFT_SEAL`; the sandbox trusts it beside the system's roots
-  (`REQUESTS_CA_BUNDLE`), and it signs nothing else. A Graft whose
+  (`GRAFT_HANDLE_URL`) and one for each host a tool serves, made once
+  and kept sealed, so it needs `GRAFT_SEAL`; the sandbox trusts them
+  beside the system's roots (`REQUESTS_CA_BUNDLE`), and they sign nothing
+  else. An image that is not built on Graft's own needs `scripts/az` in
+  front of its `az`, which carries the calls to the gate. A Graft whose
   shelf serves a cloud and that cannot answer TLS refuses to start.
 
   ```yaml
@@ -475,6 +480,48 @@ again (GRF-5016).
       paths: [/]
     - name: use
       description: Changes it too, as the person's Azure roles allow.
+      changes: true
+  ```
+- **A cloud's Microsoft Graph.** A tool of its own on the same cloud
+  names `serve: { azure: <cloud>, endpoint: graph }`, with Graph's
+  address as its product, so `az ad` and `az rest` read the directory
+  and Intune as the person. `scopes` lists what the pass may ask Graph
+  for; the person's own directory roles still bound it. Each scope is
+  granted to the template's agent identity at the sign-in provider
+  first; one that is not is refused with why, and the pass is asked for
+  all of a level's scopes at once, so one missing refuses the level.
+  Entra blocks some Graph scopes for an agent identity, such as
+  `Group.ReadWrite.All`. Graph takes some reads as a POST: name each in
+  `calls`. A session that holds a Graph tool and not the cloud's Resource
+  Manager is held without it, since `az` signs in there first.
+
+  ```yaml
+  # shelf/graph.yaml
+  id: graph
+  description: The directory and Intune, as the person, through az.
+  authority: person
+  product: https://graph.microsoft.com
+  serve: { azure: example, endpoint: graph }
+  levels:
+    - name: read
+      description: Reads what the person's directory roles let them read.
+      scopes:
+        - https://graph.microsoft.com/Directory.Read.All
+        - https://graph.microsoft.com/Group.Read.All
+        - https://graph.microsoft.com/DeviceManagementApps.Read.All
+        - https://graph.microsoft.com/DeviceManagementConfiguration.Read.All
+        - https://graph.microsoft.com/DeviceManagementManagedDevices.Read.All
+        - https://graph.microsoft.com/DeviceManagementServiceConfig.Read.All
+      paths: [/v1.0/, /beta/]
+    - name: use
+      description: Changes Intune's configuration too, as those roles allow.
+      scopes:
+        - https://graph.microsoft.com/Directory.Read.All
+        - https://graph.microsoft.com/Group.Read.All
+        - https://graph.microsoft.com/DeviceManagementApps.Read.All
+        - https://graph.microsoft.com/DeviceManagementConfiguration.ReadWrite.All
+        - https://graph.microsoft.com/DeviceManagementManagedDevices.Read.All
+        - https://graph.microsoft.com/DeviceManagementServiceConfig.Read.All
       changes: true
   ```
 - **A second forge** (GRF-2016). The program file names one forge, and an

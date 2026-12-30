@@ -131,16 +131,20 @@ do. The sandbox holds no cluster credential. Who holds the tool is the
 person's packs.
 
 **A cloud is the person's, through the gate** (GRF-2009 point 3). The
-Azure command line in the sandbox reaches a cloud as on a laptop: its
-configuration names a cloud whose Resource Manager is the tool's
-address on the gate, and it signs in as a managed identity whose
-endpoint is the gate's. The gate answers a stand-in, a token that
+Azure command line in the sandbox reaches a cloud as on a laptop: it
+calls the cloud's own hosts, its Resource Manager and its Microsoft
+Graph, each a shelf tool of its own, and signs in as a managed identity
+whose endpoint is the gate's. A call to a host a tool serves is carried
+to the gate, which answers as that host, reads the call, and lends it.
+So an address the cloud answers with, such as the next page's or a long
+operation's, is followed through the gate as any other. The gate carries
+no other host, and makes no stand-in for one. The gate answers a stand-in, a token that
 carries only the session's secret and is worth nothing past the gate,
 and lends each call the person's own pass for that cloud, held to the
 tool's level, so the cloud's own roles decide what they may do. The
 Azure command line sends a token only over TLS, so the handle port
-answers TLS too, with a certificate of the gate's own that the sandbox
-trusts and that signs nothing else.
+answers TLS too, with a certificate of the gate's own, and one for each
+served host, that the sandbox trusts and that sign nothing else.
 
 **A second forge is the person's, through the gate** (GRF-2016). The
 program names one forge. Where an estate keeps repositories on another

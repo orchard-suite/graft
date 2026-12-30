@@ -26,9 +26,18 @@ import (
 // host: a sandbox trusts it alone, beside the system's roots, and it
 // signs nothing else. Graft makes it once and keeps its key sealed, so
 // every copy answers with the same one and a sandbox outlives a release.
+//
+// Each host the shelf serves the Azure command line has a certificate of
+// its own too, made and kept the same way: the gate ends the TLS of a call
+// carried to it for that host, so it reads the call before it lends it the
+// person's pass. One host's certificate is never made again for another's
+// sake, so a tool added to the shelf breaks no sandbox that is open.
 
 // handleTLSKey is the name the handle's certificate is kept under.
 const handleTLSKey = "handle-tls"
+
+// hostTLSKey is the name a served host's certificate is kept under.
+func hostTLSKey(host string) string { return "host-tls/" + host }
 
 // handleTLSLife is how long a handle certificate lasts. A sandbox holds
 // it as it opened, so it is made long, and made again only for a new host.
@@ -46,7 +55,8 @@ type HandleTLS struct {
 var ErrNoSeal = errors.New("this Graft seals nothing (GRAFT_SEAL), so the handle port answers no TLS")
 
 // HandleTLS reads the handle port's certificate, making it the first time
-// or when the handle's host changed, and holds it for servedOn.
+// or when the handle's host changed, and each served host's beside it, and
+// holds them for servedOn and HostTLS.
 func (d *Desk) HandleTLS(ctx context.Context) (*HandleTLS, error) {
 	if d.sealer == nil {
 		return nil, ErrNoSeal
@@ -55,7 +65,37 @@ func (d *Desk) HandleTLS(ctx context.Context) (*HandleTLS, error) {
 	if err != nil {
 		return nil, err
 	}
-	kept, err := d.store.GateKey(ctx, handleTLSKey)
+	h, err := d.keptTLS(ctx, handleTLSKey, host)
+	if err != nil {
+		return nil, err
+	}
+	hosts := map[string]*HandleTLS{}
+	for _, served := range d.prog.CloudHosts() {
+		if hosts[served], err = d.keptTLS(ctx, hostTLSKey(served), served); err != nil {
+			return nil, err
+		}
+	}
+	d.mu.Lock()
+	d.handleTLS, d.hostTLS = h, hosts
+	d.mu.Unlock()
+	return h, nil
+}
+
+// HostTLS is the certificate the gate answers a served host's calls with,
+// or nil where the shelf serves the Azure command line no such host.
+func (d *Desk) HostTLS(host string) *tls.Certificate {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if h := d.hostTLS[strings.ToLower(host)]; h != nil {
+		return &h.Certificate
+	}
+	return nil
+}
+
+// keptTLS reads the certificate for host kept under name, making it the
+// first time or when what is kept is another host's.
+func (d *Desk) keptTLS(ctx context.Context, name, host string) (*HandleTLS, error) {
+	kept, err := d.store.GateKey(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +120,7 @@ func (d *Desk) HandleTLS(ctx context.Context) (*HandleTLS, error) {
 		}
 		if kept == nil {
 			// Two copies that start at once keep the first one's.
-			got, err := d.store.AddGateKey(ctx, handleTLSKey, sealed)
+			got, err := d.store.AddGateKey(ctx, name, sealed)
 			if err != nil {
 				return nil, err
 			}
@@ -88,27 +128,31 @@ func (d *Desk) HandleTLS(ctx context.Context) (*HandleTLS, error) {
 				return nil, err
 			}
 		} else {
-			if err := d.store.PutGateKey(ctx, handleTLSKey, sealed); err != nil {
+			if err := d.store.PutGateKey(ctx, name, sealed); err != nil {
 				return nil, err
 			}
 			h = made
 		}
 	}
-	d.mu.Lock()
-	d.handleTLS = h
-	d.mu.Unlock()
 	return h, nil
 }
 
-// handleCA is the handle certificate a sandbox trusts, or empty where the
-// handle answers no TLS.
-func (d *Desk) handleCA() string {
+// handleCA is what a sandbox that calls hosts through the gate trusts: the
+// handle's certificate and each host's own. Empty where the handle answers
+// no TLS.
+func (d *Desk) handleCA(hosts ...string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.handleTLS == nil {
 		return ""
 	}
-	return d.handleTLS.PEM
+	out := d.handleTLS.PEM
+	for _, host := range hosts {
+		if h := d.hostTLS[host]; h != nil {
+			out += h.PEM
+		}
+	}
+	return out
 }
 
 // handleHost is the host a sandbox reaches the handle port at.
@@ -181,8 +225,8 @@ func handleTLSOf(certPEM, keyPEM []byte) (*HandleTLS, error) {
 	return &HandleTLS{Certificate: pair, PEM: string(certPEM)}, nil
 }
 
-// keptTLS is a handle certificate as it is sealed.
-type keptTLS struct {
+// sealedTLS is a certificate of the gate's as it is sealed.
+type sealedTLS struct {
 	Cert string `json:"cert"`
 	Key  string `json:"key"`
 }
@@ -192,7 +236,7 @@ func sealHandleTLS(ctx context.Context, w seal.Wrapper, h *HandleTLS) (seal.Seal
 	if err != nil {
 		return seal.Sealed{}, err
 	}
-	raw, err := json.Marshal(keptTLS{Cert: h.PEM, Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))})
+	raw, err := json.Marshal(sealedTLS{Cert: h.PEM, Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))})
 	if err != nil {
 		return seal.Sealed{}, err
 	}
@@ -204,7 +248,7 @@ func openHandleTLS(ctx context.Context, w seal.Wrapper, s seal.Sealed) (*HandleT
 	if err != nil {
 		return nil, err
 	}
-	var k keptTLS
+	var k sealedTLS
 	if err := json.Unmarshal(raw, &k); err != nil {
 		return nil, err
 	}

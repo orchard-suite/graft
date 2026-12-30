@@ -47,7 +47,7 @@ const servedMCPPath = "/mcp/"
 func (d *Desk) servedOn(t *program.Template, secret string) Served {
 	out := Served{Env: map[string]string{}, MCP: map[string]claude.MCPServer{}}
 	var kube []KubeContext
-	var clouds []claude.AzureCloud
+	az := claude.AzureCLI{Identity: strings.TrimRight(d.cfg.HandleURL, "/") + identityPath, Gate: strings.TrimRight(d.cfg.HandleURL, "/")}
 	for _, tool := range t.Served() {
 		for i, v := range []string{tool.Serve.URL, tool.Serve.Token} {
 			if v != "" {
@@ -59,8 +59,9 @@ func (d *Desk) servedOn(t *program.Template, secret string) Served {
 			continue
 		}
 		if tool.Serve.Azure != "" {
-			if ca := d.handleCA(); ca != "" {
-				clouds = append(clouds, claude.AzureCloud{Name: tool.Serve.Azure, ResourceManager: ServedURL(HandleTLSURL(d.cfg.HandleURL), tool.ID)})
+			az.Serve(tool.Serve.Azure, tool.Serve.AzureEndpoint(), tool.CloudHost())
+			if tool.Serve.Endpoint == "" {
+				az.Cloud(tool.Serve.Azure).ResourceManager = ServedURL(HandleTLSURL(d.cfg.HandleURL), tool.ID)
 			}
 			continue
 		}
@@ -76,8 +77,8 @@ func (d *Desk) servedOn(t *program.Template, secret string) Served {
 	if len(kube) > 0 {
 		out.Kubeconfig = kubeconfig(kube, secret)
 	}
-	if len(clouds) > 0 {
-		out.Azure = &claude.AzureCLI{Clouds: clouds, Identity: strings.TrimRight(d.cfg.HandleURL, "/") + identityPath, CA: d.handleCA()}
+	if az.CA = d.handleCA(az.Hosts...); len(az.Clouds) > 0 && az.CA != "" {
+		out.Azure = &az
 	}
 	if len(out.Env) == 0 {
 		out.Env = nil

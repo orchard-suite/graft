@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -32,20 +34,56 @@ func ownDir(kind, secret string) (string, error) {
 }
 
 // AzureCloud is one cloud in a sandbox's Azure configuration: its name and
-// its Resource Manager's address on the gate.
+// its endpoints, each a served host's own address, by what the Azure
+// command line calls it.
 type AzureCloud struct {
-	Name            string `json:"name"`
+	Name      string            `json:"name"`
+	Endpoints map[string]string `json:"endpoints,omitempty"`
+	// ResourceManager is the Resource Manager's address on the gate, for
+	// a sandbox that opened on a release that reads no Endpoints.
 	ResourceManager string `json:"resourceManager"`
 }
 
 // AzureCLI is what a sandbox's Azure command line runs with: its clouds,
-// the first the current one, the gate's managed identity endpoint, and the
-// gate's own certificate, which it trusts beside the system's roots.
+// the first the current one, the gate's managed identity endpoint, the
+// hosts whose calls are carried to the gate and the gate's address, and
+// the gate's own certificates, which it trusts beside the system's roots.
 type AzureCLI struct {
 	Clouds   []AzureCloud `json:"clouds"`
 	Identity string       `json:"identity"`
+	Hosts    []string     `json:"hosts,omitempty"`
+	Gate     string       `json:"gate,omitempty"`
 	CA       string       `json:"ca"`
 }
+
+// Cloud is the cloud of a name, or nil.
+func (cli *AzureCLI) Cloud(name string) *AzureCloud {
+	for i := range cli.Clouds {
+		if cli.Clouds[i].Name == name {
+			return &cli.Clouds[i]
+		}
+	}
+	return nil
+}
+
+// Serve adds a host, as an endpoint of a cloud.
+func (cli *AzureCLI) Serve(cloud, endpoint, host string) {
+	if cli.Cloud(cloud) == nil {
+		cli.Clouds = append(cli.Clouds, AzureCloud{Name: cloud, Endpoints: map[string]string{}})
+	}
+	cli.Cloud(cloud).Endpoints[endpoint] = "https://" + host + "/"
+	cli.Hosts = append(cli.Hosts, host)
+}
+
+// ManagementAudience is what the Azure command line asks a token for to
+// call Resource Manager, as every cloud's configuration here says.
+const ManagementAudience = "https://management.core.windows.net/"
+
+// gateHosts is the file in the Azure folder that carries the calls to each
+// served host to the gate: a line for each host, the variable that names
+// its proxy to Python's requests. No shell sets a variable of that name,
+// so the image's az (scripts/az) sets them from the file, for az alone.
+const gateHosts = "gate-hosts"
 
 // systemRoots is the system's bundle of trusted roots, which a sandbox's
 // bundle starts from.
@@ -66,7 +104,15 @@ func writeAzure(secret string, cli AzureCLI) ([]string, error) {
 	}
 	var clouds strings.Builder
 	for _, c := range cli.Clouds {
-		fmt.Fprintf(&clouds, "[%s]\nendpoint_resource_manager = %s/\nendpoint_active_directory = https://login.microsoftonline.com\nendpoint_active_directory_resource_id = https://management.core.windows.net/\nendpoint_management = https://management.core.windows.net/\nprofile = latest\n\n", c.Name, strings.TrimRight(c.ResourceManager, "/"))
+		fmt.Fprintf(&clouds, "[%s]\n", c.Name)
+		for _, name := range slices.Sorted(maps.Keys(c.Endpoints)) {
+			fmt.Fprintf(&clouds, "endpoint_%s = %s\n", name, c.Endpoints[name])
+		}
+		fmt.Fprintf(&clouds, "endpoint_active_directory = https://login.microsoftonline.com\nendpoint_active_directory_resource_id = %[1]s\nendpoint_management = %[1]s\nprofile = latest\n\n", ManagementAudience)
+	}
+	var carried strings.Builder
+	for _, host := range cli.Hosts {
+		fmt.Fprintf(&carried, "https://%s_proxy=%s\n", host, cli.Gate)
 	}
 	config := "[cloud]\nname = " + cli.Clouds[0].Name + "\n\n[core]\ncollect_telemetry = false\n"
 	roots, err := os.ReadFile(systemRoots)
@@ -74,7 +120,7 @@ func writeAzure(secret string, cli AzureCLI) ([]string, error) {
 		return nil, err
 	}
 	bundle := strings.TrimRight(string(roots), "\n") + "\n" + cli.CA
-	for name, text := range map[string]string{"clouds.config": clouds.String(), "config": config, "roots.pem": bundle} {
+	for name, text := range map[string]string{"clouds.config": clouds.String(), "config": config, "roots.pem": bundle, gateHosts: carried.String()} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			return nil, err
 		}
