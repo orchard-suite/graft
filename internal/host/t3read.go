@@ -39,6 +39,8 @@ type t3Run struct {
 	// that have not ended.
 	calls map[string]string
 	open  map[string]bool
+	// told is the input each open call was told with, by the call.
+	told map[string]string
 }
 
 type t3Said struct {
@@ -171,7 +173,7 @@ func (r *t3Reader) run(s t3RunState, made bool) []Event {
 		if !made {
 			return nil
 		}
-		run = &t3Run{model: s.ModelSelection.Model, said: map[string]*t3Said{}, calls: map[string]string{}, open: map[string]bool{}}
+		run = &t3Run{model: s.ModelSelection.Model, said: map[string]*t3Said{}, calls: map[string]string{}, open: map[string]bool{}, told: map[string]string{}}
 		if r.sent != nil && r.sent.id == s.UserMessageID {
 			run.turn, run.message = r.sent.turn, r.sent.message
 			r.sent = nil
@@ -274,8 +276,15 @@ func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 		return nil
 	}
 	var out []Event
+	over := it.Status != "running" && it.Status != "pending"
+	input := t3Input(it)
 	call := run.calls[it.ID]
 	if call == "" {
+		// T3 Code tells a call as the agent begins to write it, before any of
+		// its input is there. It is told here once it asks for something.
+		if !over && t3Unwritten(it) {
+			return nil
+		}
 		call = it.NativeItemRef.NativeID
 		if call == "" {
 			call = it.ID
@@ -284,13 +293,33 @@ func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 		if it.ToolName != "" {
 			name = it.ToolName
 		}
-		out = append(out, ToolStarted{Turn: run.turn, Call: call, Name: name, Input: t3Input(it), Parent: run.calls[it.ParentItemID]})
+		out = append(out, ToolStarted{Turn: run.turn, Call: call, Name: name, Input: input, Parent: run.calls[it.ParentItemID]})
+		run.told[call] = string(input)
 	}
-	if !run.open[call] || it.Status == "running" || it.Status == "pending" {
+	if !run.open[call] || !over {
 		return out
 	}
+	end := ToolEnded{Call: call, Output: r.answer(it), Error: it.Status != "completed"}
+	if len(input) > 0 && string(input) != run.told[call] {
+		end.Input = input
+	}
 	delete(run.open, call)
-	return append(out, ToolEnded{Call: call, Output: r.answer(it), Error: it.Status != "completed"})
+	delete(run.told, call)
+	return append(out, end)
+}
+
+// t3Unwritten says whether a call has none of its input yet.
+func t3Unwritten(it t3Item) bool {
+	switch it.Type {
+	case "command_execution":
+		return string(it.Input) == `""`
+	case "dynamic_tool":
+		return string(it.Input) == "{}"
+	case "file_change":
+		// The name T3 Code writes for a file it does not know yet.
+		return it.FileName == "file"
+	}
+	return false
 }
 
 // t3Input is a call's input as the contract carries it: an object.

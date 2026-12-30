@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
@@ -69,6 +70,38 @@ func TestT3CodeRunsAreToldAsTurns(t *testing.T) {
 	end := got[6].(TurnEnded)
 	if end.Outcome != Done || end.Model != "claude-opus-5-5" || end.Tokens != (Tokens{Input: 10, Output: 5, CacheRead: 60, CacheWrite: 30}) {
 		t.Errorf("the turn ended as %+v", end)
+	}
+}
+
+func TestT3CodeCallIsToldWithWhatItAsksFor(t *testing.T) {
+	r := &t3Reader{now: time.Now}
+	r.begin("trn_1", "msg_1", "m1")
+	call := func(id, status, input string) string {
+		return `{"type":"turn-item.updated","payload":{"id":"` + id + `","runId":"run1","type":"dynamic_tool","toolName":"find","status":"` + status + `","input":` + input + `,"output":"ok"}}`
+	}
+	got := t3Events(t, r,
+		`{"type":"run.created","payload":{"id":"run1","status":"running","userMessageId":"m1"}}`,
+		// Told as it is written: nothing, then one field, then all of it.
+		call("i1", "running", `{}`),
+		call("i1", "running", `{"q":"plum"}`),
+		call("i1", "running", `{"q":"plum","kind":"fruit"}`),
+		call("i1", "completed", `{"q":"plum","kind":"fruit"}`),
+		// One that asks for nothing is told once it ended.
+		call("i2", "running", `{}`),
+		call("i2", "completed", `{}`),
+	)
+	want := []string{"turn.started", "tool.started", "tool.ended", "tool.started", "tool.ended"}
+	if g := kinds(got); !slices.Equal(g, want) {
+		t.Fatalf("the calls were told as %v, and %v was expected", g, want)
+	}
+	if s := got[1].(ToolStarted); string(s.Input) != `{"q":"plum"}` {
+		t.Errorf("the call began with %s", s.Input)
+	}
+	if e := got[2].(ToolEnded); string(e.Input) != `{"q":"plum","kind":"fruit"}` {
+		t.Errorf("the call ended with the input %s, and its whole input was expected", e.Input)
+	}
+	if e := got[4].(ToolEnded); e.Input != nil {
+		t.Errorf("a call told whole told its input again: %s", e.Input)
 	}
 }
 
