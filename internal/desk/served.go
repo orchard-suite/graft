@@ -180,11 +180,11 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 	}
 	base := strings.TrimRight(tool.Product, "/")
 	if tool.Authority == program.AsHub {
-		rest, ok := strings.CutPrefix(at, "/api/v1")
-		if !ok || (rest != "" && !strings.HasPrefix(rest, "/")) {
-			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("%s reaches only the hub's API, under /api/v1", tool.ID)}
+		// The hub's API is all this tool reaches, so a path that leaves out
+		// where the API sits names the same call.
+		if rest, ok := strings.CutPrefix(at, "/api/v1"); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
+			at = rest
 		}
-		at = rest
 	}
 	held := method
 	switch _, service := servedGitCall(tool, method, at, query); {

@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/vantage"
 )
 
 // A served tool whose product is not an MCP server reaches the session's
@@ -101,6 +104,10 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	if why != "" {
 		return ServedAnswer{Text: why, Error: true}, nil
 	}
+	at, why = queryInPath(at, query)
+	if why != "" {
+		return ServedAnswer{Text: why, Error: true}, nil
+	}
 	var sent []byte
 	if b, ok := args["body"]; ok && b != nil {
 		raw, why := bodyOf(b)
@@ -139,6 +146,27 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 	return d.callLent(ctx, lent, method, sent, feed)
 }
 
+// queryInPath takes the query an agent wrote on the path, as an address
+// carries it, off the path and into query. One that query already holds
+// with another value is refused, since only the agent knows which it meant.
+func queryInPath(at string, query url.Values) (string, string) {
+	at, raw, ok := strings.Cut(at, "?")
+	if !ok || raw == "" {
+		return at, ""
+	}
+	more, why := queryOf(raw)
+	if why != "" {
+		return at, why
+	}
+	for k, v := range more {
+		if held, ok := query[k]; ok && !slices.Equal(held, v) {
+			return at, fmt.Sprintf("path and query both name %s, with two values; name it once, in query", k)
+		}
+		query[k] = v
+	}
+	return at, ""
+}
+
 // streamMost bounds a product's event stream: its steps and its answer.
 const streamMost = 16 << 20
 
@@ -175,6 +203,11 @@ func (d *Desk) callLent(ctx context.Context, lent *Lent, method string, sent []b
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if method != http.MethodGet && method != http.MethodHead && d.atHub(target) {
+		// The agent has no headers to set, and the hub takes no write
+		// without the key that lands one sent twice once.
+		req.Header.Set("Idempotency-Key", vantage.Once())
 	}
 	withMCP(req, mcp)
 	start := time.Now()

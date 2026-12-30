@@ -463,6 +463,15 @@ func TestAJobConversationActsAsItsInstallAndEachTurnIsItsRunInTheCatalog(t *test
 	if r := line.heard(t, re("j1")); r["ok"] != true {
 		t.Fatalf("the job's start was not taken: %v", r)
 	}
+	// An agent that leaves out where the hub's API sits names the same call; a path outside the tool's is still refused.
+	if bare, err := fx.d.Lend(ctx, hostedSession+"conv-j", "lookup", "GET", "/items", ""); err != nil || bare.Target.String() != "http://hub.example.com/api/v1/items" {
+		t.Fatalf("a path with no /api/v1 reached %+v %v", bare, err)
+	}
+	for _, at := range []string{"/api/v1x/items", "/admin", "/api/v1/admin", "/api/v1/../items"} {
+		if _, err := fx.d.Lend(ctx, hostedSession+"conv-j", "lookup", "GET", at, ""); err == nil {
+			t.Fatalf("the gate lent %s, which the tool does not reach", at)
+		}
+	}
 	lent, err := fx.d.Lend(ctx, hostedSession+"conv-j", "lookup", "GET", "/api/v1/items", "")
 	if err != nil || lent.Header.Get(vantage.InstallHeader) != "ins-1" || lent.Header.Get(vantage.RunHeader) != "run-1" {
 		t.Fatalf("the gate did not lend the job's hub tool its install's authority: %v %v", lent, err)

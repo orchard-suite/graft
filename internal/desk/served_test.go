@@ -92,6 +92,21 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	if no, _ := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/mail"}); !no.Error {
 		t.Fatalf("a path outside the tool's paths answered %+v", no)
 	}
+	// An agent writes an address whole, its query on the path: it is the same call, and a part named after # stays in its value.
+	for _, args := range []map[string]any{
+		{"path": "/v1.0/me/drive/root?address=SHOP-1#card&top=2"},
+		{"path": "/v1.0/me/drive/root?address=SHOP-1#card", "query": map[string]any{"top": "2"}},
+	} {
+		if got, err := fx.d.CallServed(ctx, session, "files", args); err != nil || got.Error {
+			t.Fatalf("a query on the path: %+v %v", got, err)
+		}
+		if call := p.calls[len(p.calls)-1]; !strings.HasPrefix(call, "GET /v1.0/me/drive/root?address=SHOP-1%23card&top=2 ") {
+			t.Fatalf("a query on the path arrived as %s", call)
+		}
+	}
+	if two, _ := fx.d.CallServed(ctx, session, "files", map[string]any{"path": "/v1.0/me/drive/root?top=1", "query": map[string]any{"top": "2"}}); !two.Error {
+		t.Fatalf("one name with two values answered %+v", two)
+	}
 	// A JSON-RPC body to a product that is an MCP server carries the MCP headers its gateway checks.
 	fx.d.prog.Agents[0].Tool("files").Changes = true
 	session = hostOn(fx, "c2", nil)
@@ -103,6 +118,21 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	h := p.headers[len(p.headers)-1]
 	if h.Get("MCP-Protocol-Version") == "" || h.Get("Mcp-Method") != "tools/call" || h.Get("Mcp-Name") != "search_emails" || !strings.HasPrefix(h.Get("Authorization"), "Bearer ") {
 		t.Fatalf("an MCP call went with %v", h)
+	}
+	if h.Get("Idempotency-Key") != "" {
+		t.Fatalf("a product that is not the hub was sent the hub's key: %v", h)
+	}
+	// The hub takes no write without a key, and an agent has no headers to set: the gate gives each write its own.
+	fx.d.cfg.VantageURL = p.url
+	keys := map[string]bool{}
+	for range 2 {
+		if _, err := fx.d.CallServed(ctx, session, "files", map[string]any{"method": "POST", "path": "/v1.0/me/drive/notes", "body": map[string]any{"text": "hi"}}); err != nil {
+			t.Fatal(err)
+		}
+		keys[p.headers[len(p.headers)-1].Get("Idempotency-Key")] = true
+	}
+	if len(keys) != 2 || keys[""] {
+		t.Fatalf("two writes to the hub carried the keys %v", keys)
 	}
 }
 

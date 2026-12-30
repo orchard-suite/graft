@@ -181,7 +181,7 @@ func (a *Agent) Call(ctx context.Context, install string, c HubCall, max int64) 
 	}
 	if c.Method != http.MethodGet && c.Method != http.MethodHead {
 		// The hub lands a write sent twice once.
-		req.Header.Set("Idempotency-Key", once())
+		req.Header.Set("Idempotency-Key", Once())
 	}
 	res, err := a.http.Do(req)
 	if err != nil {
