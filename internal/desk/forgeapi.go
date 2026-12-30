@@ -36,7 +36,9 @@ const ForgeAPIPath = "/api/v4/"
 const forgeSpeaks = "gitlab"
 
 // forgeCLI sets glab to reach the forge through the gate. Its host is the
-// gate's, since git shows each remote at the gate's address.
+// gate's, since git shows each remote at the gate's address. The host it
+// calls is the gate's too, whatever host a script names: one written for a
+// laptop names the forge's own, which a sandbox cannot reach.
 func (d *Desk) forgeCLI(secret string, env map[string]string) {
 	gate, err := url.Parse(d.cfg.HandleURL)
 	if err != nil || d.prog.Forge.Kind != forgeSpeaks {
@@ -47,6 +49,7 @@ func (d *Desk) forgeCLI(secret string, env map[string]string) {
 		secret = "gate"
 	}
 	env["GITLAB_HOST"], env["API_PROTOCOL"], env["GITLAB_TOKEN"] = gate.Host, gate.Scheme, secret
+	env["GITLAB_API_HOST"] = gate.Host
 	env["GLAB_SEND_TELEMETRY"], env["GLAB_CHECK_UPDATE"] = "false", "false"
 }
 
