@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 
 	"github.com/orchard-suite/graft/internal/program"
@@ -18,10 +19,20 @@ const (
 	// hubRoom is what a hub names, in its answer to a batch, when it takes
 	// the room.
 	hubRoom = "room"
-	// roomEvery is how often the room goes up, and roomWait how long one
+	// roomEvery is how often the room goes up while nobody looks at it, as
+	// often as a cluster's meter moves; roomLive is how often while someone
+	// does, as often as a node reads itself; and roomWait is how long one
 	// reading of it may take.
-	roomEvery = 30 * time.Second
+	roomEvery = time.Minute
+	roomLive  = 10 * time.Second
 	roomWait  = 20 * time.Second
+	// roomSettles is how long a change waits for those that come with it,
+	// and roomApart the least time between two readings.
+	roomSettles = 300 * time.Millisecond
+	roomApart   = time.Second
+	// roomAsks is how soon a hub that has not said it takes the room is
+	// looked at again.
+	roomAsks = 5 * time.Second
 	// killsKept is how long a kill at the ceiling is told again: the hub
 	// may have been away when it happened, and takes one it holds as told.
 	killsKept = 24 * time.Hour
@@ -137,29 +148,99 @@ type RoomKill struct {
 // Rooms is a sandbox service that reads the room its sandboxes stand in.
 // A service that cannot leaves this out, and the hub is told of none.
 type Rooms interface {
-	Room(ctx context.Context) (*Room, error)
+	// Room reads the room; live, what is used is as new as can be had.
+	Room(ctx context.Context, live bool) (*Room, error)
+	// RoomMoves calls moved each time the room may have changed, until ctx
+	// ends.
+	RoomMoves(ctx context.Context, moved func())
 }
 
+// lookers is whether someone looks at the room now. The hub says for how
+// long, and says it again while they do, so the word wears off by itself.
+type lookers struct {
+	until atomic.Int64
+	came  chan struct{}
+}
+
+func (l *lookers) look(lasts time.Duration) {
+	l.until.Store(time.Now().Add(lasts).UnixNano())
+	select {
+	case l.came <- struct{}{}:
+	default:
+	}
+}
+
+func (l *lookers) here() bool { return time.Now().UnixNano() < l.until.Load() }
+
 // tellRoom says the room up the line, for as long as ctx lives, to a hub
-// that takes it.
+// that takes it: on a slow clock while nobody looks, and while someone
+// does, on a quick one and as soon as something in it moves.
 func (d *Desk) tellRoom(ctx context.Context, up chan<- string, u *upLine) {
 	r, ok := d.boxes.(Rooms)
 	if !ok {
 		return
 	}
-	every := time.NewTicker(d.roomEvery)
-	defer every.Stop()
+	moved := make(chan struct{}, 1)
+	unwatch := func() {}
+	defer func() { unwatch() }()
+	live, last := false, time.Now()
 	for {
+		wait := d.roomEvery
+		if live {
+			wait = min(wait, roomLive)
+		} else if !u.room.Load() {
+			wait = min(wait, roomAsks)
+		}
+		due := time.NewTimer(time.Until(last.Add(wait)))
+		came, stirred := false, false
 		select {
 		case <-ctx.Done():
+			due.Stop()
 			return
-		case <-every.C:
+		case <-due.C:
+		case <-d.lookers.came:
+			came = true
+		case <-moved:
+			stirred = true
 		}
+		due.Stop()
+		was := live
+		live = d.lookers.here()
+		switch {
+		case live && !was:
+			watch, stop := context.WithCancel(ctx)
+			unwatch = stop
+			go r.RoomMoves(watch, func() {
+				select {
+				case moved <- struct{}{}:
+				default:
+				}
+			})
+		case was && !live:
+			unwatch()
+		}
+		if came && was {
+			// They still look: the clock goes on as it was.
+			continue
+		}
+		if stirred {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(max(roomSettles, time.Until(last.Add(roomApart)))):
+			}
+		}
+		last = time.Now()
 		if !u.room.Load() {
 			continue
 		}
+		// What moved until now is in the reading that starts here.
+		select {
+		case <-moved:
+		default:
+		}
 		read, cancel := context.WithTimeout(ctx, roomWait)
-		room, err := r.Room(read)
+		room, err := r.Room(read, live)
 		cancel()
 		if err != nil {
 			if ctx.Err() == nil {

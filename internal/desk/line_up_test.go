@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -217,7 +218,9 @@ func TestOneBusyConversationDoesNotHoldAnotherBack(t *testing.T) {
 // roomy is a sandbox service that reads the room its sandboxes stand in.
 type roomy struct{ Sandboxes }
 
-func (roomy) Room(context.Context) (*Room, error) {
+func (roomy) RoomMoves(ctx context.Context, _ func()) { <-ctx.Done() }
+
+func (roomy) Room(context.Context, bool) (*Room, error) {
 	return &Room{Nodes: []RoomNode{{Name: "node-1", Ready: true}}, Boxes: []RoomBox{}, Shapes: []RoomShape{}}, nil
 }
 
@@ -257,5 +260,71 @@ func TestTheRoomGoesUpBesideTheConversationsToAHubThatTakesIt(t *testing.T) {
 	u.landed(first, []string{hubRoom}, errors.New("away"))
 	if b := u.take(); b == nil || len(b.said()) != 1 {
 		t.Fatal("an old room went up beside the newest")
+	}
+}
+
+// movingRoom is a room that says how it was read, and moves when told to.
+type movingRoom struct {
+	Sandboxes
+	reads chan bool
+	moves chan struct{}
+	ended chan struct{}
+}
+
+func (m movingRoom) Room(_ context.Context, live bool) (*Room, error) {
+	m.reads <- live
+	return &Room{}, nil
+}
+
+func (m movingRoom) RoomMoves(ctx context.Context, moved func()) {
+	for {
+		select {
+		case <-ctx.Done():
+			close(m.ended)
+			return
+		case <-m.moves:
+			moved()
+		}
+	}
+}
+
+// Nobody looks: the room rests on its slow clock. The hub's word that
+// someone does reads it at once and again as it moves, and the word wears
+// off by itself, or an unwatched page costs the cluster all night.
+func TestTheRoomIsReadLiveOnlyWhileSomeoneLooks(t *testing.T) {
+	fx, _ := conversationFixture(t)
+	m := movingRoom{fx.d.boxes, make(chan bool, 8), make(chan struct{}), make(chan struct{})}
+	fx.d.boxes, fx.d.roomEvery = m, time.Hour
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	up := make(chan string, 8)
+	u := newUpLine(func(string) bool { return false })
+	u.landed(&batch{}, []string{hubRoom}, nil)
+	go fx.d.tellRoom(ctx, up, u)
+	live := func(why string) {
+		t.Helper()
+		select {
+		case l := <-m.reads:
+			if !l {
+				t.Fatalf("%s: read as if nobody looked", why)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: not read", why)
+		}
+	}
+	fx.d.shared(ctx, `{"watched":{"room":60}}`, up)
+	live("someone came")
+	m.moves <- struct{}{}
+	live("a box moved")
+	fx.d.shared(ctx, `{"watched":{"room":0}}`, up)
+	select {
+	case <-m.ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cluster is still watched for nobody")
+	}
+	for len(up) > 0 {
+		if l := <-up; !strings.HasPrefix(l, `{"room"`) {
+			t.Fatalf("the hub's word was answered as a command: %s", l)
+		}
 	}
 }

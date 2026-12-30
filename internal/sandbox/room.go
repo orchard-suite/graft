@@ -225,6 +225,15 @@ type node struct {
 			Type   string `json:"type"`
 			Status string `json:"status"`
 		} `json:"conditions"`
+		Addresses []struct {
+			Type    string `json:"type"`
+			Address string `json:"address"`
+		} `json:"addresses"`
+		Daemons struct {
+			Kubelet struct {
+				Port int `json:"Port"`
+			} `json:"kubeletEndpoint"`
+		} `json:"daemonEndpoints"`
 	} `json:"status"`
 }
 
@@ -320,8 +329,8 @@ type used struct {
 
 func some(v float64) *float64 { return &v }
 
-// Room reads the room.
-func (a *AgentSandbox) Room(ctx context.Context) (*desk.Room, error) {
+// Room reads the room; live, it asks each node itself what is used.
+func (a *AgentSandbox) Room(ctx context.Context, live bool) (*desk.Room, error) {
 	all, err := a.list(ctx, a.mine())
 	if err != nil {
 		return nil, fmt.Errorf("the sandboxes in %s: %w", a.Namespace, err)
@@ -354,8 +363,12 @@ func (a *AgentSandbox) Room(ctx context.Context) (*desk.Room, error) {
 		room.Spares = &desk.RoomSpares{Floor: a.Spares, Share: a.SpareShare}
 	}
 	if !slices.Contains(room.Unread, desk.RoomNodes) {
-		if err := a.nodes(ctx, room, pods, unread); err != nil {
+		at, err := a.nodes(ctx, room, unread)
+		if err != nil {
 			return nil, err
+		}
+		if live {
+			a.direct(ctx, room, pods, at)
 		}
 	}
 	scale, read, err := a.scale(ctx, room.Nodes)
@@ -505,20 +518,21 @@ func (a *AgentSandbox) shapesOf(all []listed, boxes []desk.RoomBox, shapes []mad
 }
 
 // nodes adds the nodes a sandbox of the program may stand on, and any that
-// holds one, with what everything on each keeps and uses.
-func (a *AgentSandbox) nodes(ctx context.Context, room *desk.Room, pods map[string]pod, unread func(string)) error {
+// holds one, with what everything on each keeps and uses. It
+// answers where each may be asked itself.
+func (a *AgentSandbox) nodes(ctx context.Context, room *desk.Room, unread func(string)) (map[string]string, error) {
 	all, code, err := pages[node](ctx, a.Cluster, "/api/v1/nodes", url.Values{})
 	if err != nil {
 		if refused(code) {
 			unread(desk.RoomNodes)
-			return nil
+			return nil, nil
 		}
-		return fmt.Errorf("the cluster's nodes: %w", err)
+		return nil, fmt.Errorf("the cluster's nodes: %w", err)
 	}
 	uses, code, err := pages[used](ctx, a.Cluster, "/apis/metrics.k8s.io/v1beta1/nodes", url.Values{})
 	if err != nil {
 		if !refused(code) {
-			return fmt.Errorf("the nodes' metrics: %w", err)
+			return nil, fmt.Errorf("the nodes' metrics: %w", err)
 		}
 		unread(desk.RoomUse)
 	}
@@ -527,6 +541,7 @@ func (a *AgentSandbox) nodes(ctx context.Context, room *desk.Room, pods map[stri
 		use[u.Metadata.Name] = u
 	}
 	specs := a.podSpecs(ctx)
+	at := map[string]string{}
 	for _, n := range all {
 		name := n.Metadata.Name
 		holds := slices.ContainsFunc(room.Boxes, func(b desk.RoomBox) bool { return b.Node == name })
@@ -542,7 +557,7 @@ func (a *AgentSandbox) nodes(ctx context.Context, room *desk.Room, pods map[stri
 		on, code, err := pages[pod](ctx, a.Cluster, "/api/v1/pods", url.Values{"fieldSelector": {"spec.nodeName=" + name + "," + running}})
 		switch {
 		case err != nil && !refused(code):
-			return fmt.Errorf("the pods on %s: %w", name, err)
+			return nil, fmt.Errorf("the pods on %s: %w", name, err)
 		case err != nil:
 			unread(desk.RoomOthers)
 		default:
@@ -562,10 +577,11 @@ func (a *AgentSandbox) nodes(ctx context.Context, room *desk.Room, pods map[stri
 			r.OtherCPU, r.OtherMemory = some(other.cpu), some(other.memory)
 			r.Shared = apps.cpu > every.cpu || apps.memory > every.memory
 		}
+		at[name] = n.address()
 		room.Nodes = append(room.Nodes, r)
 	}
 	slices.SortFunc(room.Nodes, func(x, y desk.RoomNode) int { return cmp.Compare(x.Name, y.Name) })
-	return nil
+	return at, nil
 }
 
 // podSpecs is the pod of each SandboxTemplate a session of the program may

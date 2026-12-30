@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orchard-suite/graft/internal/desk"
 )
@@ -96,7 +98,7 @@ func TestTheRoomSaysWhatEachBoxKeepsAndWhichNodesASandboxMayStandOn(t *testing.T
 		"/api/v1/pods on pool-a-vmss03":                                       `{"items":[]}`,
 		"/api/v1/namespaces/kube-system/configmaps/cluster-autoscaler-status": autoscalerSays(3, "InProgress"),
 	}
-	room, err := a.Room(ctx)
+	room, err := a.Room(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,14 +130,73 @@ func TestTheRoomSaysWhatEachBoxKeepsAndWhichNodesASandboxMayStandOn(t *testing.T
 	}
 	for says, want := range map[string]string{autoscalerSays(2, "NoActivity"): desk.ScaleSteady, autoscalerSays(1, "NoActivity"): desk.ScaleRemoving, autoscalerSays(2, "Backoff"): desk.ScaleRefused} {
 		e.serves["/api/v1/namespaces/kube-system/configmaps/cluster-autoscaler-status"] = says
-		if room, err := a.Room(ctx); err != nil || room.Scale == nil || room.Scale.State != want {
+		if room, err := a.Room(ctx, false); err != nil || room.Scale == nil || room.Scale.State != want {
 			t.Fatalf("scale %+v %v, want %s", room.Scale, err, want)
 		}
 	}
+	// While someone looks, a node's own word stands over the meter's, and a
+	// node that does not answer keeps the meter's.
+	kubelet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/stats/summary" || r.Header.Get("Authorization") != "Bearer cluster-token" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		reads := func(name string, nano, set int) string {
+			return fmt.Sprintf(`{"name":%q,"cpu":{"usageNanoCores":%d},"memory":{"workingSetBytes":%d}}`, name, nano, set)
+		}
+		fmt.Fprintf(w, `{"node":%s,"pods":[{"podRef":{"name":%[2]q,"namespace":"shop"},"containers":[%[3]s]},{"podRef":{"name":%[2]q,"namespace":"graft-sandboxes"},"containers":[%[4]s,%[5]s]}]}`,
+			reads("", 2_000_000_000, 8<<30), box.Run, reads("engine", 9_000_000_000, 9<<30), reads("engine", 1_500_000_000, 5<<30), reads("workspace", 250_000_000, 1<<30))
+	}))
+	defer kubelet.Close()
+	uses := func(room *desk.Room, at map[string]string) string {
+		pods := map[string]pod{}
+		var p pod
+		if err := json.Unmarshal([]byte(boxPod(box.Run, "pool-a-vmss01")), &p); err != nil {
+			t.Fatal(err)
+		}
+		pods[box.Run] = p
+		a.direct(ctx, room, pods, at)
+		c := room.Boxes[i]
+		return fmt.Sprintf("%.2f %d %.2f %d %d", *room.Nodes[0].UsedCPU, int(*room.Nodes[0].UsedMemory)>>30, *c.UsedCPU, int(*c.UsedMemory)>>30, int(*c.AgentMemory)>>30)
+	}
+	if got := uses(room, map[string]string{"pool-a-vmss01": "http://127.0.0.1:1"}); got != "1.30 6 0.90 3 2" {
+		t.Fatalf("a node that does not answer: %s", got)
+	}
+	a.directAfter.Store(0)
+	if got := uses(room, map[string]string{"pool-a-vmss01": kubelet.URL}); got != "2.00 8 1.75 6 5" {
+		t.Fatalf("a node's own word: %s", got)
+	}
 	// An estate that gives Graft none of the rights still hears of its boxes.
 	e.serves = map[string]string{"/none": "{}"}
-	room, err = a.Room(ctx)
+	room, err = a.Room(ctx, false)
 	if err != nil || len(room.Boxes) != 2 || len(room.Nodes) != 0 || !slices.Equal(room.Unread, []string{desk.RoomNodes, desk.RoomUse, desk.RoomScaled}) {
 		t.Fatalf("with no rights: %+v %v", room, err)
+	}
+}
+
+// A watch the estate does not allow must end, or it asks the cluster again
+// each second for as long as the page is open.
+func TestTheRoomMovesAsTheClusterSaysAndARefusedWatchIsLeftOut(t *testing.T) {
+	a, e := newEstate(t)
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	e.serves = map[string]string{"/api/v1/nodes": `{"type":"ADDED","object":{}}{"type":"MODIFIED","object":{}}`}
+	changes := make(chan struct{}, 8)
+	watch, end := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { a.RoomMoves(watch, func() { changes <- struct{}{} }); close(done) }()
+	for range 2 {
+		select {
+		case <-changes:
+		case <-ctx.Done():
+			t.Fatal("a change was not told")
+		}
+	}
+	end()
+	<-done
+	e.serves = map[string]string{"/none": "{}"}
+	a.RoomMoves(ctx, func() { t.Error("a refused watch told of a change") })
+	if ctx.Err() != nil {
+		t.Fatal("a refused watch went on")
 	}
 }

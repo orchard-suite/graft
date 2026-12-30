@@ -193,6 +193,8 @@ type Desk struct {
 	testsWait time.Duration
 	// roomEvery is how often the room is told; tests shorten it.
 	roomEvery time.Duration
+	// lookers is whether someone looks at the room now.
+	lookers lookers
 }
 
 func New(cfg config.Config, deps Deps) *Desk {
@@ -200,7 +202,7 @@ func New(cfg config.Config, deps Deps) *Desk {
 		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
 		products: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
 		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{},
-		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second, roomEvery: roomEvery}
+		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second, roomEvery: roomEvery, lookers: lookers{came: make(chan struct{}, 1)}}
 }
 
 // Admin says the person is one of the program's admins: its admins'

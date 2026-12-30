@@ -174,14 +174,16 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   of a conversation a stopping Graft left going (GRF-1005). A stopping
   Graft waits for its workers, so every other session shuts its sandbox
   first.
-- **The room** (`desk/room.go`, `sandbox/room.go`). A sandbox service that
+- **The room** (`desk/room.go`, `sandbox/room.go`, `sandbox/roomlive.go`). A sandbox service that
   can read what its sandboxes stand on implements `desk.Rooms`. The
-  leader tells the hub's shared line the room every 30 seconds, in a lane
+  leader tells the hub's shared line the room once a minute, in a lane
   of its own, once the hub says it takes `room`: the nodes a sandbox may
   stand on, each box with what it keeps and uses, the shapes the last pass
   over the spares found in use, the autoscaler's state, and the late kills
   at a memory ceiling. What the cluster does not let Graft read is named as
-  unread.
+  unread. While the hub says someone looks (`watched`, a word that wears
+  off by itself), it is told every 10 seconds and as soon as the cluster's
+  watches say a node or a box moved, with what is used asked of each node.
 - **Spares** (GRF-1008, `sandbox/spares.go`). With
   `GRAFT_SANDBOX_SPARES`, the leader keeps that many sandboxes standing
   ready for each shape of sandbox in use, marked as spares on the

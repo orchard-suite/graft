@@ -69,6 +69,10 @@ type AgentSandbox struct {
 	keeping sync.Mutex
 	// shapes are those the last pass over the spares found in use.
 	shapes atomic.Pointer[[]madeShape]
+	// directAfter is when the nodes may be asked again themselves, and
+	// directSaid that none answered was told.
+	directAfter atomic.Int64
+	directSaid  sync.Once
 	// every is how often a starting sandbox is read, address how a ready
 	// one's workspace is reached, and now the time; tests set them.
 	every   time.Duration
