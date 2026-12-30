@@ -1,5 +1,11 @@
 # Changelog
 
+## [23.2.1](https://github.com/orchard-suite/graft/compare/v23.2.0...v23.2.1) (2026-12-30)
+
+### Bug Fixes
+
+* **graft:** keep glab on the gate for any host ([1f6ea30](https://github.com/orchard-suite/graft/commit/1f6ea30ce8711b3ef97fd1743d74987f088dd167))
+
 ## [23.2.0](https://github.com/orchard-suite/graft/compare/v23.1.1...v23.2.0) (2026-12-30)
 
 ### Features
