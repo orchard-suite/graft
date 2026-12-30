@@ -2,6 +2,8 @@ package host
 
 import (
 	"encoding/json"
+	"hash/fnv"
+	"slices"
 	"strings"
 	"time"
 )
@@ -16,36 +18,96 @@ type t3Reader struct {
 	output func(item string) string
 	now    func() time.Time
 
-	// sent is the message whose run has not begun.
-	sent *t3Sent
-	runs map[string]*t3Run
+	t3Place
 	// ended is the run whose end was read last.
 	ended string
 }
 
-type t3Sent struct{ turn, message, id string }
-
-type t3Run struct {
-	turn, message, model string
-	began                time.Time
-	started              bool
-	tokens               Tokens
-	err                  string
-	// said is each answer and thinking item's block, and how much of its
-	// text was told.
-	said   map[string]*t3Said
-	blocks int
-	// calls is each tool item's call, by the item's id; open is the ones
-	// that have not ended.
-	calls map[string]string
-	open  map[string]bool
-	// told is the input each open call was told with, by the call.
-	told map[string]string
+// t3Place is how far a reader has read, which another reader goes on from.
+type t3Place struct {
+	// Sent is the message whose run has not begun.
+	Sent *t3Sent           `json:"sent,omitempty"`
+	Runs map[string]*t3Run `json:"runs,omitempty"`
+	// Newest is the ordinal of the newest run read: a later one is new.
+	Newest int `json:"newest"`
+	// Agents are the subagents the thread started, by their task.
+	Agents map[string]t3Agent `json:"agents,omitempty"`
 }
 
+type t3Sent struct {
+	Turn    string `json:"turn"`
+	Message string `json:"message"`
+	ID      string `json:"id"`
+}
+
+type t3Run struct {
+	Turn    string    `json:"turn"`
+	Message string    `json:"message"`
+	Model   string    `json:"model"`
+	Began   time.Time `json:"began"`
+	Started bool      `json:"started"`
+	Tokens  Tokens    `json:"tokens"`
+	Err     string    `json:"err,omitempty"`
+	// Said is each answer and thinking item's block, and how much of its
+	// text was told.
+	Said   map[string]*t3Said `json:"said"`
+	Blocks int                `json:"blocks"`
+	// Calls is each tool item's call, by the item's id; Open is the ones
+	// that have not ended.
+	Calls map[string]string `json:"calls"`
+	Open  map[string]bool   `json:"open"`
+	// Told is the input each open call was told with, by the call.
+	Told map[string]string `json:"told"`
+}
+
+// t3Said is a block of words told so far: how long it is, and its sum,
+// which says whether a longer text goes on from it.
 type t3Said struct {
-	block int
-	text  string
+	Block int    `json:"block"`
+	Bytes int    `json:"bytes"`
+	Sum   uint64 `json:"sum"`
+}
+
+// more is what a text adds to what was told, and nothing where it is not
+// the same text gone on.
+func (s *t3Said) more(text string) string {
+	if len(text) <= s.Bytes || (s.Bytes > 0 && sumOf(text[:s.Bytes]) != s.Sum) {
+		return ""
+	}
+	added := text[s.Bytes:]
+	s.Bytes, s.Sum = len(text), sumOf(text)
+	return added
+}
+
+func sumOf(text string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(text))
+	return h.Sum64()
+}
+
+// t3Agent is a subagent a thread started: its own thread, on this machine
+// or a linked one, and how it ended, empty while it works.
+type t3Agent struct {
+	Environment string `json:"environment,omitempty"`
+	Thread      string `json:"thread,omitempty"`
+	Over        string `json:"over,omitempty"`
+}
+
+// t3Thread is a thread as it stands, with all that was done in it.
+type t3Thread struct {
+	Thread struct {
+		Model *t3Model `json:"modelSelection"`
+	} `json:"thread"`
+	Runs     []t3RunState `json:"runs"`
+	Attempts []struct {
+		ID    string `json:"id"`
+		RunID string `json:"runId"`
+	} `json:"attempts"`
+	Turns    []t3Turn `json:"providerTurns"`
+	Items    []t3Item `json:"turnItems"`
+	Messages []struct {
+		ID string `json:"id"`
+	} `json:"messages"`
 }
 
 // t3Event is one event of a thread's stream.
@@ -57,6 +119,7 @@ type t3Event struct {
 
 type t3RunState struct {
 	ID             string `json:"id"`
+	Ordinal        int    `json:"ordinal"`
 	Status         string `json:"status"`
 	UserMessageID  string `json:"userMessageId"`
 	ModelSelection struct {
@@ -66,6 +129,7 @@ type t3RunState struct {
 
 type t3Item struct {
 	ID            string          `json:"id"`
+	Ordinal       int             `json:"ordinal"`
 	RunID         string          `json:"runId"`
 	Type          string          `json:"type"`
 	Status        string          `json:"status"`
@@ -90,12 +154,20 @@ type t3Item struct {
 	Failure struct {
 		Message string `json:"message"`
 	} `json:"failure"`
+	Origin      string `json:"origin"`
+	SubagentID  string `json:"subagentId"`
+	ChildThread string `json:"childThreadId"`
+	RemoteChild struct {
+		Environment string `json:"environmentId"`
+		Thread      string `json:"threadId"`
+	} `json:"remoteChild"`
 }
 
 type t3Turn struct {
-	RunID string `json:"runId"`
-	Model string `json:"model"`
-	Usage *struct {
+	RunID     string `json:"runId"`
+	AttemptID string `json:"runAttemptId"`
+	Model     string `json:"model"`
+	Usage     *struct {
 		Input      int `json:"inputTokens"`
 		Output     int `json:"outputTokens"`
 		CacheRead  int `json:"cachedInputTokens"`
@@ -104,12 +176,12 @@ type t3Turn struct {
 }
 
 // begin says which turn the next message's run is.
-func (r *t3Reader) begin(turn, message, id string) { r.sent = &t3Sent{turn, message, id} }
+func (r *t3Reader) begin(turn, message, id string) { r.Sent = &t3Sent{turn, message, id} }
 
 // runOf is the run under way that is the turn, if one is.
 func (r *t3Reader) runOf(turn string) string {
-	for id, run := range r.runs {
-		if run.turn == turn && run.started {
+	for id, run := range r.Runs {
+		if run.Turn == turn && run.Started {
 			return id
 		}
 	}
@@ -118,8 +190,8 @@ func (r *t3Reader) runOf(turn string) string {
 
 // under is every run that has not ended.
 func (r *t3Reader) under() []string {
-	ids := make([]string, 0, len(r.runs))
-	for id := range r.runs {
+	ids := make([]string, 0, len(r.Runs))
+	for id := range r.Runs {
 		ids = append(ids, id)
 	}
 	return ids
@@ -141,7 +213,8 @@ func (r *t3Reader) take(e t3Event) []Event {
 		if item.RunID == "" {
 			item.RunID = e.RunID
 		}
-		if run := r.runs[item.RunID]; run != nil && run.started {
+		r.agent(item)
+		if run := r.Runs[item.RunID]; run != nil && run.Started {
 			return r.item(run, item)
 		}
 	case "provider-turn.updated":
@@ -152,46 +225,176 @@ func (r *t3Reader) take(e t3Event) []Event {
 		if turn.RunID == "" {
 			turn.RunID = e.RunID
 		}
-		if run := r.runs[turn.RunID]; run != nil {
-			if turn.Model != "" {
-				run.model = turn.Model
-			}
-			if u := turn.Usage; u != nil {
-				run.tokens = Tokens{Input: max(0, u.Input-u.CacheRead-u.CacheWrite), Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
-			}
-		}
+		r.used(turn)
 	}
 	return nil
+}
+
+// used takes the model a run ran on, and its tokens.
+func (r *t3Reader) used(turn t3Turn) {
+	run := r.Runs[turn.RunID]
+	if run == nil {
+		return
+	}
+	if turn.Model != "" {
+		run.Model = turn.Model
+	}
+	if u := turn.Usage; u != nil {
+		run.Tokens = Tokens{Input: max(0, u.Input-u.CacheRead-u.CacheWrite), Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+	}
+}
+
+// from takes the thread as it stands for the start: what was done in it
+// before is not this reader's to tell.
+func (r *t3Reader) from(t t3Thread) {
+	for _, run := range t.Runs {
+		r.Newest = max(r.Newest, run.Ordinal)
+	}
+	for _, it := range t.Items {
+		r.agent(it)
+	}
+}
+
+// catch tells what the thread did since the reader last read it, from the
+// thread as it stands: the rest of each run it was telling, and each run
+// that began since. T3 Code hands a thread whole to a reader that was away
+// for more than a little.
+func (r *t3Reader) catch(t t3Thread) []Event {
+	runOf := make(map[string]string, len(t.Attempts))
+	for _, a := range t.Attempts {
+		runOf[a.ID] = a.RunID
+	}
+	items := map[string][]t3Item{}
+	for _, it := range t.Items {
+		r.agent(it)
+		items[it.RunID] = append(items[it.RunID], it)
+	}
+	turns := map[string][]t3Turn{}
+	for _, turn := range t.Turns {
+		turn.RunID = firstOf(turn.RunID, runOf[turn.AttemptID])
+		turns[turn.RunID] = append(turns[turn.RunID], turn)
+	}
+	slices.SortStableFunc(t.Runs, func(a, b t3RunState) int { return a.Ordinal - b.Ordinal })
+	var out []Event
+	for id := range r.Runs {
+		if !slices.ContainsFunc(t.Runs, func(s t3RunState) bool { return s.ID == id }) {
+			// Taken out of the thread, it ends no other way.
+			out = append(out, r.run(t3RunState{ID: id, Status: "cancelled"}, false)...)
+		}
+	}
+	for _, state := range t.Runs {
+		had := r.Runs[state.ID] != nil
+		if !had && (state.Ordinal <= r.Newest || state.Status == "rolled_back") {
+			continue
+		}
+		if state.Status == "queued" || state.Status == "preparing" {
+			out = append(out, r.run(state, true)...)
+			continue
+		}
+		under := state
+		under.Status = "running"
+		out = append(out, r.run(under, true)...)
+		run := r.Runs[state.ID]
+		if run == nil {
+			continue
+		}
+		did := items[state.ID]
+		slices.SortStableFunc(did, func(a, b t3Item) int { return a.Ordinal - b.Ordinal })
+		for _, it := range did {
+			out = append(out, r.item(run, it)...)
+		}
+		for _, turn := range turns[state.ID] {
+			r.used(turn)
+		}
+		out = append(out, r.run(state, true)...)
+	}
+	return out
+}
+
+// reached says the thread holds the message whose run has not begun, or
+// that none waits.
+func (r *t3Reader) reached(t t3Thread) bool {
+	if r.Sent == nil {
+		return true
+	}
+	for _, m := range t.Messages {
+		if m.ID == r.Sent.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// lost tells a message whose run never began as a turn that failed.
+func (r *t3Reader) lost(why string) []Event {
+	sent := r.Sent
+	if sent == nil {
+		return nil
+	}
+	r.Sent, r.ended = nil, ""
+	return []Event{TurnStarted{Turn: sent.Turn, Message: sent.Message}, TurnEnded{Turn: sent.Turn, Outcome: Failed, Error: why}}
+}
+
+// agent keeps what an item says of a subagent the thread started.
+func (r *t3Reader) agent(it t3Item) {
+	if it.Type != "subagent" {
+		return
+	}
+	// A task the thread handed out has an id of its own, and an agent's own
+	// subagent is known by the agent's name for it.
+	task := firstOf(it.NativeItemRef.NativeID, it.ID)
+	if it.Origin == "app_owned" && it.SubagentID != "" {
+		task = it.SubagentID
+	}
+	a := t3Agent{Thread: it.ChildThread}
+	if a.Thread == "" {
+		a.Environment, a.Thread = it.RemoteChild.Environment, it.RemoteChild.Thread
+	}
+	switch it.Status {
+	case "completed":
+		a.Over = "completed"
+	case "failed":
+		a.Over = "failed"
+	case "interrupted", "cancelled":
+		a.Over = "stopped"
+	}
+	if r.Agents == nil {
+		r.Agents = map[string]t3Agent{}
+	}
+	r.Agents[task] = a
 }
 
 // run follows one run from its first word to its end. Only a run seen
 // made is followed: one that was there before the reader began is not its
 // to tell.
 func (r *t3Reader) run(s t3RunState, made bool) []Event {
-	run := r.runs[s.ID]
+	run := r.Runs[s.ID]
 	if run == nil {
-		if !made {
+		// One read before, told again by a stream that went back a little, was
+		// told already.
+		if !made || (s.Ordinal > 0 && s.Ordinal <= r.Newest) {
 			return nil
 		}
-		run = &t3Run{model: s.ModelSelection.Model, said: map[string]*t3Said{}, calls: map[string]string{}, open: map[string]bool{}, told: map[string]string{}}
-		if r.sent != nil && r.sent.id == s.UserMessageID {
-			run.turn, run.message = r.sent.turn, r.sent.message
-			r.sent = nil
+		run = &t3Run{Model: s.ModelSelection.Model, Said: map[string]*t3Said{}, Calls: map[string]string{}, Open: map[string]bool{}, Told: map[string]string{}}
+		r.Newest = max(r.Newest, s.Ordinal)
+		if r.Sent != nil && r.Sent.ID == s.UserMessageID {
+			run.Turn, run.Message = r.Sent.Turn, r.Sent.Message
+			r.Sent = nil
 		} else if id, err := newID(); err == nil {
-			run.turn = OwnTurn + id
+			run.Turn = OwnTurn + id
 		} else {
 			return nil
 		}
-		if r.runs == nil {
-			r.runs = map[string]*t3Run{}
+		if r.Runs == nil {
+			r.Runs = map[string]*t3Run{}
 		}
-		r.runs[s.ID] = run
+		r.Runs[s.ID] = run
 	}
 	var out []Event
 	start := func() {
-		if !run.started {
-			run.started, run.began = true, r.now()
-			out = append(out, TurnStarted{Turn: run.turn, Message: run.message, Model: run.model})
+		if !run.Started {
+			run.Started, run.Began = true, r.now()
+			out = append(out, TurnStarted{Turn: run.Turn, Message: run.Message, Model: run.Model})
 		}
 	}
 	outcome := ""
@@ -210,17 +413,17 @@ func (r *t3Reader) run(s t3RunState, made bool) []Event {
 	}
 	// A run that ended before it was seen running still began and ended.
 	start()
-	for call := range run.open {
+	for call := range run.Open {
 		out = append(out, ToolEnded{Call: call, Error: outcome != Done})
 	}
-	end := TurnEnded{Turn: run.turn, Outcome: outcome, Model: run.model, Tokens: run.tokens, Ms: r.now().Sub(run.began).Milliseconds()}
+	end := TurnEnded{Turn: run.Turn, Outcome: outcome, Model: run.Model, Tokens: run.Tokens, Ms: r.now().Sub(run.Began).Milliseconds()}
 	if outcome == Failed {
-		end.Error = run.err
+		end.Error = run.Err
 		if end.Error == "" {
 			end.Error = "T3 Code said the run failed"
 		}
 	}
-	delete(r.runs, s.ID)
+	delete(r.Runs, s.ID)
 	r.ended = s.ID
 	return append(out, end)
 }
@@ -239,18 +442,18 @@ var t3Tools = map[string]string{
 func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 	switch it.Type {
 	case "assistant_message", "reasoning":
-		said := run.said[it.ID]
+		said := run.Said[it.ID]
 		if said == nil {
-			said = &t3Said{block: run.blocks}
-			run.blocks++
-			run.said[it.ID] = said
+			said = &t3Said{Block: run.Blocks}
+			run.Blocks++
+			run.Said[it.ID] = said
 		}
 		// T3 Code sends the text so far each time, so what is new is its end.
-		if len(it.Text) <= len(said.text) || !strings.HasPrefix(it.Text, said.text) {
+		added := said.more(it.Text)
+		if added == "" {
 			return nil
 		}
-		more := Text{Turn: run.turn, Block: said.block, Delta: it.Text[len(said.text):]}
-		said.text = it.Text
+		more := Text{Turn: run.Turn, Block: said.Block, Delta: added}
 		if it.Type == "reasoning" {
 			return []Event{Thinking(more)}
 		}
@@ -264,10 +467,10 @@ func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 			}
 			todos = append(todos, Todo{Content: s.Text, Status: status, ActiveForm: s.Text})
 		}
-		return []Event{Todos{Turn: run.turn, Todos: todos}}
+		return []Event{Todos{Turn: run.Turn, Todos: todos}}
 	case "error":
 		if it.Failure.Message != "" {
-			run.err = it.Failure.Message
+			run.Err = it.Failure.Message
 		}
 		return nil
 	}
@@ -278,7 +481,7 @@ func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 	var out []Event
 	over := it.Status != "running" && it.Status != "pending"
 	input := t3Input(it)
-	call := run.calls[it.ID]
+	call := run.Calls[it.ID]
 	if call == "" {
 		// T3 Code tells a call as the agent begins to write it, before any of
 		// its input is there. It is told here once it asks for something.
@@ -289,22 +492,22 @@ func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 		if call == "" {
 			call = it.ID
 		}
-		run.calls[it.ID], run.open[call] = call, true
+		run.Calls[it.ID], run.Open[call] = call, true
 		if it.ToolName != "" {
 			name = it.ToolName
 		}
-		out = append(out, ToolStarted{Turn: run.turn, Call: call, Name: name, Input: input, Parent: run.calls[it.ParentItemID]})
-		run.told[call] = string(input)
+		out = append(out, ToolStarted{Turn: run.Turn, Call: call, Name: name, Input: input, Parent: run.Calls[it.ParentItemID]})
+		run.Told[call] = string(input)
 	}
-	if !run.open[call] || !over {
+	if !run.Open[call] || !over {
 		return out
 	}
 	end := ToolEnded{Call: call, Output: r.answer(it), Error: it.Status != "completed"}
-	if len(input) > 0 && string(input) != run.told[call] {
+	if len(input) > 0 && string(input) != run.Told[call] {
 		end.Input = input
 	}
-	delete(run.open, call)
-	delete(run.told, call)
+	delete(run.Open, call)
+	delete(run.Told, call)
 	return append(out, end)
 }
 

@@ -26,12 +26,15 @@ func (h *Host) watch() (func() bool, *time.Ticker) {
 	}, time.NewTicker(every)
 }
 
-// still says no conversation has a turn under way, so the runner may end
-// and leave each session to be resumed.
+// still says no turn is under way that would end with the runner, so it may
+// end and leave each session to be resumed, or gone on with.
 func (h *Host) still() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, c := range h.open {
+		if _, lasts := c.laster(); lasts {
+			continue
+		}
 		c.mu.Lock()
 		busy := c.running != "" || c.sent != ""
 		c.mu.Unlock()

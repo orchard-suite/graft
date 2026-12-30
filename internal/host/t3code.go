@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,11 +45,15 @@ type T3Code struct {
 	mu   sync.Mutex
 	line *t3Line
 	open map[string]*t3Session
+	// following says a loop puts sessions back on a line already.
+	following bool
 	// project is where a new thread of no repository starts.
 	project string
 	// list is what T3 Code's list says, as Tidy reads it.
 	list t3Watched
 }
+
+var errT3Away = errors.New("T3 Code is not running on this machine. Open it, and send again")
 
 type t3Model struct {
 	InstanceID string     `json:"instanceId"`
@@ -124,7 +130,15 @@ func (a *T3Code) dial() (*t3Line, error) {
 		Origin string `json:"origin"`
 	}
 	if err != nil || json.Unmarshal(b, &at) != nil || at.Origin == "" {
-		return nil, errors.New("T3 Code is not running on this machine. Open it, and send again")
+		return nil, errT3Away
+	}
+	// Whether it answers is asked before a session is, which starts a program.
+	if u, err := url.Parse(at.Origin); err == nil {
+		c, err := net.DialTimeout("tcp", u.Host, 3*time.Second)
+		if err != nil {
+			return nil, errT3Away
+		}
+		_ = c.Close()
 	}
 	cmd := exec.Command(a.Binary, "auth", "session", "issue", "--scope", "orchestration:read", "--scope", "orchestration:operate",
 		"--ttl", t3SessionLife, "--label", "Graft runner", "--token-only")
@@ -151,42 +165,6 @@ func firstOf(texts ...string) string {
 		}
 	}
 	return ""
-}
-
-// watch opens a line that closed again, and puts every open session back
-// on it from the place it had read to. A session it cannot put back is
-// told as gone.
-func (a *T3Code) watch(l *t3Line) {
-	<-l.gone
-	a.mu.Lock()
-	if a.line != l {
-		a.mu.Unlock()
-		return
-	}
-	a.line = nil
-	sessions := make([]*t3Session, 0, len(a.open))
-	for _, s := range a.open {
-		sessions = append(sessions, s)
-	}
-	var again *t3Line
-	err := l.err
-	for _, wait := range []time.Duration{0, time.Second, 3 * time.Second} {
-		if len(sessions) == 0 {
-			break
-		}
-		time.Sleep(wait)
-		if again, err = a.dial(); err == nil {
-			break
-		}
-	}
-	a.mu.Unlock()
-	for _, s := range sessions {
-		if again == nil {
-			s.exit(err.Error())
-		} else if err := s.subscribe(again, true); err != nil {
-			s.exit(err.Error())
-		}
-	}
 }
 
 // scratch is T3 Code's own place for a thread that belongs to no project.
@@ -311,6 +289,9 @@ func t3Command(kind, thread string, more map[string]any) map[string]any {
 }
 
 func (a *T3Code) Open(st Start) (Session, error) {
+	if st.Stands != nil {
+		return a.goesOn(st)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	l, err := a.dial()
@@ -325,7 +306,7 @@ func (a *T3Code) Open(st Start) (Session, error) {
 	}
 	// A thread that is there already is taken as it stands: a start that
 	// comes again finds the thread the first one made.
-	if err := s.subscribe(l, false); err != nil {
+	if err := s.subscribe(l); err != nil {
 		if made != nil {
 			return nil, made
 		}
@@ -342,6 +323,10 @@ func (a *T3Code) Open(st Start) (Session, error) {
 	}
 	a.open[st.ID] = s
 	a.list.follow(s, true)
+	if s.away() {
+		// The line closed since: the session goes on from here on the next.
+		go a.follow()
+	}
 	return s, nil
 }
 
@@ -409,204 +394,14 @@ func (a *T3Code) forget(s *t3Session) {
 	}
 }
 
-type t3Session struct {
-	a  *T3Code
-	st Start
-
-	mu     sync.Mutex
-	reader *t3Reader
-	line   *t3Line
-	// sub is the subscription to the thread, and seq the place read to.
-	sub string
-	seq int
-	// on is what the thread ran on when it was read.
-	on *t3Model
-	// stopping says an interrupt came before the sent message's run did.
-	stopping bool
-	closing  bool
-
-	// telling keeps what the thread left running told in order; tasks is
-	// what of it was told and has not ended.
-	telling sync.Mutex
-	tasks   map[string]bool
-}
-
-// t3Lag is how long the runner waits for T3 Code's list to say what a run
-// that ended left running.
-const t3Lag = 5 * time.Second
-
-// left tells what the thread set running, and what of it has ended.
-func (s *t3Session) left(t t3Listed) {
-	s.telling.Lock()
-	defer s.telling.Unlock()
-	now := map[string]bool{}
-	for _, task := range t.Background {
-		if task.ID == "" {
-			continue
-		}
-		now[task.ID] = true
-		if !s.tasks[task.ID] {
-			s.st.Emit(TaskStarted{Task: task.ID, Description: task.Description, Background: true})
-		}
-	}
-	for task := range s.tasks {
-		if !now[task] {
-			s.st.Emit(TaskEnded{Task: task, Status: "completed"})
-		}
-	}
-	s.tasks = now
-}
-
-// Left tells what the thread left running before the session followed it.
-func (s *t3Session) Left() {
-	s.a.list.mu.Lock()
-	t, ok := s.a.list.threads[s.st.ID]
-	s.a.list.mu.Unlock()
-	if ok {
-		s.left(t)
-	}
-}
-
-// subscribe follows the thread on a line: from its newest place, or, going
-// on after a line that closed, from the place read to.
-func (s *t3Session) subscribe(l *t3Line, on bool) error {
-	payload := map[string]any{"threadId": s.st.ID}
-	s.mu.Lock()
-	if on {
-		payload["afterSequence"] = s.seq
-	}
-	s.mu.Unlock()
-	opened := make(chan error, 1)
-	first := !on
-	id, err := l.subscribe("orchestration.subscribeThread", payload, func(item json.RawMessage, ended error) {
-		switch {
-		case first:
-			first = false
-			if ended == nil {
-				s.take(item)
-			}
-			opened <- ended
-			return
-		case ended != nil:
-			// A line that closed is opened again by the agent's watch.
-			select {
-			case <-l.gone:
-			default:
-				s.exit(ended.Error())
-			}
-			return
-		}
-		s.take(item)
-	})
-	if err != nil {
-		return err
-	}
-	if !on {
-		// The thread as it stands comes first, or why it cannot be read.
-		select {
-		case err := <-opened:
-			if err != nil {
-				return err
-			}
-		case <-time.After(30 * time.Second):
-			l.drop(id)
-			return errors.New("T3 Code did not open the thread")
-		}
-	}
-	s.mu.Lock()
-	s.line, s.sub = l, id
-	s.mu.Unlock()
-	return nil
-}
-
-// take reads one item of the thread's stream.
-func (s *t3Session) take(raw json.RawMessage) {
-	var item struct {
-		Kind       string `json:"kind"`
-		Snapshot   int    `json:"snapshotSequence"`
-		Projection struct {
-			Thread struct {
-				Model *t3Model `json:"modelSelection"`
-			} `json:"thread"`
-		} `json:"projection"`
-		Sequence int     `json:"sequence"`
-		Event    t3Event `json:"event"`
-	}
-	if json.Unmarshal(raw, &item) != nil {
-		return
-	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
-		return
-	}
-	var events []Event
-	switch item.Kind {
-	case "snapshot":
-		s.seq, s.on = item.Snapshot, item.Projection.Thread.Model
-	case "event":
-		s.seq = item.Sequence
-		events = s.reader.take(item.Event)
-	}
-	ended := s.reader.ended
-	stop := s.stopping && len(s.reader.under()) > 0
-	if stop {
-		s.stopping = false
-	}
-	s.mu.Unlock()
-	for _, e := range events {
-		if _, end := e.(TurnEnded); end {
-			// What the run left running is said before its end, so its end says it.
-			if t, ok := s.a.list.at(s.st.ID, ended, t3Lag); ok {
-				s.left(t)
-			}
-		}
-		s.st.Emit(e)
-	}
-	if item.Kind == "event" && item.Event.Type == "thread.removed" {
-		s.exit("its thread was deleted in T3 Code")
-		return
-	}
-	if stop {
-		_ = s.Interrupt()
-	}
-}
-
-// output reads a finished call's answer from T3 Code. The reader calls it
-// while the session's lock is held.
-func (s *t3Session) output(item string) string {
-	var got struct {
-		Item *t3Item `json:"item"`
-	}
-	if s.line.call("orchestration.getTurnItem", map[string]string{"threadId": s.st.ID, "itemId": item}, &got) != nil || got.Item == nil {
-		return ""
-	}
-	if got.Item.Result != nil {
-		return *got.Item.Result
-	}
-	return t3Text(got.Item.Output)
-}
-
 func (s *t3Session) dispatch(kind string, more map[string]any) error {
 	s.mu.Lock()
 	l := s.line
 	s.mu.Unlock()
-	return l.call("orchestration.dispatchCommand", t3Command(kind, s.st.ID, more), nil)
-}
-
-func (s *t3Session) Send(turn, message, words string) error {
-	id, err := newID()
-	if err != nil {
-		return err
+	if l == nil {
+		return errT3Away
 	}
-	s.mu.Lock()
-	s.reader.begin(turn, message, id)
-	s.stopping = false
-	s.mu.Unlock()
-	return s.dispatch("message.dispatch", map[string]any{
-		"messageId": id, "text": words, "attachments": []string{}, "dispatchMode": map[string]string{"type": "start_immediately"},
-		"createdBy": "user", "creationSource": "server",
-	})
+	return l.call("orchestration.dispatchCommand", t3Command(kind, s.st.ID, more), nil)
 }
 
 // Steer hands the message to the run under way, as T3 Code steers a run
@@ -636,48 +431,22 @@ func (s *t3Session) Steer(turn, message, words string) error {
 func (s *t3Session) Interrupt() error {
 	s.mu.Lock()
 	runs := s.reader.under()
-	if len(runs) == 0 && s.reader.sent != nil {
+	if len(runs) == 0 && s.reader.Sent != nil {
 		s.stopping = true
 	}
 	s.mu.Unlock()
 	var first error
 	for _, run := range runs {
-		if err := s.dispatch("run.interrupt", map[string]any{"runId": run}); err != nil && first == nil {
+		err := s.dispatch("run.interrupt", map[string]any{"runId": run})
+		if err != nil && !refused(err) {
+			// T3 Code never heard it: it is said once it is back.
+			s.mu.Lock()
+			s.stopping = true
+			s.mu.Unlock()
+		}
+		if err != nil && first == nil {
 			first = err
 		}
 	}
 	return first
-}
-
-// Close stops following the thread, and stops what runs in it. The thread
-// stays in T3 Code, for its person and for a resume.
-func (s *t3Session) Close() {
-	s.mu.Lock()
-	was := s.closing
-	s.closing = true
-	l, sub := s.line, s.sub
-	s.mu.Unlock()
-	if was {
-		return
-	}
-	s.a.forget(s)
-	l.drop(sub)
-	_ = l.call("orchestration.dispatchCommand", t3Command("thread.stop", s.st.ID, nil), nil)
-}
-
-// exit says the session is gone by itself: its thread, or T3 Code.
-func (s *t3Session) exit(why string) {
-	s.mu.Lock()
-	was := s.closing
-	s.closing = true
-	l, sub := s.line, s.sub
-	s.mu.Unlock()
-	if was {
-		return
-	}
-	s.a.forget(s)
-	if l != nil {
-		l.drop(sub)
-	}
-	s.st.Exited(why, false)
 }

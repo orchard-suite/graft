@@ -38,6 +38,8 @@ type t3Listed struct {
 type t3Task struct {
 	ID          string `json:"taskId"`
 	Description string `json:"description"`
+	// Child is a subagent's own thread, where it has one on this machine.
+	Child string `json:"childThreadId"`
 }
 
 // through says whether a thread is done and may close. A thread its
@@ -57,10 +59,6 @@ func later(a, b string) bool {
 	tb, errB := time.Parse(time.RFC3339Nano, b)
 	return errA == nil && errB == nil && ta.After(tb)
 }
-
-// tidyAgain is how soon the runner reads T3 Code's list again after the
-// line to it closed, or T3 Code was not running.
-const tidyAgain = 30 * time.Second
 
 // t3Watched is what the runner last read of T3 Code's list, by thread.
 type t3Watched struct {
@@ -158,14 +156,15 @@ func (a *T3Code) Settled(thread string) {
 // started and the hub does not hold, and titled is told the title of each
 // thread when the list is first read, and then of each that is renamed.
 func (a *T3Code) Tidy(ours func(thread string) bool, titled func(map[string]Titled)) {
-	for {
+	for try := 0; ; try++ {
+		time.Sleep(t3Tries[min(try, len(t3Tries)-1)])
 		a.mu.Lock()
 		l, err := a.dial()
 		a.mu.Unlock()
 		if err == nil {
 			a.tidy(l, ours, titled)
+			try = 0
 		}
-		time.Sleep(tidyAgain)
 	}
 }
 

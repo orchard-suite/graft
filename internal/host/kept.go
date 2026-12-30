@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -73,11 +74,16 @@ func (k *Kept) each(do func(kept)) {
 }
 
 func (k *Kept) write(conversation string, v kept) error {
-	file := k.file(conversation)
+	b, _ := json.Marshal(v)
+	return writeWhole(k.file(conversation), b)
+}
+
+// writeWhole puts a file in place all at once: whoever reads it finds the
+// old one or the new one.
+func writeWhole(file string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	b, _ := json.Marshal(v)
 	tmp := file + ".new"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
@@ -165,6 +171,10 @@ func (k *Kept) named() map[string]kept {
 	})
 	return all
 }
+
+// complain says on the runner's own log what went wrong where no command
+// waits to hear it.
+func complain(what string, err error) { fmt.Fprintf(os.Stderr, "%s: %v\n", what, err) }
 
 // Drop forgets a conversation's session.
 func (k *Kept) Drop(conversation string) error {

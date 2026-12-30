@@ -1,13 +1,16 @@
 package host
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -17,9 +20,11 @@ The runner (ORC-0077): it speaks the host contract for one person, on
 this computer. The hub's commands are read from its input, one JSON frame
 to a line, and its replies and each conversation's events are written to
 its output the same way. It runs only its own person's conversations,
-each in an agent session of its own, and ends them when its input ends.
-When a new release replaces its program, it ends once no turn is under
-way, so the host's listener starts the new one.
+each in an agent session of its own. When its input ends, a Claude Code
+session ends with it. A thread of T3 Code goes on, and the next runner
+goes on telling it from where this one stopped. When a new release
+replaces its program, it ends the same way, once no Claude Code turn is
+under way, so the host's listener starts the new one.
 
   --person  who the runner runs for, by sign-in address
   --agent   auto (the default): t3-code where T3 Code is on this
@@ -44,8 +49,10 @@ way, so the host's listener starts the new one.
             MCP servers every claude-code session adds to its own, as
             Claude Code's --mcp-config JSON, in a file
   --idle    end a session no turn has run in for this long (15m; 0 never)
-  --work    how long a command a turn left running keeps its session from
-            resting out (2h; 0 for as long as it takes)`
+  --work    how long a command a turn left running keeps a Claude Code
+            session from resting out (2h; 0 for as long as it takes). T3
+            Code says itself when such work is over, so it has no limit
+            there`
 
 // Run is the runner as a command: its flags, then the contract on in
 // and out.
@@ -113,6 +120,11 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	default:
 		return errors.New(usage)
 	}
+	// Told to end, as when the computer shuts down, it ends as when its input
+	// does: every conversation is written down first.
+	quit, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	h.Quit = quit.Done()
 	return h.Serve(in, out)
 }
 
