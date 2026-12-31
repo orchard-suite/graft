@@ -60,8 +60,12 @@ type Command struct {
 	// runs on, as the hub decided them: a model by its id or by a family's
 	// name, such as opus for the newest one, and how hard it thinks. Empty
 	// is no word of the hub's; to a runner that named model and effort.
-	Model   string
-	Effort  string
+	Model  string
+	Effort string
+	// Stack is every instruction a start's or a resume's conversation reads,
+	// as one text, where they are not its person's own; to a runner that
+	// named stack.
+	Stack   string
 	Session string
 	Turn    string
 	Message string
@@ -204,11 +208,13 @@ func parseCommand(line []byte) (Command, string, bool) {
 		c.Repository, _ = str("repository")
 		c.Model, _ = str("model")
 		c.Effort, _ = str("effort")
+		c.Stack, _ = str("stack")
 	case "resume":
 		c.Person, c.Name, c.Mark, c.Session = filled("person"), text("name"), mark(), filled("session")
 		c.Repository, _ = str("repository")
 		c.Model, _ = str("model")
 		c.Effort, _ = str("effort")
+		c.Stack, _ = str("stack")
 		if raw := bytes.TrimSpace(o["from"]); len(raw) > 0 {
 			var f struct {
 				At   *string `json:"at"`

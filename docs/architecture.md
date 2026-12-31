@@ -831,7 +831,16 @@ the suite every host passes.
   starts at once never share a folder. With no repository named, or none
   T3 Code holds as a project, the thread starts where a thread of no
   project does. Claude Code under the runner takes the hub's model and
-  effort too, names no `worktree`, and its sessions work in the one folder it was given. `--agent auto`, the
+  effort too, names no `worktree`, and its sessions work in the one folder it was given.
+  Both name `stack`: a start that carries the words its session reads, as
+  the hub sends for an item's builder and a chief of staff, runs with
+  those and none of the person's own instruction files (`words.go`).
+  Claude Code takes them as its system prompt and leaves the files out by
+  its own setting (`claudeMdExcludes`). T3 Code takes no words with a
+  thread, so the runner waits for the thread's own folder, writes them
+  there as `.claude/rules/vantage-stack.md`, with the setting in
+  `.claude/settings.local.json`, keeps both out of git, and only then
+  sends the first message. `--agent auto`, the
   default, takes T3 Code where it is on the machine, else Claude Code. `Scripted`
   (`scripted.go`) is the agent the contract's suite runs against with no
   model.

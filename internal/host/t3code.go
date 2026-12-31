@@ -77,9 +77,10 @@ func (a *T3Code) Name() string { return "t3-code" }
 
 // Can names what a thread of T3 Code can do beyond the contract's verbs:
 // a session starts on the model and the effort the hub names, one that
-// builds in a repository starts in a worktree of its own, and a thread and
-// its conversation share one title.
-func (a *T3Code) Can() []string { return []string{"model", "effort", "worktree", "names"} }
+// builds in a repository starts in a worktree of its own, a thread and its
+// conversation share one title, and a thread reads the words the hub sends
+// it in place of its person's own.
+func (a *T3Code) Can() []string { return []string{"model", "effort", "worktree", "names", "stack"} }
 
 // Entitle puts a title on a thread, whether or not a session follows it.
 func (a *T3Code) Entitle(thread, title string) error {
@@ -298,7 +299,7 @@ func (a *T3Code) Open(st Start) (Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &t3Session{a: a, st: st}
+	s := &t3Session{a: a, st: st, words: st.Stack}
 	s.reader = &t3Reader{now: time.Now, output: s.output}
 	var made error
 	if !st.Resume {

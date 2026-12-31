@@ -66,19 +66,42 @@ var NoMemory = []string{"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_DISABL
 
 // environ is the process's environment: the one the session is given, else
 // the runner's own, with Claude Code's memory off.
-func (a *ClaudeCode) environ() []string {
+func (a *ClaudeCode) environ(st Start) []string {
 	vars := a.Env
 	if vars == nil {
 		vars = os.Environ()
 	}
-	return append(slices.Clip(vars), NoMemory...)
+	vars = slices.Clip(vars)
+	if st.Stack != "" {
+		vars = append(vars, handedVar+"=1")
+	}
+	return append(vars, NoMemory...)
+}
+
+// home is the session's home folder and Claude Code's own in it; empty
+// where there is none.
+func (a *ClaudeCode) home() (home, folder string) {
+	for _, kv := range a.Env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
+			home = v
+		}
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
+			folder = v
+		}
+	}
+	if a.Env == nil {
+		home, _ = os.UserHomeDir()
+		folder = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
+	return home, folder
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
 
 // Can names what a session can do beyond the contract's verbs: it runs on
-// the model and the effort the hub names.
-func (a *ClaudeCode) Can() []string { return []string{"model", "effort"} }
+// the model and the effort the hub names, and reads the words the hub sends
+// it in place of its person's own.
+func (a *ClaudeCode) Can() []string { return []string{"model", "effort", "stack"} }
 
 // Questions says its sessions put a question to their person.
 func (a *ClaudeCode) Questions() {}
@@ -86,27 +109,25 @@ func (a *ClaudeCode) Questions() {}
 // ownInstructions are the person's own instructions, in AGENTS.md under
 // Claude Code's folder in their home, which Claude Code does not read
 // itself: their own conversations on the machine carry it (ORC-0074), so
-// every session here does too. Empty where there is none, and where the
-// hub handed the session the person's whole stack, which holds them.
+// every session here does too. Empty where there is none, where their
+// CLAUDE.md there brings it already, as one that is a link to it does, and
+// where the hub handed the session the person's whole stack, which holds
+// them.
 func (a *ClaudeCode) ownInstructions() string {
 	if a.Handed {
 		return ""
 	}
-	home := ""
-	for _, kv := range a.Env {
-		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
-			home = v
-		}
-	}
-	if home == "" && a.Env == nil {
-		home, _ = os.UserHomeDir()
-	}
+	home, folder := a.home()
 	if home == "" {
 		return ""
 	}
 	path := filepath.Join(home, ".claude", "AGENTS.md")
 	b, err := os.ReadFile(path)
 	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+		return ""
+	}
+	memory, _ := os.ReadFile(filepath.Join(firstOf(folder, filepath.Join(home, ".claude")), "CLAUDE.md"))
+	if strings.Contains(string(memory), "@AGENTS.md") || strings.Contains(string(memory), strings.TrimSpace(string(b))) {
 		return ""
 	}
 	return "Contents of " + path + " (the person's own instructions):\n\n" + string(b)
@@ -129,14 +150,24 @@ func (a *ClaudeCode) args(st Start) []string {
 	}
 	// What the person might say next comes after each turn.
 	args = append(args, "--prompt-suggestions")
-	if system := strings.TrimSpace(a.ownInstructions() + "\n\n" + a.System); system != "" {
+	// The hub's words for the conversation stand in for its person's own.
+	system, settings := a.System+"\n\n"+st.Stack, a.Settings
+	if st.Stack == "" {
+		system = a.ownInstructions() + "\n\n" + a.System
+	} else {
+		home, folder := a.home()
+		if left, err := without(settings, ownFiles(home, folder)); err == nil {
+			settings = left
+		}
+	}
+	if system = strings.TrimSpace(system); system != "" {
 		args = append(args, "--append-system-prompt", system)
 	}
 	if a.MCPConfig != "" {
 		args = append(args, "--mcp-config", a.MCPConfig)
 	}
-	if a.Settings != "" {
-		args = append(args, "--settings", a.Settings)
+	if settings != "" {
+		args = append(args, "--settings", settings)
 	}
 	for _, dir := range a.Plugins {
 		args = append(args, "--plugin-dir", dir)
@@ -160,7 +191,7 @@ func (a *ClaudeCode) args(st Start) []string {
 
 func (a *ClaudeCode) Open(st Start) (Session, error) {
 	cmd := exec.Command(a.Binary, a.args(st)...)
-	cmd.Dir, cmd.Env = a.Dir, a.environ()
+	cmd.Dir, cmd.Env = a.Dir, a.environ(st)
 	// Its own process group, so ending the session ends every command it
 	// started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

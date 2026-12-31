@@ -537,6 +537,12 @@ func TestClaudeCodeCarriesThePersonsOwnInstructions(t *testing.T) {
 	if j := slices.Index(handed, "--append-system-prompt"); j < 0 || strings.Contains(handed[j+1], "Talk plainly.") || !strings.Contains(handed[j+1], "The hub's stack.") {
 		t.Fatalf("a session the hub handed its stack read an instruction file too: %q", handed)
 	}
+	if err := os.Symlink("AGENTS.md", filepath.Join(home, ".claude", "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+	if linked := strings.Join(a.args(Start{ID: "s6"}), " "); strings.Contains(linked, "Talk plainly.") {
+		t.Fatalf("Claude Code reads the person's instructions itself, and was given them again: %s", linked)
+	}
 	bare := (&ClaudeCode{Env: []string{"HOME=" + t.TempDir()}}).args(Start{ID: "s2"})
 	if slices.Contains(bare, "--append-system-prompt") || slices.Contains(bare, "--effort") {
 		t.Fatalf("a person with no instructions file and no level was given some: %q", bare)

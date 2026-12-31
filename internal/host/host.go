@@ -45,6 +45,10 @@ type Start struct {
 	// start with why, and never runs another in its place.
 	Model  string
 	Effort string
+	// Stack is every instruction the session reads, when the hub worked them
+	// out for it: the agent reads them after its own words, and none of its
+	// person's own instruction files.
+	Stack string
 	// Emit takes each thing the session does, in order. Every turn the
 	// agent begins ends with a TurnEnded.
 	Emit func(Event)
@@ -441,7 +445,7 @@ func (h *Host) opens(c Command) {
 	}
 	at := &conversation{h: h, id: c.Conversation, session: session}
 	from.ID, from.Resume, from.Name, from.Emit, from.Exited, from.Refuse, from.Keep = session, ran, c.Name, at.emit, at.exited, at.refuse, at.keep
-	from.Mark, from.Repository, from.Model, from.Effort = c.Mark, c.Repository, c.Model, c.Effort
+	from.Mark, from.Repository, from.Model, from.Effort, from.Stack = c.Mark, c.Repository, c.Model, c.Effort, c.Stack
 	if c.Mark != "" && c.Name != "" {
 		_ = h.Kept.Named(c.Conversation, c.Name, c.Mark)
 	}

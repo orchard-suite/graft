@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -44,6 +45,9 @@ type t3Session struct {
 	// sending says a message is still on its way to T3 Code.
 	sending bool
 	closing bool
+	// words are what the hub sent the session to read, until its folder
+	// holds them: no message goes before.
+	words string
 
 	// telling keeps what the thread left running told in order; tasks is
 	// what of it was told and has not ended.
@@ -55,6 +59,7 @@ type t3Session struct {
 type t3Stands struct {
 	On       *t3Model `json:"on,omitempty"`
 	Stopping bool     `json:"stopping,omitempty"`
+	Words    string   `json:"words,omitempty"`
 	Tasks    []string `json:"tasks,omitempty"`
 	t3Place
 }
@@ -81,7 +86,7 @@ func (a *T3Code) goesOn(st Start) (Session, error) {
 	if err := json.Unmarshal(st.Stands, &at); err != nil {
 		return nil, err
 	}
-	s := &t3Session{a: a, st: st, begun: true, on: at.On, stopping: at.Stopping, tasks: setOf(at.Tasks)}
+	s := &t3Session{a: a, st: st, begun: true, on: at.On, stopping: at.Stopping, words: at.Words, tasks: setOf(at.Tasks)}
 	s.reader = &t3Reader{now: time.Now, output: s.output, t3Place: at.t3Place}
 	return s, nil
 }
@@ -445,8 +450,23 @@ func (s *t3Session) Send(turn, message, words string) error {
 	})
 	err = errT3Away
 	s.mu.Lock()
-	l := s.line
+	l, words := s.line, s.words
 	s.mu.Unlock()
+	if words != "" {
+		// Its folder may take T3 Code a while, and the hub's line waits for
+		// nobody.
+		go func() {
+			if err := s.hands(words); err != nil {
+				s.sent(fmt.Errorf("it could not be handed its instructions: %w", err))
+				return
+			}
+			s.mu.Lock()
+			s.words = ""
+			s.mu.Unlock()
+			s.sent(s.a.surely(cmd, t3Restart))
+		}()
+		return nil
+	}
 	if l != nil {
 		err = l.call("orchestration.dispatchCommand", cmd, nil)
 	}
@@ -481,7 +501,7 @@ func (s *t3Session) Still(keep func(json.RawMessage)) {
 	s.telling.Lock()
 	defer s.telling.Unlock()
 	s.mu.Lock()
-	b, err := json.Marshal(t3Stands{On: s.on, Stopping: s.stopping, Tasks: namesOf(s.tasks), t3Place: s.reader.t3Place})
+	b, err := json.Marshal(t3Stands{On: s.on, Stopping: s.stopping, Words: s.words, Tasks: namesOf(s.tasks), t3Place: s.reader.t3Place})
 	s.mu.Unlock()
 	if err != nil {
 		complain("the runner could not write down where a thread stands", err)
