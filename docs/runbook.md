@@ -49,8 +49,11 @@ spec:
 ```
 
 - **Ready.** `/readyz` on any port answers 200 once every port is bound
-  and while the database answers, and 503 with why otherwise.
-  `/healthz` answers while the process runs.
+  and while the database answers, and 503 with why otherwise. With
+  `GRAFT_SANDBOX_SPARES`, a copy that does not lead also waits until its
+  own spares stand ready, for up to three minutes, so a release never
+  makes a person wait for a sandbox to start. Probe readiness here, never
+  at `/healthz`, which answers while the process runs.
 - **Stopping.** A stopping copy says it is not ready, answers what was
   sent to it for `GRAFT_DRAIN` (5s), and closes its ports; the leader
   leaves each conversation going for the next (GRF-1005). Keep the

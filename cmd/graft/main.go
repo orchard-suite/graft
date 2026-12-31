@@ -268,9 +268,14 @@ func serve(log *slog.Logger) error {
 	// the background work: the workers, the sweeps, and what Graft
 	// declares to the suite (ORC-3002).
 	led := make(chan struct{})
+	// warming ends as this copy leads: then nobody else is there to wait
+	// for, and the lead's own work keeps the spares.
+	warming, leads := context.WithCancel(ctx)
+	defer leads()
 	go func() {
 		defer close(led)
 		st.Lead(ctx, log, func(ctx context.Context) {
+			leads()
 			var wg sync.WaitGroup
 			run := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
 			// What Graft declares to the suite: its lanes to the hub, its
@@ -321,8 +326,10 @@ func serve(log *slog.Logger) error {
 	} else {
 		log.Info("events port off", "reason", "GRAFT_EVENTS_TOKEN_DIR unset")
 	}
-	// A copy is ready once every port is bound and while its database
-	// answers. A stopping copy says it is not ready first, and answers what
+	// A copy is ready once every port is bound, and it leads or its spare
+	// sandboxes stand ready, and while its database answers: a rolling
+	// release keeps the last copy until a conversation on this one starts
+	// with no pod start (GRF-1008). A stopping copy says it is not ready first, and answers what
 	// was sent to it for GRAFT_DRAIN before it closes its ports, so a
 	// rolling release drops no call.
 	var ready atomic.Bool
@@ -367,7 +374,14 @@ func serve(log *slog.Logger) error {
 			errs <- nil
 		}()
 	}
-	ready.Store(ctx.Err() == nil)
+	go func() {
+		d.WarmSpares(warming)
+		ready.Store(true)
+		// A stop said meanwhile is the last word.
+		if ctx.Err() != nil {
+			ready.Store(false)
+		}
+	}()
 	log.Info("listening", "session", cfg.Listen, "handle", cfg.HandleListen,
 		"events", cfg.EventsTokenDir != "", "eventsAddr", cfg.EventsListen, "version", version,
 		"auth", cfg.AuthMode, "program", prog.Name, "forge", prog.Forge.Kind, "repositories", len(prog.Repositories), "templates", len(prog.Agents), "templatesSetAside", len(prog.Broken), "toolsSetAside", len(prog.ShelfAside), "sandbox", cfg.Sandbox)

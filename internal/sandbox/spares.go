@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +35,10 @@ const (
 	// kindMark is the shape a spare was made as: one a start would no
 	// longer make the same is ended and made again.
 	kindMark = "graft/kind"
+	// kinMark sums what a spare was made from but the SandboxTemplate's
+	// own text. A spare of an earlier text of the SandboxTemplate is kin of
+	// the one a start makes now: same image, same Graft, same ceiling.
+	kinMark = "graft/kin"
 	// agentMark is the agent template a conversation's sandbox is on,
 	// empty for none. A spare names none until it is taken.
 	agentMark = "graft/agent"
@@ -47,6 +53,11 @@ const (
 // conversation last started on a template that makes it: a shape nobody
 // uses keeps none.
 const spareUse = 24 * time.Hour
+
+// spareHandover is how long a spare of a shape this Graft does not make
+// stands before it is ended: the next release's copy makes its own spares
+// while the last one's still leads, and leads itself well within it.
+const spareHandover = 15 * time.Minute
 
 // stageConversation is the stage of a conversation's sandbox: the one a
 // spare is made for. A template's test starts from scratch.
@@ -74,6 +85,8 @@ type shape struct {
 	// mark sums the shape, with Graft's own image: a new image, ceiling,
 	// or SandboxTemplate is a new shape.
 	mark string
+	// kin sums the shape without the SandboxTemplate's text.
+	kin string
 }
 
 // shapeOf reads what f's sandbox is made from.
@@ -87,18 +100,29 @@ func (a *AgentSandbox) shapeOf(ctx context.Context, f desk.BoxFor) (shape, error
 	if code, err := a.call(ctx, http.MethodGet, path, nil, &tpl); err != nil {
 		return shape{}, lacks(code, fmt.Errorf("sandbox template %s in %s: %w", template, a.Namespace, err))
 	}
-	raw, err := json.Marshal(struct {
-		Template string          `json:"template"`
-		Spec     any             `json:"spec"`
-		Image    string          `json:"image"`
-		Own      string          `json:"own"`
-		Ceiling  program.Ceiling `json:"ceiling"`
-	}{template, tpl["spec"], image, a.Image, f.Ceiling})
+	sum := func(spec any) (string, error) {
+		raw, err := json.Marshal(struct {
+			Template string          `json:"template"`
+			Spec     any             `json:"spec"`
+			Image    string          `json:"image"`
+			Own      string          `json:"own"`
+			Ceiling  program.Ceiling `json:"ceiling"`
+		}{template, spec, image, a.Image, f.Ceiling})
+		if err != nil {
+			return "", err
+		}
+		s := sha256.Sum256(raw)
+		return hex.EncodeToString(s[:16]), nil
+	}
+	mark, err := sum(tpl["spec"])
 	if err != nil {
 		return shape{}, err
 	}
-	sum := sha256.Sum256(raw)
-	return shape{template: template, tpl: tpl, image: image, lives: lives, ceiling: f.Ceiling, mark: hex.EncodeToString(sum[:16])}, nil
+	kin, err := sum(nil)
+	if err != nil {
+		return shape{}, err
+	}
+	return shape{template: template, tpl: tpl, image: image, lives: lives, ceiling: f.Ceiling, mark: mark, kin: kin}, nil
 }
 
 // keepsSpares says the estate asks for spares.
@@ -269,6 +293,10 @@ type keep struct {
 	// agents are the templates in use that make it, empty for none.
 	agents           []string
 	held, want, kept int
+	// ready is how many of those kept wait ready now, and last how many
+	// ready ones of the SandboxTemplate's earlier text stand in for the
+	// rest.
+	ready, last int
 }
 
 // inUse is each shape in use, by its mark: one a template a conversation
@@ -307,9 +335,12 @@ func (a *AgentSandbox) inUse(ctx context.Context, all []listed) (map[string]*kee
 
 // KeepSpares keeps the spares each shape's use asks for: a shape that a
 // template a conversation holds a sandbox on makes, or one started on
-// within spareUse, keeps its want; any other keeps none. It ends a spare
-// of a shape no start makes now, or one too many, and makes those
-// missing. A spare is made and not waited for; the cluster starts its pod.
+// within spareUse, keeps its want; any other keeps none. It makes those
+// missing, and ends one too many. A spare is made and not waited for; the
+// cluster starts its pod. A spare of a shape no start makes now ends once
+// nothing needs it: its kin that stands in for one not ready yet stays
+// until that one is, and one made a moment ago may be the next release's
+// (WarmSpares), so it stays for spareHandover.
 func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 	if !a.keepsSpares() || !a.keeping.TryLock() {
 		return
@@ -329,30 +360,130 @@ func (a *AgentSandbox) KeepSpares(ctx context.Context) {
 	for _, w := range wanted {
 		w.want = a.want(w.held)
 	}
+	end := func(s listed) {
+		if err := a.remove(ctx, s.Metadata.Name); err != nil {
+			a.Log.Warn("spare sandbox not ended", "sandbox", s.Metadata.Name, "error", err)
+		}
+	}
+	// A ready one stays before one that still starts.
+	slices.SortStableFunc(all, func(x, y listed) int { return first(x.is("Ready")) - first(y.is("Ready")) })
+	var others []listed
 	for _, s := range all {
 		if !s.spare() {
 			continue
 		}
 		w := wanted[s.Metadata.Annotations[kindMark]]
-		if w == nil && unread && !s.is("Finished") {
-			continue
-		}
-		if w == nil || w.kept == w.want || s.is("Finished") {
-			if err := a.remove(ctx, s.Metadata.Name); err != nil {
-				a.Log.Warn("spare sandbox not ended", "sandbox", s.Metadata.Name, "error", err)
+		switch {
+		case s.is("Finished"), w != nil && w.kept == w.want:
+			end(s)
+		case w == nil:
+			others = append(others, s)
+		default:
+			w.kept++
+			if s.is("Ready") {
+				w.ready++
 			}
-			continue
 		}
-		w.kept++
+	}
+	for _, s := range others {
+		switch {
+		case unread, a.clock()().Sub(s.Metadata.CreationTimestamp) < spareHandover, standsIn(wanted, s):
+		default:
+			end(s)
+		}
 	}
 	for _, w := range wanted {
-		for ; w.kept < w.want; w.kept++ {
-			if err := a.makeSpare(ctx, w); err != nil {
-				a.Log.Warn("spare sandbox not made; making it on the next pass", "template", w.template, "error", err)
-				break
+		a.makeMissing(ctx, w)
+	}
+}
+
+// first sorts what is true before what is not.
+func first(is bool) int {
+	if is {
+		return 0
+	}
+	return 1
+}
+
+// standsIn says s waits ready in place of a spare a shape wants and does
+// not have ready yet, and counts it there.
+func standsIn(wanted map[string]*keep, s listed) bool {
+	kin := s.Metadata.Annotations[kinMark]
+	if kin == "" || !s.is("Ready") {
+		return false
+	}
+	for _, w := range wanted {
+		if w.kin == kin && w.ready+w.last < w.want {
+			w.last++
+			return true
+		}
+	}
+	return false
+}
+
+// makeMissing makes the spares w wants past those it keeps.
+func (a *AgentSandbox) makeMissing(ctx context.Context, w *keep) {
+	for ; w.kept < w.want; w.kept++ {
+		if err := a.makeSpare(ctx, w); err != nil {
+			a.Log.Warn("spare sandbox not made; making it on the next pass", "template", w.template, "error", err)
+			return
+		}
+	}
+}
+
+// WarmSpares makes the spares this Graft's own starts take and waits until
+// each is ready, for a copy that does not lead yet: a release's new copy
+// says it is ready after, so the copy it takes over from goes on until a
+// start on the new one needs no pod start (GRF-1008). It ends no spare,
+// since those it does not make are the leader's.
+func (a *AgentSandbox) WarmSpares(ctx context.Context) error {
+	if !a.keepsSpares() {
+		return nil
+	}
+	why := errors.New("the spares were not read")
+	for {
+		short, err := a.warm(ctx)
+		switch {
+		case err == nil && short == 0:
+			return nil
+		case err == nil:
+			why = fmt.Errorf("%d spare sandboxes are not ready yet", short)
+		case ctx.Err() == nil:
+			why = err
+		}
+		select {
+		case <-ctx.Done():
+			return why
+		case <-time.After(cmp.Or(a.every, 2*time.Second)):
+		}
+	}
+}
+
+// warm makes the spares missing and answers how many wanted ones are not
+// ready.
+func (a *AgentSandbox) warm(ctx context.Context) (int, error) {
+	a.keeping.Lock()
+	defer a.keeping.Unlock()
+	all, err := a.list(ctx, a.mine())
+	if err != nil {
+		return 0, err
+	}
+	wanted, _ := a.inUse(ctx, all)
+	for _, s := range all {
+		if w := wanted[s.Metadata.Annotations[kindMark]]; w != nil && s.spare() && !s.is("Finished") {
+			w.kept++
+			if s.is("Ready") {
+				w.ready++
 			}
 		}
 	}
+	short := 0
+	for _, w := range wanted {
+		w.want = a.want(w.held)
+		short += max(0, w.want-w.ready)
+		a.makeMissing(ctx, w)
+	}
+	return short, nil
 }
 
 // makeSpare makes one spare of w's shape. It names no agent: it lives as
@@ -369,14 +500,15 @@ func (a *AgentSandbox) makeSpare(ctx context.Context, w *keep) error {
 	meta := sb["metadata"].(map[string]any)
 	meta["labels"].(map[string]any)[spareLabel] = "true"
 	notes := meta["annotations"].(map[string]any)
-	notes[kindMark] = w.mark
+	notes[kindMark], notes[kinMark] = w.mark, w.kin
 	delete(notes, startedMark)
 	delete(notes, agentMark)
 	_, err = a.call(ctx, http.MethodPost, a.sandboxes(), sb, nil)
 	return err
 }
 
-// takeSpare makes a ready spare of k the start's own, or answers none: it
+// takeSpare makes a ready spare of k the start's own, or, with none ready,
+// one of its kin that still stands in for it, or answers none: it
 // puts on it who it is for, its agent template, request, and stage, and a
 // fresh shutdown time. The change names the spare's version, so two starts
 // never take the same one. Each take makes a spare in its place.
@@ -386,10 +518,14 @@ func (a *AgentSandbox) takeSpare(ctx context.Context, f desk.BoxFor, k shape) *d
 		a.Log.Warn("spare sandboxes not read; starting one", "error", err)
 		return nil
 	}
+	have = slices.DeleteFunc(have, func(s listed) bool {
+		notes := s.Metadata.Annotations
+		return !s.is("Ready") || s.is("Finished") || (notes[kindMark] != k.mark && notes[kinMark] != k.kin)
+	})
+	slices.SortStableFunc(have, func(x, y listed) int {
+		return first(x.Metadata.Annotations[kindMark] == k.mark) - first(y.Metadata.Annotations[kindMark] == k.mark)
+	})
 	for _, s := range have {
-		if !s.is("Ready") || s.is("Finished") || s.Metadata.Annotations[kindMark] != k.mark {
-			continue
-		}
 		ip, err := a.ipOf(ctx, s.standing)
 		if err != nil {
 			continue

@@ -211,7 +211,9 @@ func TestTheRoomMovesAsTheClusterSaysAndARefusedWatchIsLeftOut(t *testing.T) {
 	}
 	end()
 	<-done
+	e.mu.Lock()
 	e.serves = map[string]string{"/none": "{}"}
+	e.mu.Unlock()
 	a.RoomMoves(ctx, func() { t.Error("a refused watch told of a change") })
 	if ctx.Err() != nil {
 		t.Fatal("a refused watch went on")
