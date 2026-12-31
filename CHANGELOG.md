@@ -1,5 +1,12 @@
 # Changelog
 
+## [24.6.2](https://github.com/orchard-suite/graft/compare/v24.6.1...v24.6.2) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** lock the fake cluster in the room test ([bf44d3b](https://github.com/orchard-suite/graft/commit/bf44d3b9e76ee788871d4dbe9dd96e436ddf4757))
+* **graft:** warm a release's sandboxes first ([74efcd3](https://github.com/orchard-suite/graft/commit/74efcd33f89e20345959db2d007fa3601493f33b))
+
 ## [24.6.1](https://github.com/orchard-suite/graft/compare/v24.6.0...v24.6.1) (2026-12-31)
 
 ### Bug Fixes
