@@ -1,5 +1,16 @@
 # Changelog
 
+## [24.0.0](https://github.com/orchard-suite/graft/compare/v23.2.4...v24.0.0) (2026-12-31)
+
+### ⚠ BREAKING CHANGES
+
+* **graft:** let a tool say how long a call takes ([00b8aa1](https://github.com/orchard-suite/graft/commit/00b8aa1297575b4dc5ff0ecf8b6cefd798333a78))
+  * a shelf tool whose card names a limit of 5m or more is set aside unless it names a timeout past that limit. Add timeout to the tool, the product's limit plus room for its queue, as timeout: 10m for a limit of 6m30s. A release before this one does not know timeout, so move the file and the release in one change.
+
+### Features
+
+* **graft:** let a tool say how long a call takes ([00b8aa1](https://github.com/orchard-suite/graft/commit/00b8aa1297575b4dc5ff0ecf8b6cefd798333a78))
+
 ## [23.2.4](https://github.com/orchard-suite/graft/compare/v23.2.3...v23.2.4) (2026-12-30)
 
 ### Bug Fixes
