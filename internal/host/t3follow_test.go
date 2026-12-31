@@ -398,6 +398,7 @@ func TestT3CodeMovesToAnotherModel(t *testing.T) {
 		f.runs = append(f.runs, map[string]any{"id": "run_" + turn, "ordinal": n, "userMessageId": message, "status": "completed"})
 		f.event("run.created", f.runs[n-1])
 		f.mu.Unlock()
+		f.lists(map[string]any{"status": "completed", "latestRunId": "run_" + turn, "latestRunCompletedAt": "2026-01-02T10:00:00Z"})
 		b.event("c1", "turn.ended", turnOf(turn))
 		return model
 	}

@@ -48,6 +48,9 @@ type t3Session struct {
 	stopping bool
 	// sending says a message is still on its way to T3 Code.
 	sending bool
+	// took says T3 Code said it has the message: a thread read before that
+	// may not hold it yet, and that is no loss.
+	took    bool
 	closing bool
 	// words are what the hub sent the session to read, until its folder
 	// holds them: no message goes before.
@@ -376,7 +379,7 @@ func (s *t3Session) take(raw json.RawMessage) {
 			break
 		}
 		events = s.reader.catch(item.Projection)
-		if !s.sending && !s.reader.reached(item.Projection) {
+		if !s.sending && !s.took && !s.reader.reached(item.Projection) {
 			events = append(events, s.reader.lost("the runner ended before T3 Code took the message")...)
 		}
 	case "event":
@@ -443,7 +446,7 @@ func (s *t3Session) Send(turn, message, words string, runs *Runs) error {
 	}
 	s.mu.Lock()
 	s.reader.begin(turn, message, id)
-	s.stopping, s.sending = false, true
+	s.stopping, s.sending, s.took = false, true, false
 	s.mu.Unlock()
 	// The run is known by the message's id, so the id is written down first.
 	if s.st.Keep != nil {
@@ -512,7 +515,7 @@ func (s *t3Session) sent(err error) {
 	s.taking.Lock()
 	defer s.taking.Unlock()
 	s.mu.Lock()
-	s.sending = false
+	s.sending, s.took = false, err == nil
 	var events []Event
 	if err != nil {
 		events = s.reader.lost("the agent took no message: " + err.Error())
