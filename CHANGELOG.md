@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.6.3](https://github.com/orchard-suite/graft/compare/v24.6.2...v24.6.3) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** take the newest landing tool ([7da85bb](https://github.com/orchard-suite/graft/commit/7da85bbfd8d7939d4083584475193c1bc65246a1))
+
 ## [24.6.2](https://github.com/orchard-suite/graft/compare/v24.6.1...v24.6.2) (2026-12-31)
 
 ### Bug Fixes
