@@ -185,6 +185,24 @@ func climbs(path string) bool {
 	}
 }
 
+// hidden are the ways a path writes a dot or a separator without showing it.
+var hidden = strings.NewReplacer("%2e", ".", "%2E", ".", "%2f", "/", "%2F", "/", "%5c", "/", "%5C", "/", "%25", "%", "\\", "/")
+
+// climbsHidden says a path leaves where it starts once what it hides is
+// written out. A % that hides neither is a name's own.
+func climbsHidden(path string) bool {
+	for {
+		if slices.ContainsFunc(strings.Split(path, "/"), func(s string) bool { return s == ".." || s == "." }) {
+			return true
+		}
+		plain := hidden.Replace(path)
+		if plain == path {
+			return false
+		}
+		path = plain
+	}
+}
+
 func notLent(method, at string) *Refusal {
 	return &Refusal{http.StatusForbidden, fmt.Sprintf("the gate lends no %s %s: it lends the forge's projects, pipelines, jobs, merge requests, issues, and releases, and never a CI variable, a token, a key, or a setting", method, at)}
 }

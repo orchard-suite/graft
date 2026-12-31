@@ -283,7 +283,7 @@ func toolCall(tool *program.TemplateTool, inputs map[string]any) (method, at str
 		p = tool.Paths[0]
 	}
 	clean := path.Clean("/" + strings.TrimSpace(p))
-	if p == "" || strings.Contains(p, "..") || strings.ContainsAny(p, "?#") {
+	if p == "" || strings.Contains(p, "..") || climbsHidden(clean) || strings.ContainsAny(p, "?#") {
 		return "", "", nil, nil, "path names where to call, with no query in it"
 	}
 	if strings.HasSuffix(p, "/") && clean != "/" {

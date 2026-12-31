@@ -2,9 +2,12 @@ package web
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/orchard-suite/platformkit/v3/guard"
 
 	"github.com/orchard-suite/graft/internal/desk"
 )
@@ -17,8 +20,10 @@ import (
 // (ORC-0063). It is the gate: every tool call and model call leaves a
 // sandbox through it, and it adds each one's authority after (GRF-2009).
 // A live session has its tools here, and no evidence and no model.
-func (s *Server) Handle() http.Handler {
-	mux := http.NewServeMux()
+func (s *Server) Handle() http.Handler { return s.logged(s.carried(s.handlePort())) }
+
+func (s *Server) handlePort() *guard.Port {
+	mux := guard.NewMux()
 	mux.HandleFunc("GET /tools", s.liveGated(s.liveTools))
 	mux.HandleFunc("POST /tools/{id}/call", s.liveGated(s.liveCall))
 	// A file of the person's, as its own bytes (VAN-5028).
@@ -50,7 +55,25 @@ func (s *Server) Handle() http.Handler {
 	mux.HandleFunc("POST /sign", s.signDoor)
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
-	return s.logged(s.carried(mux))
+	return s.port(mux, guard.Config{Kind: guard.Machines, Key: handleKey, Public: []guard.Door{
+		{Pattern: "GET /healthz", Why: "the cluster's probe has no key"},
+		{Pattern: "GET /readyz", Why: "the cluster's probe has no key"},
+		{Pattern: "GET /mcp/{tool}", Why: "says only that the method is not taken, as MCP asks"},
+		{Pattern: "GET /sprout/mcp", Why: "says only that the method is not taken, as MCP asks"},
+	}})
+}
+
+// handleKey is what a call on the handle port says it is: the secret, in
+// whichever header its client sends one, or else the address it comes from,
+// which a sandbox with no secret is known by. Each route judges it.
+func handleKey(r *http.Request) string {
+	for _, h := range []string{"Authorization", "X-Api-Key", "Private-Token", "X-Identity-Header"} {
+		if v := r.Header.Get(h); v != "" {
+			return v
+		}
+	}
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return "address " + host
 }
 
 // consent sends a person through the sign-in provider for their one pass

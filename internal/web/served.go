@@ -63,11 +63,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, session, id, at s
 		// whatever its method says: it is lent as a change.
 		method = http.MethodPost
 	}
-	if s.desk.ActWaits(ctx, session, id, method) {
+	waits, err := s.desk.ActWaits(ctx, session, id, method)
+	if waits {
 		s.hold(w, r.WithContext(ctx), session, id, at)
 		return
 	}
-	lent, err := s.desk.Lend(ctx, session, id, method, at, r.URL.RawQuery)
+	var lent *desk.Lent
+	if err == nil {
+		lent, err = s.desk.Lend(ctx, session, id, method, at, r.URL.RawQuery)
+	}
 	if errors.Is(err, desk.ErrMachineTool) {
 		s.servedMachine(w, r.WithContext(ctx), session, id, at)
 		return
@@ -381,15 +385,15 @@ func (s *Server) servedSession(r *http.Request) (string, bool) {
 // not lend is answered as git's own error, so git shows the reason.
 func (s *Server) forgeDoor() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		repo, at, ok := forgeCall(strings.TrimPrefix(r.URL.Path, "/forge/"))
-		if !ok {
-			writeError(w, http.StatusNotFound, "the forge door reads /forge/<repository>.git/ and git's calls under it")
-			return
-		}
+		repo, at, reads := forgeCall(strings.TrimPrefix(r.URL.Path, "/forge/"))
 		session, ok := s.servedSession(r)
 		if !ok {
 			s.log.WarnContext(r.Context(), "forge read refused: no session", "repository", repo)
 			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
+			return
+		}
+		if !reads {
+			writeError(w, http.StatusNotFound, "the forge door reads /forge/<repository>.git/ and git's calls under it")
 			return
 		}
 		lent, err := s.desk.Forge(r.Context(), session, repo, r.Method, "/"+at, r.URL.RawQuery)
@@ -400,6 +404,9 @@ func (s *Server) forgeDoor() http.Handler {
 	})
 }
 
+// forgeBody is the most a change to the forge may hold.
+const forgeBody = 4 << 20
+
 // forgeAPI is the forge's API on the handle port, as its own command line
 // calls it: with the session's secret where its token goes, which the gate
 // takes out before it adds the person's.
@@ -408,6 +415,18 @@ func (s *Server) forgeAPI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "no agent session is running under this secret or from this address")
 		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		body, err := io.ReadAll(io.LimitReader(r.Body, forgeBody+1))
+		if err != nil || len(body) > forgeBody {
+			writeError(w, http.StatusRequestEntityTooLarge, "the gate reads a change to the forge whole, up to 4 MB")
+			return
+		}
+		if err := desk.ForgeWords(r.Header.Get("Content-Type"), body, r.URL.RawQuery); err != nil {
+			s.lent(w, r, err)
+			return
+		}
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	}
 	lent, err := s.desk.ForgeAPI(r.Context(), session, r.Method, strings.TrimPrefix(r.URL.EscapedPath(), desk.ForgeAPIPath), r.URL.RawQuery)
 	if !s.lent(w, r, err) {
@@ -484,6 +503,10 @@ func (s *Server) signDoor(w http.ResponseWriter, r *http.Request) {
 // never leaves the gate.
 func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
 	secret := r.Header.Get("X-Identity-Header")
+	if _, err := s.desk.Session(r.Context(), secret); errors.Is(err, desk.ErrNoHandle) {
+		s.lent(w, r, err)
+		return
+	}
 	resource := r.URL.Query().Get("resource")
 	if resource == "" {
 		writeError(w, http.StatusBadRequest, "a token request names its resource")

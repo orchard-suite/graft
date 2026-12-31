@@ -127,7 +127,7 @@ func TestOnlyAPublicHostOnTheWebsPortsIsReached(t *testing.T) {
 		"93.184.215.14:22": false, "127.0.0.1:443": false, "10.1.2.3:443": false, "172.16.0.1:443": false,
 		"192.168.1.10:443": false, "169.254.169.254:80": false, "100.64.0.1:443": false, "100.0.3.4:443": true,
 		"[::1]:443": false, "[fd00::1]:443": false, "[fe80::1]:443": false, "[::ffff:10.0.0.1]:443": false,
-		"0.0.0.0:443": false, "[64:ff9b::a00:1]:443": false,
+		"0.0.0.0:443": false, "[64:ff9b::a00:1]:443": false, "168.63.129.16:80": false,
 	} {
 		ap := netip.MustParseAddrPort(addr)
 		if got := publicAddr(ap.Addr(), int(ap.Port())); got != want {

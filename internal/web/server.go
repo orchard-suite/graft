@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/platformkit/v3/door"
+	"github.com/orchard-suite/platformkit/v3/guard"
 
 	"github.com/orchard-suite/graft/internal/desk"
 	"github.com/orchard-suite/graft/internal/program"
@@ -85,7 +86,7 @@ type Desk interface {
 	CancelLiveAct(ctx context.Context, session, act string) error
 	// ActWaits, HoldServed, SendHeld, and CancelHeld hold a conversation's
 	// served act for its person's Send on the hub's card (GRF-2014).
-	ActWaits(ctx context.Context, session, tool, method string) bool
+	ActWaits(ctx context.Context, session, tool, method string) (bool, error)
 	HoldServed(ctx context.Context, session, tool string, inputs map[string]any) (string, error)
 	SendHeld(ctx context.Context, conversation, act, person string, inputs map[string]any) (*desk.ToolResult, error)
 	CancelHeld(ctx context.Context, conversation, act, person string) error
@@ -154,7 +155,11 @@ func (s *Server) passRoutes() []route {
 // Session builds the page's port. protect must leave a door.Person on every
 // request it lets through.
 func (s *Server) Session(protect func(http.Handler) http.Handler) http.Handler {
-	mux := http.NewServeMux()
+	return s.logged(s.sessionPort(protect))
+}
+
+func (s *Server) sessionPort(protect func(http.Handler) http.Handler) *guard.Port {
+	mux := guard.NewMux()
 	for _, rt := range s.sessionRoutes() {
 		var h http.Handler = rt.handler
 		if s.origin != "" && !strings.HasPrefix(rt.pattern, "GET ") {
@@ -173,7 +178,33 @@ func (s *Server) Session(protect func(http.Handler) http.Handler) http.Handler {
 	mux.HandleFunc("GET /readyz", s.readyz)
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("/", http.FileServerFS(files))
-	return s.logged(mux)
+	return s.port(mux, guard.Config{Kind: guard.People, Public: []guard.Door{
+		{Pattern: "GET /healthz", Why: "the cluster's probe has no sign-in"},
+		{Pattern: "GET /readyz", Why: "the cluster's probe has no sign-in"},
+		{Pattern: "GET /api/consent", Why: "a person passes at the sign-in provider, which names them"},
+		{Pattern: "GET /api/consent/callback", Why: "the sign-in provider's answer, checked against the pass it answers"},
+		{Pattern: "GET /api/consent/{template}", Why: "a person passes at the sign-in provider, which names them"},
+		{Pattern: "/", Why: "the page's own files, the same for everybody"},
+	}})
+}
+
+// port shuts a port by default: whoever does not say who they are reaches
+// its public doors and nothing else. It panics on a list that names no
+// route, since the list is written here.
+func (s *Server) port(mux *guard.Mux, cfg guard.Config) *guard.Port {
+	cfg.Service = "graft"
+	cfg.Refuse = func(w http.ResponseWriter, _ *http.Request, status int, message string) {
+		writeError(w, status, message)
+	}
+	log := s.log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	port, err := guard.New(mux, cfg, log)
+	if err != nil {
+		panic(err)
+	}
+	return port
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }

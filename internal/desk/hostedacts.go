@@ -33,27 +33,30 @@ const heldText = "This act waits for the person: they see a card in the conversa
 // ActWaits says a served call of the session's tool waits for its person:
 // the tool waits on the session's template, and the call is an act. An
 // MCP server's act is a tools/call; any other tool's is a call that is not
-// a read.
-func (d *Desk) ActWaits(ctx context.Context, session, id, method string) bool {
+// a read. When it cannot tell, it says so, and the call does not go.
+func (d *Desk) ActWaits(ctx context.Context, session, id, method string) (bool, error) {
 	conversation, ok := strings.CutPrefix(session, hostedSession)
 	if !ok {
-		return false
+		return false, nil
 	}
 	v, err := d.gateViewOf(ctx, conversation)
-	if err != nil || v.template == nil {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if v.template == nil {
+		return false, nil
 	}
 	t := v.template
 	tool := t.Tool(id)
 	if tool == nil || !tool.ServedAt() || !t.ActWaits(tool) {
-		return false
+		return false, nil
 	}
 	if tool.MCP {
 		rpc, _ := RPCOf(ctx)
 		// One the level does not name is refused, never held for a Send.
-		return rpc.Method == "tools/call" && tool.HoldsServerTool(rpc.Name)
+		return rpc.Method == "tools/call" && tool.HoldsServerTool(rpc.Name), nil
 	}
-	return method != http.MethodGet && method != http.MethodHead
+	return method != http.MethodGet && method != http.MethodHead, nil
 }
 
 // HoldServed holds one served act for the conversation's person: its

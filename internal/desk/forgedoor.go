@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -84,10 +85,17 @@ func (d *Desk) forgeBase() string {
 // path after the repository's `.git`.
 func (d *Desk) Forge(ctx context.Context, session, repo, method, at, query string) (*Lent, error) {
 	if conversation, ok := strings.CutPrefix(session, hostedSession); ok {
+		if !plainRepo.MatchString(repo) || climbs(repo) || strings.HasSuffix(strings.ToLower(repo), ".git") {
+			return nil, &Refusal{http.StatusNotFound, "name a repository by its plain path at the forge, such as acme/api"}
+		}
 		return d.forgeHosted(ctx, conversation, repo, method, at, query)
 	}
 	return nil, ErrNoHandle
 }
+
+// plainRepo is a repository's path as its forge writes it. Every rule here
+// reads a repository by its name, so one written another way is refused.
+var plainRepo = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 
 // forgeHosted lends a shared conversation's git call the forge, when its
 // template changes repositories.

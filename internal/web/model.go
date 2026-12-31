@@ -76,6 +76,13 @@ func (s *Server) modelDoor() http.Handler {
 		count := func(how string) {
 			modelCalls.Add(r.Context(), 1, metric.WithAttributes(attribute.String("outcome", how)))
 		}
+		session, ok := s.fromSession(r)
+		if !ok {
+			count("refused")
+			s.log.WarnContext(r.Context(), "model call refused: no session's secret")
+			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret")
+			return
+		}
 		if s.model == nil {
 			count("off")
 			writeError(w, http.StatusServiceUnavailable, "this Graft has no model set")
@@ -87,12 +94,13 @@ func (s *Server) modelDoor() http.Handler {
 			writeError(w, http.StatusNotFound, "the gate passes the model's messages alone")
 			return
 		}
-		session, ok := s.fromSession(r)
-		if !ok {
-			count("refused")
-			s.log.WarnContext(r.Context(), "model call refused: no session's secret")
-			writeError(w, http.StatusUnauthorized, "no agent session is running under this secret")
-			return
+		if r.Method == http.MethodPost {
+			if why := modelAsk(r); why != "" {
+				count("refused")
+				s.log.WarnContext(r.Context(), "model call refused: "+why, "request", session)
+				writeModelError(w, http.StatusBadRequest, "The gate does not pass this call: "+why+".")
+				return
+			}
 		}
 		if path == "/v1/messages" && session != "" {
 			// The gate holds the run to its budget: once it is spent, the
@@ -233,7 +241,7 @@ func (s *Server) fromSession(r *http.Request) (string, bool) {
 	if errors.Is(err, desk.ErrNoHandle) && splitErr == nil {
 		owner, err = s.desk.SessionAt(r.Context(), host)
 	}
-	if errors.Is(err, desk.ErrNoHandle) && s.model.Shared && splitErr == nil {
+	if errors.Is(err, desk.ErrNoHandle) && s.model != nil && s.model.Shared && splitErr == nil {
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 			return "", true
 		}

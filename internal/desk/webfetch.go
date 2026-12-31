@@ -251,10 +251,12 @@ func publicAddr(ip netip.Addr, port int) bool {
 
 // notPublic are ranges no public host answers on that the checks above
 // do not name: shared address space, which a cluster may give its pods,
-// and the ranges kept for tests, benchmarks, and translation.
+// the ranges kept for tests, benchmarks, and translation, and the address
+// a cloud answers its own machines on.
 var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("168.63.129.16/32"),
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.0.2.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),
