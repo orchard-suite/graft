@@ -279,6 +279,9 @@ type TemplateTool struct {
 	CA string
 	// Card is how a call reads on its live card, from the shelf alone.
 	Card *Card
+	// Timeout is how long an agent waits for one call, where the shelf
+	// says; CallTimeout reads it.
+	Timeout time.Duration
 }
 
 // ServedAt says the tool is served at an address of its own on the gate.

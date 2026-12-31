@@ -30,6 +30,9 @@ type ToolInfo struct {
 	// Changes says the tool changes something outside the hub; a tool
 	// without it only reads.
 	Changes bool `json:"changes,omitempty"`
+	// TimeoutMs is how long the caller waits for one call, in milliseconds,
+	// where the tool's shelf entry says; the gate itself sets no limit.
+	TimeoutMs int64 `json:"timeout_ms,omitempty"`
 }
 
 // ToolList is the tools a session may call.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -143,6 +144,28 @@ func TestAToolWhoseProductIsAnMCPServerIsReachedThroughTheGateAtItsPath(t *testi
 	servers := fx.d.servedOn(fx.d.prog.Agents[0], "s3cret").MCP
 	if servers["files"].URL != ServedURL(fx.d.cfg.HandleURL, "files")+"/mcp" {
 		t.Fatalf("its MCP server is %+v", servers["files"])
+	}
+}
+
+func TestAToolsTimeoutReachesItsServerItsCardAndALiveSessionsCaller(t *testing.T) {
+	fx, _ := servedFixture(t)
+	tmpl := fx.d.prog.Agents[0]
+	tool := tmpl.Tool("files")
+	tool.Card = &program.Card{Label: "Files", Limit: "7m"}
+	for call, want := range map[time.Duration]int64{0: 300000, 10 * time.Minute: 600000} {
+		tool.Timeout = call
+		if got := fx.d.servedOn(tmpl, "s3cret").MCP["files"].TimeoutMs; got != want {
+			t.Errorf("a tool with timeout %s waits %d ms, want %d", call, got, want)
+		}
+		id := fmt.Sprintf("t%d", want)
+		fx.d.CardFeed(context.Background(), hostOn(fx, id, nil), "files", "toolu_1", nil).Close()
+		if facts := told(t, fx, id, "toolu_1", 1); len(facts) != 1 || facts[0].Card.Cap != want {
+			t.Errorf("a tool with timeout %s told its card %+v", call, facts)
+		}
+		// The hub waits as it chooses where the tool names no timeout.
+		if got := templateTools(tmpl).Tools[0].TimeoutMs; got != call.Milliseconds() {
+			t.Errorf("a tool with timeout %s tells a live session's caller %d ms", call, got)
+		}
 	}
 }
 

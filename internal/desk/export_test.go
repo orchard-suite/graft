@@ -3,6 +3,8 @@ package desk
 import (
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -21,4 +23,16 @@ func ServerGate(t *testing.T, product string, waits bool, tools ...string) (*Des
 	}
 	hostOn(fx, "c1", nil)
 	return fx.d, fx.vantage
+}
+
+// ToolsGate is a desk whose conversation c1, under the secret
+// secret-of-c1, holds tools in place of its template's own, and the MCP
+// servers a runner behind the gate at handle is started with.
+func ToolsGate(t *testing.T, handle string, tools ...program.TemplateTool) (*Desk, map[string]claude.MCPServer) {
+	t.Helper()
+	fx, _ := servedFixture(t)
+	fx.d.cfg.HandleURL = handle
+	fx.d.prog.Agents[0].Tools = tools
+	hostOn(fx, "c1", nil)
+	return fx.d, fx.d.servedOn(fx.d.prog.Agents[0], "secret-of-c1").MCP
 }

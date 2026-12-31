@@ -376,7 +376,7 @@ again (GRF-5016).
     title: body.intent         # the input the card leads with
     shows: body.query          # the input shown as code
     as: sql                    # sql, json, or text
-    limit: 2m                  # the product's own limit on one call
+    limit: 2m                  # the product's own limit on one call, under the tool's timeout
     product: Beacon            # the product, as a person says it
     rows:                      # where an answer holds its rows
       columns: columns
@@ -386,8 +386,9 @@ again (GRF-5016).
 
   `title` and `shows` are paths into the call's input: for a tool the
   gate runs as `call`, its `method`, `path`, `query`, and `body`; for an
-  MCP server, the tool's arguments. The card's timer runs to the agent's
-  own limit on a call, with a mark at `limit`. A product tells its steps
+  MCP server, the tool's arguments. The card's timer runs to the
+  tool's `timeout` ("How long a call may take", below), with a mark at
+  `limit`. A product tells its steps
   as it works one of two ways. A plain product, asked with an `Accept`
   that names `text/event-stream`, answers as an event stream: `event:
   progress` frames, each a step, then one `event: answer` whose data is
@@ -1106,6 +1107,53 @@ To add a tool:
    tool again at a lower level, never a higher one.
 3. Raise the template's `version`. Its catalog entry lists its tools by
    name and level, as `catalog at read: person`.
+
+#### How long a call may take
+
+An agent waits five minutes for one call of a tool. A tool whose product
+may take longer names `timeout`, a duration from `1s` to `30m`:
+
+```yaml
+# shelf/ledger.yaml, in part
+id: ledger
+timeout: 10m       # how long an agent waits for one call
+card:
+  label: Ask the ledger
+  limit: 6m30s     # when the product itself gives up
+```
+
+The product should be the one that gives up, since it can say why. So
+`timeout` is the product's own limit plus room for a wait in its queue,
+and a card's `limit`, which is that product's limit, must be under it: a
+file whose `limit` is at or past its `timeout`, or past the five minutes
+of a tool that names none, is set aside with why. A tool that ships from
+a member takes its `timeout` from the file that wires it.
+
+`timeout` is the whole path's one limit. Graft writes it on the tool's
+MCP server for Claude Code, whose limit on a call that sends nothing for
+a while follows it, and the live card's timer runs to it. The gate waits
+as long as its caller. In a live session the hub's own agent is the
+caller and sets its own wait: Graft names the time in the tool's
+`timeout_ms`, for a hub that reads it. A conversation keeps the times it opened with. A
+sandbox whose image holds a Graft from before `timeout` waits five
+minutes.
+
+A proxy between the gate and the product may close a call that says
+nothing for a while. A product that answers a carded call as an event
+stream, with a comment every few seconds, keeps it open.
+
+A tool a command line calls (`kubeconfig`, `azure`, or the forge), one
+that reads the public web, and a `hub_only` one name no `timeout`:
+nothing would read it.
+
+To prove a long call on an image, name the image. The test asks a product
+that takes six and a half minutes, through the gate, from the image's own
+Claude Code:
+
+```bash
+GRAFT_SLOW_CALL_IMAGE=ghcr.io/orchard-suite/graft-runtime:<version> \
+  go test ./internal/desk -run TestASlowProducts -v -timeout 12m
+```
 
 #### An MCP server on the shelf
 
@@ -1912,10 +1960,11 @@ reads the floor again every 20 seconds while it is open.
   waiting, such as the agent's own client; `timeout` is a wait on the
   way that ran out, such as a dial; `failed` is any other error, named
   in `error`. The gate sets no limit of its own on a product's answer:
-  a call lasts as long as its caller waits. The agent waits five
-  minutes for each served tool's answer, the `timeout` Graft writes on
-  every MCP server it hands Claude Code; a call still `canceled` near
-  that mark is a product slower than the agent's wait.
+  a call lasts as long as its caller waits. The agent waits the
+  tool's `timeout`, or five minutes where its shelf file names none; a
+  call `canceled` near that mark is a product slower than the agent's
+  wait, so give the tool a longer `timeout` ("How long a call may
+  take").
 - **Graft does not start.** A setting of the request desk is still set,
   or a key of it is in the program file; the message names it and what
   took its place.

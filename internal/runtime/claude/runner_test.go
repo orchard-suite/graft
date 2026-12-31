@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// Every served tool Claude Code reaches as an MCP server waits five
-// minutes for a call's answer, not Claude Code's one minute.
-func TestEachMCPServerWaitsFiveMinutesForAToolsAnswer(t *testing.T) {
+// Every served tool Claude Code reaches as an MCP server waits as long as
+// it says for a call's answer, or five minutes, never Claude Code's one.
+func TestEachMCPServerWaitsAsLongAsItSaysOrFiveMinutesForAToolsAnswer(t *testing.T) {
 	got := mcpConfig(map[string]MCPServer{
 		"files": {URL: "http://gate.example.com/mcp/files", Headers: map[string]string{"Authorization": "Bearer s3cret"}},
-		"mail":  {URL: "http://gate.example.com/serve/mail/mcp", Headers: map[string]string{"Authorization": "Bearer s3cret"}},
+		"mail":  {URL: "http://gate.example.com/serve/mail/mcp", Headers: map[string]string{"Authorization": "Bearer s3cret"}, TimeoutMs: 600000},
 	})
 	var config struct {
 		MCPServers map[string]struct {
@@ -26,8 +26,9 @@ func TestEachMCPServerWaitsFiveMinutesForAToolsAnswer(t *testing.T) {
 	if len(config.MCPServers) != 2 {
 		t.Fatalf("the config names %d servers: %s", len(config.MCPServers), got)
 	}
+	wait := map[string]int64{"files": 300000, "mail": 600000}
 	for name, s := range config.MCPServers {
-		if s.Type != "http" || s.URL == "" || s.Headers["Authorization"] != "Bearer s3cret" || s.Timeout != 300000 {
+		if s.Type != "http" || s.URL == "" || s.Headers["Authorization"] != "Bearer s3cret" || s.Timeout != wait[name] {
 			t.Fatalf("server %s is %+v", name, s)
 		}
 	}

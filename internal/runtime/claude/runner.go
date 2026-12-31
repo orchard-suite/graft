@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/host"
+	"github.com/orchard-suite/graft/internal/program"
 	"github.com/orchard-suite/graft/internal/shell"
 )
 
@@ -107,15 +108,18 @@ type RunnerStart struct {
 type MCPServer struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// TimeoutMs is how long Claude Code waits for one call's answer, in
+	// milliseconds; 0 waits MCPToolWait.
+	TimeoutMs int64 `json:"timeoutMs,omitempty"`
 }
 
 // MCPToolWait is how long Claude Code waits for one tool call's answer
-// from a server in its --mcp-config. The gate sets no limit of its own on
+// from a server in its --mcp-config that names no wait of its own. The gate sets no limit of its own on
 // a product's answer, so the agent's wait is the call's only bound: left
 // unset, Claude Code gives an HTTP server's call one minute, and a slow
 // product's answer is lost. It is a wall-clock limit that progress does
 // not extend.
-const MCPToolWait = 5 * time.Minute
+const MCPToolWait = program.CallTimeout
 
 // mcpConfig is Claude Code's --mcp-config for the servers, or empty.
 func mcpConfig(servers map[string]MCPServer) string {
@@ -124,7 +128,11 @@ func mcpConfig(servers map[string]MCPServer) string {
 	}
 	out := map[string]any{}
 	for name, s := range servers {
-		out[name] = map[string]any{"type": "http", "url": s.URL, "headers": s.Headers, "timeout": MCPToolWait.Milliseconds()}
+		wait := s.TimeoutMs
+		if wait <= 0 {
+			wait = MCPToolWait.Milliseconds()
+		}
+		out[name] = map[string]any{"type": "http", "url": s.URL, "headers": s.Headers, "timeout": wait}
 	}
 	b, _ := json.Marshal(map[string]any{"mcpServers": out})
 	return string(b)

@@ -98,6 +98,12 @@ never restate it.
   the hub reads belongs to live templates alone. A served tool that
   waits holds its act for its person's Send on the hub's card, keeping
   only its shape, and a job may not serve one (GRF-2014).
+- How long one call of a tool may take is its shelf entry's `timeout`,
+  five minutes where it names none, and nothing else on the call's path
+  cuts it sooner. A card's `limit` is the product's own limit, always
+  under it, so the product gives up first. A change to a wait on that
+  path, or to the image's Claude Code, runs the slow call of
+  `docs/runbook.md`, "How long a call may take".
 - A cluster is reached by kubectl through the gate as the person: a
   served tool's `kubeconfig` context points at the gate, and its `ca`
   is trusted for its calls alone (GRF-2009 point 3). A cloud is reached

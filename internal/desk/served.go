@@ -72,7 +72,7 @@ func (d *Desk) servedOn(t *program.Template, secret string) Served {
 		if tool.MCP {
 			at = ServedURL(d.cfg.HandleURL, tool.ID) + tool.Paths[0]
 		}
-		out.MCP[tool.ID] = claude.MCPServer{URL: at, Headers: map[string]string{"Authorization": "Bearer " + secret}}
+		out.MCP[tool.ID] = claude.MCPServer{URL: at, Headers: map[string]string{"Authorization": "Bearer " + secret}, TimeoutMs: tool.CallTimeout().Milliseconds()}
 	}
 	if len(kube) > 0 {
 		out.Kubeconfig = kubeconfig(kube, secret)
