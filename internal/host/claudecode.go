@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +55,23 @@ type ClaudeCode struct {
 	Pictures string
 	// Memory is the sandbox's own memory; empty on a person's machine.
 	Memory Memory
+}
+
+// NoMemory keeps Claude Code from a memory of its own, the one it writes
+// for a folder and the one an organization's sessions share. Each is on
+// unless this is set. What an agent keeps goes where its layers say, where
+// a person can read it. Whatever starts Claude Code sets these last, so no
+// image has to, and nothing the session is given turns one back.
+var NoMemory = []string{"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_DISABLE_ORG_MEMORY=1"}
+
+// environ is the process's environment: the one the session is given, else
+// the runner's own, with Claude Code's memory off.
+func (a *ClaudeCode) environ() []string {
+	vars := a.Env
+	if vars == nil {
+		vars = os.Environ()
+	}
+	return append(slices.Clip(vars), NoMemory...)
 }
 
 func (a *ClaudeCode) Name() string { return "claude-code" }
@@ -142,7 +160,7 @@ func (a *ClaudeCode) args(st Start) []string {
 
 func (a *ClaudeCode) Open(st Start) (Session, error) {
 	cmd := exec.Command(a.Binary, a.args(st)...)
-	cmd.Dir, cmd.Env = a.Dir, a.Env
+	cmd.Dir, cmd.Env = a.Dir, a.environ()
 	// Its own process group, so ending the session ends every command it
 	// started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

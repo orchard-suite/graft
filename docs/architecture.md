@@ -275,7 +275,10 @@ the layers its session loads (ORC-0082). `MCP_PROTOCOL_NEGOTIATION=legacy`
 has it open each MCP server with `initialize` alone: the probe it sends
 first otherwise gives a server five seconds, and drops one slow on its
 first call for the whole run. The gate answers it for a server that
-takes no handshake. Nothing a template, an image, or the
+takes no handshake. `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and
+`CLAUDE_CODE_DISABLE_ORG_MEMORY=1` keep it from a memory of its own, in
+every session Graft starts and on a person's own machine too: what an
+agent keeps goes where its layers say. Nothing a template, an image, or the
 engine's own environment sets turns any of them back. `Stop` and the
 time limit end the whole group.
 

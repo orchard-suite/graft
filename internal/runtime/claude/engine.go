@@ -30,6 +30,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/orchard-suite/graft/internal/host"
 )
 
 // Engine runs Claude Code for keyed sessions. Dir keeps each key's
@@ -152,7 +154,8 @@ const unprompted = "CLAUDE_CODE_SILENT_TURN_REMINDER=0"
 const oneHandshake = "MCP_PROTOCOL_NEGOTIATION=legacy"
 
 // env is the run's environment: the engine's own, kept quiet and
-// unprompted, its MCP servers opened with one handshake, with the session's secret as its key to the gate where the
+// unprompted, with no memory of its own (host.NoMemory), its MCP servers
+// opened with one handshake, with the session's secret as its key to the gate where the
 // request carries one, and the variables the request gives the agent.
 // It says whether Claude Code holds no key at all.
 func env(r Request) ([]string, bool) {
@@ -180,7 +183,7 @@ func env(r Request) ([]string, bool) {
 	for _, name := range names {
 		out = append(out, name+"="+r.Env[name])
 	}
-	return append(out, quiet, unprompted, oneHandshake), keyless
+	return append(append(out, quiet, unprompted, oneHandshake), host.NoMemory...), keyless
 }
 
 // ErrBusy is a prompt to a session that runs one already.
