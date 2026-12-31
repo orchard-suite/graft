@@ -146,9 +146,9 @@ type Desk struct {
 	liveKept sync.Map
 
 	mu sync.Mutex
-	// loose are the sandboxes no conversation holds, by their id at the
-	// sandbox service: a template's tests.
-	loose map[string]bool
+	// holding are the sandboxes open here, by their id at the sandbox
+	// service.
+	holding map[string]bool
 	// hosted are the conversations on the shared host whose sandboxes
 	// live now, by conversation; line is the hub's shared line.
 	hosted map[string]*hosted
@@ -205,7 +205,7 @@ func New(cfg config.Config, deps Deps) *Desk {
 	return &Desk{cfg: cfg, prog: cfg.Program, store: deps.Store, forge: deps.Forge, vantage: deps.Vantage, doors: deps.Doors, signin: deps.SignIn, sealer: deps.Seal, passes: map[passKey]signin.Pass{},
 		forgeSignIn: deps.ForgeSignIn, forgePasses: map[string]signin.Pass{},
 		products: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, web: publicWeb(publicTo(cfg.PrivateRanges)), boxes: deps.Sandboxes, hub: deps.Hub,
-		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, loose: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{}, mcpNewer: map[string]bool{},
+		annals: deps.Annals, packs: deps.Packs, log: deps.Log, now: time.Now, holding: map[string]bool{}, hosted: map[string]*hosted{}, killed: map[string]string{}, line: deps.Line, mcpVersions: map[string]string{}, mcpNewer: map[string]bool{},
 		askWent: map[string]int64{}, unasked: map[string]time.Time{}, testsWait: 15 * time.Second, roomEvery: roomEvery, lookers: lookers{came: make(chan struct{}, 1)}}
 }
 

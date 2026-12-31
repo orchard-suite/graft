@@ -267,6 +267,8 @@ func TestARecordWhoseSandboxIsGoneOrEndedAsAStrayEndsWithWhy(t *testing.T) {
 	boxes.mu.Lock()
 	delete(boxes.standing, gone.Run)
 	boxes.mu.Unlock()
+	fx.d.letGo(gone.Run)
+	fx.d.letGo(stray.Run)
 	c.wait(time.Hour)
 	if ended := fx.d.EndStrays(ctx); ended != 1 || boxes.ended[stray.Run] == "" {
 		t.Fatalf("ended %d: %v", ended, boxes.ended)

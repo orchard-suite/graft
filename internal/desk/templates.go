@@ -386,11 +386,7 @@ func (d *Desk) testTemplate(ctx context.Context, t *program.Template) (store.Tem
 			return fail(err)
 		}
 	}
-	d.holdLoose(box.Run)
-	defer func() {
-		box.Close(context.WithoutCancel(ctx))
-		d.letGoLoose(box.Run)
-	}()
+	defer box.Close(context.WithoutCancel(ctx))
 	dir := filepath.Join(home, "work")
 	if _, err := box.WS.Run(ctx, io.Discard, cmdMkdir(d.cfg.WorkDir, filepath.Join(dir, outDir))); err != nil {
 		return fail(err)

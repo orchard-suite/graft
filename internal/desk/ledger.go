@@ -70,6 +70,9 @@ func (d *Desk) recordAs(f BoxFor) (string, bool) {
 func (d *Desk) newBox(ctx context.Context, f BoxFor) (*Box, error) {
 	asked := d.now().UTC()
 	box, err := d.boxes.Open(ctx, f)
+	if err == nil {
+		d.holdBox(box)
+	}
 	action, ok := d.recordAs(f)
 	if !ok {
 		return box, err
