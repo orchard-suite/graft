@@ -1,6 +1,8 @@
-// Package toolshed reads what a person holds in their sessions from the
-// estate's Toolshed: the packs its shed gives them, each pack's tools, and
-// the shelf tools it holds at a level (ORC-0080).
+// Package toolshed reads what a person or a builder holds in a session from
+// the estate's Toolshed: the packs its shed gives them, those the packs sit
+// under included, each pack's tools, and the shelf tools it holds at a level
+// (ORC-0080). The hub reads the layers of instructions from the same answer,
+// so a session's tools and its layers come from the same packs.
 package toolshed
 
 import (
@@ -15,7 +17,7 @@ import (
 	"time"
 )
 
-// Packs is what a person holds on a session: each pack, and the shed's
+// Packs is what a person or a builder holds on a session: each pack, and the shed's
 // digest, which says which version of every pack it is.
 type Packs struct {
 	Person     string `json:"person"`
@@ -53,7 +55,7 @@ const (
 )
 
 // Client reads a Toolshed's packs route with a viewer's service token. It
-// keeps each person's last answer, which it gives when Toolshed does not
+// keeps each person's and each builder's last answer, which it gives when Toolshed does not
 // answer.
 type Client struct {
 	URL   string
@@ -72,21 +74,31 @@ func New(base, token string) *Client {
 // For is what person holds on a session. Where Toolshed does not answer,
 // it is the last answer for them, and stale says so; with none, the error.
 func (c *Client) For(ctx context.Context, person string) (p Packs, stale bool, err error) {
-	p, err = c.read(ctx, person)
+	return c.held(ctx, "/v1/people/"+url.PathEscape(strings.ToLower(person)))
+}
+
+// ForBuilder is what a builder the shed declares holds on a session: its
+// entry's packs, and nothing of whoever started it. It answers as For does.
+func (c *Client) ForBuilder(ctx context.Context, name string) (p Packs, stale bool, err error) {
+	return c.held(ctx, "/v1/builders/"+url.PathEscape(name))
+}
+
+func (c *Client) held(ctx context.Context, who string) (p Packs, stale bool, err error) {
+	p, err = c.read(ctx, who+"/packs?target=session")
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err == nil {
-		c.last[strings.ToLower(person)] = p
+		c.last[who] = p
 		return p, false, nil
 	}
-	if kept, ok := c.last[strings.ToLower(person)]; ok {
+	if kept, ok := c.last[who]; ok {
 		return kept, true, nil
 	}
 	return Packs{}, false, err
 }
 
-func (c *Client) read(ctx context.Context, person string) (Packs, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/v1/people/"+url.PathEscape(person)+"/packs?target=session", nil)
+func (c *Client) read(ctx context.Context, path string) (Packs, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+path, nil)
 	if err != nil {
 		return Packs{}, err
 	}

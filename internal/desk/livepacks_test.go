@@ -14,11 +14,15 @@ import (
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
-// shed is a Toolshed that answers each person's packs, or does not
-// answer at all while down.
+// shed is a Toolshed that answers each person's packs and each builder's,
+// or does not answer at all while down.
 type shed struct {
-	packs map[string]toolshed.Packs
-	down  bool
+	packs, builders map[string]toolshed.Packs
+	down            bool
+}
+
+func (s *shed) ForBuilder(ctx context.Context, name string) (toolshed.Packs, bool, error) {
+	return (&shed{packs: s.builders, down: s.down}).For(ctx, name)
 }
 
 func (s *shed) For(_ context.Context, person string) (toolshed.Packs, bool, error) {

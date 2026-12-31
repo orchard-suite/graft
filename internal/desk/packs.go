@@ -17,23 +17,46 @@ import (
 // does (ORC-0080): Toolshed says which packs, and each pack's shelf tools
 // at their levels, plugins, and skills. As a session starts, Graft adds
 // the shelf tools to its template's own, served like them, and keeps its
-// Claude Code to the plugins and skills held.
+// Claude Code to the plugins and skills held. A builder holds its own
+// entry's packs, as the shed declares it, and none of its starter's; its
+// tools still act with the starter's sign-in.
 
-// Packs reads what a person holds in their sessions: the last answer,
-// and stale, where Toolshed does not answer now.
+// Packs reads what a person or a builder holds in a session: the last
+// answer, and stale, where Toolshed does not answer now.
 type Packs interface {
 	For(ctx context.Context, person string) (p toolshed.Packs, stale bool, err error)
+	ForBuilder(ctx context.Context, name string) (p toolshed.Packs, stale bool, err error)
 }
 
-// equip is t with what person's packs hold added, and the plugins and
+// holder is whose packs a session holds: its person's, or its builder's
+// where the shed declares the builder it is. A job holds none: its tools
+// are the ones its install was turned on with.
+type holder struct {
+	Person, Builder string
+	Job             bool
+}
+
+// holderOf is whose packs a conversation holds, as the hub read it back.
+func holderOf(got vantage.Shared) holder {
+	return holder{Person: got.Person, Builder: got.Builder, Job: jobOf(got) != nil}
+}
+
+func (h holder) packs(ctx context.Context, from Packs) (toolshed.Packs, bool, error) {
+	if h.Builder != "" {
+		return from.ForBuilder(ctx, h.Builder)
+	}
+	return from.For(ctx, h.Person)
+}
+
+// equip is t with what its holder's packs hold added, and the plugins and
 // skills they hold, nil where no packs are read. A Toolshed with no
 // answer, now or kept, leaves the session its template alone and none
 // of the image's plugins or skills: a session never holds more than the
 // shed gives. Every tool, the template's own and the packs', is held
 // within apps, the limits the hub's admins set for the person. Each start logs and sends to Annals which packs and which
-// version of each layer of the person's stack it ran (ORC-0080), so a
+// version of each layer of its stack it ran (ORC-0080), so a
 // session can be measured by its parts.
-func (d *Desk) equip(ctx context.Context, session, person string, t *program.Template, stack *vantage.SharedStack, apps program.AppLimits) (*program.Template, *claude.Holds) {
+func (d *Desk) equip(ctx context.Context, session string, who holder, t *program.Template, stack *vantage.SharedStack, apps program.AppLimits) (*program.Template, *claude.Holds) {
 	key := ""
 	left := func(off []string) {
 		for _, why := range off {
@@ -47,14 +70,17 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 		left(off)
 	}
 	labels := map[string]string{"template": key}
+	if who.Builder != "" {
+		labels["builder"] = who.Builder
+	}
 	var items []kit.Item
 	var packs []string
 	if stack != nil {
 		labels["stack"], labels["layers"] = stack.Version, stack.Layers()
 	}
 	out, holds := t, (*claude.Holds)(nil)
-	if d.packs != nil && t != nil {
-		p, stale, err := d.packs.For(ctx, person)
+	if d.packs != nil && t != nil && !who.Job {
+		p, stale, err := who.packs(ctx, d.packs)
 		if err != nil {
 			d.log.Warn("a session starts with no packs: Toolshed did not answer", "session", session, "error", err)
 			holds = &claude.Holds{}
@@ -80,13 +106,13 @@ func (d *Desk) equip(ctx context.Context, session, person string, t *program.Tem
 		return out, holds
 	}
 	args := []any{"session", session}
-	for _, k := range []string{"template", "packs", "shed", "stale", "shelf", "plugins", "skills", "stack", "layers"} {
+	for _, k := range []string{"template", "builder", "packs", "shed", "stale", "shelf", "plugins", "skills", "stack", "layers"} {
 		if v, ok := labels[k]; ok {
 			args = append(args, k, v)
 		}
 	}
 	d.log.Info("session equipped", args...)
-	d.annals.PostLive(ctx, session, person, "equipped", equipped(labels, items, packs, stack))
+	d.annals.PostLive(ctx, session, who.Person, "equipped", equipped(labels, items, packs, stack))
 	return out, holds
 }
 

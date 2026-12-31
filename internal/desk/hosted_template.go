@@ -66,8 +66,8 @@ const workRest = 2 * time.Hour
 // thinks, and its template's
 // instructions and served tools, after what its agent must hear of its
 // last sandbox, then what the hub's chat that draws its words is, then
-// its person's stack (ORC-0080 point 7), held to
-// the plugins and skills its person's packs hold where they were read. A
+// its stack of instructions (ORC-0080 point 7), held to
+// the plugins and skills its packs hold where they were read. A
 // job's rests after jobRest, a chat's after chatRest.
 func (d *Desk) runnerStart(conversation, person, name, secret string, t *program.Template, model, effort, chat, stack string, holds *claude.Holds, job bool) claude.RunnerStart {
 	idle := min(d.cfg.SandboxIdle, chatRest)

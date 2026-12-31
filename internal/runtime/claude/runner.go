@@ -91,7 +91,7 @@ type RunnerStart struct {
 	// Attach only attaches to the key's runner, and starts none: the rest
 	// of the start was the first caller's.
 	Attach bool `json:"attach,omitempty"`
-	// Handed says the hub handed the conversation its person's whole
+	// Handed says the hub handed the conversation its whole
 	// stack, in Instructions: no instruction file in the session's home
 	// or Claude Code's folder counts, so none is read, a stray one is
 	// taken away at each start, and the Vantage plugin's hook refuses an

@@ -65,8 +65,13 @@ type Shared struct {
 	// and its role there, for its agent to hear after its template's words
 	// (ORC-0080 point 7); empty for a job, which no chat draws.
 	Chat string `json:"chat,omitempty"`
-	// Stack is its person's stack of instructions as its session opens
-	// (ORC-0080 point 7), nil for a job.
+	// Builder is the builder the conversation is, by the name the estate's
+	// shed declares, whose packs it holds in place of its person's; empty for
+	// any other.
+	Builder string `json:"builder,omitempty"`
+	// Stack is every instruction it reads as its session opens (ORC-0080
+	// point 7): its person's, or a builder's or a job's own, which hold none
+	// of a person's words.
 	Stack *SharedStack `json:"stack,omitempty"`
 	// Skills are those its person's spaces wrote in the hub, at the
 	// versions the conversation began with; none for a job.
@@ -89,7 +94,7 @@ type Web struct {
 	Block []string `json:"block"`
 }
 
-// SharedStack is a person's stack of instructions: the whole text, a
+// SharedStack is a conversation's stack of instructions: the whole text, a
 // version that moves when any part does, and each part's layer, name,
 // and version.
 type SharedStack struct {
@@ -98,7 +103,8 @@ type SharedStack struct {
 	Parts   []StackPart `json:"parts"`
 }
 
-// StackPart is one layer of a stack: estate, domain, program, or person.
+// StackPart is one layer of a stack: the organization, a persona, a
+// department or a team, a space, an area, or the person.
 type StackPart struct {
 	Layer   string `json:"layer"`
 	Name    string `json:"name"`
@@ -137,7 +143,17 @@ const sharedMax = 64 << 20
 // Shared reads a conversation on the shared host back from the hub:
 // `GET /sprout/shared/{id}`.
 func (c *Client) Shared(ctx context.Context, id string) (Shared, error) {
-	path := "/sprout/shared/" + url.PathEscape(id)
+	return c.shared(ctx, "/sprout/shared/"+url.PathEscape(id))
+}
+
+// Opening reads a conversation back as its session opens with what the hub
+// answers, so the hub knows which layers its agent holds from the start and
+// brings only another place's as the work goes there.
+func (c *Client) Opening(ctx context.Context, id string) (Shared, error) {
+	return c.shared(ctx, "/sprout/shared/"+url.PathEscape(id)+"?opening=1")
+}
+
+func (c *Client) shared(ctx context.Context, path string) (Shared, error) {
 	req, err := c.request(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
 		return Shared{}, err
@@ -269,6 +285,9 @@ func (f *Fake) Shared(_ context.Context, id string) (Shared, error) {
 	s.Template = f.runs(s.Template, f.on[id])
 	return s, nil
 }
+
+// Opening answers as Shared does.
+func (f *Fake) Opening(ctx context.Context, id string) (Shared, error) { return f.Shared(ctx, id) }
 
 // KeepFiles keeps a conversation's files on the fake.
 func (f *Fake) KeepFiles(_ context.Context, id string, pack io.Reader) error {

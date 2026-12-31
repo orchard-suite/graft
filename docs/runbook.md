@@ -1254,7 +1254,15 @@ installs (a command in the image's `commands` folder counts as a skill of
 its file's name), so the image installs every one a session pack hands out. A
 Toolshed with no answer gives the person's last one; with none, the
 session holds its template alone and none of the image's plugins or
-skills. A job's run loads no packs.
+skills. A conversation that builds an item as a builder the shed declares
+reads `/v1/builders/<builder>/packs?target=session` in place of its
+person's: it holds its entry's packs, with those the entry sits under,
+and none of the person's, while its tools still act with the person's
+sign-in. The hub names the builder as Graft reads the conversation back,
+and takes the builder's layers from the same answer, so a builder's tools
+and its instructions never come from two places. A build no builder is
+declared for holds its person's packs. A job's run loads no packs: its
+tools are the ones its install was turned on with.
 
 A plugin only some people may read goes in neither the image nor the
 shed. A template names its repository in `plugins`, and each
@@ -1303,9 +1311,14 @@ sources show, and the cards under an answer), with its role in the
 person's conversation for the day, which follows the template's own
 instructions; its session also runs with `VANTAGE_CHAT_DRAWN=1`, so the
 Vantage plugin's Stop hook never sends a reply back for titles the chat
-draws itself. And the person's stack of instructions (estate, domains,
-program, person), which follows both, so a lower layer never undoes the
-template. And the skills the person's team spaces wrote in the hub, at
+draws itself. And its stack of instructions, which the hub works out and
+which follows both, so a lower layer never undoes the template: a
+person's own is the organization's words, the persona's, those of the
+entries they hold, the space's, and their own. A builder and a job are
+handed theirs the same way, with nothing of a person's. Graft reads the
+conversation back with `?opening=1` as a session opens, so the hub knows
+which layers the agent holds, and brings another space's with the answer
+of the first tool that touches it. And the skills the person's team spaces wrote in the hub, at
 the versions the conversation began with: the runner writes each space's
 as a plugin outside the kept folder, `space-<slug>`, again at each start,
 and loads it beside the packs' plugins. One with a name no folder may

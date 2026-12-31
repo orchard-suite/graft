@@ -1,9 +1,15 @@
 package desk
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/program/programtest"
+	"github.com/orchard-suite/graft/internal/runtime/claude"
+	"github.com/orchard-suite/graft/internal/toolshed"
 	"github.com/orchard-suite/graft/internal/vantage"
 	kit "github.com/orchard-suite/platformkit/v3/annals"
 )
@@ -34,5 +40,59 @@ func TestASessionsEquippingFitsAnnalsLabels(t *testing.T) {
 	}
 	if !strings.Contains(labels["packs"], ",") {
 		t.Fatalf("the log's own labels were changed: %v", labels)
+	}
+}
+
+// A builder holds its own entry's packs and reads its own stack, whoever
+// started it: nothing of the starter's comes with them. A job reads its
+// stack too, and holds no packs.
+func TestABuilderHoldsItsEntrysPacksAndItsOwnStackAndAJobItsStackAlone(t *testing.T) {
+	fx, boxes := conversationFixture(t)
+	line := &sharedLine{down: make(chan string), up: make(chan string, 1000)}
+	boxes.work = filepath.Join(t.TempDir(), "work")
+	fx.d.line, fx.d.cfg.SharedHost, fx.d.cfg.WorkDir = line, true, boxes.work
+	fx.d.prog.Shelf = programtest.Shelf(t, strings.ReplaceAll(packShelf, "PRODUCT", "https://graph.example.com"))
+	pack := func(name, tool, level, skill string) toolshed.Packs {
+		return toolshed.Packs{Packs: []toolshed.Pack{{Pack: name, Shelf: []toolshed.Shelf{{Tool: tool, Level: level}}, Tools: []toolshed.Tool{{Name: skill, Kind: toolshed.KindSkill}}}}}
+	}
+	fx.d.packs = &shed{packs: map[string]toolshed.Packs{"ana@example.com": pack("mine", "post", "post", "my-skill")}, builders: map[string]toolshed.Packs{"platform-builder": pack("platform", "notes", "read", "their-skill")}}
+	stack := &vantage.SharedStack{Text: "Name every resource.", Version: "v1", Parts: []vantage.StackPart{{Layer: "domain", Name: "platform", Version: "1"}}}
+	fx.vantage.PutSharedOn(vantage.Shared{ID: "conv-b", Person: "ana@example.com", Open: true, BudgetUSD: 2, Builder: "platform-builder", Stack: stack}, "brief-writer")
+	fx.vantage.PutSharedOn(vantage.Shared{ID: "conv-j", Person: "ana@example.com", Open: true, BudgetUSD: 2, Stack: stack, Job: &vantage.SharedJob{Install: "ins_1", Run: "run_1", Workspace: "sales", Mode: "workspace"}}, "brief-writer")
+	fx.vantage.PutInstall(vantage.Install{ID: "ins_1", Template: "brief-writer", Workspace: "sales", Mode: "workspace", On: true}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		cancel()
+		fx.d.workers.Wait()
+	}()
+	go fx.d.HostShared(ctx)
+
+	start := func(id string) (claude.RunnerStart, *program.Template) {
+		t.Helper()
+		line.down <- `{"id":"` + id + `","do":"start","conversation":"` + id + `","person":"ana@example.com","name":"","template":"brief-writer"}`
+		if r := line.heard(t, re(id)); r["ok"] != true {
+			t.Fatalf("%s did not start: %v", id, r)
+		}
+		v, err := fx.d.gateViewOf(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		boxes.mu.Lock()
+		defer boxes.mu.Unlock()
+		return boxes.runners[len(boxes.runners)-1], v.template
+	}
+	b, holds := start("conv-b")
+	if holds.Tool("notes") == nil || holds.Tool("post") != nil || b.Holds == nil || strings.Join(b.Holds.Skills, " ") != "their-skill" {
+		t.Errorf("the builder holds %+v, and its entry holds notes and their-skill", b.Holds)
+	}
+	if !strings.Contains(b.Instructions, "Name every resource.") || !b.Handed {
+		t.Errorf("the builder reads %q", b.Instructions)
+	}
+	j, holds := start("conv-j")
+	if holds.Tool("notes") != nil || holds.Tool("post") != nil || j.Holds != nil {
+		t.Errorf("the job holds %+v, and it holds no packs", j.Holds)
+	}
+	if !strings.Contains(j.Instructions, "Name every resource.") || !j.Handed {
+		t.Errorf("the job reads %q", j.Instructions)
 	}
 }
