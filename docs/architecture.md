@@ -203,7 +203,15 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   secret, or person until it is taken: the session's secret, served
   tools, and instructions reach it through its workspace after, as they
   reach a sandbox made cold. A spare of a shape no start makes now (a
-  new image, ceiling, or SandboxTemplate) is ended and made again. A
+  new image, ceiling, or SandboxTemplate) is made again before it is
+  ended. A release's new copy makes its own spares before it says it is
+  ready (`WarmSpares`), for up to three minutes, unless it already
+  leads: the copy before it goes on leading until the first conversation
+  on the new one needs no pod start. So the leader leaves a spare of a
+  shape it does not make alone for 15 minutes. Where only the
+  SandboxTemplate's text changed, a ready spare of the earlier text, with
+  the same image and the same Graft, stands in for the new one until that
+  is ready, and a start may take it. A
   shape is in use while a conversation holds a sandbox of it, and for a
   day after one last started on a template that makes it; a shape
   nobody uses keeps none. When each template was last started on is

@@ -31,12 +31,41 @@ type Strays interface {
 // take (GRF-1008). The leading Graft keeps their number.
 type Spares interface {
 	KeepSpares(ctx context.Context)
+	// WarmSpares makes the spares this Graft's starts take, and waits until
+	// they are ready or ctx ends.
+	WarmSpares(ctx context.Context) error
 }
 
 // keepSpares keeps the ready sandboxes the estate asks for.
 func (d *Desk) keepSpares(ctx context.Context) {
 	if s, ok := d.boxes.(Spares); ok {
 		s.KeepSpares(ctx)
+	}
+}
+
+// warmWait is the longest a copy waits for its spares before it says it is
+// ready: a cluster with no room for them must not hold a release back.
+const warmWait = 3 * time.Minute
+
+// WarmSpares waits until the sandboxes this copy's conversations start on
+// stand ready, so a release that takes over from the last one starts the
+// next conversation as fast as any other. It returns at once where the
+// sandbox service keeps none, and when ctx ends.
+func (d *Desk) WarmSpares(ctx context.Context) {
+	s, ok := d.boxes.(Spares)
+	if !ok {
+		return
+	}
+	asked := d.now()
+	wait, cancel := context.WithTimeout(ctx, warmWait)
+	defer cancel()
+	err := s.WarmSpares(wait)
+	switch {
+	case ctx.Err() != nil:
+	case err != nil:
+		d.log.Warn("spare sandboxes not all ready; saying this copy is ready without them", "error", err)
+	default:
+		d.log.Info("spare sandboxes ready", "ms", d.now().Sub(asked).Milliseconds())
 	}
 }
 

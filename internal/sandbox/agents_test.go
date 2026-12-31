@@ -41,6 +41,10 @@ type estate struct {
 	status string
 	// finished are the Sandboxes the cluster lists as ended.
 	finished map[string]bool
+	// starting are the Sandboxes the cluster lists as not ready yet, and
+	// slow makes each new one so.
+	starting map[string]bool
+	slow     bool
 	// stall makes every read of a Sandbox after the first hang until its
 	// caller gives up, as a cluster that stops answering does.
 	stall bool
@@ -70,7 +74,7 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 	t.Helper()
 	engine := map[string]any{"name": "engine", "image": "registry.example.com/graft:1"}
 	ws := map[string]any{"name": "workspace", "image": "registry.example.com/graft:1"}
-	e := &estate{sandboxes: map[string]map[string]any{}, finished: map[string]bool{}, work: t.TempDir(), templates: map[string]map[string]any{
+	e := &estate{sandboxes: map[string]map[string]any{}, finished: map[string]bool{}, starting: map[string]bool{}, work: t.TempDir(), templates: map[string]map[string]any{
 		"graft":         podTemplate(engine, ws),
 		"graft-work":    podTemplate(engine, ws),
 		"graft-scratch": podTemplate(map[string]any{"name": "workspace", "image": "registry.example.com/graft:1"}),
@@ -93,6 +97,9 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 			_ = json.Unmarshal(raw, &sb)
 			e.made = append(e.made, sb)
 			e.sandboxes[sb["metadata"].(map[string]any)["name"].(string)] = sb
+			if e.slow {
+				e.starting[sb["metadata"].(map[string]any)["name"].(string)] = true
+			}
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write(raw)
 		case r.URL.Query().Get("watch") == "true" && e.serves[r.URL.Path] != "":
@@ -115,6 +122,9 @@ func newEstate(t *testing.T) (*AgentSandbox, *estate) {
 					continue
 				}
 				status := map[string]any{"podIPs": []string{"10.0.0.7"}, "conditions": []map[string]any{{"type": "Ready", "status": "True"}}}
+				if e.starting[n] {
+					status["conditions"] = []map[string]any{{"type": "Ready", "status": "False"}}
+				}
 				if e.finished[n] {
 					status["conditions"] = []map[string]any{{"type": "Finished", "status": "True"}}
 				}
@@ -576,6 +586,7 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 	// one now.
 	a.Image = "registry.example.com/graft:20"
 	before := e.spareNames()
+	onward(a, spareHandover)
 	a.KeepSpares(ctx)
 	after := e.spareNames()
 	for n := range before {
@@ -661,6 +672,8 @@ func TestAConversationOnAnAgentTemplateTakesASpareOfThatTemplate(t *testing.T) {
 			t.Fatalf("change %d: brief-writer's spares before: %v", i, before)
 		}
 		change()
+		onward(a, spareHandover)
+		a.KeepSpares(ctx)
 		a.KeepSpares(ctx)
 		after := e.spareNames()
 		for n := range before {
@@ -736,6 +749,151 @@ func TestEachShapesSparesFollowItsOwnUse(t *testing.T) {
 	a.KeepSpares(ctx)
 	if len(e.spareNames()) != 0 {
 		t.Fatalf("templates nobody started on for a day keep spares: %v", e.spareNames())
+	}
+}
+
+// pullsSlowly makes each sandbox made from here on start slowly, or lets
+// every one that starts be ready.
+func (e *estate) pullsSlowly(slow bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.slow = slow
+	if !slow {
+		clear(e.starting)
+	}
+}
+
+// onward moves a's clock on.
+func onward(a *AgentSandbox, by time.Duration) {
+	at := a.now().Add(by)
+	a.now = func() time.Time { return at }
+}
+
+// usedEstate is an estate where one conversation on brief-writer ran, and one
+// spare waits ready for the next.
+func usedEstate(t *testing.T) (*AgentSandbox, *estate, string) {
+	t.Helper()
+	a, e := newEstate(t)
+	ctx := context.Background()
+	a.Spares = 1
+	box, err := a.Open(ctx, conversation(t, a, "brief-writer", "conv-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box.Close(ctx)
+	a.KeepSpares(ctx)
+	names := slices.Collect(maps.Keys(e.spareNames()))
+	if len(names) != 1 {
+		t.Fatalf("one spare waits: %v", names)
+	}
+	return a, e, names[0]
+}
+
+// A new text of the SandboxTemplate reaches the cluster while the Graft
+// that leads stays the same: its ready spare stands until the one made in
+// its place is ready, and a conversation takes it meanwhile (GRF-1008).
+func TestASpareStandsUntilTheOneInItsPlaceIsReady(t *testing.T) {
+	a, e, old := usedEstate(t)
+	ctx := context.Background()
+	e.pullsSlowly(true)
+	e.mu.Lock()
+	e.templates["graft-work"] = podTemplate(map[string]any{"name": "engine", "image": "registry.example.com/graft:2"}, map[string]any{"name": "workspace", "image": "registry.example.com/graft:2"})
+	e.mu.Unlock()
+	onward(a, time.Hour)
+	a.KeepSpares(ctx)
+	a.KeepSpares(ctx)
+	if got := e.spareNames(); !got[old] || len(got) != 2 || e.spareCount(t, a, "brief-writer") != 1 {
+		t.Fatalf("the old spare stands beside one new one that starts: %v", got)
+	}
+
+	e.fresh()
+	e.mu.Lock()
+	made := len(e.made)
+	e.mu.Unlock()
+	box, err := a.Open(ctx, conversation(t, a, "brief-writer", "conv-b"))
+	if err != nil || box.Run != old {
+		t.Fatalf("the conversation did not take the spare that stands in: %v, %d made", err, len(e.made)-made)
+	}
+	settled(t, a, e, "brief-writer", 1)
+
+	// With the new one ready, an old one that still stands is passed over
+	// and ended.
+	e.mu.Lock()
+	again := e.sandboxes[old]
+	again["metadata"].(map[string]any)["labels"].(map[string]any)[spareLabel] = "true"
+	e.mu.Unlock()
+	e.pullsSlowly(false)
+	e.fresh()
+	if box, err := a.Open(ctx, conversation(t, a, "brief-writer", "conv-c")); err != nil || box.Run == old {
+		t.Fatalf("a start took the old spare past a ready new one: %v", err)
+	}
+	settled(t, a, e, "brief-writer", 1)
+	a.KeepSpares(ctx)
+	if e.spareNames()[old] {
+		t.Fatal("the old spare stands past its use")
+	}
+}
+
+// A spare that runs another image than a start would make is never taken,
+// however long the new one takes.
+func TestASpareOfAnotherImageIsNeverTaken(t *testing.T) {
+	a, e, old := usedEstate(t)
+	a.Prog.Template("brief-writer").Image = "registry.example.com/briefs:4"
+	e.fresh()
+	if box, err := a.Open(context.Background(), conversation(t, a, "brief-writer", "conv-b")); err != nil || box.Run == old {
+		t.Fatalf("a conversation runs the image of the version before: %v", err)
+	}
+}
+
+// A release's new copy makes its own spares and waits for them while the
+// last one's still leads. The leader leaves them alone, so the new copy's
+// first conversation takes one with no pod start (GRF-1008).
+func TestANewCopysSparesAreReadyBeforeItTakesOver(t *testing.T) {
+	leads, e, old := usedEstate(t)
+	next := &AgentSandbox{Cluster: leads.Cluster, Prog: &program.Program{Name: "acme", Agents: []*program.Template{{Name: "brief-writer", Version: 1, Sandbox: "graft-work", Image: "registry.example.com/briefs:4"}}},
+		Template: leads.Template, Image: "registry.example.com/graft:20", Port: leads.Port, StartWait: leads.StartWait, Lives: leads.Lives, WorkDir: leads.WorkDir,
+		Spares: 1, Uses: leads.Uses, Log: leads.Log, every: leads.every, address: leads.address, now: leads.now}
+	ctx := context.Background()
+	e.pullsSlowly(true)
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if err := next.WarmSpares(short); err == nil || !strings.Contains(err.Error(), "1 spare") {
+		t.Fatalf("the new copy waits for a spare that starts: %v", err)
+	}
+	// The one that leads keeps its own ready and ends neither.
+	leads.KeepSpares(ctx)
+	if got := e.spareNames(); !got[old] || len(got) != 2 || e.spareCount(t, next, "brief-writer") != 1 {
+		t.Fatalf("both copies' spares stand, one each: %v", got)
+	}
+	e.pullsSlowly(false)
+	if err := next.WarmSpares(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// The new copy leads: its first conversation makes no pod, and the last
+	// one's spare ends.
+	made := maps.Clone(e.spareNames())
+	e.fresh()
+	box, err := next.Open(ctx, conversation(t, next, "brief-writer", "conv-b"))
+	if err != nil || !made[box.Run] || box.Run == old {
+		t.Fatalf("the first conversation of a release waited for a pod: %v", err)
+	}
+	settled(t, next, e, "brief-writer", 1)
+	onward(next, spareHandover)
+	next.KeepSpares(ctx)
+	if e.spareNames()[old] {
+		t.Fatal("the last release's spare stands")
+	}
+}
+
+// A copy with no spares to keep, or none in use, waits for nothing.
+func TestACopyWithNoSparesInUseWaitsForNothing(t *testing.T) {
+	a, e := newEstate(t)
+	for _, n := range []int{0, 2} {
+		a.Spares = n
+		if err := a.WarmSpares(context.Background()); err != nil || len(e.made) != 0 {
+			t.Fatalf("%d spares, none in use: %v, %d made", n, err, len(e.made))
+		}
 	}
 }
 
@@ -850,6 +1008,7 @@ func TestALastUseOnAnOlderSpareIsKept(t *testing.T) {
 		"labels":      map[string]any{programLabel: "acme", spareLabel: "true"},
 		"annotations": map[string]any{agentMark: "brief-writer", kindMark: "an-older-kind", usedMark: "2026-01-02T01:00:00Z"}}, "spec": map[string]any{}}
 	e.mu.Unlock()
+	onward(a, spareHandover)
 	a.KeepSpares(ctx)
 	got, _ := a.Uses.LastUses(ctx)
 	if !got["brief-writer"].Equal(time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC)) {
