@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.5.0](https://github.com/orchard-suite/graft/compare/v24.4.2...v24.5.0) (2026-12-31)
+
+### Features
+
+* **graft:** mark a hosted conversation with a bee ([0f61282](https://github.com/orchard-suite/graft/commit/0f61282ede57eb1a0e85d89ce7d904ef6fa7c341))
+
 ## [24.4.2](https://github.com/orchard-suite/graft/compare/v24.4.1...v24.4.2) (2026-12-31)
 
 ### Bug Fixes
