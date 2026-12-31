@@ -268,8 +268,10 @@ type claudeSession struct {
 	// message that waits until Claude Code runs on what its turn asked for.
 	on     Runs
 	moving *move
-	// cost is Claude Code's running total at the last result.
+	// cost is Claude Code's running total at the last result, and wrote what
+	// each model had written by then.
 	cost    float64
+	wrote   map[string]int
 	closing bool
 	// ended is the last turn that ended, which a suggestion follows; limits
 	// are the usage limits last told; pictures is ClaudeCode.Pictures.
@@ -938,12 +940,22 @@ func (s *claudeSession) end(l line) {
 	}
 	s.steers, s.steered, s.held, s.spent, s.asks = nil, false, nil, Tokens{}, nil
 	s.cost = l.TotalCostUSD
-	// The turn's model is the one that wrote the most of it.
-	most := -1
+	// The turn's model is the one that wrote the most of it. Claude Code
+	// counts from the session's start, whatever model it ran on then.
+	most, wrote := 0, make(map[string]int, len(l.ModelUsage))
 	for name, u := range l.ModelUsage {
-		if u.OutputTokens > most || (u.OutputTokens == most && name < end.Model) {
-			end.Model, most = name, u.OutputTokens
+		wrote[name] = u.OutputTokens
+		n := u.OutputTokens - s.wrote[name]
+		if n < 0 {
+			// Its count began again.
+			n = u.OutputTokens
 		}
+		if n > most || (n == most && n > 0 && name < end.Model) {
+			end.Model, most = name, n
+		}
+	}
+	if len(wrote) > 0 {
+		s.wrote = wrote
 	}
 	switch {
 	case s.stopped || strings.HasPrefix(l.TerminalReason, "aborted"):
