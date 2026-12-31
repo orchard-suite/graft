@@ -50,12 +50,18 @@ func fakeClaude(file string) {
 	assistant := func(content ...map[string]any) {
 		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"content": content}})
 	}
-	cost, model := 0.0, "claude-sonnet-5-5"
+	cost, model, wrote := 0.0, "claude-sonnet-5-5", map[string]any{}
 	result := func(subtype, terminal string, isError bool) {
 		cost += 0.25
+		// What each model wrote is counted from the session's start.
+		for name, n := range map[string]int{model: 5, "claude-haiku-5-5": 1} {
+			last, _ := wrote[name].(map[string]any)
+			had, _ := last["outputTokens"].(int)
+			wrote[name] = map[string]any{"outputTokens": had + n}
+		}
 		emit(map[string]any{"type": "result", "subtype": subtype, "is_error": isError, "terminal_reason": terminal, "total_cost_usd": cost,
 			"usage":      map[string]any{"input_tokens": 3, "output_tokens": 5, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 11},
-			"modelUsage": map[string]any{"claude-sonnet-5-5": map[string]any{"outputTokens": 5}, "claude-haiku-5-5": map[string]any{"outputTokens": 1}}})
+			"modelUsage": wrote})
 	}
 	// A turn begins with its init; a message is said back before the model
 	// is called for it.
@@ -291,6 +297,7 @@ func TestClaudeCodeMovesToAnotherModel(t *testing.T) {
 		model   string
 		outcome string
 	}{
+		{"t0", nil, "claude-sonnet-5-5", "done"},
 		{"t1", nil, "claude-sonnet-5-5", "done"},
 		{"t2", map[string]any{"model": "opus", "effort": "high"}, "claude-opus-5-5", "done"},
 		{"t3", map[string]any{"model": "opus", "effort": "high"}, "claude-opus-5-5", "done"},
@@ -306,8 +313,8 @@ func TestClaudeCodeMovesToAnotherModel(t *testing.T) {
 			t.Fatalf("a send was refused: %v", r)
 		}
 		started, ended := b.event("c1", "turn.started", turnOf(at.id)), b.event("c1", "turn.ended", turnOf(at.id))
-		if started["model"] != at.model || ended["outcome"] != at.outcome {
-			t.Errorf("turn %s began on %v and ended %v; want %s and %s", at.id, started["model"], ended["outcome"], at.model, at.outcome)
+		if started["model"] != at.model || ended["model"] != at.model || ended["outcome"] != at.outcome {
+			t.Errorf("turn %s began on %v and ended %v on %v; want %s and %s", at.id, started["model"], ended["outcome"], ended["model"], at.model, at.outcome)
 		}
 	}
 	log, _ := os.ReadFile(file)
