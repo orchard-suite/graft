@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.4.2](https://github.com/orchard-suite/graft/compare/v24.4.1...v24.4.2) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** read a turn's model from its own answer ([7f13172](https://github.com/orchard-suite/graft/commit/7f131725f18b9139436a8ff2abe68f8d3e462419))
+
 ## [24.4.1](https://github.com/orchard-suite/graft/compare/v24.4.0...v24.4.1) (2026-12-31)
 
 ### Bug Fixes
