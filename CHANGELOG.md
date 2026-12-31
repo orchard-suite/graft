@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.0.1](https://github.com/orchard-suite/graft/compare/v24.0.0...v24.0.1) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** count a page's lines in one font ([b0597e3](https://github.com/orchard-suite/graft/commit/b0597e37884fdab184aad088fadb3148160dc3ea))
+
 ## [24.0.0](https://github.com/orchard-suite/graft/compare/v23.2.4...v24.0.0) (2026-12-31)
 
 ### ⚠ BREAKING CHANGES
