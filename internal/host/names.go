@@ -14,7 +14,7 @@ import (
 
 // ownMark leads the title of a conversation whose hub names no mark, so
 // its person tells it from one they started themselves.
-const ownMark = "🤖"
+const ownMark = "🐝"
 
 // marked is a conversation's title: its name behind its mark, once.
 func marked(mark, name string) string {

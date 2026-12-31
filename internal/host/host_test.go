@@ -296,7 +296,7 @@ func TestAConversationHasOneTitleOnTheHubAndInItsPersonsList(t *testing.T) {
 	}
 	till, old := start("cnv_till", "The till", "🌱"), start("cnv_old", "The door", "")
 	a.shows(t, till, "🌱 The till")
-	a.shows(t, old, "🤖 The door")
+	a.shows(t, old, "🐝 The door")
 	b.ask(map[string]any{"do": "stop", "conversation": "cnv_till"})
 
 	// The person's title goes to the hub, and its mark comes back. A hub

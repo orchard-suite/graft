@@ -802,7 +802,7 @@ the suite every host passes.
   and comes back behind the mark. The runner keeps the title it last saw
   on each thread, so it tells its person's change from its own, and one
   made while the runner or T3 Code was closed is found at the next read of
-  the list. A hub that sends no mark gets 🤖 before the name, once. The runner reads T3 Code's whole
+  the list. A hub that sends no mark gets 🐝 before the name, once. The runner reads T3 Code's whole
   list as it changes, for as long as it runs (`t3tidy.go`), and settles
   each thread it started once that thread is through: its last run ended
   done, nothing it left running is under way, and nothing waits on its
