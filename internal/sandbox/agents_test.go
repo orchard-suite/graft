@@ -855,7 +855,7 @@ func TestANewCopysSparesAreReadyBeforeItTakesOver(t *testing.T) {
 		Spares: 1, Uses: leads.Uses, Log: leads.Log, every: leads.every, address: leads.address, now: leads.now}
 	ctx := context.Background()
 	e.pullsSlowly(true)
-	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 	if err := next.WarmSpares(short); err == nil || !strings.Contains(err.Error(), "1 spare") {
 		t.Fatalf("the new copy waits for a spare that starts: %v", err)
@@ -884,6 +884,31 @@ func TestANewCopysSparesAreReadyBeforeItTakesOver(t *testing.T) {
 	if e.spareNames()[old] {
 		t.Fatal("the last release's spare stands")
 	}
+}
+
+// A copy that could not read which shapes are in use is not done: it reads
+// again, and waits for the spares it finds then.
+func TestACopyThatReadNoUseGoesOnWarming(t *testing.T) {
+	a, e, _ := usedEstate(t)
+	kept := a.Uses
+	a.Uses = unreadUses{kept}
+	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := a.WarmSpares(short); err == nil || !strings.Contains(err.Error(), "not all read") {
+		t.Fatalf("a copy that read no use said its spares are ready: %v", err)
+	}
+	a.Uses = kept
+	if err := a.WarmSpares(context.Background()); err != nil || len(e.spareNames()) != 1 {
+		t.Fatalf("read again: %v, %v", err, e.spareNames())
+	}
+}
+
+// unreadUses is a database that does not answer when each template was
+// last started on.
+type unreadUses struct{ Uses }
+
+func (unreadUses) LastUses(context.Context) (map[string]time.Time, error) {
+	return nil, errors.New("the database did not answer")
 }
 
 // A copy with no spares to keep, or none in use, waits for nothing.

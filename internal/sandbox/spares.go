@@ -468,7 +468,7 @@ func (a *AgentSandbox) warm(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	wanted, _ := a.inUse(ctx, all)
+	wanted, unread := a.inUse(ctx, all)
 	for _, s := range all {
 		if w := wanted[s.Metadata.Annotations[kindMark]]; w != nil && s.spare() && !s.is("Finished") {
 			w.kept++
@@ -482,6 +482,9 @@ func (a *AgentSandbox) warm(ctx context.Context) (int, error) {
 		w.want = a.want(w.held)
 		short += max(0, w.want-w.ready)
 		a.makeMissing(ctx, w)
+	}
+	if unread {
+		return short, errors.New("the shapes in use were not all read")
 	}
 	return short, nil
 }
