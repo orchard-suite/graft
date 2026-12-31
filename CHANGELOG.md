@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.1.0](https://github.com/orchard-suite/graft/compare/v24.0.1...v24.1.0) (2026-12-31)
+
+### Features
+
+* **graft:** start no Claude Code with its own memory ([f207291](https://github.com/orchard-suite/graft/commit/f2072916a141d4418767d5984f58b82c6ea7aade))
+
 ## [24.0.1](https://github.com/orchard-suite/graft/compare/v24.0.0...v24.0.1) (2026-12-31)
 
 ### Bug Fixes
