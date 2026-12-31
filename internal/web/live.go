@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/orchard-suite/graft/internal/auth"
 	"github.com/orchard-suite/graft/internal/desk"
@@ -133,7 +132,7 @@ func (s *Server) heldCancel(w http.ResponseWriter, r *http.Request) {
 // runs (ORC-0063).
 func (s *Server) liveGated(live func(http.ResponseWriter, *http.Request, *store.LiveSession)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		secret := bearerOf(r)
 		ls, err := s.desk.LiveBySecret(r.Context(), secret)
 		if errors.Is(err, desk.ErrNoLive) {
 			s.log.WarnContext(r.Context(), "handle refused", "route", r.Pattern)

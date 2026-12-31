@@ -67,6 +67,11 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	if ok && d.now().Add(passEarly).Before(p.Until) {
 		return p, nil
 	}
+	id, ok := d.prog.AgentIn(t, tool.Tenant)
+	if !ok {
+		return signin.Pass{}, fmt.Errorf("%w: template %s has no agent identity in tenant %q", signin.ErrNotGranted, t.Name, tool.Tenant)
+	}
+	agent := signin.Agent{ID: id, Tenant: d.prog.Tenants[tool.Tenant].ID}
 	sealed, err := d.store.Grant(ctx, person, estateProvider)
 	if err != nil {
 		return signin.Pass{}, err
@@ -87,7 +92,7 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	if err := json.Unmarshal(plain, &g); err != nil {
 		return signin.Pass{}, err
 	}
-	p, renewed, err := d.signin.Pass(ctx, g, t.Identity, tool.Product, tool.Scopes)
+	p, renewed, err := d.signin.Pass(ctx, g, agent, tool.Product, tool.Scopes)
 	if errors.Is(err, signin.ErrConsent) {
 		_ = d.store.DropGrant(ctx, person, estateProvider)
 		return signin.Pass{}, consentNeeded
@@ -110,6 +115,15 @@ func (d *Desk) personPass(ctx context.Context, person string, t *program.Templat
 	d.passes[key] = p
 	d.mu.Unlock()
 	return p, nil
+}
+
+// ungranted says what an admin has not granted for a tool's pass. Another
+// tenant lets in only the people its admin named, so it names the person.
+func ungranted(person string, t *program.Template, tool *program.TemplateTool) string {
+	if tool.Tenant != "" {
+		return fmt.Sprintf("Tenant %s has not let %s's agent identity there act for %s with the scopes %s needs on %s.", tool.Tenant, t.Name, person, tool.ID, tool.Product)
+	}
+	return fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s.", t.Name, tool.ID, tool.Product)
 }
 
 // The providers a person's grant is kept for: the estate's sign-in, and
@@ -160,7 +174,7 @@ func (d *Desk) callProduct(ctx context.Context, person string, t *program.Templa
 	}
 	if errors.Is(err, signin.ErrNotGranted) {
 		d.log.Warn("the agent identity is not granted its tool's scopes", "template", t.Name, "tool", tool.ID, "error", err)
-		why := fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s. An admin grants them; the person need do nothing.", t.Name, tool.ID, tool.Product)
+		why := ungranted(person, t, tool) + " An admin grants them; the person need do nothing."
 		return &ToolResult{State: "refused", Text: why}, "the agent identity is not granted its scopes", nil
 	}
 	if err != nil {

@@ -181,6 +181,11 @@ prices:                   # list prices a sandbox's cost is read from (GRF-6007)
       brief-writer: 0.48
 live:
   packs_as: brief-writer  # the template whose agent identity a live session's pack tools act through (GRF-2017); left out, a live session holds no pack tools
+tenants:                  # the sign-in provider's other tenants a shelf tool may reach, by the name it gives in `tenant` (A tool in another tenant, below)
+  old:
+    id: 00000000-0000-0000-0000-0000000000aa
+    identities:           # the agent identity there of each template that may hold its tools
+      brief-writer: 00000000-0000-0000-0000-0000000000bb
 ```
 
 ### Agent templates
@@ -524,6 +529,45 @@ again (GRF-5016).
         - https://graph.microsoft.com/DeviceManagementManagedDevices.Read.All
         - https://graph.microsoft.com/DeviceManagementServiceConfig.Read.All
       changes: true
+  ```
+- **A tool in another tenant** (GRF-2009 point 7). An estate may keep
+  systems in a second tenant of its sign-in provider. A tool that acts as
+  the person there names it in `tenant`, by a name the program file's
+  `tenants` gives, and is otherwise written as any other. A person still
+  signs in once, at home: their one grant makes the pass there too. An
+  agent identity gets passes only in the tenant it was made in, so each
+  template that holds such a tool has one of its own there, in
+  `tenants.<name>.identities`; a template with none is held without the
+  tool. A cloud there is reached beside the home one, by the same `az`:
+  the agent signs in to it as well with `az login --identity --client-id
+  <name>`, and picks a tenant by its subscription.
+
+  With Microsoft Entra, once: make the blueprint and the sign-in client
+  multi-tenant (`AzureADMultipleOrgs`), make a principal for each in the
+  other tenant, and make the template's agent identity there under the
+  blueprint. Then grant there, as its admin, the sign-in client the
+  blueprint's scope with `openid`, `profile`, and `offline_access`, and
+  the agent identity the scopes its tools name. Grant each for one person
+  (`consentType: Principal`), and the provider refuses the agent a pass
+  for anyone else, whoever holds the tool. A refusal there names the
+  tenant and the person, and never costs them their grant at home. To
+  take the tenant away, drop its tools and its entry, and delete the
+  three principals there.
+
+  ```yaml
+  # shelf/azure-old.yaml
+  id: azure-old
+  description: The old tenant's Azure subscriptions, as the person, read only.
+  authority: person
+  product: https://management.azure.com
+  tenant: old
+  serve: { azure: example }
+  levels:
+    - name: read
+      description: Reads what the person's Azure roles there let them read.
+      scopes: [https://management.azure.com/user_impersonation]
+      paths: [/]
+      calls: [POST /providers/Microsoft.ResourceGraph/resources]
   ```
 - **A second forge** (GRF-2016). The program file names one forge, and an
   estate may keep repositories on another. Where that forge takes a

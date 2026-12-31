@@ -102,7 +102,7 @@ func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (s
 // Pass is the grant's token while it stands, else the next, from the
 // renewing token. The agent, product, and scopes are the forge's own to
 // hold: the token reaches what the person and the app may.
-func (p *Provider) Pass(ctx context.Context, g signin.Grant, _, _ string, _ []string) (signin.Pass, signin.Grant, error) {
+func (p *Provider) Pass(ctx context.Context, g signin.Grant, _ signin.Agent, _ string, _ []string) (signin.Pass, signin.Grant, error) {
 	now := p.now()
 	switch {
 	case g.Access != "" && g.Until.IsZero():

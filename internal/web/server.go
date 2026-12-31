@@ -60,11 +60,11 @@ type Desk interface {
 	// Identity answers a session that serves a cloud the gate's stand-in
 	// for a resource, as a managed identity's endpoint does (GRF-2009
 	// point 3).
-	Identity(ctx context.Context, secret, resource string) (desk.IdentityToken, error)
+	Identity(ctx context.Context, secret, resource, client string) (desk.IdentityToken, error)
 	// HostTLS is the certificate the gate answers a served cloud's host
 	// with, and CloudTool the session's tool that serves it.
 	HostTLS(host string) *tls.Certificate
-	CloudTool(ctx context.Context, session, host string) (string, error)
+	CloudTool(ctx context.Context, session, host, tenant string) (string, error)
 	// Sign signs a conversation's landing proof (ORC-0077 point 7).
 	Sign(ctx context.Context, session string, data []byte, flags uint32) ([]byte, error)
 	CountCall(ctx context.Context, request string, c desk.ModelCall) error

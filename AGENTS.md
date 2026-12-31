@@ -113,6 +113,11 @@ never restate it.
   there under the host's own certificate, and its managed identity is
   the gate's stand-in, which carries only the session's secret. The gate
   carries no host a tool does not serve, and makes no stand-in for one.
+  A tool may name another tenant of the sign-in provider (`tenant`, one
+  of the program file's `tenants`): its pass is made there from the
+  person's one grant, through the template's identity there, and a
+  refusal there never drops the grant. The stand-in's tenant only picks
+  among the tools the session holds.
   A second forge that takes the sign-in provider's token is reached by
   git the same way: a served tool's `git` addresses point at the gate, and a push needs a level that changes (GRF-2016).
   The handle port answers TLS beside plain HTTP with

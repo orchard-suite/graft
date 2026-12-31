@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/orchard-suite/graft/internal/annals"
@@ -60,7 +61,10 @@ func (d *Desk) servedOn(t *program.Template, secret string) Served {
 		}
 		if tool.Serve.Azure != "" {
 			az.Serve(tool.Serve.Azure, tool.Serve.AzureEndpoint(), tool.CloudHost())
-			if tool.Serve.Endpoint == "" {
+			if tool.Tenant != "" && !slices.Contains(az.Tenants, tool.Tenant) {
+				az.Tenants = append(az.Tenants, tool.Tenant)
+			}
+			if tool.Serve.Endpoint == "" && tool.Tenant == "" {
 				az.Cloud(tool.Serve.Azure).ResourceManager = ServedURL(HandleTLSURL(d.cfg.HandleURL), tool.ID)
 			}
 			continue
@@ -216,7 +220,7 @@ func (d *Desk) lend(ctx context.Context, r *store.Run, t *program.Template, tool
 			return nil, &Refusal{http.StatusServiceUnavailable, err.Error()}
 		case errors.Is(err, signin.ErrNotGranted):
 			d.log.Warn("the agent identity is not granted its tool's scopes", "template", t.Name, "tool", tool.ID, "error", err)
-			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s.", t.Name, tool.ID, tool.Product)}
+			return nil, &Refusal{http.StatusForbidden, ungranted(r.Person, t, tool)}
 		case errors.Is(err, consentNeeded):
 			return nil, &Refusal{http.StatusForbidden, fmt.Sprintf("%s has not let %s act for them yet. Give them this link to let it: %s/api/consent/%s", r.Person, t.Name, d.cfg.PublicURL, url.PathEscape(t.Name))}
 		case err != nil:

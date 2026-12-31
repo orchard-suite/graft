@@ -33,6 +33,7 @@ const (
 	graph      = "graph.microsoft.com"
 	sub        = "00000000-0000-0000-0000-000000000001"
 	group      = "00000000-0000-0000-0000-000000000002"
+	oldSub     = "00000000-0000-0000-0000-000000000003"
 )
 
 // azDesk serves one session a cloud's Resource Manager and its Graph, which
@@ -58,15 +59,21 @@ func (d *azDesk) ServedTool(_ context.Context, _, id string) (*program.TemplateT
 	return &program.TemplateTool{ID: id}, nil
 }
 func (d *azDesk) HostTLS(host string) *tls.Certificate { return d.certs[host] }
-func (d *azDesk) CloudTool(_ context.Context, _, host string) (string, error) {
+func (d *azDesk) CloudTool(_ context.Context, _, host, tenant string) (string, error) {
+	if tenant == "tenant-old" {
+		return map[string]string{management: "azure-old", graph: "graph-old"}[host], nil
+	}
 	return map[string]string{management: "azure", graph: "graph"}[host], nil
 }
-func (d *azDesk) Identity(ctx context.Context, secret, resource string) (desk.IdentityToken, error) {
+func (d *azDesk) Identity(ctx context.Context, secret, resource, client string) (desk.IdentityToken, error) {
 	if _, err := d.Session(ctx, secret); err != nil {
 		return desk.IdentityToken{}, err
 	}
-	until := time.Now().Add(time.Hour)
-	return desk.IdentityToken{AccessToken: desk.StandIn(secret, "tenant", resource, until), ExpiresOn: fmt.Sprint(until.Unix()), Resource: resource, TokenType: "Bearer"}, nil
+	until, tenant := time.Now().Add(time.Hour), "tenant"
+	if client != "" {
+		tenant += "-" + client
+	}
+	return desk.IdentityToken{AccessToken: desk.StandIn(secret, tenant, resource, until), ExpiresOn: fmt.Sprint(until.Unix()), Resource: resource, TokenType: "Bearer"}, nil
 }
 func (d *azDesk) Lend(_ context.Context, _, tool, method, at, query string) (*desk.Lent, error) {
 	if tool == "graph" && method != http.MethodGet {
@@ -121,6 +128,14 @@ func TestTheRealAzureCommandLineWorksThroughTheGateAtTheCloudsOwnAddresses(t *te
 		switch {
 		case pass == "Bearer pass-for-azure" && p == "/subscriptions":
 			say(`{"value":[{"id":"/subscriptions/` + sub + `","subscriptionId":"` + sub + `","tenantId":"tenant","displayName":"Acme","state":"Enabled"}]}`)
+		case pass == "Bearer pass-for-azure-old" && p == "/subscriptions":
+			say(`{"value":[{"id":"/subscriptions/` + oldSub + `","subscriptionId":"` + oldSub + `","tenantId":"tenant-old","displayName":"Acme old","state":"Enabled"}]}`)
+		case pass == "Bearer pass-for-azure" && p == "/subscriptions/"+sub+"/resourcegroups":
+			say(`{"value":[{"name":"at-home"}]}`)
+		case pass == "Bearer pass-for-azure-old" && p == "/subscriptions/"+oldSub+"/resourcegroups":
+			say(`{"value":[{"name":"in-the-old-one"}]}`)
+		case pass == "Bearer pass-for-graph-old" && p == "/v1.0/groups/"+group:
+			say(`{"id":"` + group + `","displayName":"Old readers"}`)
 		case pass == "Bearer pass-for-azure" && strings.HasSuffix(p, "/runCommand"):
 			w.Header().Set("Azure-AsyncOperation", "https://"+management+op+"?api-version=2024-07-01")
 			w.Header().Set("Location", "https://"+management+op+"?monitor=true&api-version=2024-07-01")
@@ -180,11 +195,25 @@ func TestTheRealAzureCommandLineWorksThroughTheGateAtTheCloudsOwnAddresses(t *te
 	if out, err := run("login", "--identity", "--output", "none"); err != nil {
 		t.Fatalf("sign in: %v\n%s", err, out)
 	}
+	// It signs in to another tenant beside its own and works in each by
+	// its subscription, as its instructions say.
+	if out, err := run("login", "--identity", "--client-id", "old", "--output", "none"); err != nil {
+		t.Fatalf("sign in to the other tenant: %v\n%s", err, out)
+	}
+	if out, err := run("ad", "group", "show", "--group", group); err != nil || !strings.Contains(out, "Old readers") {
+		t.Fatalf("the other tenant's directory: %v\n%s", err, out)
+	}
+	if out, err := run("account", "set", "--subscription", sub); err != nil {
+		t.Fatalf("back to its own: %v\n%s", err, out)
+	}
 	for name, c := range map[string]struct {
 		args  []string
 		holds []string
 		fails bool
 	}{
+		"its own tenant": {[]string{"group", "list"}, []string{"at-home"}, false},
+		"the other one":  {[]string{"group", "list", "--subscription", oldSub}, []string{"in-the-old-one"}, false},
+		"both at once":   {[]string{"account", "list"}, []string{"Acme", "Acme old"}, false},
 		"a group":        {[]string{"ad", "group", "show", "--group", group}, []string{"Readers"}, false},
 		"every page":     {[]string{"ad", "group", "member", "list", "--group", group}, []string{"m1", "m2"}, false},
 		"a guest":        {[]string{"ad", "user", "show", "--id", "guest_example.org#EXT#@example.com"}, []string{"A guest"}, false},

@@ -32,6 +32,10 @@ type ShelfTool struct {
 	Authority string `yaml:"authority"`
 	// Product is the address of what an AsPerson tool's pass is for.
 	Product string `yaml:"product"`
+	// Tenant names the other tenant of the sign-in provider an AsPerson
+	// tool's passes are got in, one of the program file's tenants; empty is
+	// the estate's own.
+	Tenant string `yaml:"tenant"`
 	// Action is the hub action an AsMachine tool calls through the door.
 	Action string `yaml:"action"`
 	// Undo says what any level changes can be undone.
@@ -81,7 +85,7 @@ func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 	if at < 0 {
 		return TemplateTool{}, false
 	}
-	tool := TemplateTool{ID: s.ID, Level: level, Authority: s.Authority, Product: s.Product, Action: s.Action, HubOnly: s.HubOnly, Inputs: s.Inputs, MCP: s.MCP, CA: s.CA}
+	tool := TemplateTool{ID: s.ID, Level: level, Authority: s.Authority, Product: s.Product, Tenant: s.Tenant, Action: s.Action, HubOnly: s.HubOnly, Inputs: s.Inputs, MCP: s.MCP, CA: s.CA}
 	if s.Serve != nil {
 		serve := *s.Serve
 		tool.Serve = &serve
@@ -299,7 +303,8 @@ type Held struct {
 // kubeconfig context or Azure cloud that the template already sets, a level the shelf
 // lacks, and a tool that acts
 // as the person on a template with no identity at the sign-in provider
-// are left off, as is a level that acts beyond the template's risks. A
+// are left off, as is one in a tenant the template has no identity in, and a level that
+// acts beyond the template's risks. A
 // tool that sends out on a template that reads strangers and private data
 // waits for the person's Send in a conversation (GRF-2014), and is left
 // off a job's. A held tool that reads the public web makes the template
@@ -313,14 +318,14 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 	out.Tools = slices.Clone(t.Tools)
 	out.WaitsFor = slices.Clone(t.WaitsFor)
 	envs := map[string]bool{}
-	take := func(product string, s *Serve) {
-		for _, v := range s.claims(product) {
+	take := func(product, tenant string, s *Serve) {
+		for _, v := range s.claims(product, tenant) {
 			envs[v] = true
 		}
 	}
 	for _, tool := range t.Tools {
 		if tool.Serve != nil {
-			take(tool.Product, tool.Serve)
+			take(tool.Product, tool.Tenant, tool.Serve)
 		}
 	}
 	var off []string
@@ -338,8 +343,12 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		case s.Authority == AsPerson && t.Identity == "":
 			off = append(off, h.Tool+": it acts as the person, and template "+t.Name+" names no identity")
 			continue
-		case slices.ContainsFunc(s.Serve.claims(s.Product), func(v string) bool { return envs[v] }):
+		case slices.ContainsFunc(s.Serve.claims(s.Product, s.Tenant), func(v string) bool { return envs[v] }):
 			off = append(off, h.Tool+": template "+t.Name+" sets its variable or names its context already")
+			continue
+		}
+		if _, ok := p.AgentIn(t, s.Tenant); !ok && s.Tenant != "" {
+			off = append(off, h.Tool+": it is in tenant "+s.Tenant+", where template "+t.Name+" has no agent identity")
 			continue
 		}
 		tool, ok := s.At(h.Level)
@@ -380,7 +389,7 @@ func (p *Program) Equipped(t *Template, held []Held) (*Template, []string) {
 		}
 		out.WaitsFor = append(out.WaitsFor, sends...)
 		out.Risks.Strangers = strangers
-		take(s.Product, s.Serve)
+		take(s.Product, s.Tenant, s.Serve)
 		out.Tools = append(out.Tools, tool)
 	}
 	kept, alone := cloudless(out.Tools)

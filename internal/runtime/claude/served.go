@@ -55,6 +55,9 @@ type AzureCLI struct {
 	Hosts    []string     `json:"hosts,omitempty"`
 	Gate     string       `json:"gate,omitempty"`
 	CA       string       `json:"ca"`
+	// Tenants are the other tenants the Azure command line may sign in to
+	// on the same clouds, by name. The gate's identity knows each by it.
+	Tenants []string `json:"tenants,omitempty"`
 }
 
 // Cloud is the cloud of a name, or nil.
@@ -67,13 +70,16 @@ func (cli *AzureCLI) Cloud(name string) *AzureCloud {
 	return nil
 }
 
-// Serve adds a host, as an endpoint of a cloud.
+// Serve adds a host, as an endpoint of a cloud. Tools in two tenants serve
+// the same one.
 func (cli *AzureCLI) Serve(cloud, endpoint, host string) {
 	if cli.Cloud(cloud) == nil {
 		cli.Clouds = append(cli.Clouds, AzureCloud{Name: cloud, Endpoints: map[string]string{}})
 	}
 	cli.Cloud(cloud).Endpoints[endpoint] = "https://" + host + "/"
-	cli.Hosts = append(cli.Hosts, host)
+	if !slices.Contains(cli.Hosts, host) {
+		cli.Hosts = append(cli.Hosts, host)
+	}
 }
 
 // ManagementAudience is what the Azure command line asks a token for to

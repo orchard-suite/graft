@@ -24,6 +24,10 @@ type tenant struct {
 	mu      sync.Mutex
 	forms   []url.Values
 	revoked bool
+	// away counts the calls to another tenant, which keeps out who shut
+	// says.
+	away int
+	shut bool
 }
 
 func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +41,13 @@ func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		fmt.Fprintf(w, `{"error":%q}`, code)
 	}
-	if r.URL.Path != "/tenant-1/oauth2/v2.0/token" {
+	away := r.URL.Path == "/tenant-2/oauth2/v2.0/token"
+	if away {
+		te.mu.Lock()
+		te.away++
+		te.mu.Unlock()
+	}
+	if !away && r.URL.Path != "/tenant-1/oauth2/v2.0/token" {
 		fail("invalid_request")
 		return
 	}
@@ -79,19 +89,24 @@ func (te *tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		claims := base64.RawURLEncoding.EncodeToString([]byte(`{"preferred_username":"Lead@Example.com"}`))
 		fmt.Fprintf(w, `{"access_token":"user-1","refresh_token":"refresh-1","id_token":"h.%s.s","expires_in":3600}`, claims)
 	case "refresh_token":
+		if away && te.shut {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":"invalid_grant","suberror":"consent_required","error_codes":[65001]}`)
+			return
+		}
 		if revoked || !strings.HasPrefix(f.Get("refresh_token"), "refresh-") {
 			fail("invalid_grant")
 			return
 		}
 		fmt.Fprint(w, `{"access_token":"user-2","refresh_token":"refresh-2","expires_in":3600}`)
 	case "client_credentials":
-		if !blueprint || f.Get("fmi_path") != "agent-writer" || f.Get("scope") != exchangeScope {
+		if !blueprint || f.Get("fmi_path") != map[bool]string{false: "agent-writer", true: "agent-away"}[away] || f.Get("scope") != exchangeScope {
 			fail("unauthorized_client")
 			return
 		}
 		fmt.Fprint(w, `{"access_token":"t1","expires_in":3600}`)
 	case "urn:ietf:params:oauth:grant-type:jwt-bearer":
-		if f.Get("client_id") != "agent-writer" || f.Get("client_assertion") != "t1" || f.Get("assertion") != "user-2" || f.Get("requested_token_use") != "on_behalf_of" {
+		if f.Get("client_id") != map[bool]string{false: "agent-writer", true: "agent-away"}[away] || f.Get("client_assertion") != "t1" || f.Get("assertion") != "user-2" || f.Get("requested_token_use") != "on_behalf_of" {
 			fail("invalid_grant")
 			return
 		}
@@ -149,12 +164,12 @@ func TestAPersonSignsInToTheClientAndEachPassIsTheAgentOnBehalfOfThem(t *testing
 	if err != nil || g.Refresh != "refresh-1" || g.Person != "lead@example.com" {
 		t.Fatalf("grant %+v %v", g, err)
 	}
-	pass, renewed, err := p.Pass(ctx, g, "agent-writer", "https://graph.example.com", []string{"Files.Read.All"})
+	pass, renewed, err := p.Pass(ctx, g, signin.Agent{ID: "agent-writer"}, "https://graph.example.com", []string{"Files.Read.All"})
 	if err != nil || pass.Token != "pass-for-lead" || renewed.Refresh != "refresh-2" || pass.Until.IsZero() {
 		t.Fatalf("pass %+v %+v %v", pass, renewed, err)
 	}
 	// The exchange token for the agent is kept.
-	if _, _, err := p.Pass(ctx, renewed, "agent-writer", "https://graph.example.com", []string{"Files.Read.All"}); err != nil {
+	if _, _, err := p.Pass(ctx, renewed, signin.Agent{ID: "agent-writer"}, "https://graph.example.com", []string{"Files.Read.All"}); err != nil {
 		t.Fatal(err)
 	}
 	exchanges := 0
@@ -172,11 +187,11 @@ func TestAGrantTakenBackOrAChallengeAsksForConsentAgain(t *testing.T) {
 	p, te := provider(t)
 	ctx := context.Background()
 	g := signin.Grant{Refresh: "refresh-1", Person: "lead@example.com"}
-	if _, _, err := p.Pass(ctx, g, "agent-writer", "https://graph.example.com", []string{"Sites.Read.All"}); !errors.Is(err, signin.ErrConsent) {
+	if _, _, err := p.Pass(ctx, g, signin.Agent{ID: "agent-writer"}, "https://graph.example.com", []string{"Sites.Read.All"}); !errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a challenge the person meets: %v", err)
 	}
 	te.revoked = true
-	if _, _, err := p.Pass(ctx, g, "agent-writer", "https://graph.example.com", []string{"Files.Read.All"}); !errors.Is(err, signin.ErrConsent) {
+	if _, _, err := p.Pass(ctx, g, signin.Agent{ID: "agent-writer"}, "https://graph.example.com", []string{"Files.Read.All"}); !errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a grant taken back: %v", err)
 	}
 }
@@ -184,11 +199,35 @@ func TestAGrantTakenBackOrAChallengeAsksForConsentAgain(t *testing.T) {
 func TestAScopeNoAdminGrantedTheAgentKeepsThePersonsGrant(t *testing.T) {
 	p, _ := provider(t)
 	g := signin.Grant{Refresh: "refresh-1", Person: "lead@example.com"}
-	_, _, err := p.Pass(context.Background(), g, "agent-writer", "https://graph.example.com", []string{"Mail.Send"})
+	_, _, err := p.Pass(context.Background(), g, signin.Agent{ID: "agent-writer"}, "https://graph.example.com", []string{"Mail.Send"})
 	if !errors.Is(err, signin.ErrNotGranted) || errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a scope the agent was not granted: %v", err)
 	}
 	if !strings.Contains(err.Error(), "agent-writer for Mail.Send") {
 		t.Fatalf("the refusal names neither the agent nor its scopes: %v", err)
+	}
+}
+
+// A pass in another tenant is made there, all three steps, from the grant
+// the person gave at home, which stays as it was. A person that tenant
+// keeps out is not granted there: they are never sent to consent again,
+// which would drop the grant their home tools stand on.
+func TestAPassInAnotherTenantIsMadeThereAndLeavesTheHomeGrantAlone(t *testing.T) {
+	p, te := provider(t)
+	ctx := context.Background()
+	g := signin.Grant{Refresh: "refresh-1", Person: "lead@example.com"}
+	there := signin.Agent{ID: "agent-away", Tenant: "tenant-2"}
+	pass, after, err := p.Pass(ctx, g, there, "https://graph.example.com", []string{"Files.Read.All"})
+	if err != nil || pass.Token != "pass-for-lead" || after != g || te.away != 3 || len(te.forms) != 3 {
+		t.Fatalf("%+v %+v %v, %d of %d calls there", pass, after, err, te.away, len(te.forms))
+	}
+	for _, scope := range []string{"Sites.Read.All", "Mail.Send"} {
+		if _, after, err := p.Pass(ctx, g, there, "https://graph.example.com", []string{scope}); !errors.Is(err, signin.ErrNotGranted) || errors.Is(err, signin.ErrConsent) || after != g {
+			t.Fatalf("%s: %v", scope, err)
+		}
+	}
+	te.shut = true
+	if _, after, err := p.Pass(ctx, g, there, "https://graph.example.com", []string{"Files.Read.All"}); !errors.Is(err, signin.ErrNotGranted) || errors.Is(err, signin.ErrConsent) || after != g {
+		t.Fatalf("a person kept out: %v", err)
 	}
 }

@@ -60,8 +60,17 @@ type Provider interface {
 	// Redeem trades the code the provider sent back for a grant.
 	Redeem(ctx context.Context, c Consent, code string) (Grant, error)
 	// Pass trades a grant for a pass for agent, with scopes on product. It
-	// answers the grant as it stands after, which may be renewed.
-	Pass(ctx context.Context, g Grant, agent, product string, scopes []string) (Pass, Grant, error)
+	// answers the grant as it stands after, which may be renewed. A refusal
+	// in an agent's other tenant is ErrNotGranted, never ErrConsent: it says
+	// nothing of the grant, which is the estate's own tenant's.
+	Pass(ctx context.Context, g Grant, agent Agent, product string, scopes []string) (Pass, Grant, error)
+}
+
+// Agent is a template's own identity at the provider, by its id there, and
+// the tenant it is in: empty for the estate's own, else another's id.
+type Agent struct {
+	ID     string
+	Tenant string
 }
 
 // ErrConsent is a grant that no longer stands: the person took it back,
@@ -124,17 +133,22 @@ func (f *Fake) Redeem(_ context.Context, c Consent, code string) (Grant, error) 
 	return Grant{Refresh: fmt.Sprintf("refresh-%d", f.n), Person: who}, nil
 }
 
-func (f *Fake) Pass(_ context.Context, g Grant, agent, product string, scopes []string) (Pass, Grant, error) {
+func (f *Fake) Pass(_ context.Context, g Grant, agent Agent, product string, scopes []string) (Pass, Grant, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.revoked[g.Person] {
+	if f.revoked[g.Person] && agent.Tenant == "" {
 		return Pass{}, g, ErrConsent
 	}
-	if f.Withheld[agent] {
+	if f.revoked[g.Person] || f.Withheld[agent.ID] {
 		return Pass{}, g, ErrNotGranted
 	}
 	f.n++
-	f.Passes = append(f.Passes, strings.Join([]string{agent, g.Person, product, strings.Join(scopes, " ")}, "|"))
+	named := []string{agent.ID, g.Person, product, strings.Join(scopes, " ")}
+	if agent.Tenant != "" {
+		f.Passes = append(f.Passes, strings.Join(append(named, agent.Tenant), "|"))
+		return Pass{Token: fmt.Sprintf("pass-%d", f.n), Until: time.Now().Add(10 * time.Minute)}, g, nil
+	}
+	f.Passes = append(f.Passes, strings.Join(named, "|"))
 	return Pass{Token: fmt.Sprintf("pass-%d", f.n), Until: time.Now().Add(10 * time.Minute)}, Grant{Refresh: fmt.Sprintf("refresh-%d", f.n), Person: g.Person}, nil
 }
 

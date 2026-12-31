@@ -395,6 +395,9 @@ func (c Config) check() error {
 		need("GRAFT_SIGNIN_BLUEPRINT", c.SignInBlueprint)
 		need("GRAFT_SIGNIN_CLIENT", c.SignInClient)
 		need("GRAFT_SIGNIN_SCOPE", c.SignInScope)
+		if name := c.Program.TenantNamed(c.SignInTenant); name != "" {
+			return fmt.Errorf("tenants.%s in the program file is GRAFT_SIGNIN_TENANT, the one a person signs in to; a tool there names no tenant", name)
+		}
 	default:
 		return fmt.Errorf("GRAFT_SIGNIN %q: want %s, or leave it unset", c.SignIn, SignInEntra)
 	}

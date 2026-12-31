@@ -153,7 +153,7 @@ func (d *Desk) forgePass(ctx context.Context, person string) (signin.Pass, error
 		if err := json.Unmarshal(plain, &g); err != nil {
 			return signin.Pass{}, err
 		}
-		p, renewed, err := d.forgeSignIn.Pass(ctx, g, "", "", nil)
+		p, renewed, err := d.forgeSignIn.Pass(ctx, g, signin.Agent{}, "", nil)
 		if errors.Is(err, signin.ErrConsent) {
 			continue
 		}

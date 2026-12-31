@@ -341,10 +341,16 @@ func (s *Server) pass(w http.ResponseWriter, r *http.Request, lent *desk.Lent, w
 	desk.LogCall(r.Context(), s.log, what, r.Method, status, time.Since(start), failed)
 }
 
+// bearerOf is the bearer token a call carries, or empty.
+func bearerOf(r *http.Request) string {
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return token
+}
+
 // servedSession is the agent session a served call comes from: the one
 // its secret names, or the one bound to its sandbox's address.
 func (s *Server) servedSession(r *http.Request) (string, bool) {
-	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	secret := bearerOf(r)
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
 	}
@@ -473,7 +479,8 @@ func (s *Server) signDoor(w http.ResponseWriter, r *http.Request) {
 
 // identity answers a managed identity's token request, as App Service's
 // endpoint does: the session's secret in X-IDENTITY-HEADER, the resource in
-// the query, and the gate's stand-in in the answer. The person's pass
+// the query, with the client id where the client names one, which is how it
+// names another tenant, and the gate's stand-in in the answer. The person's pass
 // never leaves the gate.
 func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
 	secret := r.Header.Get("X-Identity-Header")
@@ -482,7 +489,7 @@ func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "a token request names its resource")
 		return
 	}
-	token, err := s.desk.Identity(r.Context(), secret, resource)
+	token, err := s.desk.Identity(r.Context(), secret, resource, r.URL.Query().Get("client_id"))
 	if !s.lent(w, r, err) {
 		return
 	}
