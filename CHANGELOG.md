@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.4.1](https://github.com/orchard-suite/graft/compare/v24.4.0...v24.4.1) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** name the model that wrote each turn ([82108aa](https://github.com/orchard-suite/graft/commit/82108aae3d25c972ff76cfae51ec7d5cc9a8b7ad))
+
 ## [24.4.0](https://github.com/orchard-suite/graft/compare/v24.3.1...v24.4.0) (2026-12-31)
 
 ### Features
