@@ -107,7 +107,7 @@ func (s *scriptedSession) remember(words string) error {
 	return os.WriteFile(s.file, b, 0o600)
 }
 
-func (s *scriptedSession) Send(turn, message, words string) error {
+func (s *scriptedSession) Send(turn, message, words string, _ *Runs) error {
 	s.mu.Lock()
 	earlier := append([]string{}, s.said...)
 	stop := make(chan struct{})

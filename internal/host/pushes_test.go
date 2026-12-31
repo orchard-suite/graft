@@ -23,7 +23,7 @@ type shellSession struct {
 
 func (s *shellSession) Interrupt() error { return nil }
 func (s *shellSession) Close()           {}
-func (s *shellSession) Send(turn, message, words string) error {
+func (s *shellSession) Send(turn, message, words string, _ *Runs) error {
 	go func() {
 		s.st.Emit(TurnStarted{Turn: turn, Message: message})
 		s.st.Emit(ToolStarted{Turn: turn, Call: "call_" + turn, Name: "Bash"})

@@ -164,9 +164,9 @@ func (h *Host) goesOn(s stand) {
 // nobody is the session of a conversation that could not be opened again.
 type nobody struct{}
 
-func (nobody) Send(string, string, string) error { return errors.New("the session is gone") }
-func (nobody) Interrupt() error                  { return nil }
-func (nobody) Close()                            {}
+func (nobody) Send(string, string, string, *Runs) error { return errors.New("the session is gone") }
+func (nobody) Interrupt() error                         { return nil }
+func (nobody) Close()                                   {}
 
 // lasts answers the conversation's session where its agent works on
 // without the runner. The caller holds mu.

@@ -76,11 +76,14 @@ const t3SessionLife = "12h"
 func (a *T3Code) Name() string { return "t3-code" }
 
 // Can names what a thread of T3 Code can do beyond the contract's verbs:
-// a session starts on the model and the effort the hub names, one that
+// a session starts on the model and the effort the hub names and moves to
+// others between two turns, one that
 // builds in a repository starts in a worktree of its own, a thread and its
 // conversation share one title, and a thread reads the words the hub sends
 // it in place of its person's own.
-func (a *T3Code) Can() []string { return []string{"model", "effort", "worktree", "names", "stack"} }
+func (a *T3Code) Can() []string {
+	return []string{"model", "effort", "switch", "worktree", "names", "stack"}
+}
 
 // Entitle puts a title on a thread, whether or not a session follows it.
 func (a *T3Code) Entitle(thread, title string) error {
@@ -299,7 +302,7 @@ func (a *T3Code) Open(st Start) (Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &t3Session{a: a, st: st, words: st.Stack}
+	s := &t3Session{a: a, st: st, words: st.Stack, told: &Runs{Model: st.Model, Effort: st.Effort}}
 	s.reader = &t3Reader{now: time.Now, output: s.output}
 	var made error
 	if !st.Resume {
@@ -353,6 +356,25 @@ func (s *t3Session) moves(l *t3Line) error {
 		return nil
 	}
 	return s.dispatch("thread.model-selection.set", map[string]any{"modelSelection": model})
+}
+
+// picks is the model a turn runs on, as T3 Code takes it with the turn's
+// message. The level the last turn was given goes where this one has none
+// of its own, and the thread's other settings stay.
+func (s *t3Session) picks(runs Runs) (t3Model, error) {
+	var config t3Config
+	if err := s.a.surely("server.getConfig", struct{}{}, &config, t3Restart); err != nil {
+		return t3Model{}, err
+	}
+	s.mu.Lock()
+	on := s.on
+	s.mu.Unlock()
+	if on != nil && runs.Effort == "" {
+		bare := *on
+		bare.Options = slices.DeleteFunc(slices.Clone(on.Options), func(o t3Option) bool { return o.ID == "effort" })
+		on = &bare
+	}
+	return config.starts(on, claudeMeans(runs.Model), runs.Effort)
 }
 
 func (a *T3Code) launch(l *t3Line, st Start) error {

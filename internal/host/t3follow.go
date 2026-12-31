@@ -39,6 +39,10 @@ type t3Session struct {
 	current bool
 	// on is what the thread ran on when it was read.
 	on *t3Model
+	// told is what the hub last said the thread runs on, nil where the
+	// runner before did not write it down. A model its person picks in T3
+	// Code itself stays until the hub says another.
+	told *Runs
 	// stopping says an interrupt came before the sent message's run did, or
 	// while T3 Code was away.
 	stopping bool
@@ -58,6 +62,7 @@ type t3Session struct {
 // t3Stands is where a session stands, as the next runner takes it.
 type t3Stands struct {
 	On       *t3Model `json:"on,omitempty"`
+	Told     *Runs    `json:"told,omitempty"`
 	Stopping bool     `json:"stopping,omitempty"`
 	Words    string   `json:"words,omitempty"`
 	Tasks    []string `json:"tasks,omitempty"`
@@ -86,7 +91,7 @@ func (a *T3Code) goesOn(st Start) (Session, error) {
 	if err := json.Unmarshal(st.Stands, &at); err != nil {
 		return nil, err
 	}
-	s := &t3Session{a: a, st: st, begun: true, on: at.On, stopping: at.Stopping, words: at.Words, tasks: setOf(at.Tasks)}
+	s := &t3Session{a: a, st: st, begun: true, on: at.On, told: at.Told, stopping: at.Stopping, words: at.Words, tasks: setOf(at.Tasks)}
 	s.reader = &t3Reader{now: time.Now, output: s.output, t3Place: at.t3Place}
 	return s, nil
 }
@@ -160,16 +165,16 @@ func (s *t3Session) away() bool {
 	return s.line == nil || s.line.closed()
 }
 
-// surely hands T3 Code one command, on another line where the one it went
+// surely asks T3 Code one thing, such as a command, on another line where the one it went
 // on closed before its answer, for as long as it may take. T3 Code does a
 // command of one id once.
-func (a *T3Code) surely(cmd map[string]any, last time.Duration) error {
+func (a *T3Code) surely(method string, ask, answer any, last time.Duration) error {
 	for until := time.Now().Add(last); ; time.Sleep(2 * time.Second) {
 		a.mu.Lock()
 		l, err := a.dial()
 		a.mu.Unlock()
 		if err == nil {
-			err = l.call("orchestration.dispatchCommand", cmd, nil)
+			err = l.call(method, ask, answer)
 		}
 		if err == nil || refused(err) || time.Now().After(until) {
 			return err
@@ -431,7 +436,7 @@ func (s *t3Session) output(item string) string {
 
 // Send hands T3 Code the message. One T3 Code does not take is told as its
 // turn's failure, and the session goes on.
-func (s *t3Session) Send(turn, message, words string) error {
+func (s *t3Session) Send(turn, message, words string, runs *Runs) error {
 	id, err := newID()
 	if err != nil {
 		return err
@@ -451,20 +456,14 @@ func (s *t3Session) Send(turn, message, words string) error {
 	err = errT3Away
 	s.mu.Lock()
 	l, words := s.line, s.words
+	if runs != nil && s.told != nil && *s.told == *runs {
+		runs = nil
+	}
 	s.mu.Unlock()
-	if words != "" {
+	if words != "" || runs != nil {
 		// Its folder may take T3 Code a while, and the hub's line waits for
 		// nobody.
-		go func() {
-			if err := s.hands(words); err != nil {
-				s.sent(fmt.Errorf("it could not be handed its instructions: %w", err))
-				return
-			}
-			s.mu.Lock()
-			s.words = ""
-			s.mu.Unlock()
-			s.sent(s.a.surely(cmd, t3Restart))
-		}()
+		go func() { s.sent(s.readies(cmd, words, runs)) }()
 		return nil
 	}
 	if l != nil {
@@ -474,7 +473,37 @@ func (s *t3Session) Send(turn, message, words string) error {
 		s.sent(err)
 		return nil
 	}
-	go func() { s.sent(s.a.surely(cmd, t3Restart)) }()
+	go func() { s.sent(s.a.surely("orchestration.dispatchCommand", cmd, nil, t3Restart)) }()
+	return nil
+}
+
+// readies sends a message that something goes before: the hub's words into
+// the thread's folder, or the model and the level its turn moves to.
+func (s *t3Session) readies(cmd map[string]any, words string, runs *Runs) error {
+	if words != "" {
+		if err := s.hands(words); err != nil {
+			return fmt.Errorf("it could not be handed its instructions: %w", err)
+		}
+		s.mu.Lock()
+		s.words = ""
+		s.mu.Unlock()
+	}
+	var model t3Model
+	if runs != nil {
+		var err error
+		if model, err = s.picks(*runs); err != nil {
+			return fmt.Errorf("the model could not be changed: %w", err)
+		}
+		cmd["modelSelection"] = model
+	}
+	if err := s.a.surely("orchestration.dispatchCommand", cmd, nil, t3Restart); err != nil {
+		return err
+	}
+	if runs != nil {
+		s.mu.Lock()
+		s.told, s.on = runs, &model
+		s.mu.Unlock()
+	}
 	return nil
 }
 
@@ -501,7 +530,7 @@ func (s *t3Session) Still(keep func(json.RawMessage)) {
 	s.telling.Lock()
 	defer s.telling.Unlock()
 	s.mu.Lock()
-	b, err := json.Marshal(t3Stands{On: s.on, Stopping: s.stopping, Words: s.words, Tasks: namesOf(s.tasks), t3Place: s.reader.t3Place})
+	b, err := json.Marshal(t3Stands{On: s.on, Told: s.told, Stopping: s.stopping, Words: s.words, Tasks: namesOf(s.tasks), t3Place: s.reader.t3Place})
 	s.mu.Unlock()
 	if err != nil {
 		complain("the runner could not write down where a thread stands", err)
@@ -545,7 +574,7 @@ func (s *t3Session) Close() {
 		}
 	}
 	// T3 Code is away: a stop is said once it is back.
-	go func() { _ = s.a.surely(cmd, t3StopLast) }()
+	go func() { _ = s.a.surely("orchestration.dispatchCommand", cmd, nil, t3StopLast) }()
 }
 
 // exit says the session is gone by itself, with its thread.

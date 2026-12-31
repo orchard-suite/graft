@@ -617,6 +617,22 @@ ${ASKS.reply("HEADED")}`);
     }
   ],
   [
+    "a host that named switch moves a session to what a send says its turn runs on, and the session keeps what was said",
+    async (t) => {
+      if (!t.can("switch"))
+        return;
+      const c = t.fresh();
+      await t.start(c);
+      const [first, moved] = [`trn_first_${t.fresh()}`, `trn_moved_${t.fresh()}`];
+      expect((await t.bench.ask({ do: "send", conversation: c, turn: first, message: `msg_${first}`, words: ASKS.reply("KEPT") })).ok, "a send was refused");
+      await t.ended(c, first);
+      const sent = await t.bench.ask({ do: "send", conversation: c, turn: moved, message: `msg_${moved}`, words: ASKS.recall, runs: { model: "default", effort: "low" } });
+      expect(sent.ok, `a send that says what its turn runs on was refused: ${sent.ok ? "" : `${sent.why}: ${sent.says}`}`);
+      const { outcome, said } = await t.ended(c, moved);
+      expect(outcome === "done" && said.includes("KEPT"), `the turn that moved ended ${outcome} and said "${said}"`);
+    }
+  ],
+  [
     "a host that named hold says work a turn left goes on, and takes a settle for a conversation that is closed",
     async (t) => {
       if (!t.can("hold"))

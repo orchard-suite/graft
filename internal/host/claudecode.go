@@ -99,9 +99,10 @@ func (a *ClaudeCode) home() (home, folder string) {
 func (a *ClaudeCode) Name() string { return "claude-code" }
 
 // Can names what a session can do beyond the contract's verbs: it runs on
-// the model and the effort the hub names, and reads the words the hub sends
+// the model and the effort the hub names, moves to others between two
+// turns, and reads the words the hub sends
 // it in place of its person's own.
-func (a *ClaudeCode) Can() []string { return []string{"model", "effort", "stack"} }
+func (a *ClaudeCode) Can() []string { return []string{"model", "effort", "switch", "stack"} }
 
 // Questions says its sessions put a question to their person.
 func (a *ClaudeCode) Questions() {}
@@ -142,11 +143,12 @@ func (a *ClaudeCode) args(st Start) []string {
 		"--include-partial-messages", "--replay-user-messages",
 		"--permission-mode", "bypassPermissions", "--permission-prompt-tool", "stdio"}
 	// The hub's word on the conversation comes before the machine's own.
-	if model := firstOf(st.Model, a.Model); model != "" {
-		args = append(args, "--model", model)
+	on := a.runs(Runs{Model: st.Model, Effort: st.Effort})
+	if on.Model != "" {
+		args = append(args, "--model", on.Model)
 	}
-	if effort := firstOf(st.Effort, a.Effort); effort != "" {
-		args = append(args, "--effort", effort)
+	if on.Effort != "" {
+		args = append(args, "--effort", on.Effort)
 	}
 	// What the person might say next comes after each turn.
 	args = append(args, "--prompt-suggestions")
@@ -189,6 +191,12 @@ func (a *ClaudeCode) args(st Start) []string {
 	return append(args, "--session-id", st.ID)
 }
 
+// runs is what a session runs on where the hub says want: the machine's
+// own fills what the hub leaves empty.
+func (a *ClaudeCode) runs(want Runs) Runs {
+	return Runs{Model: firstOf(want.Model, a.Model), Effort: firstOf(want.Effort, a.Effort)}
+}
+
 func (a *ClaudeCode) Open(st Start) (Session, error) {
 	cmd := exec.Command(a.Binary, a.args(st)...)
 	cmd.Dir, cmd.Env = a.Dir, a.environ(st)
@@ -209,7 +217,7 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	s := &claudeSession{st: st, cmd: cmd, stdin: stdin, gone: make(chan struct{}), pictures: a.Pictures}
+	s := &claudeSession{a: a, st: st, on: a.runs(Runs{Model: st.Model, Effort: st.Effort}), cmd: cmd, stdin: stdin, gone: make(chan struct{}), pictures: a.Pictures}
 	// Claude Code asks before each tool call from here on, whatever its
 	// permissions let run. A process already gone tells so on its own.
 	_ = s.write(map[string]any{"type": "control_request", "request_id": "initialize", "request": map[string]any{
@@ -241,6 +249,7 @@ func (a *ClaudeCode) Open(st Start) (Session, error) {
 }
 
 type claudeSession struct {
+	a     *ClaudeCode
 	st    Start
 	cmd   *exec.Cmd
 	stdin io.WriteCloser
@@ -255,6 +264,10 @@ type claudeSession struct {
 	// stopped says the turn under way, or the one sent, was interrupted.
 	stopped bool
 	model   string
+	// on is what Claude Code was last told to run on. moving is a sent
+	// message that waits until Claude Code runs on what its turn asked for.
+	on     Runs
+	moving *move
 	// cost is Claude Code's running total at the last result.
 	cost    float64
 	closing bool
@@ -299,6 +312,15 @@ func waits(tool string) bool { return tool == questionTool || tool == planTool |
 
 // sentMessage is a message whose turn has not begun.
 type sentMessage struct{ turn, message, uuid string }
+
+// move is Claude Code going onto another model or level: what its turn
+// runs on, the requests it has not answered, and the message that goes
+// once it answered them all.
+type move struct {
+	to     Runs
+	waits  map[string]bool
+	prompt any
+}
 
 func (s *claudeSession) write(v any) error {
 	b, err := json.Marshal(v)
@@ -459,17 +481,102 @@ func (s *claudeSession) Answer(call string, a Answer) error {
 	return nil
 }
 
-func (s *claudeSession) Send(turn, message, words string) error {
+func (s *claudeSession) Send(turn, message, words string, runs *Runs) error {
 	uuid, err := newID()
 	if err != nil {
 		return err
 	}
+	prompt := map[string]any{"type": "user", "uuid": uuid,
+		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": words}}}}
 	s.mu.Lock()
 	s.sent, s.stopped = &sentMessage{turn: turn, message: message, uuid: uuid}, false
+	var asks []map[string]any
+	if runs != nil {
+		asks = s.moves(s.a.runs(*runs), uuid, prompt)
+	}
 	s.mu.Unlock()
-	return s.write(map[string]any{"type": "user", "uuid": uuid,
-		"message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": words}}}})
+	if len(asks) == 0 {
+		return s.write(prompt)
+	}
+	for _, ask := range asks {
+		if err := s.write(ask); err != nil {
+			return err
+		}
+	}
+	return nil
 }
+
+// moves has the session go onto to, and answers what Claude Code is asked
+// for it: none where it runs on that already. The process stays, and what
+// it left running with it. The caller holds mu.
+func (s *claudeSession) moves(to Runs, id string, prompt any) []map[string]any {
+	var asks []map[string]any
+	waits := map[string]bool{}
+	ask := func(name string, request map[string]any) {
+		waits[name+id] = true
+		asks = append(asks, map[string]any{"type": "control_request", "request_id": name + id, "request": request})
+	}
+	if to.Model != s.on.Model {
+		// Claude Code's own word for no pick.
+		ask(moveModel, map[string]any{"subtype": "set_model", "model": firstOf(to.Model, "default")})
+	}
+	if to.Effort != s.on.Effort {
+		var level any
+		if to.Effort != "" {
+			level = to.Effort
+		}
+		ask("effort-", map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+	}
+	if len(asks) > 0 {
+		s.moving = &move{to: to, waits: waits, prompt: prompt}
+	}
+	return asks
+}
+
+// moveModel begins the id of the request that moves the model.
+const moveModel = "model-"
+
+// moved reads Claude Code's answer to one request of a move. The message
+// goes once all are answered; a refused one fails its turn, which would
+// have run on another model unsaid. The caller holds mu.
+func (s *claudeSession) moved(l line) {
+	m := s.moving
+	if m == nil || !m.waits[l.Response.RequestID] {
+		return
+	}
+	sent := s.sent
+	if sent == nil {
+		s.moving = nil
+		return
+	}
+	if l.Response.Subtype != "success" {
+		s.moving, s.sent, s.stopped = nil, nil, false
+		// Half of the move may have been made: the next send says all of it.
+		s.on = Runs{Model: unknown, Effort: unknown}
+		s.st.Emit(TurnStarted{Turn: sent.turn, Message: sent.message, Model: s.model})
+		s.st.Emit(TurnEnded{Turn: sent.turn, Outcome: Failed, Model: s.model, Error: "the model could not be changed: " + l.Response.Error})
+		return
+	}
+	if strings.HasPrefix(l.Response.RequestID, moveModel) {
+		s.model = firstOf(l.Response.Response.Model, m.to.Model)
+	}
+	delete(m.waits, l.Response.RequestID)
+	if len(m.waits) > 0 {
+		return
+	}
+	s.moving, s.on = nil, m.to
+	if s.stopped {
+		// It was stopped before its message went.
+		s.sent, s.stopped = nil, false
+		s.st.Emit(TurnStarted{Turn: sent.turn, Message: sent.message, Model: s.model})
+		s.st.Emit(TurnEnded{Turn: sent.turn, Outcome: Stopped, Model: s.model})
+		return
+	}
+	go func() { _ = s.write(m.prompt) }()
+}
+
+// unknown stands for a model or a level Claude Code may not be on.
+const unknown = "?"
 
 // Steer writes the message into the turn under way, ahead of the rest, as
 // Claude Code reads a message a person types while it works: between its
@@ -591,6 +698,15 @@ type line struct {
 		ToolUseID string          `json:"tool_use_id"`
 		RequestID string          `json:"request_id"`
 	} `json:"request"`
+	// Claude Code's answer to a request of the session's own.
+	Response struct {
+		Subtype   string `json:"subtype"`
+		RequestID string `json:"request_id"`
+		Error     string `json:"error"`
+		Response  struct {
+			Model string `json:"model"`
+		} `json:"response"`
+	} `json:"response"`
 	Message struct {
 		// ID is the model's answer the line is a part of.
 		ID      string          `json:"id"`
@@ -718,6 +834,9 @@ func (s *claudeSession) take(l line) {
 		return
 	case "control_request":
 		s.control(l)
+		return
+	case "control_response":
+		s.moved(l)
 		return
 	case "control_cancel_request":
 		// Claude Code let a question go: its turn was stopped.

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/orchard-suite/graft/internal/host"
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/store"
 	"github.com/orchard-suite/graft/internal/vantage"
@@ -67,7 +68,8 @@ func (d *Desk) SproutMCP(ctx context.Context, session string, message []byte) ([
 
 // handIn readies a send for the conversation's runner: its files go into
 // the sandbox's work folder, its words say where, and what its turn may
-// spend holds from now. Any other command goes as it came. A file that
+// spend holds from now, and the model it runs on is the one the hub names,
+// or its template's. Any other command goes as it came. A file that
 // cannot be put in is named in the words as missing, and the turn goes on
 // without it.
 func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
@@ -77,6 +79,7 @@ func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 		Message string         `json:"message"`
 		Words   string         `json:"words"`
 		Files   []vantage.File `json:"files"`
+		Runs    *host.Runs     `json:"runs"`
 		Limits  *struct {
 			USD  float64 `json:"usd"`
 			More *struct {
@@ -100,21 +103,50 @@ func (d *Desk) handIn(ctx context.Context, h *hosted, frame string) string {
 			d.log.Warn("a shared turn's cost limit not held; its person's budget holds it", "conversation", h.id, "error", err)
 		}
 	}
-	if len(c.Files) == 0 {
+	if len(c.Files) == 0 && c.Runs == nil {
 		return frame
 	}
 	var o map[string]json.RawMessage
 	if json.Unmarshal([]byte(frame), &o) != nil {
 		return frame
 	}
-	words, _ := json.Marshal(c.Words + d.putFiles(ctx, h, c.Message, c.Files))
-	o["words"] = words
-	delete(o, "files")
+	if len(c.Files) > 0 {
+		o["words"], _ = json.Marshal(c.Words + d.putFiles(ctx, h, c.Message, c.Files))
+		delete(o, "files")
+	}
+	if c.Runs != nil {
+		delete(o, "runs")
+		if runs, ok := d.movesTo(ctx, h, *c.Runs); ok {
+			o["runs"], _ = json.Marshal(runs)
+		}
+	}
 	b, err := json.Marshal(o)
 	if err != nil {
 		return frame
 	}
 	return string(b)
+}
+
+// movesTo is what a turn of a person's own conversation runs on, with its
+// template's model where the hub names none; false where the conversation
+// stays on what it is on, as a job's does.
+func (d *Desk) movesTo(ctx context.Context, h *hosted, runs host.Runs) (host.Runs, bool) {
+	d.mu.Lock()
+	job, t := h.job, h.template
+	d.mu.Unlock()
+	if job != nil {
+		return runs, false
+	}
+	model, err := d.hostedModel(ctx, t, vantage.Shared{Model: runs.Model})
+	if err != nil {
+		d.log.Warn("a shared conversation stays on its model; the one its turn asked for cannot run", "conversation", h.id, "error", err)
+		return runs, false
+	}
+	runs.Model = model
+	d.mu.Lock()
+	h.model, h.effort = runs.Model, runs.Effort
+	d.mu.Unlock()
+	return runs, true
 }
 
 // ownFiles is where the hub keeps a conversation's files, under its API.

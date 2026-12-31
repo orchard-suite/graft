@@ -1304,8 +1304,9 @@ A person's own conversation also takes six things the hub hands it as
 it reads the conversation back (ORC-0080). Its model: the hub orders an
 admin's lock, the conversation's pick, and the person's default, and
 names the winner; with none named it runs on its template's model. How
-hard that model thinks, where its person picked it before the first
-message: the runner passes it to Claude Code as `--effort`. What
+hard that model thinks, where its person picked it: the runner passes it to
+Claude Code as `--effort`. Its person may change both between two messages
+(`runs` on the send), and the runner moves the session it has. What
 the hub's chat that draws its words is (how a turn folds, how keys and
 sources show, and the cards under an answer), with its role in the
 person's conversation for the day, which follows the template's own

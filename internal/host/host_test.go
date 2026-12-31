@@ -378,7 +378,7 @@ type stuckSession struct {
 	st Start
 }
 
-func (s *stuckSession) Send(turn, message, _ string) error {
+func (s *stuckSession) Send(turn, message, _ string, _ *Runs) error {
 	s.st.Emit(TurnStarted{Turn: turn, Message: message})
 	return nil
 }
@@ -418,7 +418,7 @@ func (falls) Open(st Start) (Session, error) {
 
 type fallen struct{ st Start }
 
-func (s *fallen) Send(turn, message, _ string) error {
+func (s *fallen) Send(turn, message, _ string, _ *Runs) error {
 	go func() {
 		s.st.Emit(TurnStarted{Turn: turn, Message: message})
 		s.st.Exited("it fell over", false)
