@@ -1,5 +1,15 @@
 # Changelog
 
+## [24.4.0](https://github.com/orchard-suite/graft/compare/v24.3.1...v24.4.0) (2026-12-31)
+
+### Features
+
+* **graft:** move a chat to another model ([8c80e7e](https://github.com/orchard-suite/graft/commit/8c80e7ebfd5f9685c04a0428f7e668e16c91cbc5))
+
+### Bug Fixes
+
+* **graft:** keep a message sent as a runner starts ([e05f6a6](https://github.com/orchard-suite/graft/commit/e05f6a60b55728a51a73b9e3703365a77d4bee16))
+
 ## [24.3.1](https://github.com/orchard-suite/graft/compare/v24.3.0...v24.3.1) (2026-12-31)
 
 ### Bug Fixes
