@@ -1,5 +1,12 @@
 # Changelog
 
+## [24.3.0](https://github.com/orchard-suite/graft/compare/v24.2.0...v24.3.0) (2026-12-31)
+
+### Features
+
+* **graft:** hand a laptop's builder its own words ([0d81ac4](https://github.com/orchard-suite/graft/commit/0d81ac49892262d8b144cfe8d28e603a6e66351e))
+* **graft:** a builder holds its own entry's packs ([2831a21](https://github.com/orchard-suite/graft/commit/2831a21be962e1545f54aaf0604053676fa0ee4c))
+
 ## [24.2.0](https://github.com/orchard-suite/graft/compare/v24.1.0...v24.2.0) (2026-12-31)
 
 ### Features
