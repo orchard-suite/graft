@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/orchard-suite/graft/internal/program"
+	"github.com/orchard-suite/graft/internal/signin"
 )
 
 // A cloud is told to the Azure command line as a cloud whose Resource
@@ -58,19 +59,19 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 	}
 
 	session := hostOn(fx, "c1", nil)
-	if id, err := fx.d.CloudTool(ctx, session, "management.example.com"); err != nil || id != "files" {
+	if id, err := fx.d.CloudTool(ctx, session, "management.example.com", ""); err != nil || id != "files" {
 		t.Fatalf("the host's tool is %q %v", id, err)
 	}
 	var none CloudRefusal
-	if _, err := fx.d.CloudTool(ctx, session, "graph.example.com"); !errors.As(err, &none) || none.Status != http.StatusForbidden {
+	if _, err := fx.d.CloudTool(ctx, session, "graph.example.com", ""); !errors.As(err, &none) || none.Status != http.StatusForbidden {
 		t.Fatalf("a host no tool serves: %v", err)
 	}
 	// A product no tool serves gets no stand-in, which would carry the
 	// session's secret past the gate.
-	if _, err := fx.d.Identity(ctx, "secret-of-c1", "https://vault.example.com"); !errors.As(err, new(*Refusal)) {
+	if _, err := fx.d.Identity(ctx, "secret-of-c1", "https://vault.example.com", ""); !errors.As(err, new(*Refusal)) {
 		t.Fatalf("a stand-in for a product no tool serves: %v", err)
 	}
-	token, err := fx.d.Identity(ctx, "secret-of-c1", "https://management.core.windows.net/")
+	token, err := fx.d.Identity(ctx, "secret-of-c1", "https://management.core.windows.net/", "")
 	if err != nil || token.TokenType != "Bearer" || token.Resource != "https://management.core.windows.net/" {
 		t.Fatalf("the identity answered %+v %v", token, err)
 	}
@@ -80,7 +81,7 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 	if SecretOfStandIn("eyJhbGciOiJSUzI1NiJ9.eyJ0aWQiOiJ4In0.sig") != "eyJhbGciOiJSUzI1NiJ9.eyJ0aWQiOiJ4In0.sig" {
 		t.Fatal("a token the gate did not make was read as a stand-in")
 	}
-	if _, err := fx.d.Identity(ctx, "not-a-session", "https://management.core.windows.net/"); !errors.Is(err, ErrNoHandle) {
+	if _, err := fx.d.Identity(ctx, "not-a-session", "https://management.core.windows.net/", ""); !errors.Is(err, ErrNoHandle) {
 		t.Fatalf("a secret no session holds: %v", err)
 	}
 	tmpl.Tool("files").Product = p.url
@@ -105,7 +106,7 @@ func TestACloudIsReachedByTheAzureCommandLineUnderAStandInAndLentThePersonsPass(
 	tmpl.Tool("files").Serve = &program.Serve{URL: "FILES_URL"}
 	hostOn(fx, "c2", nil)
 	var refused *Refusal
-	if _, err := fx.d.Identity(ctx, "secret-of-c2", "https://management.core.windows.net/"); !errors.As(err, &refused) || refused.Status != http.StatusNotFound {
+	if _, err := fx.d.Identity(ctx, "secret-of-c2", "https://management.core.windows.net/", ""); !errors.As(err, &refused) || refused.Status != http.StatusNotFound {
 		t.Fatalf("a session with no cloud: %v", err)
 	}
 }
@@ -195,5 +196,76 @@ func TestNothingASandboxIsHandedHoldsThePersonsPass(t *testing.T) {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("the sandbox was handed %q", secret)
 		}
+	}
+}
+
+// A tool in another tenant is reached by the same az at the same hosts:
+// the gate knows which tenant a call means by the stand-in it made for
+// that sign-in, and lends the person's pass there through the template's
+// identity there, from the person's one grant.
+func TestACloudInAnotherTenantIsReachedBesideTheHomeOneUnderThePersonsOneGrant(t *testing.T) {
+	fx, p := servedFixture(t)
+	ctx := context.Background()
+	fx.d.cfg.SignInTenant = "home-id"
+	fx.d.prog.Tenants = map[string]program.Tenant{"old": {ID: "old-id", Identities: map[string]string{"brief-writer": "agent-old"}}}
+	tmpl := fx.d.prog.Agents[0]
+	home := tmpl.Tool("files")
+	home.Serve, home.Product = &program.Serve{Azure: "acme"}, "https://management.example.com"
+	away := *home
+	away.ID, away.Tenant, away.Changes = "files-old", "old", false
+	tmpl.Tools = append(tmpl.Tools, away)
+	fx.d.prog.Shelf = append(fx.d.prog.Shelf, program.ShelfTool{ID: "cloud", Product: "https://management.example.com", Serve: &program.Serve{Azure: "acme"}})
+	if _, err := fx.d.HandleTLS(ctx); err != nil {
+		t.Fatal(err)
+	}
+	az := fx.d.servedOn(tmpl, "s3cret").Azure
+	if az == nil || len(az.Clouds) != 1 || len(az.Hosts) != 1 || !slices.Equal(az.Tenants, []string{"old"}) || !strings.HasSuffix(az.Clouds[0].ResourceManager, "/files") {
+		t.Fatalf("the Azure command line was told %+v", az)
+	}
+	if told := azureInstructions(*az); !strings.Contains(told, "az login --identity --client-id old") {
+		t.Fatalf("the agent is not told how to sign in there: %s", told)
+	}
+	session := hostOn(fx, "c1", nil)
+	for client, tool := range map[string]string{"": "files", "old": "files-old"} {
+		token, err := fx.d.Identity(ctx, "secret-of-c1", "https://management.core.windows.net/", client)
+		if err != nil || SecretOfStandIn(token.AccessToken) != "secret-of-c1" {
+			t.Fatalf("signing in to %q: %+v %v", client, token, err)
+		}
+		if id, err := fx.d.CloudTool(ctx, session, "management.example.com", TenantOfStandIn(token.AccessToken)); err != nil || id != tool {
+			t.Fatalf("a call signed in to %q goes to %q, want %s: %v", client, id, tool, err)
+		}
+	}
+	var refused *Refusal
+	if _, err := fx.d.Identity(ctx, "secret-of-c1", "https://management.core.windows.net/", "nope"); !errors.As(err, &refused) || !strings.Contains(refused.Why, "--client-id old") {
+		t.Fatalf("a tenant no tool reaches: %v", err)
+	}
+
+	// The pass there is the identity's there, and the grant stays as home renewed it.
+	tmpl.Tool("files").Product, tmpl.Tool("files-old").Product = p.url, p.url
+	hostOn(fx, "c1", nil)
+	before, _ := fx.d.store.Grant(ctx, "lead@example.com", estateProvider)
+	if _, err := fx.d.Lend(ctx, session, "files-old", "GET", "/v1.0/me/drive/root", ""); err != nil {
+		t.Fatal(err)
+	}
+	fake := fx.d.signin.(*signin.Fake)
+	if last := fake.Passes[len(fake.Passes)-1]; !strings.HasPrefix(last, "agent-old|lead@example.com|") || !strings.HasSuffix(last, "|old-id") {
+		t.Fatalf("the pass there was %s", last)
+	}
+	if _, err := fx.d.Lend(ctx, session, "files-old", "PUT", "/v1.0/me/drive/root", ""); !errors.As(err, &refused) || !strings.Contains(refused.Why, "reads only") {
+		t.Fatalf("a change there: %v", err)
+	}
+
+	// A tenant that lets the person in no longer says so by name, and
+	// their grant is not dropped.
+	fake.Withheld = map[string]bool{"agent-old": true}
+	clear(fx.d.passes)
+	if _, err := fx.d.Lend(ctx, session, "files-old", "GET", "/v1.0/me/drive/root", ""); !errors.As(err, &refused) || !strings.Contains(refused.Why, "Tenant old has not let brief-writer's agent identity there act for lead@example.com") {
+		t.Fatalf("a person the tenant did not let in: %v", err)
+	}
+	if after, _ := fx.d.store.Grant(ctx, "lead@example.com", estateProvider); after == nil || string(after.Data) != string(before.Data) {
+		t.Fatal("the other tenant changed the person's grant")
+	}
+	if _, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", ""); err != nil {
+		t.Fatalf("their own tenant after: %v", err)
 	}
 }

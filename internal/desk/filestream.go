@@ -102,7 +102,7 @@ func (d *Desk) StreamLive(ctx context.Context, ls *store.LiveSession, id string,
 		return refuse(err.Error())
 	case errors.Is(err, signin.ErrNotGranted):
 		d.log.Warn("the agent identity is not granted its tool's scopes", "template", t.Name, "tool", tool.ID, "error", err)
-		return refuse(fmt.Sprintf("The organization has not granted %s's agent identity the scopes %s needs on %s. An admin grants them; the person need do nothing.", t.Name, tool.ID, tool.Product))
+		return refuse(ungranted(ls.Person, t, tool) + " An admin grants them; the person need do nothing.")
 	case err != nil:
 		return nil, err
 	}

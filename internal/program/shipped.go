@@ -162,6 +162,7 @@ func wireTool(w ShelfTool, ships Ships) (*ShelfTool, error) {
 		whole.Levels[at].Scopes = l.Scopes
 	}
 	whole.Authority, whole.Product, whole.Action, whole.HubOnly = w.Authority, w.Product, w.Action, w.HubOnly
+	whole.Tenant = w.Tenant
 	whole.Inputs, whole.Serve, whole.MCP, whole.CA = w.Inputs, w.Serve, w.MCP, w.CA
 	whole.Wires, whole.File = w.Wires, w.File
 	if w.Timeout != "" {

@@ -156,6 +156,15 @@ Azure command line sends a token only over TLS, so the handle port
 answers TLS too, with a certificate of the gate's own, and one for each
 served host, that the sandbox trusts and that sign nothing else.
 
+**Another tenant is reached under the same grant** (GRF-2009 point 7). A
+shelf tool may name another tenant of the sign-in provider. The person's
+one grant, given at home, makes a pass there through an agent identity the
+template has there, so nobody signs in twice and Graft keeps nothing more.
+That tenant's own consent decides whom the agent may act for. The gate
+tells one tenant's call from another's by the stand-in it made for that
+sign-in, which picks among the tools the session holds and adds none. A
+refusal there says nothing of the grant, so it never drops it.
+
 **A second forge is the person's, through the gate** (GRF-2016). The
 program names one forge. Where an estate keeps repositories on another
 that takes a token of its own sign-in provider, a shelf tool serves that

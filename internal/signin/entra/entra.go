@@ -43,8 +43,12 @@ const exchangeScope = "api://AzureADTokenExchange/.default"
 
 const jwtBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
-// Provider is an agent identity blueprint in one tenant.
+// Provider is an agent identity blueprint in the estate's own tenant.
 type Provider struct {
+	// Tenant is where a person signs in. An agent identity in another
+	// tenant is under the same blueprint, which has a principal there, and
+	// a person's one grant renews there too: Entra ties a refresh token to
+	// the person and the client, not to a tenant.
 	Tenant string
 	// Authority is the sign-in host, ending in a slash.
 	Authority string
@@ -85,8 +89,8 @@ func FromWorkload(w *azure.Workload, tenant, authority, blueprint, client, scope
 
 func (p *Provider) Name() string { return "entra" }
 
-func (p *Provider) endpoint(op string) string {
-	return p.Authority + url.PathEscape(p.Tenant) + "/oauth2/v2.0/" + op
+func (p *Provider) endpoint(tenant, op string) string {
+	return p.Authority + url.PathEscape(tenant) + "/oauth2/v2.0/" + op
 }
 
 func (p *Provider) client() *http.Client {
@@ -111,7 +115,7 @@ func (p *Provider) ConsentURL(c signin.Consent) (string, error) {
 	if c.Silent {
 		q.Set("prompt", "none")
 	}
-	return p.endpoint("authorize") + "?" + q.Encode(), nil
+	return p.endpoint(p.Tenant, "authorize") + "?" + q.Encode(), nil
 }
 
 // asBlueprint adds the blueprint's own client assertion to a form.
@@ -142,7 +146,7 @@ func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (s
 	if err := p.asClient(ctx, form); err != nil {
 		return signin.Grant{}, err
 	}
-	t, err := p.post(ctx, form)
+	t, err := p.post(ctx, p.Tenant, form)
 	if err != nil {
 		return signin.Grant{}, err
 	}
@@ -152,31 +156,41 @@ func (p *Provider) Redeem(ctx context.Context, c signin.Consent, code string) (s
 	return signin.Grant{Refresh: t.RefreshToken, Person: personOf(t.IDToken)}, nil
 }
 
-func (p *Provider) Pass(ctx context.Context, g signin.Grant, agent, product string, scopes []string) (signin.Pass, signin.Grant, error) {
+func (p *Provider) Pass(ctx context.Context, g signin.Grant, agent signin.Agent, product string, scopes []string) (signin.Pass, signin.Grant, error) {
+	tenant, away := p.Tenant, agent.Tenant != "" && agent.Tenant != p.Tenant
+	if away {
+		tenant = agent.Tenant
+	}
 	// The person's own token to the blueprint, renewed by the grant at the
 	// sign-in client that holds it.
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {g.Refresh}, "scope": {p.Scope + " offline_access"}}
 	if err := p.asClient(ctx, form); err != nil {
 		return signin.Pass{}, g, err
 	}
-	user, err := p.post(ctx, form)
+	user, err := p.post(ctx, tenant, form)
+	var refused *azure.Refusal
+	if away && errors.As(err, &refused) {
+		// The other tenant lets this person or the client in, or it does
+		// not. The grant is the home tenant's, and stands either way.
+		return signin.Pass{}, g, notGranted(agent, scopes, err)
+	}
 	if azure.Refused(err, "invalid_grant") || azure.Refused(err, "interaction_required") {
 		return signin.Pass{}, g, signin.ErrConsent
 	}
 	if err != nil {
 		return signin.Pass{}, g, err
 	}
-	if user.RefreshToken != "" {
+	if user.RefreshToken != "" && !away {
 		g.Refresh = user.RefreshToken
 	}
 	// The blueprint's exchange token for the template's agent identity.
-	t1, err := p.exchangeFor(ctx, agent)
+	t1, err := p.exchangeFor(ctx, tenant, agent.ID)
 	if err != nil {
 		return signin.Pass{}, g, err
 	}
 	// The agent identity, on behalf of the person, for the product.
 	obo := url.Values{
-		"client_id":             {agent},
+		"client_id":             {agent.ID},
 		"client_assertion_type": {jwtBearer},
 		"client_assertion":      {t1},
 		"grant_type":            {"urn:ietf:params:oauth:grant-type:jwt-bearer"},
@@ -184,16 +198,15 @@ func (p *Provider) Pass(ctx context.Context, g signin.Grant, agent, product stri
 		"requested_token_use":   {"on_behalf_of"},
 		"scope":                 {strings.Join(signin.Scopes(product, scopes), " ")},
 	}
-	pass, err := p.post(ctx, obo)
+	pass, err := p.post(ctx, tenant, obo)
 	// The person's grant was just renewed, so it stands. Only a challenge
 	// they must meet themselves sends them back through the provider; any
 	// other refusal here is the agent's, which an admin grants.
-	if azure.Refused(err, "interaction_required") {
+	if !away && azure.Refused(err, "interaction_required") {
 		return signin.Pass{}, g, signin.ErrConsent
 	}
-	var refused *azure.Refusal
 	if errors.As(err, &refused) {
-		return signin.Pass{}, g, fmt.Errorf("%w: %s for %s (%w)", signin.ErrNotGranted, agent, strings.Join(scopes, " "), err)
+		return signin.Pass{}, g, notGranted(agent, scopes, err)
 	}
 	if err != nil {
 		return signin.Pass{}, g, err
@@ -201,9 +214,14 @@ func (p *Provider) Pass(ctx context.Context, g signin.Grant, agent, product stri
 	return signin.Pass{Token: pass.AccessToken, Until: time.Now().Add(pass.ExpiresIn)}, g, nil
 }
 
-// exchangeFor is the blueprint's exchange token for one agent identity,
-// kept until five minutes before it ends.
-func (p *Provider) exchangeFor(ctx context.Context, agent string) (string, error) {
+// notGranted is a refusal an admin of the agent's tenant puts right.
+func notGranted(agent signin.Agent, scopes []string, err error) error {
+	return fmt.Errorf("%w: %s for %s (%w)", signin.ErrNotGranted, agent.ID, strings.Join(scopes, " "), err)
+}
+
+// exchangeFor is the blueprint's exchange token for one agent identity, in
+// the tenant that holds it, kept until five minutes before it ends.
+func (p *Provider) exchangeFor(ctx context.Context, tenant, agent string) (string, error) {
 	p.mu.Lock()
 	if t, ok := p.exchange[agent]; ok && time.Now().Before(t.until) {
 		p.mu.Unlock()
@@ -214,7 +232,7 @@ func (p *Provider) exchangeFor(ctx context.Context, agent string) (string, error
 	if err := p.asBlueprint(ctx, form); err != nil {
 		return "", err
 	}
-	t, err := p.post(ctx, form)
+	t, err := p.post(ctx, tenant, form)
 	if err != nil {
 		return "", fmt.Errorf("the agent identity's exchange token: %w", err)
 	}
@@ -234,8 +252,8 @@ type granted struct {
 	ExpiresIn    time.Duration
 }
 
-func (p *Provider) post(ctx context.Context, form url.Values) (granted, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint("token"), strings.NewReader(form.Encode()))
+func (p *Provider) post(ctx context.Context, tenant string, form url.Values) (granted, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint(tenant, "token"), strings.NewReader(form.Encode()))
 	if err != nil {
 		return granted{}, err
 	}

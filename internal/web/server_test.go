@@ -85,7 +85,7 @@ func (f *fakeDesk) SessionAt(_ context.Context, address string) (string, error) 
 }
 
 // Identity answers session r1's secret a stand-in.
-func (f *fakeDesk) Identity(_ context.Context, secret, resource string) (desk.IdentityToken, error) {
+func (f *fakeDesk) Identity(_ context.Context, secret, resource, _ string) (desk.IdentityToken, error) {
 	if secret != "live-secret" {
 		return desk.IdentityToken{}, desk.ErrNoHandle
 	}
@@ -101,7 +101,7 @@ func (f *fakeDesk) HostTLS(host string) *tls.Certificate {
 	return f.hostTLS
 }
 
-func (f *fakeDesk) CloudTool(_ context.Context, session, host string) (string, error) {
+func (f *fakeDesk) CloudTool(_ context.Context, session, host, _ string) (string, error) {
 	if session != "r1" || host != "management.example.com" {
 		return "", desk.CloudRefusal{Refusal: &desk.Refusal{Status: http.StatusForbidden, Why: "no tool of this conversation reaches " + host}}
 	}

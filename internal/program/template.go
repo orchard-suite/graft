@@ -235,6 +235,9 @@ type TemplateTool struct {
 	Product string
 	Scopes  []string
 	Paths   []string
+	// Tenant names the other tenant of the sign-in provider the tool's
+	// passes are got in; empty is the estate's own (Program.Tenants).
+	Tenant string
 	// Calls names each call past a read that an AsPerson tool may make,
 	// exactly: a method and a path, as `POST /v1.0/me/messages`, where `*`
 	// stands for one part of the path. A tool that names any makes no other
@@ -360,36 +363,50 @@ func cloudHost(product string, s *Serve) string {
 	return strings.ToLower(u.Hostname())
 }
 
-// claims are what a served tool on product takes for itself alone in a
-// sandbox: its variables, the name its client finds it by, and its host on
-// the Azure command line.
-func (s *Serve) claims(product string) []string {
+// inTenant is what a cloud's name or host is claimed as: the Azure command
+// line reaches the same ones in each tenant it signs in to, so a tool in
+// another tenant takes them there alone.
+func inTenant(name, tenant string) string {
+	if tenant == "" {
+		return name
+	}
+	return name + "@" + tenant
+}
+
+// claims are what a served tool on product, in tenant, takes for itself
+// alone in a sandbox: its variables, the name its client finds it by, and
+// its host on the Azure command line.
+func (s *Serve) claims(product, tenant string) []string {
 	if s == nil {
 		return nil
 	}
 	out := s.Vars()
-	if s.Named() != "" {
-		out = append(out, s.Named())
+	host := cloudHost(product, s)
+	if host == "" {
+		tenant = "" // any other client knows a tool by its name alone
 	}
-	if host := cloudHost(product, s); host != "" {
-		out = append(out, "host:"+host)
+	if s.Named() != "" {
+		out = append(out, inTenant(s.Named(), tenant))
+	}
+	if host != "" {
+		out = append(out, inTenant("host:"+host, tenant))
 	}
 	return out
 }
 
 // cloudless is tools without each that serves an endpoint of a cloud whose
-// Resource Manager none of them serves, and why each is left out: the
+// Resource Manager none of them serves in its tenant, and why each is left out: the
 // Azure command line signs in at Resource Manager first.
 func cloudless(tools []TemplateTool) (kept []TemplateTool, off []string) {
 	managed := map[string]bool{}
 	for _, tool := range tools {
 		if tool.Serve != nil && tool.Serve.Azure != "" && tool.Serve.Endpoint == "" {
-			managed[tool.Serve.Azure] = true
+			managed[inTenant(tool.Serve.Azure, tool.Tenant)] = true
 		}
 	}
 	for _, tool := range tools {
-		if tool.Serve != nil && tool.Serve.Azure != "" && !managed[tool.Serve.Azure] {
-			off = append(off, fmt.Sprintf("%s: it is the %s of cloud %s, whose Resource Manager no tool here serves, and the Azure command line signs in there first", tool.ID, tool.Serve.Endpoint, tool.Serve.Azure))
+		if tool.Serve != nil && tool.Serve.Azure != "" && !managed[inTenant(tool.Serve.Azure, tool.Tenant)] {
+			off = append(off, fmt.Sprintf("%s: it is the %s of cloud %s, whose Resource Manager no tool here serves, and the Azure command line signs in there first", tool.ID, tool.Serve.Endpoint, inTenant(tool.Serve.Azure, tool.Tenant)))
 			continue
 		}
 		kept = append(kept, tool)
@@ -474,6 +491,7 @@ func (t *Template) Reaches() string {
 		// Tools are an MCP server's own, by name.
 		Tools                            []string `json:",omitempty"`
 		Changes, Undo, SendsOut, HubOnly bool
+		Tenant                           string `json:",omitempty"`
 		// Served is a tool a plain client in the sandbox reaches too.
 		Served bool `json:",omitempty"`
 	}
@@ -491,7 +509,7 @@ func (t *Template) Reaches() string {
 		Stack []string `json:",omitempty"`
 	}{Stack: baseNames(t.Stack), Identity: t.Identity, Runs: t.Runs, Fence: t.Fence, Covers: t.Covers, Hosts: t.Reach, WaitsFor: t.WaitsFor, Repositories: t.Repositories, Plugins: t.Plugins, Systems: t.Systems, Risks: t.Risks}
 	for _, x := range t.Tools {
-		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Tools: x.Tools, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
+		r.Tools = append(r.Tools, tool{ID: x.ID, Authority: x.Authority, Product: x.Product, Tenant: x.Tenant, Action: x.Action, Scopes: x.Scopes, Paths: x.Paths, Calls: x.Calls, Tools: x.Tools, Changes: x.Changes, Undo: x.Undo, SendsOut: x.SendsOut, HubOnly: x.HubOnly, Served: x.Serve != nil})
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
@@ -872,6 +890,9 @@ func (t *Template) checkTools() error {
 				return fmt.Errorf("tool %s: ca holds no certificate in PEM", tool.ID)
 			}
 		}
+		if tool.Tenant != "" && tool.Authority != AsPerson {
+			return fmt.Errorf("tool %s: tenant is where a tool that acts as the person gets its passes", tool.ID)
+		}
 		if tool.HubOnly && (tool.Authority != AsPerson || tool.SendsOut) {
 			return fmt.Errorf("tool %s: hub_only is a tool that acts as the person and sends nothing out, whose answer only the hub reads", tool.ID)
 		}
@@ -969,12 +990,12 @@ func (t *Template) checkServe(tool TemplateTool, envs map[string]bool) error {
 			return fmt.Errorf("tool %s: azure serves a cloud's API, so its product is that API's https address with no port or path, such as https://management.azure.com", tool.ID)
 		case tool.Serve.AzureEndpoint() == "":
 			return fmt.Errorf("tool %s: endpoint %q: want graph, the cloud's Microsoft Graph; leave it out for its Resource Manager", tool.ID, tool.Serve.Endpoint)
-		case !slug.MatchString(a) || envs[tool.Serve.Named()]:
+		case !slug.MatchString(a) || envs[inTenant(tool.Serve.Named(), tool.Tenant)]:
 			return fmt.Errorf("tool %s: azure %q: a cloud name, lowercase letters, digits, and -, once across the template for each of its endpoints", tool.ID, a)
-		case envs["host:"+tool.CloudHost()]:
+		case envs[inTenant("host:"+tool.CloudHost(), tool.Tenant)]:
 			return fmt.Errorf("tool %s: another tool serves the Azure command line %s already", tool.ID, tool.CloudHost())
 		}
-		envs[tool.Serve.Named()], envs["host:"+tool.CloudHost()] = true, true
+		envs[inTenant(tool.Serve.Named(), tool.Tenant)], envs[inTenant("host:"+tool.CloudHost(), tool.Tenant)] = true, true
 	} else if tool.ServesGit() {
 		if err := tool.checkGit(envs); err != nil {
 			return err

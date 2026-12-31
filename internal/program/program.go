@@ -67,6 +67,10 @@ type Program struct {
 	Prices Prices `yaml:"prices"`
 	// Live is how a live session holds what a person's packs name.
 	Live Live `yaml:"live"`
+	// Tenants are the sign-in provider's other tenants a shelf tool may
+	// reach, each by the name the tool gives it. The estate's own, where a
+	// person signs in, is Graft's setting and is never one of them.
+	Tenants map[string]Tenant `yaml:"tenants"`
 }
 
 // Live is how a live session holds the shelf tools a person's packs
@@ -107,6 +111,9 @@ func (p *Program) UseTemplates(ts []*Template) error {
 			return fmt.Errorf("prices.sandbox.templates names %s, which is not a template in the program's folder", name)
 		}
 	}
+	if err := p.checkTenantAgents(ts); err != nil {
+		return err
+	}
 	p.Agents = use
 	return p.checkLive(ts)
 }
@@ -141,6 +148,11 @@ func (p *Program) misfit(t *Template) string {
 	if t.Model != "" && t.Model != Strongest {
 		if err := p.Serves(t, t.Model); err != nil {
 			return fmt.Sprintf("model: %v", err)
+		}
+	}
+	for _, tool := range t.Tools {
+		if _, ok := p.AgentIn(t, tool.Tenant); !ok && tool.Tenant != "" {
+			return fmt.Sprintf("tool %s is in tenant %s, and the program file's tenants.%s.identities names no agent identity for this template there", tool.ID, tool.Tenant, tool.Tenant)
 		}
 	}
 	for _, r := range t.Repositories {
@@ -293,7 +305,9 @@ func LoadFrom(file string, fetch Fetch, at Folders) (*Program, error) {
 		}
 		var unwired []Broken
 		p.Shelf, unwired = wireShelf(tools, p.Shipped)
-		p.ShelfAside = append(aside, unwired...)
+		var nowhere []Broken
+		p.Shelf, nowhere = p.inTenants(p.Shelf)
+		p.ShelfAside = append(append(aside, unwired...), nowhere...)
 	}
 	if at.Templates != "" {
 		p.Templates = at.Templates
@@ -364,6 +378,9 @@ func (p *Program) check() error {
 	}
 	if p.Live.PacksAs != "" && !slug.MatchString(p.Live.PacksAs) {
 		return fmt.Errorf("live.packs_as %q: a template's name", p.Live.PacksAs)
+	}
+	if err := p.checkTenants(); err != nil {
+		return err
 	}
 	for i, product := range p.Ships {
 		if !slug.MatchString(product) || slices.Contains(p.Ships[:i], product) {

@@ -86,16 +86,16 @@ func TestAPersonSignsInOnceAndEachRenewingTokenIsSpentOnce(t *testing.T) {
 	if _, err := p.Redeem(ctx, signin.Consent{}, "c1"); !errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a code answered twice: %v", err)
 	}
-	pass, kept, err := p.Pass(ctx, g, "", "", nil)
+	pass, kept, err := p.Pass(ctx, g, signin.Agent{}, "", nil)
 	if err != nil || pass.Token != "ghu_x" || kept != g {
 		t.Fatalf("a token that stands is used as it is: %+v %v", pass, err)
 	}
 	*now = now.Add(8 * time.Hour)
-	pass, next, err := p.Pass(ctx, g, "", "", nil)
+	pass, next, err := p.Pass(ctx, g, signin.Agent{}, "", nil)
 	if err != nil || pass.Token == "ghu_x" || next.Refresh == g.Refresh || next.Person != "ana-at-forge" || !pass.Until.After(*now) {
 		t.Fatalf("a token past its end is renewed: %+v %+v %v", pass, next, err)
 	}
-	if _, _, err := p.Pass(ctx, g, "", "", nil); !errors.Is(err, signin.ErrConsent) {
+	if _, _, err := p.Pass(ctx, g, signin.Agent{}, "", nil); !errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a renewing token spent twice: %v", err)
 	}
 }
@@ -106,7 +106,7 @@ func TestAWrongSecretIsNoLostGrant(t *testing.T) {
 	if err := os.WriteFile(p.SecretFile, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := p.Pass(context.Background(), signin.Grant{Refresh: "ghr_q", Person: "ana-at-forge"}, "", "", nil)
+	_, _, err := p.Pass(context.Background(), signin.Grant{Refresh: "ghr_q", Person: "ana-at-forge"}, signin.Agent{}, "", nil)
 	if err == nil || errors.Is(err, signin.ErrConsent) {
 		t.Fatalf("a secret the forge refused took the person's grant: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestATokenThatNeverEndsIsUsedAsItIs(t *testing.T) {
 	if err != nil || !g.Until.IsZero() {
 		t.Fatalf("redeem %+v %v", g, err)
 	}
-	pass, _, err := p.Pass(context.Background(), g, "", "", nil)
+	pass, _, err := p.Pass(context.Background(), g, signin.Agent{}, "", nil)
 	if err != nil || pass.Token != g.Access || len(f.asked) != 1 {
 		t.Fatalf("pass %+v %v, asked %d", pass, err, len(f.asked))
 	}

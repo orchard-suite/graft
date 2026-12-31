@@ -224,7 +224,7 @@ func withBeta(list, beta string) string {
 // runs. In the shared kind, a call from the pod's own loopback that names
 // no session is taken too.
 func (s *Server) fromSession(r *http.Request) (string, bool) {
-	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	secret := bearerOf(r)
 	if secret == "" {
 		secret = r.Header.Get("X-Api-Key")
 	}

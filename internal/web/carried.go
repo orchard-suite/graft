@@ -57,7 +57,7 @@ func (s *Server) cloudCall(host string) http.Handler {
 			s.lent(w, r, desk.CloudRefusal{Refusal: &desk.Refusal{Status: http.StatusUnauthorized, Why: "no agent session is running under this secret or from this address"}})
 			return
 		}
-		id, err := s.desk.CloudTool(r.Context(), session, host)
+		id, err := s.desk.CloudTool(r.Context(), session, host, desk.TenantOfStandIn(bearerOf(r)))
 		if s.lent(w, r, err) {
 			s.serve(w, r, session, id, r.URL.Path)
 		}
