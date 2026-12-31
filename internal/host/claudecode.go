@@ -268,10 +268,8 @@ type claudeSession struct {
 	// message that waits until Claude Code runs on what its turn asked for.
 	on     Runs
 	moving *move
-	// cost is Claude Code's running total at the last result, and wrote what
-	// each model had written by then.
+	// cost is Claude Code's running total at the last result.
 	cost    float64
-	wrote   map[string]int
 	closing bool
 	// ended is the last turn that ended, which a suggestion follows; limits
 	// are the usage limits last told; pictures is ClaudeCode.Pictures.
@@ -731,9 +729,6 @@ type line struct {
 		CacheRead  int `json:"cache_read_input_tokens"`
 		CacheWrite int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
-	ModelUsage map[string]struct {
-		OutputTokens int `json:"outputTokens"`
-	} `json:"modelUsage"`
 	// A task's start and end, and a compaction's, as system lines.
 	TaskID          string `json:"task_id"`
 	Description     string `json:"description"`
@@ -940,22 +935,12 @@ func (s *claudeSession) end(l line) {
 	}
 	s.steers, s.steered, s.held, s.spent, s.asks = nil, false, nil, Tokens{}, nil
 	s.cost = l.TotalCostUSD
-	// The turn's model is the one that wrote the most of it. Claude Code
-	// counts from the session's start, whatever model it ran on then.
-	most, wrote := 0, make(map[string]int, len(l.ModelUsage))
-	for name, u := range l.ModelUsage {
-		wrote[name] = u.OutputTokens
-		n := u.OutputTokens - s.wrote[name]
-		if n < 0 {
-			// Its count began again.
-			n = u.OutputTokens
-		}
-		if n > most || (n == most && n > 0 && name < end.Model) {
-			end.Model, most = name, n
-		}
-	}
-	if len(wrote) > 0 {
-		s.wrote = wrote
+	// The model that answered, which is not always the one asked for. The
+	// result's own counts cannot say: they hold what Claude Code wrote
+	// between turns too. The session's name for a model may say more than
+	// the answer's, such as the size of its window, so it stands.
+	if !strings.HasPrefix(s.model, t.model) {
+		end.Model = t.model
 	}
 	switch {
 	case s.stopped || strings.HasPrefix(l.TerminalReason, "aborted"):
