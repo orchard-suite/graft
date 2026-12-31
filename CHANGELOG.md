@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.3.1](https://github.com/orchard-suite/graft/compare/v24.3.0...v24.3.1) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** keep a sandbox while its files move ([b9f58de](https://github.com/orchard-suite/graft/commit/b9f58dee63c116109bfb065761b7f7160e4ee3b4))
+
 ## [24.3.0](https://github.com/orchard-suite/graft/compare/v24.2.0...v24.3.0) (2026-12-31)
 
 ### Features
