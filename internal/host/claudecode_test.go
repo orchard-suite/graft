@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 
 func fakeClaude(file string) {
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	fmt.Fprintf(f, "args: %s\n", strings.Join(os.Args[1:], " "))
+	fmt.Fprintf(f, "args: %s\nno memory: %s%s\n", strings.Join(os.Args[1:], " "), os.Getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY"), os.Getenv("CLAUDE_CODE_DISABLE_ORG_MEMORY"))
 	emit := func(v any) {
 		b, _ := json.Marshal(v)
 		os.Stdout.Write(append(b, '\n'))
@@ -257,7 +257,7 @@ func claudeHost(t *testing.T) (*Host, string) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "claude.log")
 	return &Host{Person: ada, Kept: &Kept{Dir: dir}, Agent: &ClaudeCode{Binary: os.Args[0], Dir: dir, Model: "sonnet",
-		Env: append(os.Environ(), "HOME="+dir, "GRAFT_FAKE_CLAUDE="+file)}}, file
+		Env: append(os.Environ(), "HOME="+dir, "GRAFT_FAKE_CLAUDE="+file, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=0")}}, file
 }
 
 func turnOf(turn string) func(map[string]any) bool {
@@ -294,6 +294,9 @@ func TestClaudeCodeAnswersATurn(t *testing.T) {
 		!strings.Contains(string(args), "--name A test") || !strings.Contains(string(args), "--model sonnet") ||
 		!strings.Contains(string(args), "--permission-prompt-tool stdio") {
 		t.Fatalf("Claude Code was started as:\n%s", args)
+	}
+	if !strings.Contains(string(args), "no memory: 11\n") {
+		t.Fatalf("what the session was given turned Claude Code's memory back on:\n%s", args)
 	}
 }
 

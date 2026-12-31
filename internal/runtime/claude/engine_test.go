@@ -41,7 +41,7 @@ func fakeClaude(file string) {
 		id = "00000000-0000-4000-8000-00000000000f"
 	}
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\nreminder: %s\nhandshake: %s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), os.Getenv("CLAUDE_CODE_SILENT_TURN_REMINDER"), os.Getenv("MCP_PROTOCOL_NEGOTIATION"))
+	fmt.Fprintf(f, "args: %s\nkey: %s\nquiet: %s\nreminder: %s\nhandshake: %s\nno memory: %s%s\n", args, os.Getenv("ANTHROPIC_AUTH_TOKEN"), os.Getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"), os.Getenv("CLAUDE_CODE_SILENT_TURN_REMINDER"), os.Getenv("MCP_PROTOCOL_NEGOTIATION"), os.Getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY"), os.Getenv("CLAUDE_CODE_DISABLE_ORG_MEMORY"))
 	if v := os.Getenv("DRIVE_URL"); v != "" {
 		fmt.Fprintf(f, "served: %s %s\n", v, os.Getenv("DRIVE_TOKEN"))
 	}
@@ -135,7 +135,7 @@ func TestAPromptStreamsWhatTheAgentDoesAndEndsWithWhatItSpent(t *testing.T) {
 		t.Error("a subagent's words reached the run's output")
 	}
 	args := read(t, file)
-	for _, w := range []string{"-p --input-format stream-json --output-format stream-json --verbose --model claude-sonnet-5-5 --permission-mode bypassPermissions --max-turns 40 --session-id ", "key: s3cret\n", "quiet: 1\n", "reminder: 0\n"} {
+	for _, w := range []string{"-p --input-format stream-json --output-format stream-json --verbose --model claude-sonnet-5-5 --permission-mode bypassPermissions --max-turns 40 --session-id ", "key: s3cret\n", "quiet: 1\n", "reminder: 0\n", "no memory: 11\n"} {
 		if !strings.Contains(args, w) {
 			t.Errorf("Claude Code was started with %q, lacking %q", args, w)
 		}
