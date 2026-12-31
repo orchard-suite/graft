@@ -463,8 +463,10 @@ conversations say goes up `POST` to the same path, with a beat every 15
 seconds (`vantage/shared.go`). Its hello names no person, and goes once
 as the leader starts. It names in `can` what a conversation here can do
 beyond the contract's verbs (`files`, `limits`, `rewind`, `fork`,
-`grow`, `secrets`, `model`, `effort`, `persona`), and the hub asks it only for
-those. It names in `holds` each conversation it picked up; the hub takes
+`grow`, `secrets`, `model`, `effort`, `switch`, `persona`), and the hub asks it only for
+those. A send may name what its turn runs on (`runs`): the desk fills in the
+template's model where the hub names none, and the runner moves the live
+session before the turn, so the sandbox and the work running in it stay. It names in `holds` each conversation it picked up; the hub takes
 every other conversation it thought was open here as gone.
 
 - **The conversation is the line's unit** (ORC-0077,
@@ -826,7 +828,10 @@ the suite every host passes.
   offer is refused with why, never swapped. With none named, the thread
   takes T3 Code's default, read again at every start. A resume moves
   the thread to the model and effort the hub names then, on the account
-  it is on; with none named it stays on its own. Its hello names `worktree`: a start that
+  it is on; with none named it stays on its own. A send that names what its
+  turn runs on (`runs`) moves the thread with its message, only when the hub
+  names another than it last did, so a model its person picks in T3 Code
+  itself stays. Its hello names `worktree`: a start that
   names the repository its session builds in, as the hub does for a run
   of an item, opens the thread in the T3 Code project that holds that
   repository, in a worktree T3 Code makes for the thread alone, cut from
@@ -834,7 +839,9 @@ the suite every host passes.
   starts at once never share a folder. With no repository named, or none
   T3 Code holds as a project, the thread starts where a thread of no
   project does. Claude Code under the runner takes the hub's model and
-  effort too, names no `worktree`, and its sessions work in the one folder it was given.
+  effort too, and moves to others in the process it has: the message goes
+  once Claude Code says it moved, and a turn whose model cannot run fails
+  with why. It names no `worktree`, and its sessions work in the one folder it was given.
   Both name `stack`: a start that carries the words its session reads, as
   the hub sends for an item's builder and a chief of staff, runs with
   those and none of the person's own instruction files (`words.go`).

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -49,7 +50,7 @@ func fakeClaude(file string) {
 	assistant := func(content ...map[string]any) {
 		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"content": content}})
 	}
-	cost := 0.0
+	cost, model := 0.0, "claude-sonnet-5-5"
 	result := func(subtype, terminal string, isError bool) {
 		cost += 0.25
 		emit(map[string]any{"type": "result", "subtype": subtype, "is_error": isError, "terminal_reason": terminal, "total_cost_usd": cost,
@@ -59,7 +60,7 @@ func fakeClaude(file string) {
 	// A turn begins with its init; a message is said back before the model
 	// is called for it.
 	begin := func(replay map[string]any) {
-		emit(map[string]any{"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"})
+		emit(map[string]any{"type": "system", "subtype": "init", "model": model})
 		if replay != nil {
 			replay["isReplay"] = true
 			emit(replay)
@@ -90,6 +91,23 @@ func fakeClaude(file string) {
 		case l, ok := <-lines:
 			if !ok {
 				return
+			}
+			if l["type"] == "control_request" {
+				r, _ := l["request"].(map[string]any)
+				said := map[string]any{"subtype": "success", "request_id": l["request_id"], "response": map[string]any{}}
+				switch r["subtype"] {
+				case "set_model":
+					if r["model"] == "gone" {
+						said = map[string]any{"subtype": "error", "request_id": l["request_id"], "error": "Model 'gone' not found"}
+						break
+					}
+					model = fmt.Sprintf("claude-%v-5-5", r["model"])
+					said["response"] = map[string]any{"model": model}
+				case "apply_flag_settings":
+					fmt.Fprintf(f, "level: %v\n", r["settings"].(map[string]any)["effortLevel"])
+				}
+				emit(map[string]any{"type": "control_response", "response": said})
+				continue
 			}
 			if l["type"] != "user" {
 				continue
@@ -258,6 +276,47 @@ func claudeHost(t *testing.T) (*Host, string) {
 	file := filepath.Join(dir, "claude.log")
 	return &Host{Person: ada, Kept: &Kept{Dir: dir}, Agent: &ClaudeCode{Binary: os.Args[0], Dir: dir, Model: "sonnet",
 		Env: append(os.Environ(), "HOME="+dir, "GRAFT_FAKE_CLAUDE="+file, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=0")}}, file
+}
+
+// A chat moves to another model between two turns in the process it has, so
+// what it left running goes on; a model that cannot run fails the turn, and
+// never answers on the old one.
+func TestClaudeCodeMovesToAnotherModel(t *testing.T) {
+	h, file := claudeHost(t)
+	b := serve(t, h)
+	b.start("c1")
+	for _, at := range []struct {
+		id      string
+		runs    map[string]any
+		model   string
+		outcome string
+	}{
+		{"t1", nil, "claude-sonnet-5-5", "done"},
+		{"t2", map[string]any{"model": "opus", "effort": "high"}, "claude-opus-5-5", "done"},
+		{"t3", map[string]any{"model": "opus", "effort": "high"}, "claude-opus-5-5", "done"},
+		{"t4", map[string]any{"model": "gone"}, "claude-opus-5-5", "failed"},
+		{"t5", map[string]any{"model": "opus"}, "claude-opus-5-5", "done"},
+		{"t6", nil, "claude-opus-5-5", "done"},
+	} {
+		c := map[string]any{"do": "send", "conversation": "c1", "turn": at.id, "message": "m_" + at.id, "words": "Count " + at.id}
+		if at.runs != nil {
+			c["runs"] = at.runs
+		}
+		if r := b.ask(c); r["ok"] != true {
+			t.Fatalf("a send was refused: %v", r)
+		}
+		started, ended := b.event("c1", "turn.started", turnOf(at.id)), b.event("c1", "turn.ended", turnOf(at.id))
+		if started["model"] != at.model || ended["outcome"] != at.outcome {
+			t.Errorf("turn %s began on %v and ended %v; want %s and %s", at.id, started["model"], ended["outcome"], at.model, at.outcome)
+		}
+	}
+	log, _ := os.ReadFile(file)
+	if n := strings.Count(string(log), "args: "); n != 1 {
+		t.Errorf("Claude Code was started %d times", n)
+	}
+	if levels := regexp.MustCompile(`level: \S+`).FindAllString(string(log), -1); !slices.Equal(levels, []string{"level: high", "level: <nil>", "level: <nil>"}) {
+		t.Errorf("the levels asked for were %q", levels)
+	}
 }
 
 func turnOf(turn string) func(map[string]any) bool {

@@ -70,8 +70,10 @@ type Start struct {
 // A Session is one conversation's agent, while its process lives.
 type Session interface {
 	// Send hands the agent one message. The turn it begins is told with a
-	// TurnStarted that names turn and message.
-	Send(turn, message, words string) error
+	// TurnStarted that names turn and message. It runs on runs, nil for what
+	// the session runs on already. A turn that cannot run on them fails; it
+	// never runs on another model unsaid.
+	Send(turn, message, words string, runs *Runs) error
 	// Interrupt stops the turn under way.
 	Interrupt() error
 	// Close ends the process, and answers once it is gone. Nothing is
@@ -110,7 +112,7 @@ type Questioner interface {
 
 // An Abler is an agent that can do more than the contract's verbs: what
 // Can names (the contract's own list: files, limits, rewind, fork,
-// background, secrets, model, effort, persona, worktree) goes in the
+// background, secrets, model, effort, switch, persona, worktree) goes in the
 // runner's hello, and the hub asks it only for those.
 type Abler interface {
 	Can() []string
@@ -812,7 +814,7 @@ func (c *conversation) send(cmd Command) {
 	c.resting(false)
 	c.h.write(reply{Re: cmd.ID, OK: true})
 	c.mu.Unlock()
-	if err := c.s.Send(cmd.Turn, cmd.Message, cmd.Words); err != nil {
+	if err := c.s.Send(cmd.Turn, cmd.Message, cmd.Words, cmd.Runs); err != nil {
 		c.end(ending{why: WhyExited, err: "the agent took no message: " + err.Error(), outcome: Failed})
 	}
 }

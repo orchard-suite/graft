@@ -84,6 +84,13 @@ func TestAChatOnTheSharedHostTakesWhatTheHubHandsIt(t *testing.T) {
 		t.Fatalf("the turn's cost limit is not held at the gate: %+v %v", b, err)
 	}
 
+	// A turn moves to the model its person picked, and back to the template's where they pick none.
+	for asked, want := range map[string]string{`"runs":{"model":"opus","effort":"high"}`: `"runs":{"model":"opus","effort":"high"}`, `"runs":{"model":"default"}`: `"runs":{"model":"` + h.model + `","effort":""}`} {
+		if sent := fx.d.handIn(ctx, h, `{"id":"c9","do":"send","conversation":"conv-a","turn":"t9","message":"m9","words":"Go on.",`+asked+`}`); !strings.Contains(sent, want) {
+			t.Fatalf("a send that asked for %s was handed in as %s", asked, sent)
+		}
+	}
+
 	// A picture goes to the hub, and the event names it there; one outside the sandbox's folder is left off.
 	shot := filepath.Join(boxes.work, ".conversation", "runner", "pictures", "abc.png")
 	if err := os.MkdirAll(filepath.Dir(shot), 0o755); err != nil {

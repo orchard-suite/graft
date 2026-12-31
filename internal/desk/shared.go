@@ -55,10 +55,11 @@ const sharedAgent = "claude-code"
 // a point of its session or on from another conversation's, moves
 // a turn that nears its limits to the bigger budget its send allowed, asks
 // its person for a secret, runs on the model, the level of thought, and the persona its
-// person picked, which it reads back from the hub, and says at a turn's end
+// person picked, which it reads back from the hub, moves to another model or
+// level between two turns, and says at a turn's end
 // whether work the turn left still runs. The last is the host's own: it
 // takes the hub's word that someone looks at the room.
-var sharedCan = []string{"files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "hold", "watched"}
+var sharedCan = []string{"files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "switch", "persona", "hold", "watched"}
 
 // sharedHello is the shared host's hello: it runs every person's
 // conversations, so it names no person; it names what they can do, and the

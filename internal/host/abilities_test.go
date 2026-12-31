@@ -37,7 +37,7 @@ type stepSession struct {
 	stop chan struct{}
 }
 
-func (s *stepSession) Send(turn, message, words string) error {
+func (s *stepSession) Send(turn, message, words string, _ *Runs) error {
 	go func() {
 		s.st.Emit(TurnStarted{Turn: turn, Message: message})
 		calls := 1

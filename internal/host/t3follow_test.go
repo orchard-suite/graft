@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -35,7 +36,9 @@ type t3Stand struct {
 	list  map[string]any
 	// did is each command T3 Code was given, by its type. deaf has it take
 	// none, as while it starts.
-	did    []string
+	did []string
+	// models is the model each message moved its thread to, nil for none.
+	models []any
 	follow map[*websocket.Conn][2]string
 }
 
@@ -122,10 +125,11 @@ func (f *t3Stand) serve(w http.ResponseWriter, r *http.Request) {
 			kind, _ := ask.Payload["type"].(string)
 			f.did = append(f.did, kind)
 			if id, ok := ask.Payload["messageId"].(string); ok {
-				f.sent = append(f.sent, id)
+				f.sent, f.models = append(f.sent, id), append(f.models, ask.Payload["modelSelection"])
 			}
 		case "server.getConfig":
-			answer = map[string]any{"settings": map[string]any{"defaultModelSelection": map[string]string{"instanceId": "claude", "model": "claude-opus-5-5"}}}
+			answer = map[string]any{"settings": map[string]any{"defaultModelSelection": map[string]string{"instanceId": "claude", "model": "claude-opus-5-5"}},
+				"providers": []any{map[string]any{"instanceId": "claude", "enabled": true, "models": []any{map[string]any{"slug": "claude-opus-5-5"}, map[string]any{"slug": "claude-sonnet-5-5"}}}}}
 		}
 		if answer != nil {
 			b, _ := json.Marshal(map[string]any{"_tag": "Exit", "requestId": ask.ID, "exit": map[string]any{"_tag": "Success", "value": answer}})
@@ -373,4 +377,45 @@ func TestT3CodeChatOutlivesAKilledRunner(t *testing.T) {
 		t.Errorf("the chat took no more messages: %v", r)
 	}
 	f.until("message", func() bool { return f.had("message.dispatch") == 1 })
+}
+
+// The hub names what each turn runs on. The thread is moved only when that
+// changes, so a model its person picks in T3 Code itself is not taken back
+// at every message, and the next runner knows what the last one was told.
+func TestT3CodeMovesToAnotherModel(t *testing.T) {
+	f, dir := newT3Stand(t), t.TempDir()
+	first := serve(t, f.runner(dir))
+	first.ask(map[string]any{"do": "start", "conversation": "c1", "person": ada, "name": "", "model": "claude-sonnet-5-5"})
+	n := 0
+	send := func(b *bench, runs map[string]any) any {
+		t.Helper()
+		n++
+		turn := fmt.Sprintf("trn_%d", n)
+		b.ask(map[string]any{"do": "send", "conversation": "c1", "turn": turn, "message": "msg_" + turn, "words": "Count", "runs": runs})
+		f.until("message", func() bool { return f.had("message.dispatch") == n })
+		f.mu.Lock()
+		message, model := f.sent[n-1], f.models[n-1]
+		f.runs = append(f.runs, map[string]any{"id": "run_" + turn, "ordinal": n, "userMessageId": message, "status": "completed"})
+		f.event("run.created", f.runs[n-1])
+		f.mu.Unlock()
+		f.lists(map[string]any{"status": "completed", "latestRunId": "run_" + turn, "latestRunCompletedAt": "2026-01-02T10:00:00Z"})
+		b.event("c1", "turn.ended", turnOf(turn))
+		return model
+	}
+	opus := map[string]any{"model": "claude-opus-5-5", "effort": "high"}
+	if m := send(first, map[string]any{"model": "claude-sonnet-5-5", "effort": ""}); m != nil {
+		t.Errorf("a turn on the model the thread started on moved it to %v", m)
+	}
+	want := map[string]any{"instanceId": "claude", "model": "claude-opus-5-5", "options": []any{map[string]any{"id": "effort", "value": "high"}}}
+	if m := send(first, opus); !reflect.DeepEqual(m, want) {
+		t.Errorf("the thread moved to %v, not %v", m, want)
+	}
+	first.close()
+	second := serve(t, f.runner(dir))
+	if m := send(second, opus); m != nil {
+		t.Errorf("the next runner moved the thread again, to %v", m)
+	}
+	if m := send(second, map[string]any{"model": "claude-opus-5-5", "effort": ""}); !reflect.DeepEqual(m, map[string]any{"instanceId": "claude", "model": "claude-opus-5-5"}) {
+		t.Errorf("a turn with no level of its own moved the thread to %v", m)
+	}
 }

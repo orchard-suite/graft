@@ -88,6 +88,17 @@ type Command struct {
 	// person's list while it rests, until a settle; to a runner that named
 	// hold.
 	Hold bool
+	// Runs is what a send's turn runs on, nil for what the conversation runs
+	// on already; to a runner that named switch.
+	Runs *Runs
+}
+
+// Runs is the whole of what a turn runs on, as the hub decided it: its
+// model, empty for the host's own, and how hard it thinks, empty for the
+// model's own level.
+type Runs struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
 }
 
 // From is where a resume goes on from: At, an entry of the session, where
@@ -249,6 +260,11 @@ func parseCommand(line []byte) (Command, string, bool) {
 					ok = false
 				}
 				c.Hold = true
+			}
+			if raw := bytes.TrimSpace(o["runs"]); len(raw) > 0 {
+				if raw[0] != '{' || json.Unmarshal(raw, &c.Runs) != nil {
+					ok = false
+				}
 			}
 		}
 	case "answer":
