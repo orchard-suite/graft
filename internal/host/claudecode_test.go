@@ -53,8 +53,9 @@ func fakeClaude(file string) {
 	cost, model, wrote := 0.0, "claude-sonnet-5-5", map[string]any{}
 	result := func(subtype, terminal string, isError bool) {
 		cost += 0.25
-		// What each model wrote is counted from the session's start.
-		for name, n := range map[string]int{model: 5, "claude-haiku-5-5": 1} {
+		// What each model wrote is counted from the session's start, and
+		// holds the suggestion Claude Code wrote after the turn before.
+		for name, n := range map[string]int{model: 5, "claude-sonnet-5-5": 20} {
 			last, _ := wrote[name].(map[string]any)
 			had, _ := last["outputTokens"].(int)
 			wrote[name] = map[string]any{"outputTokens": had + n}
@@ -71,7 +72,7 @@ func fakeClaude(file string) {
 			replay["isReplay"] = true
 			emit(replay)
 		}
-		stream(map[string]any{"type": "message_start"})
+		stream(map[string]any{"type": "message_start", "message": map[string]any{"model": model}})
 	}
 	lines := make(chan map[string]any)
 	go func() {
@@ -167,7 +168,7 @@ func fakeClaude(file string) {
 				emit(map[string]any{"type": "user", "parent_tool_use_id": nil, "message": map[string]any{"content": []map[string]any{
 					{"type": "tool_result", "tool_use_id": "toolu_1", "content": []map[string]any{{"type": "text", "text": "notes.md"}, {"type": "image"}}, "is_error": false}}}})
 				// A second call of the model: its parts count on from the first's.
-				stream(map[string]any{"type": "message_start"})
+				stream(map[string]any{"type": "message_start", "message": map[string]any{"model": model}})
 				says(0, "One file.")
 				result("success", "completed", false)
 			case strings.Contains(words, "ASK"):
@@ -234,7 +235,7 @@ func fakeClaude(file string) {
 				// Two calls in each answer, until one is refused: then it writes.
 				said := ""
 				for step := 0; said == ""; step++ {
-					stream(map[string]any{"type": "message_start"})
+					stream(map[string]any{"type": "message_start", "message": map[string]any{"model": model}})
 					for _, half := range []string{"a", "b"} {
 						id := fmt.Sprintf("toolu_%d%s", step, half)
 						emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"id": fmt.Sprintf("msg_%d", step),

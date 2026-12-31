@@ -33,6 +33,8 @@ type turnReader struct {
 	hidden map[string]bool
 	// last is the newest entry of the session's own chain the turn wrote.
 	last string
+	// model is the one that wrote the newest answer of the session's own.
+	model string
 	// pictures is the folder a tool's pictures are put in; empty tells
 	// none.
 	pictures string
@@ -44,8 +46,11 @@ type part struct {
 }
 
 type streamEvent struct {
-	Type         string `json:"type"`
-	Index        int    `json:"index"`
+	Type    string `json:"type"`
+	Index   int    `json:"index"`
+	Message struct {
+		Model string `json:"model"`
+	} `json:"message"`
 	ContentBlock struct {
 		Type string `json:"type"`
 	} `json:"content_block"`
@@ -95,6 +100,9 @@ func (t *turnReader) stream(raw json.RawMessage) []Event {
 	switch e.Type {
 	case "message_start":
 		t.parts = map[int]part{}
+		if e.Message.Model != "" {
+			t.model = e.Message.Model
+		}
 	case "content_block_start":
 		if kind := e.ContentBlock.Type; kind == "text" || kind == "thinking" {
 			if t.parts == nil {
