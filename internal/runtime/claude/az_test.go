@@ -52,8 +52,8 @@ func (d *azDesk) Session(_ context.Context, secret string) (string, error) {
 	return "c1", nil
 }
 func (d *azDesk) SessionAt(context.Context, string) (string, error) { return "", desk.ErrNoHandle }
-func (d *azDesk) ActWaits(context.Context, string, string, string) bool {
-	return false
+func (d *azDesk) ActWaits(context.Context, string, string, string) (bool, error) {
+	return false, nil
 }
 func (d *azDesk) ServedTool(_ context.Context, _, id string) (*program.TemplateTool, error) {
 	return &program.TemplateTool{ID: id}, nil

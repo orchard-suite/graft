@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/http"
+
+	"github.com/orchard-suite/platformkit/v3/guard"
 )
 
 // The events port is where the Vantage hub calls Graft (GRF-5010). It
@@ -19,7 +21,11 @@ func (s *Server) eventRoutes() []route {
 // Events builds the events port. protect must leave the sender's name on
 // every request it lets through.
 func (s *Server) Events(protect func(http.Handler) http.Handler) http.Handler {
-	mux := http.NewServeMux()
+	return s.logged(s.eventsPort(protect))
+}
+
+func (s *Server) eventsPort(protect func(http.Handler) http.Handler) *guard.Port {
+	mux := guard.NewMux()
 	for _, rt := range s.eventRoutes() {
 		mux.Handle(rt.pattern, protect(rt.handler))
 	}
@@ -28,5 +34,8 @@ func (s *Server) Events(protect func(http.Handler) http.Handler) http.Handler {
 	})))
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
-	return s.logged(mux)
+	return s.port(mux, guard.Config{Kind: guard.Machines, Public: []guard.Door{
+		{Pattern: "GET /healthz", Why: "the cluster's probe has no key"},
+		{Pattern: "GET /readyz", Why: "the cluster's probe has no key"},
+	}})
 }

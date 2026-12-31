@@ -220,7 +220,7 @@ func TestASecretThatServesNothingIsRefusedAtTheHandle(t *testing.T) {
 }
 
 // The web fake holds no served act: the desk's tests prove the hold.
-func (f *fakeDesk) ActWaits(context.Context, string, string, string) bool { return false }
+func (f *fakeDesk) ActWaits(context.Context, string, string, string) (bool, error) { return false, nil }
 
 func (f *fakeDesk) HoldServed(context.Context, string, string, map[string]any) (string, error) {
 	return "", desk.ErrNoHandle

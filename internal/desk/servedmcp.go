@@ -125,7 +125,15 @@ func (d *Desk) CallServed(ctx context.Context, session, id string, args map[stri
 		}
 		sent = raw
 	}
-	if d.ActWaits(ctx, session, id, method) {
+	waits, err := d.ActWaits(ctx, session, id, method)
+	if err != nil {
+		var refused *Refusal
+		if errors.As(err, &refused) {
+			return ServedAnswer{Text: refused.Why, Error: true}, nil
+		}
+		return ServedAnswer{}, err
+	}
+	if waits {
 		inputs := map[string]any{"method": method, "path": at}
 		if len(query) > 0 {
 			inputs["query"] = query.Encode()

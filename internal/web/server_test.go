@@ -313,6 +313,7 @@ func newSite(t *testing.T) *site {
 func (s *site) call(h http.Handler, method, path, body string, header map[string]string, out any) int {
 	s.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "graft.example.com"
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}

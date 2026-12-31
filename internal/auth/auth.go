@@ -69,6 +69,20 @@ func as(email string) func(http.Handler) http.Handler {
 	}
 }
 
+// Port names the caller to a port that is shut by default. In proxy mode the
+// front door already did. In none mode there is no front door, so every
+// request is named as LocalUser, whatever it says of itself.
+func Port(mode Mode, next http.Handler) http.Handler {
+	if mode != ModeNone {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Set("X-Forwarded-Email", LocalUser)
+		next.ServeHTTP(w, r)
+	})
+}
+
 type appKey struct{}
 
 // App is the sender whose token a request on the events port carried.

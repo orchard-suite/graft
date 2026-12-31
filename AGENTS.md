@@ -131,6 +131,15 @@ never restate it.
   headers. The events port trusts a sender's token: the Vantage hub's.
   The handle port trusts the secret of a conversation, a seat, or a live
   session open now. Never let one port read another's credential.
+  Every port is shut by default behind the kit's `guard`: a new route
+  refuses whoever does not say who they are until it is named on the
+  port's list of public doors, with why, and `shut_test.go` walks them all.
+  A route judges the session before it says anything else.
+- What the gate cannot read, it does not lend. A repository is named one
+  way, a path that hides where it goes is refused, a change to the forge
+  is read for words the forge would take as a merge, and an ask to the
+  model may not send the provider to an address (`modelask.go`): a new
+  kind of the provider's tool is refused until it is listed there.
 - An agent template is one file in the folder the program file names,
   parsed strictly; Graft ships none. A template may extend a base in the
   same folder, and the load stacks its chain lowest first: Graft, estate,

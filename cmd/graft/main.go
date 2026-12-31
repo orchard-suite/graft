@@ -311,7 +311,7 @@ func serve(log *slog.Logger) error {
 	models := prog.ModelNames()
 	site.WithModel(&web.Model{Upstream: upstream, KeyFile: cfg.ModelKeyFile, Header: cfg.ModelKeyHeader, Shared: cfg.Sandbox == config.SandboxShared, Models: models})
 	servers := []*http.Server{
-		{Addr: cfg.Listen, Handler: kittelemetry.Handler(site.Session(auth.Middleware(cfg.AuthMode, log)), "session"), ReadHeaderTimeout: 10 * time.Second},
+		{Addr: cfg.Listen, Handler: kittelemetry.Handler(auth.Port(cfg.AuthMode, site.Session(auth.Middleware(cfg.AuthMode, log))), "session"), ReadHeaderTimeout: 10 * time.Second},
 		// The agent's CLI reaches this one from inside the sandbox.
 		{Addr: cfg.HandleListen, Handler: kittelemetry.Handler(site.Handle(), "handle"), ReadHeaderTimeout: 10 * time.Second},
 	}
