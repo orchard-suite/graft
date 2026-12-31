@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -44,9 +45,13 @@ type ShelfTool struct {
 	Serve *Serve `yaml:"serve"`
 	// Card says how a call of the tool reads on its live card in a
 	// conversation (ORC-0085); a tool with none keeps its plain row.
-	Card *Card  `yaml:"card"`
-	MCP  bool   `yaml:"mcp"`
-	CA   string `yaml:"ca"`
+	Card *Card `yaml:"card"`
+	// Timeout is how long an agent waits for one call of the tool, as a
+	// duration; one that names none has CallTimeout. A product slower than
+	// that names more than its own limit, so the product gives up first.
+	Timeout string `yaml:"timeout"`
+	MCP     bool   `yaml:"mcp"`
+	CA      string `yaml:"ca"`
 	// Levels are lowest first.
 	Levels []Level `yaml:"levels"`
 	File   string  `yaml:"-"`
@@ -85,6 +90,8 @@ func (s *ShelfTool) At(level string) (TemplateTool, bool) {
 		card := *s.Card
 		tool.Card = &card
 	}
+	// The shelf's check read it, so it parses.
+	tool.Timeout, _ = time.ParseDuration(strings.TrimSpace(s.Timeout))
 	words := []string{strings.TrimSpace(s.Description)}
 	add := func(to []string, more []string) []string {
 		for _, m := range more {
@@ -147,6 +154,9 @@ func (s *ShelfTool) check() error {
 		if err := s.Card.check(); err != nil {
 			return fmt.Errorf("tool %s: card: %w", s.ID, err)
 		}
+	}
+	if err := s.checkTimeout(); err != nil {
+		return err
 	}
 	if s.Serve == nil && !unserved {
 		return fmt.Errorf("tool %s: a shelf tool is served on the gate; name serve, with the variable that tells its client where", s.ID)

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/orchard-suite/graft/internal/program"
-	"github.com/orchard-suite/graft/internal/runtime/claude"
 	"github.com/orchard-suite/graft/internal/vantage"
 )
 
@@ -68,7 +67,7 @@ func (d *Desk) CardFeed(ctx context.Context, session, id, call string, input map
 	c := tool.Card
 	limit, _ := c.LimitOf()
 	card := &vantage.Card{Tool: id, Label: strings.TrimSpace(c.Label), Title: clip(c.Read(input, c.Title), stepWords), Shows: clip(c.Read(input, c.Shows), cardInput),
-		As: c.As, Limit: limit.Milliseconds(), Cap: claude.MCPToolWait.Milliseconds(), Product: strings.TrimSpace(c.Product)}
+		As: c.As, Limit: limit.Milliseconds(), Cap: tool.CallTimeout().Milliseconds(), Product: strings.TrimSpace(c.Product)}
 	f := &Feed{queue: make(chan vantage.Progress, feedQueue), rows: c.Rows}
 	tell := context.WithoutCancel(ctx)
 	go func() {

@@ -131,8 +131,9 @@ func wireShelf(tools []ShelfTool, ships Ships) ([]ShelfTool, []Broken) {
 }
 
 // wireTool is the shipped tool w wires, with how the estate serves it: its
-// authority, product, action, inputs, serve, and certificate, and each
-// level's scopes. What each level reaches is the member's.
+// authority, product, action, inputs, serve, and certificate, each level's
+// scopes, and, where the estate says, how long a call may take. What each
+// level reaches is the member's.
 func wireTool(w ShelfTool, ships Ships) (*ShelfTool, error) {
 	file, err := ships.shipped(w.Wires, shelfOfShip, byID)
 	if err != nil {
@@ -163,6 +164,9 @@ func wireTool(w ShelfTool, ships Ships) (*ShelfTool, error) {
 	whole.Authority, whole.Product, whole.Action, whole.HubOnly = w.Authority, w.Product, w.Action, w.HubOnly
 	whole.Inputs, whole.Serve, whole.MCP, whole.CA = w.Inputs, w.Serve, w.MCP, w.CA
 	whole.Wires, whole.File = w.Wires, w.File
+	if w.Timeout != "" {
+		whole.Timeout = w.Timeout
+	}
 	if err := whole.check(); err != nil {
 		return nil, err
 	}

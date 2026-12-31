@@ -24,7 +24,8 @@ type Card struct {
 	// call's input, such as body.query, and As the language it is in.
 	Shows string `yaml:"shows"`
 	As    string `yaml:"as"`
-	// Limit is the product's own limit on one call, as a duration.
+	// Limit is the product's own limit on one call, as a duration, shorter
+	// than the tool's timeout.
 	Limit string `yaml:"limit"`
 	// Product names the product as a person says it, as Beacon: the
 	// card's words about its limit and the rows it holds name it.
