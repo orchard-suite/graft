@@ -170,7 +170,10 @@ adapter is each one (ORC-0060). `GRAFT_SANDBOX` picks one of three.
   sandboxes Graft asked it for implements `desk.Strays`. When a Graft
   takes the lead, and every five minutes after, `EndStrays` ends each
   one that no session of its own holds, once it has stood past
-  `GRAFT_SANDBOX_IDLE`. A spare is passed over, and so is the sandbox
+  `GRAFT_SANDBOX_IDLE`. A session holds its sandbox from its open until
+  it is shut, so also while its kept files unpack and while they are
+  packed at its end; one taken as a spare counts its age from when it was
+  taken. A spare is passed over, and so is the sandbox
   of a conversation a stopping Graft left going (GRF-1005). A stopping
   Graft waits for its workers, so every other session shuts its sandbox
   first.

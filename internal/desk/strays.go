@@ -12,7 +12,8 @@ import (
 // past the idle limit (GRF-1004).
 
 // Standing is a sandbox Graft asked for that still stands: its id at the
-// sandbox service, and when it was asked for.
+// sandbox service, and when it was asked for, or handed to a session when it
+// stood ready before one took it.
 type Standing struct {
 	ID    string
 	Asked time.Time
@@ -42,33 +43,41 @@ func (d *Desk) keepSpares(ctx context.Context) {
 // strayWhy is what a sandbox's record says when Graft ends it as a stray.
 const strayWhy = "no session held it: the Graft that asked for it stopped before handing it work or ending it"
 
-// held are the sandboxes this Graft's sessions hold now, by their id at the
-// sandbox service: a template test's and each conversation's.
+// held are the sandboxes this Graft holds now, by their id at the sandbox
+// service.
 func (d *Desk) held() map[string]bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := map[string]bool{}
-	for id := range d.loose {
+	for id := range d.holding {
 		out[id] = true
 	}
-	d.heldConversations(out)
 	return out
 }
 
-// holdLoose and letGoLoose keep a sandbox held for no request: a
-// template's tests.
-func (d *Desk) holdLoose(id string) {
+// holdBox holds a box from the moment it opens until it is shut, so the
+// stray sweep leaves it alone while its files come in and while they go out.
+func (d *Desk) holdBox(box *Box) {
+	d.hold(box.Run)
+	shut := box.Close
+	box.Close = func(ctx context.Context) {
+		defer d.letGo(box.Run)
+		shut(ctx)
+	}
+}
+
+func (d *Desk) hold(id string) {
 	if id == "" {
 		return
 	}
 	d.mu.Lock()
-	d.loose[id] = true
+	d.holding[id] = true
 	d.mu.Unlock()
 }
 
-func (d *Desk) letGoLoose(id string) {
+func (d *Desk) letGo(id string) {
 	d.mu.Lock()
-	delete(d.loose, id)
+	delete(d.holding, id)
 	d.mu.Unlock()
 }
 
@@ -97,14 +106,15 @@ func (d *Desk) EndStrays(ctx context.Context) int {
 	if len(standing) == 0 {
 		return 0
 	}
-	held := d.held()
 	// A conversation a stopping Graft left going holds its sandbox until
-	// this one picks it up (GRF-1005).
+	// this one picks it up (GRF-1005). Read before what this one holds: a
+	// pick-up holds the sandbox before it takes the conversation.
 	kept, err := d.store.KeptConversations(ctx)
 	if err != nil {
 		d.log.Warn("conversations left going not read; ending no stray until they are", "error", err)
 		return 0
 	}
+	held := d.held()
 	for _, k := range kept {
 		held[k.Box["run"]] = true
 	}

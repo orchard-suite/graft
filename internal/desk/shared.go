@@ -341,6 +341,7 @@ func (d *Desk) hostRunner(ctx context.Context, h *hosted, start claude.RunnerSta
 		}
 		d.mu.Unlock()
 		if left {
+			d.letGo(h.box.Run)
 			return
 		}
 		// The gate lends it nothing more, on any copy, and forgets what it
@@ -715,12 +716,15 @@ func (d *Desk) pickUp(ctx context.Context) []pickedUp {
 	}
 	var picked []pickedUp
 	for _, k := range kept {
+		d.hold(k.Box["run"])
 		if err := d.store.DropKeptConversation(ctx, k.ID); err != nil {
 			d.log.Warn("a conversation left going not taken; the next Graft takes it", "conversation", k.ID, "error", err)
+			d.letGo(k.Box["run"])
 			continue
 		}
 		p, err := d.rejoin(ctx, k)
 		if err != nil {
+			d.letGo(k.Box["run"])
 			d.countRestart(ctx, "lost")
 			d.log.Warn("a conversation left going could not be picked up; it ends", "conversation", k.ID, "error", err)
 			owner := "conversation:" + k.ID
@@ -750,6 +754,7 @@ func (d *Desk) rejoin(ctx context.Context, k store.KeptConversation) (pickedUp, 
 	if err != nil {
 		return pickedUp{}, err
 	}
+	d.holdBox(box)
 	if box.Timed && box.Run != "" {
 		d.recorded(box)
 	}

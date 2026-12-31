@@ -32,14 +32,3 @@ func (d *Desk) startConversation(ctx context.Context, f BoxFor, t *program.Templ
 	sandboxStart.Record(ctx, d.now().Sub(asked).Seconds(), metric.WithAttributes(attribute.String("outcome", outcome), attribute.String("stage", f.Stage)))
 	return box, err
 }
-
-// heldConversations are the sandboxes conversations on the shared host
-// hold now, by their id at the sandbox service, for the stray sweep. The
-// caller holds d.mu.
-func (d *Desk) heldConversations(out map[string]bool) {
-	for _, h := range d.hosted {
-		if h.box != nil && h.box.Run != "" {
-			out[h.box.Run] = true
-		}
-	}
-}

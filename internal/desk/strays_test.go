@@ -50,8 +50,9 @@ func TestASandboxNothingHoldsEndsPastTheIdleLimitAndAHeldOneStays(t *testing.T) 
 	fx.d.boxes = boxes
 
 	// A hosted conversation holds one; a template's tests hold another.
-	fx.d.hosted["c1"] = &hosted{id: "c1", box: &Box{Run: "session", Close: func(context.Context) {}}}
-	fx.d.holdLoose("test")
+	session, test := &Box{Run: "session", Close: func(context.Context) {}}, &Box{Run: "test", Close: func(context.Context) {}}
+	fx.d.holdBox(session)
+	fx.d.holdBox(test)
 
 	if n := fx.d.EndStrays(ctx); n != 1 {
 		t.Fatalf("ended %d, want 1: %v", n, boxes.ended)
@@ -61,8 +62,8 @@ func TestASandboxNothingHoldsEndsPastTheIdleLimitAndAHeldOneStays(t *testing.T) 
 	}
 
 	// Once its session lets go, a held sandbox past the limit is a stray too.
-	delete(fx.d.hosted, "c1")
-	fx.d.letGoLoose("test")
+	session.Close(ctx)
+	test.Close(ctx)
 	if n := fx.d.EndStrays(ctx); n != 2 {
 		t.Fatalf("ended %d after the sessions let go, want 2: %v", n, boxes.ended)
 	}
@@ -75,6 +76,25 @@ func TestASandboxNothingHoldsEndsPastTheIdleLimitAndAHeldOneStays(t *testing.T) 
 	now = now.Add(15 * time.Minute)
 	if n := fx.d.EndStrays(ctx); n != 1 || boxes.ended["starting"] == "" {
 		t.Fatalf("ended %d, want the one that never got a session: %v", n, boxes.ended)
+	}
+}
+
+// A conversation's sandbox has no session yet while its kept files unpack,
+// and none any more while they are packed at its end.
+func TestASandboxIsHeldFromItsOpenUntilItIsShut(t *testing.T) {
+	fx, boxes, c := ledgerFixture(t)
+	ctx := context.Background()
+	box, err := fx.d.newBox(ctx, BoxFor{Request: "conversation:c1", Stage: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.wait(time.Hour)
+	if n := fx.d.EndStrays(ctx); n != 0 {
+		t.Fatalf("an open sandbox was ended as a stray: %v", boxes.ended)
+	}
+	box.Close(ctx)
+	if fx.d.held()[box.Run] {
+		t.Error("a sandbox that was shut is still held")
 	}
 }
 

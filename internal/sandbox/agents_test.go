@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -536,6 +537,10 @@ func TestASpareWaitsReadyAndAConversationTakesItWithNoPodStart(t *testing.T) {
 	if !was[box.Run] || at(taken, "metadata", "labels", spareLabel) != nil || at(taken, "metadata", "annotations", "graft/request") != "conversation:conv-b" ||
 		at(taken, "metadata", "annotations", "graft/stage") != stageConversation || at(taken, "metadata", "annotations", startedMark) != "2026-01-03T00:00:00Z" || at(taken, "spec", "shutdownTime") != "2026-01-04T00:00:00Z" {
 		t.Fatalf("the conversation took a spare and made it its own: %+v", taken)
+	}
+	standing, err := a.Standing(ctx)
+	if i := slices.IndexFunc(standing, func(s desk.Standing) bool { return s.ID == box.Run }); err != nil || i < 0 || !standing[i].Asked.Equal(a.now()) {
+		t.Fatalf("a spare's age for the stray sweep counts from when it was taken: %+v %v", standing, err)
 	}
 	settled(t, a, e, "", 2)
 

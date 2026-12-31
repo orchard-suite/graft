@@ -403,8 +403,9 @@ func (a *AgentSandbox) Standing(ctx context.Context) ([]desk.Standing, error) {
 	var list struct {
 		Items []struct {
 			Metadata struct {
-				Name              string    `json:"name"`
-				CreationTimestamp time.Time `json:"creationTimestamp"`
+				Name              string            `json:"name"`
+				CreationTimestamp time.Time         `json:"creationTimestamp"`
+				Annotations       map[string]string `json:"annotations"`
 			} `json:"metadata"`
 		} `json:"items"`
 	}
@@ -415,7 +416,12 @@ func (a *AgentSandbox) Standing(ctx context.Context) ([]desk.Standing, error) {
 	}
 	out := make([]desk.Standing, 0, len(list.Items))
 	for _, s := range list.Items {
-		out = append(out, desk.Standing{ID: s.Metadata.Name, Asked: s.Metadata.CreationTimestamp})
+		// One taken as a spare stood before anyone asked for it.
+		asked := s.Metadata.CreationTimestamp
+		if t, err := time.Parse(time.RFC3339, s.Metadata.Annotations[startedMark]); err == nil && t.After(asked) {
+			asked = t
+		}
+		out = append(out, desk.Standing{ID: s.Metadata.Name, Asked: asked})
 	}
 	return out, nil
 }
