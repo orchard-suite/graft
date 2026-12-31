@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.6.0](https://github.com/orchard-suite/graft/compare/v24.5.0...v24.6.0) (2026-12-31)
+
+### Features
+
+* **graft:** shut every port by default ([e090a60](https://github.com/orchard-suite/graft/commit/e090a604e4ee13bc29741a4ec902948eaa3203b4))
+
 ## [24.5.0](https://github.com/orchard-suite/graft/compare/v24.4.2...v24.5.0) (2026-12-31)
 
 ### Features
