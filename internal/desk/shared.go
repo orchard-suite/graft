@@ -496,7 +496,7 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
-	got, err := d.vantage.Shared(ctx, h.id)
+	got, err := d.vantage.Opening(ctx, h.id)
 	switch {
 	case errors.Is(err, vantage.ErrNoShared):
 		return "", errors.New("the hub holds no such conversation on the shared host")
@@ -520,17 +520,16 @@ func (d *Desk) openHosted(ctx context.Context, h *hosted, c command, owner strin
 	if err != nil {
 		return "", err
 	}
-	var holds *claude.Holds
-	stack := ""
 	var skills []claude.SpaceSkill
 	if jobOf(got) == nil {
 		for _, s := range got.Skills {
 			skills = append(skills, claude.SpaceSkill(s))
 		}
-		t, holds = d.equip(ctx, owner, got.Person, t, got.Stack, got.Apps)
-		if got.Stack != nil {
-			stack = got.Stack.Text
-		}
+	}
+	t, holds := d.equip(ctx, owner, holderOf(got), t, got.Stack, got.Apps)
+	stack := ""
+	if got.Stack != nil {
+		stack = got.Stack.Text
 	}
 	secret, err := d.openSession(ctx, owner)
 	if err != nil {

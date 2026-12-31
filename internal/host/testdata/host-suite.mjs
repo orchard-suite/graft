@@ -32,11 +32,9 @@ function roomOf(v) {
 
 // packages/host/src/contract.ts
 var HOST_CONTRACT = 1;
-var ABILITIES = ["files", "limits", "rewind", "fork", "grow", "secrets", "model", "effort", "persona", "worktree", "hold", "names"];
 var REFUSALS = ["not-yours", "no-conversation", "no-session", "busy", "no-turn", "cannot", "failed", "bad-frame"];
 var OWN_TURN = "own_";
 var PUSH_COMMITS = 20;
-var OPTIONAL = ["interrupt", "steer", "answer", "stream"];
 var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (o, k) => typeof o[k] === "string";
 var filled = (o, k) => typeof o[k] === "string" && o[k] !== "";
@@ -80,7 +78,7 @@ function eventFits(o) {
     case "suggestion":
       return filled(o, "turn") && filled(o, "text");
     case "task.started":
-      return filled(o, "task") && str(o, "description") && optStr(o, "call") && typeof o["background"] === "boolean";
+      return filled(o, "task") && str(o, "description") && optStr(o, "call") && typeof o["background"] === "boolean" && optStr(o, "link");
     case "task.ended":
       return filled(o, "task") && ["completed", "failed", "stopped"].includes(String(o["status"])) && str(o, "summary");
     case "compacted":
@@ -106,12 +104,12 @@ function replyFits(o) {
   return o["ok"] === false && REFUSALS.includes(o["why"]) && str(o, "says");
 }
 var names = (v) => v === undefined || Array.isArray(v) && v.every((x) => typeof x === "string" && x !== "");
-var known = (v, of) => Array.isArray(v) ? of.filter((x) => v.includes(x)) : [];
+var named = (v) => Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string" && /^[a-z][a-z-]{0,39}$/.test(x)))] : [];
 function helloOf(o) {
   if (!count(o, "hello") || !filled(o, "agent") || !str(o, "person") || !names(o["can"]) || !names(o["cannot"]) || !names(o["holds"]))
     return;
-  const [can, cannot] = [known(o["can"], ABILITIES), known(o["cannot"], OPTIONAL)];
   const { can: _can, cannot: _cannot, ...rest } = o;
+  const [can, cannot] = [named(o["can"]), named(o["cannot"])];
   return { ...rest, ...can.length ? { can } : {}, ...cannot.length ? { cannot } : {} };
 }
 function parseFromHost(line) {

@@ -52,6 +52,7 @@ type Hub interface {
 // conversation's files are kept (GRF-1009).
 type Vantage interface {
 	Shared(ctx context.Context, id string) (vantage.Shared, error)
+	Opening(ctx context.Context, id string) (vantage.Shared, error)
 	Live(ctx context.Context, id string) (vantage.Live, error)
 	Install(ctx context.Context, id, person string) (vantage.Install, error)
 	Strongest(ctx context.Context) (string, error)

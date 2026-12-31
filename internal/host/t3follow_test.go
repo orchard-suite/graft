@@ -27,10 +27,12 @@ type t3Stand struct {
 	mu     sync.Mutex
 	seq    int
 	thread string
-	runs   []map[string]any
-	items  []map[string]any
-	sent   []string
-	list   map[string]any
+	// works is the folder the thread works in, once it has one.
+	works string
+	runs  []map[string]any
+	items []map[string]any
+	sent  []string
+	list  map[string]any
 	// did is each command T3 Code was given, by its type. deaf has it take
 	// none, as while it starts.
 	did    []string
@@ -112,6 +114,8 @@ func (f *t3Stand) serve(w http.ResponseWriter, r *http.Request) {
 				messages = append(messages, map[string]string{"id": m})
 			}
 			f.say(conn, ask.ID, map[string]any{"kind": "snapshot", "snapshotSequence": f.seq, "projection": map[string]any{"runs": f.runs, "turnItems": f.items, "messages": messages}})
+		case "orchestration.getThreadProjection":
+			answer = map[string]any{"thread": map[string]any{"worktreePath": f.works}}
 		case "orchestration.launchThread":
 			f.thread, _ = ask.Payload["threadId"].(string)
 		case "orchestration.dispatchCommand":
