@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.6.4](https://github.com/orchard-suite/graft/compare/v24.6.3...v24.6.4) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** keep warming until every use is read ([6816aec](https://github.com/orchard-suite/graft/commit/6816aec88d428f46a0bd0fb74ba43f9851820bee))
+
 ## [24.6.3](https://github.com/orchard-suite/graft/compare/v24.6.2...v24.6.3) (2026-12-31)
 
 ### Bug Fixes
