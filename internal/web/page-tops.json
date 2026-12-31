@@ -1,0 +1,21 @@
+{
+  "pages": [
+    {
+      "path": "/",
+      "view": "floor",
+      "for": "what needs a person",
+      "at": "#bench",
+      "wide": {
+        "above": 1,
+        "starts": "not in the program file"
+      },
+      "phone": {
+        "above": 1,
+        "starts": "not in the program file"
+      }
+    }
+  ],
+  "notPages": {
+    "outside": "a page for a person who may not see the floor: one sentence"
+  }
+}

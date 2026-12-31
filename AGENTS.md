@@ -254,6 +254,15 @@ never restate it.
   by hand.
 - Never commit a secret. Settings come from the environment and the program
   file; the runbook lists every one.
+- The top third of a page shows what the page is for (Orchard decision
+  4030): a title, a line of facts, and a line of controls at most sit
+  above it, and an alert is one line. `internal/web/page-tops.json` lists every
+  page, what it is for, and where that starts, and `TestPageTops` fails
+  when a change adds to a page's top or draws a page that is not listed.
+  Put the addition below, in a menu, or on a line already there. A new
+  page gets its `path`, `for`, and `at`, then
+  `PAGE_TOPS=write go test ./internal/web -run TestPageTops`. Never raise a
+  count by hand. A page over the limit names what will fix it in `owed`.
 
 ## Delivery
 
