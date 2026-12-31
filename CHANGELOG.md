@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.2.0](https://github.com/orchard-suite/graft/compare/v24.1.0...v24.2.0) (2026-12-31)
+
+### Features
+
+* **graft:** reach a second tenant as the person ([d2bca5b](https://github.com/orchard-suite/graft/commit/d2bca5bdb49a280786a1fd4ed62b4427dce7e28a))
+
 ## [24.1.0](https://github.com/orchard-suite/graft/compare/v24.0.1...v24.1.0) (2026-12-31)
 
 ### Features
