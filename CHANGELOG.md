@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.6.1](https://github.com/orchard-suite/graft/compare/v24.6.0...v24.6.1) (2026-12-31)
+
+### Bug Fixes
+
+* **graft:** take the newest security patches ([d7d4c2c](https://github.com/orchard-suite/graft/commit/d7d4c2c1c165bb52631c7f8dc6586d64c8e39b80))
+
 ## [24.6.0](https://github.com/orchard-suite/graft/compare/v24.5.0...v24.6.0) (2026-12-31)
 
 ### Features
