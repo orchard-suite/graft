@@ -1,6 +1,6 @@
 module github.com/orchard-suite/graft
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.16
@@ -8,8 +8,8 @@ require (
 	github.com/orchard-suite/platformkit/v3 v3.20.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
-	golang.org/x/crypto v0.61.0
-	golang.org/x/net v0.64.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/net v0.65.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
