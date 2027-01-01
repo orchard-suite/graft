@@ -53,6 +53,7 @@ func (l *Local) Stop(_ context.Context, key string) error {
 func Serve(ctx context.Context, l net.Listener, e *Engine) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /runner", func(w http.ResponseWriter, r *http.Request) { serveRunner(w, r, e) })
+	mux.HandleFunc("POST /unpack", func(w http.ResponseWriter, r *http.Request) { serveUnpack(w, r, e) })
 	mux.HandleFunc("POST /run", func(w http.ResponseWriter, r *http.Request) {
 		var req Request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

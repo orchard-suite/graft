@@ -39,9 +39,10 @@ type SharedLine interface {
 }
 
 // ConversationRunner is a sandbox whose engine runs a conversation's
-// runner.
+// runner, and unpacks the files it kept.
 type ConversationRunner interface {
 	Runner(ctx context.Context, s claude.RunnerStart, in io.Reader, out io.Writer) error
+	Unpack(ctx context.Context, dir string, pack io.Reader) error
 }
 
 // sharedAgent is the agent the shared host says it runs: Graft's own,
@@ -586,7 +587,8 @@ func (d *Desk) openSandbox(ctx context.Context, id, files, person, secret string
 		box.Close(context.WithoutCancel(ctx))
 		return nil, err
 	}
-	if _, ok := box.RT.(ConversationRunner); !ok {
+	engine, ok := box.RT.(ConversationRunner)
+	if !ok {
 		return fail(errors.New("this Graft's sandboxes cannot run a conversation's runner"))
 	}
 	if box.Address != "" {
@@ -594,7 +596,7 @@ func (d *Desk) openSandbox(ctx context.Context, id, files, person, secret string
 			return fail(err)
 		}
 	}
-	if err := d.restoreFiles(ctx, files, box.WS); err != nil {
+	if err := d.restoreFiles(ctx, files, engine); err != nil {
 		return fail(err)
 	}
 	return box, nil

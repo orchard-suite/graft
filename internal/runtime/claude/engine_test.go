@@ -2,11 +2,13 @@ package claude
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -229,6 +231,42 @@ func TestAStopEndsTheRunningPrompt(t *testing.T) {
 	_, err := l.Run(context.Background(), runtime.Session{Dir: t.TempDir(), Key: "k", Model: "claude-sonnet-5-5", Timeout: time.Minute, Prompt: "HANG"}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "stopped") || time.Since(start) > 10*time.Second {
 		t.Fatalf("err = %v after %s", err, time.Since(start))
+	}
+}
+
+// A conversation's kept files cross the engine's socket as they are read,
+// and a pack that breaks off is an error, never half a folder.
+func TestTheEngineUnpacksKeptFilesAsTheyCome(t *testing.T) {
+	socket := filepath.Join(os.TempDir(), fmt.Sprintf("graft-unpack-%d.sock", os.Getpid()))
+	t.Cleanup(func() { os.Remove(socket) })
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = Serve(ctx, l, NewEngine(t.TempDir())) }()
+	c := &Client{Socket: socket}
+	from, to := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(from, "notes.txt"), []byte("kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "pack.tar.zst")
+	if out, err := exec.Command("tar", "-C", from, "--zstd", "-cf", file, "notes.txt").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	pack, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Unpack(ctx, to, bytes.NewReader(pack)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(to, "notes.txt")); err != nil || string(b) != "kept" {
+		t.Fatalf("unpacked over the socket: %q %v", b, err)
+	}
+	if err := c.Unpack(ctx, to, bytes.NewReader(pack[:len(pack)/2])); err == nil || !strings.Contains(err.Error(), "tar") {
+		t.Fatalf("half a pack unpacked: %v", err)
 	}
 }
 

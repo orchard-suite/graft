@@ -16,7 +16,7 @@ import (
 	"github.com/orchard-suite/graft/internal/runtime/claude"
 )
 
-const engineUsage = `graft engine serve | run | runner | stop | health
+const engineUsage = `graft engine serve | run | runner | unpack | stop | health
 
 The agents' engine (GRF-4001): it runs Claude Code for each prompt, in this
 container, behind the socket GRAFT_ENGINE_SOCKET.
@@ -27,6 +27,7 @@ container, behind the socket GRAFT_ENGINE_SOCKET.
   runner   run one conversation's runner on this sandbox's engine, for
            the shared host (ORC-0077): its start is stdin's first line,
            the rest the host contract's commands
+  unpack   unpack the zstd tar on stdin into the folder it names
   stop     stop {"Key"} from stdin and every command it started
   health   say whether the engine answers`
 
@@ -91,6 +92,11 @@ func engineCommand(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("engine runner: the first line is the runner's start: %w", err)
 		}
 		return c.Runner(ctx, s, body, out)
+	case "unpack":
+		if len(args) != 2 {
+			return errors.New("engine unpack: name the folder to unpack into")
+		}
+		return c.Unpack(ctx, args[1], in)
 	case "health":
 		return c.Health(ctx)
 	}
