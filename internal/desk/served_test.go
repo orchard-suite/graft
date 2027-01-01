@@ -68,6 +68,18 @@ func TestAConversationIsToldWhereItsServedToolIsAndTheGateLendsItThePersonsPass(
 	if run := lent.Header.Get(vantage.RunHeader); run != "" {
 		t.Fatalf("a product that is not the hub was told a run: %q", run)
 	}
+	// A pass is lent again while it has life left, and traded anew before a product that trades it on would refuse it as nearly over.
+	first, now := lent.Header.Get("Authorization"), fx.d.now
+	for _, at := range []struct {
+		in    time.Duration
+		again bool
+	}{{45 * time.Minute, true}, {54 * time.Minute, false}} {
+		fx.d.now = func() time.Time { return now().Add(at.in) }
+		if lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", ""); err != nil || (lent.Header.Get("Authorization") == first) != at.again {
+			t.Fatalf("after %s the same pass was lent: want %v, %v", at.in, at.again, err)
+		}
+	}
+	fx.d.now = now
 	// On the hub, a person's conversation is one run across its turns, so a wait it asked for wakes it, and its claim is its own, after it resumes.
 	fx.d.cfg.VantageURL = p.url
 	if lent, err := fx.d.Lend(ctx, session, "files", "GET", "/v1.0/me/drive/root", ""); err != nil || lent.Header.Get(vantage.RunHeader) != session {

@@ -329,7 +329,7 @@ at the handle port's `/model`.
 - **A tool as the person.** `callAsPerson` holds the call to the tool's
   reach (`productCall`: a path under its product and one of its `paths`,
   and a method that reads unless the tool changes something), then gets
-  a pass (`personPass`): kept until two minutes before it ends, else
+  a pass (`personPass`): kept until ten minutes before it ends, else
   traded for the person's one grant (`person_grants`), which `seal` opens
   with the vault's key, and which is sealed again when the provider
   renews it. The grant is the person's pass through Graft's own sign-in;
