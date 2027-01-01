@@ -1,0 +1,8 @@
+# What `caliper gate` holds a change to. A change never edits a law to pass
+# it: when a law and the work disagree, ask the repository's owner.
+laws:
+  - name: nothing-new-from-the-code-scan
+    says: A change adds nothing the security scanner flags.
+    from: { decision: "Scan every change, and hold what was there before" }
+    nothing-new-from: [Opengrep]
+    fix: Mend what the scanner names, in the change that adds it. A rule that is wrong is fixed where the rules are kept, never here.

@@ -10,7 +10,7 @@ VERSION := $(shell sed -E 's/ .*//' VERSION)
 IMAGE ?= graft:$(VERSION)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: default build runner run run-workspace test lint check land image host-suite clean
+.PHONY: default build runner run run-workspace test lint check land image host-suite clean scan
 
 default: build
 
@@ -41,7 +41,7 @@ lint:
 	go vet ./...
 	gofmt -l . | tee /dev/stderr | test -z "$$(cat)"
 
-check: lint test
+check: lint test scan
 
 # release-damnit runs the config's check on the tree that lands and signs
 # its proof. From a worktree: make land BRANCH=<branch>.
@@ -61,3 +61,8 @@ image:
 
 clean:
 	rm -rf graft graft-runner data work dist
+
+# Security flaws: the scanner reads what this change adds, and laws/caliper.yaml
+# says what stops it. A machine without code-scan says so and goes on.
+scan:
+	@if command -v code-scan >/dev/null; then code-scan; else echo "scan: code-scan is not installed here, so the code was not scanned" >&2; fi
