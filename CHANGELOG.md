@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.6.5](https://github.com/orchard-suite/graft/compare/v24.6.4...v24.6.5) (2027-01-01)
+
+### Bug Fixes
+
+* **graft:** renew a pass before a tool refuses it ([6479ee9](https://github.com/orchard-suite/graft/commit/6479ee907fa263cbd8bba49f6b2529aea93e94ea))
+
 ## [24.6.4](https://github.com/orchard-suite/graft/compare/v24.6.3...v24.6.4) (2026-12-31)
 
 ### Bug Fixes
