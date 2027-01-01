@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.6.6](https://github.com/orchard-suite/graft/compare/v24.6.5...v24.6.6) (2027-01-01)
+
+### Bug Fixes
+
+* **graft:** unpack kept files in the engine ([9102d22](https://github.com/orchard-suite/graft/commit/9102d220722da36d8411bef03bcdf839765d596b))
+
 ## [24.6.5](https://github.com/orchard-suite/graft/compare/v24.6.4...v24.6.5) (2027-01-01)
 
 ### Bug Fixes
