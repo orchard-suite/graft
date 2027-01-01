@@ -34,8 +34,10 @@ import (
 // consentWithin is how long a consent asked waits for its answer.
 const consentWithin = 30 * time.Minute
 
-// passEarly is how long before its end a pass is no longer used.
-const passEarly = 2 * time.Minute
+// passEarly is how long before its end a pass is no longer used. A product
+// that trades the pass on for one of its own refuses one that is nearly
+// over, so a pass is renewed well before any product would.
+const passEarly = 10 * time.Minute
 
 // maxAnswer is the most of a product's answer the gate hands back.
 const maxAnswer = 256 << 10

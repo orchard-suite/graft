@@ -146,10 +146,10 @@ func (f *Fake) Pass(_ context.Context, g Grant, agent Agent, product string, sco
 	named := []string{agent.ID, g.Person, product, strings.Join(scopes, " ")}
 	if agent.Tenant != "" {
 		f.Passes = append(f.Passes, strings.Join(append(named, agent.Tenant), "|"))
-		return Pass{Token: fmt.Sprintf("pass-%d", f.n), Until: time.Now().Add(10 * time.Minute)}, g, nil
+		return Pass{Token: fmt.Sprintf("pass-%d", f.n), Until: time.Now().Add(time.Hour)}, g, nil
 	}
 	f.Passes = append(f.Passes, strings.Join(named, "|"))
-	return Pass{Token: fmt.Sprintf("pass-%d", f.n), Until: time.Now().Add(10 * time.Minute)}, Grant{Refresh: fmt.Sprintf("refresh-%d", f.n), Person: g.Person}, nil
+	return Pass{Token: fmt.Sprintf("pass-%d", f.n), Until: time.Now().Add(time.Hour)}, Grant{Refresh: fmt.Sprintf("refresh-%d", f.n), Person: g.Person}, nil
 }
 
 // Revoke ends a person's grants, as they would at the provider.
