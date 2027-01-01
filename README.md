@@ -46,7 +46,7 @@ variable.
 ## Develop
 
 ```bash
-make check                 # lint and tests
+make check                 # lint, tests, and the security scan
 make                       # ./graft for this machine
 make image                 # the image, for linux/amd64
 ```
