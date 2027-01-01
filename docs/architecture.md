@@ -646,7 +646,10 @@ every other conversation it thought was open here as gone.
   (`PUT /api/v1/sprout/shared/{id}/files`, `desk/kept.go`), which keeps
   it in place of the last; a sandbox that was lost keeps nothing more, so
   its next goes on from its last turn's pack. A start or a resume unpacks
-  it into the new sandbox before the runner starts. A conversation the
+  it into the new sandbox before the runner starts. The engine unpacks
+  it, as it arrives (`graft engine unpack`): files in a memory-backed
+  folder count against the container that writes them, and the engine's is
+  the one sized for the agent's work. A conversation the
   hub kept nothing for starts empty, and a resume of a session no pack
   holds is refused `no-session`: the hub then tells the new session what
   was said, from its record (ORC-0063, Design). Claude Code's configuration stays the image's: each

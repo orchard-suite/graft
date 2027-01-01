@@ -72,9 +72,10 @@ func (d *Desk) packPath() string {
 	return filepath.Join(d.cfg.WorkDir, ".pack", "conversation.tar.zst")
 }
 
-// restoreFiles unpacks the files a conversation kept into its new
-// sandbox; a conversation that kept none starts empty.
-func (d *Desk) restoreFiles(ctx context.Context, id string, ws Workspace) error {
+// restoreFiles has a new sandbox's engine unpack the files a conversation
+// kept, as they come from the hub; a conversation that kept none starts
+// empty.
+func (d *Desk) restoreFiles(ctx context.Context, id string, engine ConversationRunner) error {
 	ctx, cancel := context.WithTimeout(ctx, keepWait)
 	defer cancel()
 	pack, err := d.vantage.KeptFiles(ctx, id)
@@ -85,10 +86,7 @@ func (d *Desk) restoreFiles(ctx context.Context, id string, ws Workspace) error 
 		return fmt.Errorf("read its kept files: %w", err)
 	}
 	defer pack.Close()
-	if err := ws.Put(ctx, d.packPath(), pack); err != nil {
-		return fmt.Errorf("put its kept files in its sandbox: %w", err)
-	}
-	if _, err := ws.Run(ctx, io.Discard, shell.Cmd{Dir: d.cfg.WorkDir, Args: []string{"sh", "-c", `tar -C "$1" --zstd -xf "$2" && rm -f "$2"`, "unpack", d.cfg.WorkDir, d.packPath()}}); err != nil {
+	if err := engine.Unpack(ctx, d.cfg.WorkDir, pack); err != nil {
 		return fmt.Errorf("unpack its kept files: %w", err)
 	}
 	return nil
@@ -107,6 +105,8 @@ func (d *Desk) keepFiles(ctx context.Context, id string, ws Workspace) error {
 	if _, err := ws.Run(ctx, io.Discard, shell.Cmd{Dir: d.cfg.WorkDir, Args: []string{"sh", "-c", `mkdir -p "$(dirname "$2")" && cd "$1" && find . -mindepth 1 -maxdepth 1 ! -name .pack -print0 | tar --null -T - --zstd -cf "$2"; s=$?; [ $s -eq 0 ] || { [ $s -eq 1 ] && tar --version 2>/dev/null | grep -q GNU; }`, "pack", d.cfg.WorkDir, d.packPath()}}); err != nil {
 		return fmt.Errorf("pack its files: %w", err)
 	}
+	// A pack left behind takes its room from the agent's own files.
+	defer func() { _ = ws.Remove(context.WithoutCancel(ctx), d.packPath()) }()
 	r, w := io.Pipe()
 	go func() { _ = w.CloseWithError(ws.Get(ctx, d.packPath(), w)) }()
 	err := d.vantage.KeepFiles(ctx, id, r)
