@@ -1,0 +1,23 @@
+# What the gate lends an agent in its person's name.
+rules:
+  - id: a-change-to-the-forge-is-lent-unread
+    languages: [go]
+    severity: ERROR
+    message: >-
+      This lends a change to the forge without reading its body, and the forge
+      acts on words in a body. Read it whole and hold it to desk.ForgeWords
+      first.
+    patterns:
+      - pattern: $S.desk.ForgeAPI(...)
+      - pattern-not-inside: |
+          func ($S $T) $F(...) {
+            ...
+            desk.ForgeWords(...)
+            ...
+          }
+    paths: { include: ["internal/**"] }
+    metadata:
+      category: security
+      cwe: ["CWE-77: Improper Neutralization of Special Elements used in a Command ('Command Injection')"]
+      finding: words-that-merge
+      blind: A word the forge runs that desk.ForgeWords does not know.
