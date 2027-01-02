@@ -284,6 +284,8 @@ type claudeSession struct {
 	steered bool
 	held    *line
 	spent   Tokens
+	// context is what the session held at the turn's newest answer.
+	context *Context
 	// asks are the tool calls that wait on the person, by call.
 	asks map[string]waiting
 	// wmu holds Claude Code's input for one line at a time.
@@ -711,6 +713,17 @@ type line struct {
 		// ID is the model's answer the line is a part of.
 		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
+		// Usage is the answer's own call to the model.
+		Usage struct {
+			Input         int `json:"input_tokens"`
+			Output        int `json:"output_tokens"`
+			CacheRead     int `json:"cache_read_input_tokens"`
+			CacheWrite    int `json:"cache_creation_input_tokens"`
+			CacheCreation struct {
+				Hour        int `json:"ephemeral_1h_input_tokens"`
+				FiveMinutes int `json:"ephemeral_5m_input_tokens"`
+			} `json:"cache_creation"`
+		} `json:"usage"`
 	} `json:"message"`
 	IsError        bool     `json:"is_error"`
 	Result         string   `json:"result"`
@@ -815,6 +828,10 @@ func (s *claudeSession) take(l line) {
 			s.model = l.Model
 		}
 		if e := systemEvent(l); e != nil {
+			if _, ok := e.(Compacted); ok {
+				// What it holds now is told by the next answer.
+				s.context = nil
+			}
 			s.st.Emit(e)
 		}
 		return
@@ -885,8 +902,30 @@ func (s *claudeSession) take(l line) {
 		// go back to.
 		s.turn.last = l.UUID
 	}
+	if l.Type == "assistant" && l.ParentToolUseID == nil {
+		s.holds(l)
+	}
 	for _, e := range s.turn.read(l) {
 		s.st.Emit(e)
+	}
+}
+
+// holds takes what the session holds from an answer's own call. An answer
+// that wrote nothing to the cache says no life of it, so the last one said
+// stands. The caller holds mu.
+func (s *claudeSession) holds(l line) {
+	u := l.Message.Usage
+	cacheMs := 0
+	switch {
+	case u.CacheCreation.Hour > 0:
+		cacheMs = hourMs
+	case u.CacheCreation.FiveMinutes > 0:
+		cacheMs = fiveMinutesMs
+	case s.context != nil:
+		cacheMs = s.context.CacheMs
+	}
+	if held := u.Input + u.CacheRead + u.CacheWrite + u.Output; held > 0 && cacheMs > 0 {
+		s.context = &Context{Tokens: held, CacheMs: cacheMs}
 	}
 }
 
@@ -927,13 +966,13 @@ func (s *claudeSession) end(l line) {
 	s.turn = nil
 	s.absorb(l)
 	end := TurnEnded{Turn: t.turn, Outcome: Done, Model: s.model, Ms: time.Since(t.began).Milliseconds(), Tokens: s.spent,
-		CostUSD: max(0, l.TotalCostUSD-s.cost), Point: t.last}
+		CostUSD: max(0, l.TotalCostUSD-s.cost), Point: t.last, Context: s.context}
 	s.ended = t.turn
 	// A steer still waiting is the hub's to send as the next turn.
 	for _, message := range s.steers {
 		s.st.Emit(Steered{Message: message})
 	}
-	s.steers, s.steered, s.held, s.spent, s.asks = nil, false, nil, Tokens{}, nil
+	s.steers, s.steered, s.held, s.spent, s.asks, s.context = nil, false, nil, Tokens{}, nil, nil
 	s.cost = l.TotalCostUSD
 	// The model that answered, which is not always the one asked for. The
 	// result's own counts cannot say: they hold what Claude Code wrote

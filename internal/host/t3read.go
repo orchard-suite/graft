@@ -47,6 +47,7 @@ type t3Run struct {
 	Began   time.Time `json:"began"`
 	Started bool      `json:"started"`
 	Tokens  Tokens    `json:"tokens"`
+	Context *Context  `json:"context,omitempty"`
 	Err     string    `json:"err,omitempty"`
 	// Said is each answer and thinking item's block, and how much of its
 	// text was told.
@@ -173,6 +174,11 @@ type t3Turn struct {
 		CacheRead  int `json:"cachedInputTokens"`
 		CacheWrite int `json:"cacheCreationTokens"`
 	} `json:"turnTokenUsage"`
+	// Holds is the session's context after the run's last answer.
+	Holds *struct {
+		Used    int `json:"usedTokens"`
+		CacheMs int `json:"promptCacheTtlMs"`
+	} `json:"tokenUsage"`
 }
 
 // begin says which turn the next message's run is.
@@ -241,6 +247,9 @@ func (r *t3Reader) used(turn t3Turn) {
 	}
 	if u := turn.Usage; u != nil {
 		run.Tokens = Tokens{Input: max(0, u.Input-u.CacheRead-u.CacheWrite), Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+	}
+	if h := turn.Holds; h != nil && h.Used > 0 && h.CacheMs > 0 {
+		run.Context = &Context{Tokens: h.Used, CacheMs: h.CacheMs}
 	}
 }
 
@@ -416,7 +425,7 @@ func (r *t3Reader) run(s t3RunState, made bool) []Event {
 	for call := range run.Open {
 		out = append(out, ToolEnded{Call: call, Error: outcome != Done})
 	}
-	end := TurnEnded{Turn: run.Turn, Outcome: outcome, Model: run.Model, Tokens: run.Tokens, Ms: r.now().Sub(run.Began).Milliseconds()}
+	end := TurnEnded{Turn: run.Turn, Outcome: outcome, Model: run.Model, Tokens: run.Tokens, Ms: r.now().Sub(run.Began).Milliseconds(), Context: run.Context}
 	if outcome == Failed {
 		end.Error = run.Err
 		if end.Error == "" {

@@ -41,7 +41,7 @@ func TestT3CodeRunsAreToldAsTurns(t *testing.T) {
 		`{"type":"turn-item.updated","payload":{"id":"i2","runId":"run1","type":"command_execution","status":"completed","input":"echo MARCO","outputOmitted":true,"nativeItemRef":{"nativeId":"toolu_1"}}}`,
 		`{"type":"turn-item.updated","payload":{"id":"i3","runId":"run1","type":"assistant_message","status":"running","text":"MAR"}}`,
 		`{"type":"turn-item.updated","payload":{"id":"i3","runId":"run1","type":"assistant_message","status":"completed","text":"MARCO"}}`,
-		`{"type":"provider-turn.updated","payload":{"runId":"run1","model":"claude-opus-5-5","turnTokenUsage":{"inputTokens":100,"outputTokens":5,"cachedInputTokens":60,"cacheCreationTokens":30}}}`,
+		`{"type":"provider-turn.updated","payload":{"runId":"run1","model":"claude-opus-5-5","turnTokenUsage":{"inputTokens":100,"outputTokens":5,"cachedInputTokens":60,"cacheCreationTokens":30},"tokenUsage":{"usedTokens":1000,"promptCacheTtlMs":3600000}}}`,
 		`{"type":"run.updated","payload":{"id":"run1","status":"completed"}}`,
 		// The same end, told twice, ends the turn once.
 		`{"type":"run.updated","payload":{"id":"run1","status":"completed"}}`,
@@ -70,6 +70,9 @@ func TestT3CodeRunsAreToldAsTurns(t *testing.T) {
 	end := got[6].(TurnEnded)
 	if end.Outcome != Done || end.Model != "claude-opus-5-5" || end.Tokens != (Tokens{Input: 10, Output: 5, CacheRead: 60, CacheWrite: 30}) {
 		t.Errorf("the turn ended as %+v", end)
+	}
+	if end.Context == nil || *end.Context != (Context{Tokens: 1000, CacheMs: 3_600_000}) {
+		t.Errorf("the session was told to hold %+v", end.Context)
 	}
 }
 

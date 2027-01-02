@@ -342,6 +342,21 @@ type Tokens struct {
 	CacheWrite int `json:"cacheWrite"`
 }
 
+// Context is what the agent's session held when a turn ended, and how long
+// the model keeps it cached: the hub has a quiet conversation summed up
+// before that ends, and only it knows which are quiet.
+type Context struct {
+	Tokens  int `json:"tokens"`
+	CacheMs int `json:"cacheMs"`
+}
+
+// How long the model keeps what it was asked to cache for an hour, and for
+// five minutes.
+const (
+	hourMs        = 3_600_000
+	fiveMinutesMs = 300_000
+)
+
 // Todo is one line of the agent's list.
 type Todo struct {
 	Content    string `json:"content"`
@@ -478,6 +493,8 @@ type (
 		Limit     string
 		Resumable bool
 		Running   bool
+		// Context is nil where the agent's app did not say.
+		Context *Context
 	}
 	// Suggestion is what the person might say next, after the turn that
 	// ended.
@@ -615,6 +632,9 @@ func wire(e Event) map[string]any {
 		}
 		if e.Running {
 			m["running"] = true
+		}
+		if e.Context != nil {
+			m["context"] = e.Context
 		}
 	case Suggestion:
 		m["turn"], m["text"] = e.Turn, e.Text
