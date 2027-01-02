@@ -155,6 +155,9 @@ type t3Item struct {
 	Failure struct {
 		Message string `json:"message"`
 	} `json:"failure"`
+	// Before and After are the tokens a compaction found and left.
+	Before      int    `json:"beforeTokenCount"`
+	After       *int   `json:"afterTokenCount"`
 	Origin      string `json:"origin"`
 	SubagentID  string `json:"subagentId"`
 	ChildThread string `json:"childThreadId"`
@@ -477,6 +480,13 @@ func (r *t3Reader) item(run *t3Run, it t3Item) []Event {
 			todos = append(todos, Todo{Content: s.Text, Status: status, ActiveForm: s.Text})
 		}
 		return []Event{Todos{Turn: run.Turn, Todos: todos}}
+	case "compaction":
+		if it.Status != "completed" || run.Calls[it.ID] != "" {
+			return nil
+		}
+		run.Calls[it.ID] = it.Type
+		// T3 Code does not say who asked for it.
+		return []Event{Compacted{Trigger: "auto", Before: it.Before, After: it.After}}
 	case "error":
 		if it.Failure.Message != "" {
 			run.Err = it.Failure.Message

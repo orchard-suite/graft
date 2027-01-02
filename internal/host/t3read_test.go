@@ -41,12 +41,16 @@ func TestT3CodeRunsAreToldAsTurns(t *testing.T) {
 		`{"type":"turn-item.updated","payload":{"id":"i2","runId":"run1","type":"command_execution","status":"completed","input":"echo MARCO","outputOmitted":true,"nativeItemRef":{"nativeId":"toolu_1"}}}`,
 		`{"type":"turn-item.updated","payload":{"id":"i3","runId":"run1","type":"assistant_message","status":"running","text":"MAR"}}`,
 		`{"type":"turn-item.updated","payload":{"id":"i3","runId":"run1","type":"assistant_message","status":"completed","text":"MARCO"}}`,
+		// A compaction is told once, when it is over.
+		`{"type":"turn-item.updated","payload":{"id":"i4","runId":"run1","type":"compaction","status":"running"}}`,
+		`{"type":"turn-item.updated","payload":{"id":"i4","runId":"run1","type":"compaction","status":"completed","beforeTokenCount":232000,"afterTokenCount":19000}}`,
+		`{"type":"turn-item.updated","payload":{"id":"i4","runId":"run1","type":"compaction","status":"completed","beforeTokenCount":232000,"afterTokenCount":19000}}`,
 		`{"type":"provider-turn.updated","payload":{"runId":"run1","model":"claude-opus-5-5","turnTokenUsage":{"inputTokens":100,"outputTokens":5,"cachedInputTokens":60,"cacheCreationTokens":30},"tokenUsage":{"usedTokens":1000,"promptCacheTtlMs":3600000}}}`,
 		`{"type":"run.updated","payload":{"id":"run1","status":"completed"}}`,
 		// The same end, told twice, ends the turn once.
 		`{"type":"run.updated","payload":{"id":"run1","status":"completed"}}`,
 	)
-	want := []string{"turn.started", "thinking", "tool.started", "tool.ended", "text", "text", "turn.ended"}
+	want := []string{"turn.started", "thinking", "tool.started", "tool.ended", "text", "text", "compacted", "turn.ended"}
 	if g := kinds(got); len(g) != len(want) {
 		t.Fatalf("the run was told as %v, and %v was expected", g, want)
 	}
@@ -67,7 +71,10 @@ func TestT3CodeRunsAreToldAsTurns(t *testing.T) {
 	if a, b := got[4].(Text), got[5].(Text); a.Delta+b.Delta != "MARCO" || a.Block != b.Block {
 		t.Errorf("the answer was told as %q and %q", a.Delta, b.Delta)
 	}
-	end := got[6].(TurnEnded)
+	if c := got[6].(Compacted); c.Before != 232000 || c.After == nil || *c.After != 19000 {
+		t.Errorf("the compaction was told as %+v", c)
+	}
+	end := got[7].(TurnEnded)
 	if end.Outcome != Done || end.Model != "claude-opus-5-5" || end.Tokens != (Tokens{Input: 10, Output: 5, CacheRead: 60, CacheWrite: 30}) {
 		t.Errorf("the turn ended as %+v", end)
 	}
