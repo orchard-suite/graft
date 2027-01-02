@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.7.0](https://github.com/orchard-suite/graft/compare/v24.6.6...v24.7.0) (2027-01-02)
+
+### Features
+
+* **graft:** tell what a hosted session holds ([143cadf](https://github.com/orchard-suite/graft/commit/143cadf69d9c05fae481fe2433bee8436a5a4379))
+
 ## [24.6.6](https://github.com/orchard-suite/graft/compare/v24.6.5...v24.6.6) (2027-01-01)
 
 ### Bug Fixes
