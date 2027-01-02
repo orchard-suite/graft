@@ -1,5 +1,11 @@
 # Changelog
 
+## [24.7.1](https://github.com/orchard-suite/graft/compare/v24.7.0...v24.7.1) (2027-01-02)
+
+### Bug Fixes
+
+* **graft:** tell the compaction T3 Code made ([928e86e](https://github.com/orchard-suite/graft/commit/928e86e61851d98974387a2a502ceea5c9d1d368))
+
 ## [24.7.0](https://github.com/orchard-suite/graft/compare/v24.6.6...v24.7.0) (2027-01-02)
 
 ### Features
