@@ -48,7 +48,8 @@ func fakeClaude(file string) {
 		stream(map[string]any{"type": "content_block_stop", "index": index})
 	}
 	assistant := func(content ...map[string]any) {
-		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"content": content}})
+		emit(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"content": content, "usage": map[string]any{
+			"input_tokens": 2, "output_tokens": 8, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 90, "cache_creation": map[string]any{"ephemeral_1h_input_tokens": 90, "ephemeral_5m_input_tokens": 0}}}})
 	}
 	cost, model, wrote := 0.0, "claude-sonnet-5-5", map[string]any{}
 	result := func(subtype, terminal string, isError bool) {
@@ -266,6 +267,7 @@ func fakeClaude(file string) {
 				emit(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 400 the budget is spent", "total_cost_usd": cost})
 			default:
 				says(0, "Read: "+words)
+				assistant(map[string]any{"type": "text", "text": "Read: " + words})
 				result("success", "completed", false)
 				if strings.Contains(words, "WAKE") {
 					wake = time.After(20 * time.Millisecond)
@@ -349,6 +351,9 @@ func TestClaudeCodeAnswersATurn(t *testing.T) {
 	tokens := map[string]any{"input": float64(3), "output": float64(5), "cacheRead": float64(7), "cacheWrite": float64(11)}
 	if end["outcome"] != "done" || end["model"] != "claude-sonnet-5-5" || end["costUsd"] != 0.25 || fmt.Sprint(end["tokens"]) != fmt.Sprint(tokens) {
 		t.Fatalf("the turn ended as %v", end)
+	}
+	if context := fmt.Sprint(end["context"]); context != "map[cacheMs:3.6e+06 tokens:1000]" {
+		t.Fatalf("the session was told to hold %v", context)
 	}
 	// A second turn costs what it added to Claude Code's running total.
 	b.send("cnv_1", "trn_2", "Again")
